@@ -344,20 +344,15 @@ are one round of their own, after the building pass:
   (a row of workshops, not a random draw per building). Ties in with the POI
   rework and the flavor packs.
 
-- **Parking lot generator** (user, 2026-10-16) — parking lots today are a
-  tint with stall stripes every 2.5 m, "rows and rows" with nothing else, and
-  the lot is always exactly the building's width. Wanted: a generator that
-  lays each lot out like a real one (stalls 2.5 × 5 m, double bays 10 m,
-  aisles 6 m, fire lane along the building, walkway to the entrance, entries
-  from the street, islands at the row ends) with varied styles: rows
-  perpendicular or parallel to the hall, lots on the front and back, lots on
-  two sides, walkways around the shop itself, small rear lots with one aisle
-  behind shophouse rows (sheet temp/sheet/parking.html A/B/C, all three
-  approved). Lots are never the same width as the building. Not only malls
-  and shops: residential blocks, company headquarters and the like get lots
-  too, but not all of them, since some have underground parking that must
-  not show on the map. Own round after the building pass merge; needs a
-  spec.
+- **Parking lot generator** (user, 2026-10-16) — *done* (docs/specs/2026-10-16-parking-design.md).
+  Follow-ups: zeilen and blockfill open ground gets no lot yet; terrace gets
+  end lots only; street parking is not drawn; lots for landmark grounds come
+  in phase B via `layoutParking`; a lot on the map border (S782) is exempt
+  from the street-entry test; `carve`/`solids` has no unit test; deferred
+  minors from the task reviews (parkingMode landmark skip left to the caller,
+  vertex-only containment and whole-module asserts, half-metre side padding,
+  driveway test and underground popover line not asserted, vacuous
+  `if (lot)` and fallback tests, hall frontage up to 0.5 m over 0.8 F).
 
 - **Template gate rejections (phase A)** (2026-10-15, updated 2026-10-16) —
   after the final fix wave (E4, A1 and E1 classes gone) the acceptance gate

@@ -333,6 +333,8 @@ Known:
 
 ## 4. Phase B rules
 
+Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 stadium, F17 arena, F21 datafort, F23 droneport) and arcology grounds call `layoutParking` from `src/gen/lots/parking.ts` instead of drawing parking rectangles.
+
 ### 4.1 Arcology grounds (C1–C3)
 
 - R35. Each arcology draws a ground type first, stream `('landmarks', 'ground')`: `round` 40, `square` 35,
