@@ -23,10 +23,10 @@ import { insetOrLargest } from '../streets/lots'
  * - zeilen: lots: twist sign, twist size, first offset, one spacing per further line; shapes: fitShape per slab.
  * - tower-park / plaza: lots: n, then per try size (w, d), x, y; shapes: chooseShape on a successful placement, fitShape.
  * - podium: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
- * - bigbox / sheds with `ctx.park` (per attempt, at most two): park.rng: style, band side chance, g, offset (once, before the attempts), then layoutBox's one next() per lot; lots/shapes/composites draw as above for each attempt's halls.
+ * - bigbox / sheds with `ctx.park` (per attempt, at most two): park.rng: style, band side chance, g, offset (once, before the attempts), then layoutBox's one next() per lot; lots/shapes/composites draw as above for each attempt's halls (at most four: the style, then front, each two modules deep, then one).
  * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot where the reservation works takes it (a failed try already drew its slab). Then layoutBox's one next().
  * - podium / tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next(); rear -> side -> no lot, geometry checked before any building draw.
- * - row fabrics with `ctx.park` (after the whole layout): park.rng: half-none chance 0.5 (true = no lot), side chance 0.7 (preferred side: street shops end, else courtyard), then layoutBox's one next() per lot tried.
+ * - row fabrics with `ctx.park` (after the whole layout): park.rng: none chance 0.25 (true = no lot; user visual pass 2026-10-16, was 0.5), side chance 0.7 (preferred side: street shops end, else courtyard), then layoutBox's one next() per lot tried.
  * - villas / detached with `ctx.park` (after the strips and pools): park.rng: per built lot with a chord, stall count chance 0.5 (true = 2); a driveway that would take the total over capArea is skipped.
  * - garage: lots: which short end.
  * `building` (halls, strip lots): shapes chooseShape + sizeShape, composites chance (+ composite), shapes fitShape.
@@ -321,7 +321,7 @@ function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[])
 
 /**
  * P5 for bigbox and sheds: draw style, band side, g and offset on park.rng once, then try the style and (when it was not)
- * `front`, at most two attempts. An attempt cuts its bands off the fit box, lays the halls in the rest (`halls` returns them in
+ * `front`, each two modules deep and then one, at most four attempts. An attempt cuts its bands off the fit box, lays the halls in the rest (`halls` returns them in
  * the rest frame) and the lots against the served hall; any failed step ends the attempt. null = lay the block without a plan.
  */
 function reserve(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], halls: (rest: FitBox, at: HallAt) => Placed[]): { parks: LotOut[]; placed: Placed[] } | null {
@@ -330,9 +330,9 @@ function reserve(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], 
   const r = park.rng
   const style = r.weighted<'front' | 'side' | 'wrap'>([['front', 50], ['side', 25], ['wrap', 25]])
   const at = r.chance(0.5) ? 'start' as const : 'end' as const, g = 0.4 + 0.4 * r.next(), off = r.next()
-  const attempt = (st: 'front' | 'side' | 'wrap') => {
+  const attempt = (st: 'front' | 'side' | 'wrap', kMin: number) => {
     const A = st === 'wrap' ? park.area / 2 : park.area
-    const k = Math.min(3, Math.max(1, Math.floor(Math.sqrt(A) / 16)))
+    const k = Math.min(3, Math.max(kMin, Math.floor(Math.sqrt(A) / 16)))
     const D = 7 + 16 * k, Wd = (st === 'wrap' ? 3 : 7) + 16 * k
     let rest = fit
     if (st !== 'side') rest = band(rest, 'front', D).rest
@@ -364,7 +364,8 @@ function reserve(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], 
     if (parks.reduce((t, p) => t + Math.abs(ringArea(p.poly)), 0) > park.capArea) return null // a wrap's two lots together, so the block cap never reverts them
     return parks.every((p) => onStreet(p.poly, sides) && opensOnStreet(p, sides)) ? { parks, placed } : null
   }
-  for (const st of style === 'front' ? [style] : [style, 'front' as const]) { const o = attempt(st); if (o) return o }
+  // user visual pass 2026-10-16: two modules deep when the cap allows, else one (at most four attempts)
+  for (const st of style === 'front' ? [style] : [style, 'front' as const]) for (const kMin of [2, 1]) { const o = attempt(st, kMin); if (o) return o }
   return null
 }
 
@@ -668,10 +669,10 @@ function endLot(out: LotOut[], sides: Side[], plan: ParkPlan): { res: LotOut[]; 
   return null
 }
 
-/** P3/P6: at most one shared lot; half of the blocks get none. Served = the buildings of the lots within 0.5 m */
+/** P3/P6: at most one shared lot; one block in four gets none (user visual pass 2026-10-16, was one in two). Served = the buildings of the lots within 0.5 m */
 export function rowLot(out: LotOut[], sides: Side[], plan: ParkPlan): LotOut[] {
   const r = plan.rng
-  if (r.chance(0.5)) return out
+  if (r.chance(0.25)) return out
   const courtFirst = r.chance(0.7) !== plan.street
   for (const f of courtFirst ? [courtyardLot, endLot] : [endLot, courtyardLot]) {
     const o = f(out, sides, plan)

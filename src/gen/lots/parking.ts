@@ -9,23 +9,25 @@ import { distToPolyline } from '../terrain/rivers'
 
 /**
  * Parking budget: mode draw, demand, caps. Draw order on `stream('parking', block)`:
- * mode; row fabrics: the half-none chance; then the placement draws of the fabric;
+ * mode; row fabrics: the none chance (one in four); then the placement draws of the fabric;
  * then `layoutBox`'s one `next()` per lot.
  * Bay ring convention: [p0, p1, p2, p3], p0->p1 along the aisle (2.5 m per stall),
  * p1->p2 5 m away from the aisle.
  */
 export type ParkMode = 'surface' | 'underground' | 'none'
+/** a hall lot two modules deep behind its fire lane, 13 m wide: 13 x (7 + 32) */
+const HALL2 = 13 * (7 + 32)
 
 export const PARK = { stall: 2.5, bay: 5, aisle: 6, module: 16, moduleW: 13, lane: 7, walk: 3, island: 2, islandMin: 14.5, entry: 8, cut: 10, drive: 4, driveway: 3, perStall: 25, twoEntries: 40, minArea: 208 } as const
 
 const row = (s: number, u: number, n: number) => [s, u, n] as const
 const IND = { sparse: row(90, 0, 10), dense: row(90, 0, 10), packed: row(90, 0, 10) }
 const ENT = { sparse: row(80, 10, 10), dense: row(80, 10, 10), packed: row(50, 40, 10) }
-const CORP = { sparse: row(50, 40, 10), dense: row(50, 40, 10), packed: row(30, 60, 10) }
+const CORP = { sparse: row(60, 30, 10), dense: row(60, 30, 10), packed: row(30, 60, 10) } // user visual pass 2026-10-16: surface 50 -> 60
 /** (surface, underground, none) per zone and density class, each row sums to 100 */
 export const PARK_ODDS: Record<ZoneType, Record<DensityClass, readonly [number, number, number]>> = {
   industrial: IND, docks: IND, entertainment: ENT, corp: CORP,
-  residential: { sparse: row(70, 0, 30), dense: row(35, 30, 35), packed: row(15, 50, 35) },
+  residential: { sparse: row(70, 0, 30), dense: row(50, 20, 30), packed: row(25, 40, 35) }, // user visual pass 2026-10-16: dense 35 -> 50, packed 15 -> 25
   slum: { sparse: row(10, 0, 90), dense: row(10, 0, 90), packed: row(10, 0, 90) },
 }
 
@@ -36,11 +38,12 @@ export const ROW_FABRICS: ReadonlySet<BlockStyle> = new Set<BlockStyle>(['perime
 
 const HIGH = ['superstore', 'wholesale market', 'mall', 'multiplex', 'arena hall', 'row shops', 'shophouses', 'roadside store', 'motel', 'drive-in', 'filling station', 'hotel', 'hotel tower', 'pavilion', 'kiosk']
 const MID = ['office block', 'back-street offices', 'office tower', 'corporate headquarters', 'data centre', 'courtyard block']
-/** stalls per 100 m2 of footprint, by use name; every other name is 0.5 */
+const INDUSTRY = ['factory hall', 'warehouse', 'logistics depot', 'workshop', 'storage', 'repair shop', 'boat shed', 'cold store', 'factory block']
+/** stalls per 100 m2 of footprint, by use name (user visual pass 2026-10-16: offices and industry 1.5); every other name is 0.5 */
 export const K_OF_USE: Record<string, number> = {}
 for (const t of Object.values(USES)) for (const names of Object.values(t)) for (const n of names!) K_OF_USE[n] = 0.5
 for (const n of HIGH) K_OF_USE[n] = 2.5
-for (const n of MID) K_OF_USE[n] = 1.0
+for (const n of [...MID, ...INDUSTRY]) K_OF_USE[n] = 1.5
 
 /** mean use factor over the fabric's use list for the zone */
 export function useK(fabric: BlockStyle, zone: ZoneType): number {
@@ -64,8 +67,9 @@ export function parkPlan(footprintM2: number, openM2: number, fabric: BlockStyle
   const capArea = CAP_SHARE[zone] * openM2
   const stalls = Math.round(footprintM2 / 100 * useK(fabric, zone))
   let area = Math.min(stalls * PARK.perStall, capArea)
-  // 3 stalls or more get at least one module (208 m2); a hall's front band also carries the 7 m fire lane: 13 x (7 + 16) = 299 m2; each only when the cap allows
-  if (stalls >= 3) for (const floor of fabric === 'bigbox' || fabric === 'sheds' ? [299, PARK.minArea] : [PARK.minArea]) if (capArea >= floor) { area = Math.max(area, floor); break }
+  // 3 stalls or more get at least one module (208 m2); a hall's front band carries the 7 m fire lane and two modules (user visual pass): 13 x (7 + 32) = 507 m2,
+  // else one: 13 x (7 + 16) = 299 m2; each only when the cap allows
+  if (stalls >= 3) for (const floor of fabric === 'bigbox' || fabric === 'sheds' ? [HALL2, 299, PARK.minArea] : [PARK.minArea]) if (capArea >= floor) { area = Math.max(area, floor); break }
   if (area < PARK.minArea && fabric !== 'villas' && fabric !== 'detached') return null
   return { rng, area, capArea, street: zone === 'entertainment' }
 }

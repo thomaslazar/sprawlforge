@@ -20,19 +20,21 @@ describe('parking budget', () => {
     expect(draw('slum', 'dense').filter((m) => m === 'none').length).toBeGreaterThan(800)
   })
   it('use factor by the fabric use list', () => {
-    expect(useK('bigbox', 'industrial')).toBe(0.5); expect(useK('shophouse', 'corp')).toBe(2.5); expect(useK('podium', 'corp')).toBeCloseTo(1.75, 9)
+    expect(useK('bigbox', 'industrial')).toBe(1.5); expect(useK('sheds', 'docks')).toBe(1.5); expect(useK('shophouse', 'corp')).toBe(2.5); expect(useK('podium', 'corp')).toBeCloseTo(2, 9); expect(useK('rows', 'residential')).toBe(0.5)
     for (const t of Object.values(USES)) for (const names of Object.values(t)) for (const n of names!) expect(K_OF_USE[n], n).toBeDefined()
     expect(CAP_SHARE.slum).toBe(0.15)
   })
-  it('a 2000 m2 hall at k 0.5 gets the lane-inclusive 299 m2; a 5-stall block one module; the cap still wins', () => {
-    expect(parkPlan(2000, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(299)
-    expect(parkPlan(2000, 10000, 'sheds', 'industrial', mulberry32(1))!.area).toBe(299)
+  it('a small hall gets two modules behind its lane (507 m2), one (299 m2) when the cap allows only that; a 5-stall block one module; the cap still wins', () => {
+    expect(parkPlan(500, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(507) // 8 stalls = 200 m2
+    expect(parkPlan(500, 10000, 'sheds', 'industrial', mulberry32(1))!.area).toBe(507)
+    expect(parkPlan(500, 800, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(299) // cap 400 m2
+    expect(parkPlan(2000, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(750) // k 1.5: 30 stalls
     expect(parkPlan(1000, 10000, 'rows', 'residential', mulberry32(1))!.area).toBe(208) // 5 stalls = 125 m2, lifted to a module
     expect(parkPlan(1000, 1000, 'rows', 'residential', mulberry32(1))).toBeNull() // cap 200 m2 < one module
-    expect(parkPlan(2000, 500, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(250) // cap 250 m2 < 299: demand stays, no lane floor
+    expect(parkPlan(2000, 500, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(250) // cap 250 m2 < 299: the cap wins, no lane floor
   })
   it('demand, cap and minimum', () => {
-    expect(parkPlan(4000, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(500)
+    expect(parkPlan(4000, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(1500)
     const p = parkPlan(20000, 2000, 'shophouse', 'residential', mulberry32(1))!
     expect(p.area).toBe(400); expect(p.capArea).toBe(400); expect(p.street).toBe(false)
     expect(parkPlan(400, 10000, 'rows', 'residential', mulberry32(1))).toBeNull() // 2 stalls

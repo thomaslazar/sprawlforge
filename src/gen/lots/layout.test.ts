@@ -296,13 +296,13 @@ describe('parking reservation: strip, podium, tower-park', () => {
 const ctxS = (s: number, zone: SheetZone): BlockCtx => ({ ...ctxP(s, zone), density: 'sparse' })
 
 describe('parking: row fabrics and driveways', () => {
-  it('row blocks draw at most one lot; about half draw none', () => {
+  it('row blocks draw at most one lot; one in four draws none (user visual pass)', () => {
     let some = 0
     for (const f of ['perimeter', 'terrace', 'rows', 'shophouse', 'zeilen', 'blockfill'] as const) for (let s = 0; s < 40; s++) {
       const n = layoutPiece(piece, sides, f, ctxS(s, 'commerce')).filter((l) => l.parking?.layout.kind === 'lot').length
       expect(n).toBeLessThanOrEqual(1); some += n
     }
-    expect(some / 240).toBeLessThanOrEqual(0.55); expect(some / 240).toBeGreaterThan(0.05)
+    expect(some / 240).toBeLessThanOrEqual(0.8); expect(some / 240).toBeGreaterThan(0.05)
   })
   it('a courtyard lot leaves 60 % free and is reached by a 4 m drive', () => {
     let seen = 0
@@ -404,5 +404,15 @@ describe('parking final fix wave', () => {
     }
     expect(some).toBeGreaterThan(0)
   })
+  it('a hall lot is two modules deep behind its lane when the cap allows (user visual pass)', () => {
+    let two = 0, one = 0
+    for (let s = 0; s < 40; s++) {
+      const plan = parkPlan(500, 10000, 'bigbox', 'industrial', mulberry32(s + 3000))!
+      for (const l of layoutPiece(piece, sides, 'bigbox', { ...ctx(s, 'industrial'), park: plan }).filter((x) => x.parking?.layout.lanes.length)) {
+        const b = boxOf(l.poly), h = boxOf(l.parking!.serves[0].footprint), d = b.y1 <= h.y0 + 1e-6 ? b.y1 - b.y0 : b.x1 - b.x0 // a front lot is deep along y, a side lot across x
+        if (d >= 39 - 1e-6) two++; else one++
+      }
+    }
+    expect(two).toBeGreaterThan(one)
+  })
 })
-

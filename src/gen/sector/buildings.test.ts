@@ -6,7 +6,7 @@ import { materializeTags, resolveTags } from '../../app/tags'
 import { FABRIC_WEIGHTS, densityClass, fabricRow, sheetZone } from '../lots/fabrics'
 import { fitBox, holds, widthOk } from '../lots/fitbox'
 import { CAP_SHARE, ROW_FABRICS } from '../lots/parking'
-import { insideRing, interiorAngles, minNonArcEdge, overlapPairs, pairOverlapMax, ringGap } from '../lots/fixtures'
+import { insideRing, interiorAngles, minNonArcEdge, minWidth, overlapPairs, pairOverlapMax, ringGap } from '../lots/fixtures'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 import { CURVED_OR_SLANTED } from '../lots/shapes'
 import { simplifyFace } from '../streets/graph'
@@ -39,10 +39,10 @@ const NONRECT: Record<number, number> = { 42: 0, 782008753: 0, 426750495: 0, 226
 // building pairs excused as their blocks overlap (ROADMAP "Overlapping block faces")
 const FACE_LAP: Record<number, number> = { 42: 1, 782008753: 149, 426750495: 0, 2268324149: 184 } // parking re-roll (v11): S782 171 -> 149 — final fix wave, pass 1 kept only with a lot; parking re-roll (v11): S782 149 -> 171 — lots reserved before halls shift buildings; user ruling 2026-10-16; measured after the user review (variation round; S782 140 to 149 after the plaza/strip fix round re-rolls)
 // buildings with a vertex nearer a road centreline than setback - 0.5 m (within the 2 m R1 simplification budget)
-const SIMPLIFIED_NEAR: Record<number, number> = { 42: 1330, 782008753: 4103, 426750495: 687, 2268324149: 1370 } // parking re-roll (v11): S42 1347 -> 1330, S782 4118 -> 4103, S426 704 -> 687, S2268 1378 -> 1370 — final fix wave, pass 1 kept only with a lot; parking re-roll (v11): S42 1332 -> 1347, S426 688 -> 704, S2268 1373 -> 1378 — lots reserved before halls shift buildings; user ruling 2026-10-16; buildings re-roll (v11): old -> new — gate fix keeps buildings the gate used to drop; user ruling 2026-10-16: S42 1321 -> 1332, S782 4107 -> 4118, S426 686 -> 688, S2268 1365 -> 1373; measured after the user review (variation round; plaza/strip fix round: S42 1228 to 1235, S782 3818 to 3814, S426 621 to 620; sparse-block guard round, more buildings: S42 1235 to 1321, S782 3814 to 4107, S426 620 to 686, S2268 1266 to 1365)
+const SIMPLIFIED_NEAR: Record<number, number> = { 42: 1327, 782008753: 4102, 426750495: 688, 2268324149: 1367 } // parking re-roll (v11): S42 1330 -> 1327, S782 4103 -> 4102, S426 687 -> 688, S2268 1370 -> 1367 — user visual pass (more surface lots); parking re-roll (v11): S42 1347 -> 1330, S782 4118 -> 4103, S426 704 -> 687, S2268 1378 -> 1370 — final fix wave, pass 1 kept only with a lot; parking re-roll (v11): S42 1332 -> 1347, S426 688 -> 704, S2268 1373 -> 1378 — lots reserved before halls shift buildings; user ruling 2026-10-16; buildings re-roll (v11): old -> new — gate fix keeps buildings the gate used to drop; user ruling 2026-10-16: S42 1321 -> 1332, S782 4107 -> 4118, S426 686 -> 688, S2268 1365 -> 1373; measured after the user review (variation round; plaza/strip fix round: S42 1228 to 1235, S782 3818 to 3814, S426 621 to 620; sparse-block guard round, more buildings: S42 1235 to 1321, S782 3814 to 4107, S426 620 to 686, S2268 1266 to 1365)
 
 // blocks of 0.5 ha or more under 10 % built: the sparse-block guard re-lays them as sheds or rows (S42 59 and S782 206 before it); the rest sit behind highway setbacks or on water
-const SPARSE: Record<number, number> = { 42: 10, 782008753: 27 } // parking re-roll (v11): S42 13 -> 10, S782 29 -> 27 — final fix wave
+const SPARSE: Record<number, number> = { 42: 10, 782008753: 26 } // parking re-roll (v11): S782 27 -> 26 — user visual pass; S42 13 -> 10, S782 29 -> 27 — final fix wave
 
 const cache = new Map<string, SectorModel>()
 const gen = (p: SectorParams): SectorModel => {
@@ -228,9 +228,9 @@ describe('buildings phase A', () => {
   describe('parking', () => {
     // ratchets, measured (parking Task 7); open-ground share and row blocks with a lot are upper bounds, courtyard free share a lower bound
     const OPEN_SHARE: Record<string, number> = { P1: 0.1, S42: 0.1, S782: 0.1, S426: 0.1, S2268: 0.1 } // loose sanity ceiling; the cap test bounds every block
-    const MIN_LOTS: Record<string, number> = { P1: 85, S42: 95, S782: 255, S426: 21, S2268: 127 } // parking (v11): lower bound on the parked lots, measured, tightens upward; parking re-roll (v11): P1 79 -> 85, S42 90 -> 95, S782 246 -> 255, S2268 118 -> 127 (final fix wave)
-    const ROW_SHARE: Record<string, number> = { P1: 0.037, S42: 0.063, S782: 0.043, S426: 0.032, S2268: 0.023 } // measured (parking Task 7); parking re-roll (v11): S782 0.044 -> 0.043, S426 0.037 -> 0.032 (final fix wave)
-    const COURT_FREE: Record<string, number> = { P1: 1, S42: 0.62, S782: 0.602, S426: 0.602, S2268: 0.608 } // measured (parking Task 7); parking re-roll (v11): S426 0.6 -> 0.602, S2268 0.6 -> 0.608 (final fix wave); 1 = no courtyard lot with a courtyard of its own beside it
+    const MIN_LOTS: Record<string, number> = { P1: 91, S42: 118, S782: 337, S426: 24, S2268: 154 } // parking (v11): lower bound on the parked lots, measured, tightens upward; parking re-roll (v11): P1 85 -> 91, S42 95 -> 118, S782 255 -> 337, S426 21 -> 24, S2268 127 -> 154 (user visual pass); parking re-roll (v11): P1 79 -> 85, S42 90 -> 95, S782 246 -> 255, S2268 118 -> 127 (final fix wave)
+    const ROW_SHARE: Record<string, number> = { P1: 0.055, S42: 0.099, S782: 0.074, S426: 0.05, S2268: 0.036 } // measured (parking Task 7); parking re-roll (v11): P1 0.037 -> 0.055, S42 0.063 -> 0.099, S782 0.043 -> 0.074, S426 0.032 -> 0.05, S2268 0.023 -> 0.036 — user visual pass, row blocks park three times in four; parking re-roll (v11): S782 0.044 -> 0.043, S426 0.037 -> 0.032 (final fix wave)
+    const COURT_FREE: Record<string, number> = { P1: 0.633, S42: 0.633, S782: 0.616, S426: 0.612, S2268: 0.627 } // parking re-roll (v11): P1 1 -> 0.633 (no longer vacuous: courtyard lots are told by their entry, the free part is all but the 4 m drive), S42 0.62 -> 0.633, S782 0.602 -> 0.616, S426 0.602 -> 0.612, S2268 0.608 -> 0.627 — user visual pass; measured (parking Task 7); parking re-roll (v11): S426 0.6 -> 0.602, S2268 0.6 -> 0.608 (final fix wave); 1 = no courtyard lot with a courtyard of its own beside it
     const area = (r: Pt[]) => Math.abs(ringArea(r))
     const segDist = (p: Pt, a: Pt, b: Pt) => {
       const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy
@@ -274,10 +274,10 @@ describe('buildings phase A', () => {
         const touch = (l: Pt[], bid: string) => (streets.get(bid) ?? []).some(([a, b]) => l.some((p) => segDist(p, a, b) <= 0.5))
         // a lot edge runs along a street edge (a corner contact does not count)
         const along = (l: Pt[], bid: string) => (streets.get(bid) ?? []).some(([a, b]) => l.filter((p) => segDist(p, a, b) <= 0.5).length >= 2)
+        // 1.25 m on an entry edge midpoint (as the generator checks): the fit box snaps to a 1 m grid, so an entry on a skewed street edge can sit a little off it
+        const streetEntry = (e: Pt[], l: Lot) => (streets.get(l.blockId) ?? []).some(([a, b]) => e.some((p, i) => segDist({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }, a, b) <= 1.25))
         const entryOk = (e: Pt[], l: Lot) => {
-          // 1.25 m on an entry edge midpoint (as the generator checks): the fit box snaps to a 1 m grid, so an entry on a skewed street edge can sit a little off it
-          const mids = e.map((p, i) => ({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }))
-          if ((streets.get(l.blockId) ?? []).some(([a, b]) => mids.some((q) => segDist(q, a, b) <= 1.25))) return true
+          if (streetEntry(e, l)) return true
           // a lot at the sector border: no road beyond (ROADMAP: lots facing the sector border count it as a street)
           const N = params.size * 1000
           if ([(p: Pt) => p.x, (p: Pt) => p.y, (p: Pt) => N - p.x, (p: Pt) => N - p.y].some((f) => e.filter((p) => f(p) <= 1e-6).length >= 2)) return true
@@ -285,7 +285,7 @@ describe('buildings phase A', () => {
         }
         const open = (id: string) => (pieces.get(id) ?? []).reduce((t, p) => t + area(p), 0) - (bldBy.get(id) ?? []).reduce((t, b) => t + area(b.footprint), 0)
         const park = (id: string) => (byBlock.get(id) ?? []).reduce((t, l) => t + (l.layout ? area(l.poly) : 0), 0)
-        return { idx, pieces, streets, byBlock, bldBy, touch, along, entryOk, open, park }
+        return { idx, pieces, streets, byBlock, bldBy, touch, along, streetEntry, entryOk, open, park }
       }
       let G: ReturnType<typeof geo>
       beforeAll(() => { G = geo() }, 300000)
@@ -300,8 +300,10 @@ describe('buildings phase A', () => {
         let min = 1
         for (const b of rowBlocks()) {
           const ls = G.byBlock.get(b.id) ?? []
-          for (const l of ls.filter((x) => x.layout?.kind === 'lot' && !G.along(x.poly, b.id))) {
-            const free = ls.filter((x) => !x.layout && x.kind !== 'pool' && !x.buildingIds.length && !G.along(x.poly, b.id) && ringGap(l.poly, x.poly) <= 0.5).reduce((t, x) => t + area(x.poly), 0)
+          for (const l of ls.filter((x) => x.layout?.kind === 'lot' && !G.along(x.poly, b.id) && !x.layout.entries.some((e) => G.streetEntry(e, x)))) { // a courtyard lot opens on its drive; an end lot a little off the street opens on the street
+            // the courtyard left beside the lot: every building-less part within 0.5 m but the 4 m drive its entries open on (a courtyard may reach a street at a block end)
+            const drive = (x: Lot) => x.kind === 'yard' && minWidth(x.poly) <= 4.5 && l.layout!.entries.some((e) => e.some((p, i) => distToPolyline({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }, [...x.poly, x.poly[0]]) <= 0.5))
+            const free = ls.filter((x) => !x.layout && x.kind !== 'pool' && !x.buildingIds.length && !drive(x) && ringGap(l.poly, x.poly) <= 0.5).reduce((t, x) => t + area(x.poly), 0)
             if (free > 0) min = Math.min(min, 1 - area(l.poly) / (area(l.poly) + free)) // a lot with no courtyard of its own beside it (open to the street) has nothing to measure
           }
         }
@@ -310,7 +312,7 @@ describe('buildings phase A', () => {
       const openShare = () => m.blocks.reduce((t, b) => t + G.park(b.id), 0) / m.blocks.reduce((t, b) => t + Math.max(0, G.open(b.id)), 0)
 
       it('lot share of open ground per block <= the zone cap', () => none('over cap', m.blocks.filter((b) => G.park(b.id) > 0 && G.park(b.id) > CAP_SHARE[zoneOf(b)] * G.open(b.id) + 1e-6).map((b) => b.id)))
-      it('row blocks with a lot <= 50 %', () => { const r = rowShare(); expect(r).toBeLessThanOrEqual(0.5); expect(r).toBeLessThanOrEqual(ROW_SHARE[name]) })
+      it('row blocks with a lot <= 75 % (user visual pass 2026-10-16, was 50 %)', () => { const r = rowShare(); expect(r).toBeLessThanOrEqual(0.75); expect(r).toBeLessThanOrEqual(ROW_SHARE[name]) })
       it('courtyard lots leave >= 60 % of the courtyard free', () => { const f = courtFree(); expect(f).toBeGreaterThanOrEqual(0.6); expect(f).toBeGreaterThanOrEqual(COURT_FREE[name]) })
       it('lots off buildings and road strips', () => {
         const hw = m.roads.find((r) => r.class === 'highway')
