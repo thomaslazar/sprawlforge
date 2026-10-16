@@ -351,6 +351,15 @@ describe('parking: row fabrics and driveways', () => {
 })
 
 describe('parking volume fixes', () => {
+  it('a 60 m hall at k 0.5 gets a front lot on most seeds (0.4 F frontage lifts the plan width)', () => {
+    const pc = rectPoly(0, 0, 100, 100), sd = sidesOf(pc, pc.map(() => 7.5))
+    let n = 0
+    for (let s = 0; s < 40; s++) {
+      const plan = parkPlan(2000, 10000, 'bigbox', 'industrial', mulberry32(s + 3000))!
+      n += layoutPiece(pc, sd, 'bigbox', { ...ctx(s, 'industrial'), park: plan }).some((l) => l.parking) ? 1 : 0
+    }
+    expect(n).toBeGreaterThan(20)
+  })
   it('a 2000 m2 hall at k 0.5 gets a lot on a bigbox piece', () => {
     let n = 0
     for (let s = 0; s < 40; s++) {

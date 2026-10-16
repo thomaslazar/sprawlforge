@@ -234,11 +234,11 @@ export function band(fit: FitBox, at: BoxEdge, depth: number): { lot: FitBox; re
   }
 }
 
-/** some ring edge midpoint lies within 0.5 m of a side polyline whose setback is >= 7 (a street, not water or ground) */
-export function onStreet(ring: Pt[], sides: Side[]): boolean {
+/** some ring edge midpoint lies within `tol` (0.5) m of a side polyline whose setback is >= 7 (a street, not water or ground) */
+export function onStreet(ring: Pt[], sides: Side[], tol = 0.5): boolean {
   return ring.some((a, i) => {
     const b = ring[(i + 1) % ring.length], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-    return sides.some((s) => s.setback >= 7 && distToPolyline(m, s.pts) <= 0.5)
+    return sides.some((s) => s.setback >= 7 && distToPolyline(m, s.pts) <= tol)
   })
 }
 

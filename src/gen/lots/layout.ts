@@ -47,15 +47,18 @@ const unring = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => (
 function solids(pgs: Array<[number, number][][]>, depth = 0): Pt[][] {
   return pgs.flatMap((pg) => {
     if (pg.length === 1 || depth > 8) return [ccw(unring(pg[0]))]
-    const h = unring(pg[1]), o = unring(pg[0]), closed = [...o, o[0]], c = ringCentroid(h)
-    let best = { d: Infinity, m: h[0], nx: 0, ny: 0 }
+    const h = unring(pg[1]), o = unring(pg[0])
+    // the hole's edge midpoint nearest the outline, and the nearest outline point to it: the bridge runs between them
+    let best = { d: Infinity, m: h[0], q: o[0] }
     h.forEach((a, k) => {
-      const b = h[(k + 1) % h.length], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, d = distToPolyline(m, closed), L = Math.hypot(b.x - a.x, b.y - a.y) || 1
-      let nx = (b.y - a.y) / L, ny = -(b.x - a.x) / L
-      if (nx * (m.x - c.x) + ny * (m.y - c.y) < 0) { nx = -nx; ny = -ny }
-      if (d < best.d) best = { d, m, nx, ny }
+      const b = h[(k + 1) % h.length], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      o.forEach((c, n) => {
+        const e = o[(n + 1) % o.length], dx = e.x - c.x, dy = e.y - c.y, t = Math.max(0, Math.min(1, ((m.x - c.x) * dx + (m.y - c.y) * dy) / ((dx * dx + dy * dy) || 1)))
+        const q = { x: c.x + t * dx, y: c.y + t * dy }, d = Math.hypot(m.x - q.x, m.y - q.y)
+        if (d < best.d) best = { d, m, q }
+      })
     })
-    const { m, nx, ny, d } = best, tx = -ny, ty = nx, e = 0.15
+    const { m, q, d } = best, nx = d > 1e-9 ? (q.x - m.x) / d : 1, ny = d > 1e-9 ? (q.y - m.y) / d : 0, tx = -ny, ty = nx, e = 0.15
     const at = (a: number, t: number) => ({ x: m.x + nx * a + tx * t, y: m.y + ny * a + ty * t })
     const bridge = ring([at(-0.1, -e), at(d + 1, -e), at(d + 1, e), at(-0.1, e)])
     return solids(difference(pg, [bridge]), depth + 1)
@@ -232,6 +235,9 @@ function zeilen(piece: Pt[], chord: [Pt, Pt], ctx: BlockCtx): Bld[] {
 interface Placed { b: Bld; x: number; y: number; w: number; d: number }
 type HallAt = 'centre' | 'start' | 'end'
 
+/** P7/T2: one of the lot's entry rings sits on a street side (1.25 m: the fit box snaps to a 1 m grid) */
+const opensOnStreet = (lot: LotOut, sides: Side[]): boolean => lot.parking!.layout.entries.some((e) => onStreet(e, sides, 1.25))
+
 /** a parking lot on `box`, served from its `front` edge; null when no stall fits */
 export function parkLot(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, serves: Bld[], rng: Rng): LotOut | null {
   const layout = layoutBox(box, front, street, lane, rng)
@@ -267,7 +273,7 @@ function stripPark(l: StripLot, fabric: BlockStyle, ctx: BlockCtx, sides: Side[]
     if (len < 13) return null
     lot = parkLot(subBox(fit, d.at === 'start' ? 0 : fit.w - M, 0, M, len), d.at === 'start' ? 'end' : 'start', 'front', 'none', [b], r)
   }
-  if (!lot || !onStreet(lot.poly, sides)) return null
+  if (!lot || !onStreet(lot.poly, sides) || !opensOnStreet(lot, sides)) return null
   return { out: carve(l.poly, [lot], [b], fillerOf(fabric, ctx.zone, 'interior')), b }
 }
 
@@ -280,7 +286,7 @@ function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[])
   const lotAt = (box: FitBox, rest: FitBox, front: BoxEdge, street: BoxEdge) => {
     if (!holds(rest, mw, md)) return null
     const lot = parkLot(box, front, street, 'none', [], r)
-    return lot && onStreet(lot.poly, sides) ? { park: lot, rest } : null
+    return lot && onStreet(lot.poly, sides) && opensOnStreet(lot, sides) ? { park: lot, rest } : null
   }
   const tryRear = () => {
     const w = Math.min(Math.floor(fit.w), Math.floor(plan.area / D))
@@ -322,8 +328,8 @@ function reserve(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], 
     if (st !== 'side') {
       const c = Math.cos(fit.angle), sn = Math.sin(fit.angle), xs = big.b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
       const x0 = Math.min(...xs), F = Math.max(...xs) - x0 // the served frontage is the footprint's, which can be narrower than its box
-      const w = Math.min(Math.round(g * F), Math.floor(A / D))
-      if (w < Math.max(13, Math.ceil(0.4 * F))) return null
+      const w = Math.max(Math.ceil(0.4 * F), Math.min(Math.round(g * F), Math.floor(A / D))) // the 0.4 F frontage wins over a small plan area; the cap stays the limit
+      if (w < 13 || w * D > park.capArea) return null
       const lot = parkLot(subBox(fit, Math.round(x0 + off * (F - w)), 0, w, D), 'back', 'front', 'fire', [big.b], r)
       if (!lot) return null
       parks.push(lot)
@@ -335,7 +341,7 @@ function reserve(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], 
       if (!lot) return null
       parks.push(lot)
     }
-    return parks.every((p) => onStreet(p.poly, sides)) ? { parks, placed } : null
+    return parks.every((p) => onStreet(p.poly, sides) && opensOnStreet(p, sides)) ? { parks, placed } : null
   }
   for (const st of style === 'front' ? [style] : [style, 'front' as const]) { const o = attempt(st); if (o) return o }
   return null

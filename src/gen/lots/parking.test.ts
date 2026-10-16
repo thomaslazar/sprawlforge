@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ZONE_TYPES, type ZoneType } from '../types'
-import { CAP_SHARE, K_OF_USE, PARK_ODDS, layoutBox, layoutParking, parkPlan, parkingMode, useK } from './parking'
+import { CAP_SHARE, K_OF_USE, PARK_ODDS, edgeOf, layoutBox, layoutParking, opposite, parkPlan, parkingMode, useK } from './parking'
 import { ringArea, type Pt } from '../geometry'
 import type { ParkingLayout } from '../types'
 import type { DensityClass } from './shapes'
@@ -46,6 +46,16 @@ describe('parking layout box', () => {
   const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
   const boxOf = (p: Pt[]) => ({ x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), y0: Math.min(...p.map((q) => q.y)), y1: Math.max(...p.map((q) => q.y)) })
   const long = (p: Pt[]) => { const b = boxOf(p); return b.x1 - b.x0 > b.y1 - b.y0 ? 'x' : 'y' }
+  it('every front: all rings inside the box, lane against the served edge, entries on the street edge', () => {
+    const box = B(40, 30), near = (p: Pt, [a, b]: [Pt, Pt]) => { const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))); return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) }
+    for (const front of ['front', 'back', 'start', 'end'] as const) {
+      const street = opposite(front), l = layoutBox(box, front, street, 'fire', mulberry32(1)), srv = edgeOf(box, front), st = edgeOf(box, street)
+      expect(l.stalls, front).toBeGreaterThan(0)
+      for (const r of [...l.bays, ...l.aisles, ...l.lanes, ...l.walkways, ...l.islands, ...l.entries]) for (const p of r) expect(p.x >= -1e-6 && p.x <= 40 + 1e-6 && p.y >= -1e-6 && p.y <= 30 + 1e-6, `${front} ${p.x},${p.y}`).toBe(true)
+      expect(l.lanes[0].filter((p) => near(p, srv) < 1e-6).length, front).toBeGreaterThanOrEqual(2)
+      for (const e of l.entries) expect(e.filter((p) => near(p, st) < 1e-6).length, front).toBe(2)
+    }
+  })
   it('60 x 40, front on the long side: rows parallel', () => {
     const l = layoutBox(B(60, 40), 'front', 'back', 'fire', mulberry32(1))
     expect(l.aisles.map(long)).toEqual(['x', 'x']); expect(l.lanes).toHaveLength(1); expect(boxOf(l.lanes[0]).y1).toBeCloseTo(7, 6)
