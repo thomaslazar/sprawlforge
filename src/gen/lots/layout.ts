@@ -626,20 +626,19 @@ export function driveways(out: LotOut[], plan: ParkPlan): LotOut[] {
   let total = 0
   return out.flatMap((l) => {
     if (total > plan.capArea || !l.chord || !l.buildings.length) return [l]
-    let s = r.chance(0.5) ? 2 : 1
+    const s = r.chance(0.5) ? 2 : 1
     const fit = fitBox(l.poly, l.chord), c = Math.cos(fit.angle), sn = Math.sin(fit.angle)
     const fp = l.buildings[0].footprint.map((p) => ({ x: (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn, y: -(p.x - fit.origin.x) * sn + (p.y - fit.origin.y) * c }))
     const hx0 = Math.min(...fp.map((p) => p.x)), hx1 = Math.max(...fp.map((p) => p.x)), hy0 = Math.min(...fp.map((p) => p.y))
     const left = hx0 >= fit.w - hx1, free = left ? hx0 : fit.w - hx1, L = hy0 + PARK.bay
-    if (free < PARK.driveway + PARK.stall * s) s = 1
-    if (free < PARK.driveway + PARK.stall || L - PARK.bay < 1 || L > fit.d) return [l]
+    if (free < PARK.driveway + PARK.bay || L - PARK.bay < 1 || L > fit.d) return [l] // stalls run along the strip, 5 m deep beside it
     const W = (x: number, y: number): Pt => ({ x: fit.origin.x + c * x - sn * y, y: fit.origin.y + sn * x + c * y })
     const f = (...q: number[][]) => q.map(([x, y]) => W(x, y))
-    const T = PARK.driveway, sw = PARK.stall * s, B = L - PARK.bay
+    const T = PARK.driveway, sw = PARK.bay, B = L - PARK.stall * s
     const [a0, a1] = left ? [hx0 - T, hx0] : [hx1, hx1 + T], [s0, s1] = left ? [a0 - sw, a0] : [a1, a1 + sw]
     const poly = ccw(left ? f([s0, B], [s1, B], [s1, 0], [a1, 0], [a1, L], [s0, L]) : f([a0, 0], [a1, 0], [a1, B], [s1, B], [s1, L], [a0, L]))
     if (difference([ring(poly)], [ring(l.poly)]).some((pg) => Math.abs(ringArea(unring(pg[0]))) > 1e-3) || pools.some((p) => overlap(poly, p) >= 0.01)) return [l]
-    const layout: ParkingLayout = { stalls: s, angle: fit.angle, bays: [f([s0, B], [s1, B], [s1, L], [s0, L])], aisles: [f([a0, 0], [a1, 0], [a1, L], [a0, L])], lanes: [], walkways: [], islands: [], entries: [f([a0, 0], [a1, 0], [a1, 1], [a0, 1])], servesIds: [], kind: 'driveway' }
+    const layout: ParkingLayout = { stalls: s, angle: fit.angle, bays: [left ? f([a0, B], [a0, L], [s0, L], [s0, B]) : f([a1, B], [a1, L], [s1, L], [s1, B])], aisles: [f([a0, 0], [a1, 0], [a1, L], [a0, L])], lanes: [], walkways: [], islands: [], entries: [f([a0, 0], [a1, 0], [a1, 1], [a0, 1])], servesIds: [], kind: 'driveway' }
     const drive: LotOut = { poly, kind: 'parking', buildings: [], parking: { layout, serves: l.buildings } }
     total += Math.abs(ringArea(poly))
     return carve(l.poly, [drive], l.buildings, 'green')

@@ -300,7 +300,7 @@ describe('parking: row fabrics and driveways', () => {
       const n = layoutPiece(piece, sides, f, ctxS(s, 'commerce')).filter((l) => l.parking?.layout.kind === 'lot').length
       expect(n).toBeLessThanOrEqual(1); some += n
     }
-    expect(some / 240).toBeLessThanOrEqual(0.55)
+    expect(some / 240).toBeLessThanOrEqual(0.55); expect(some / 240).toBeGreaterThan(0.05)
   })
   it('a courtyard lot leaves 60 % free and is reached by a 4 m drive', () => {
     let seen = 0
@@ -316,17 +316,32 @@ describe('parking: row fabrics and driveways', () => {
     expect(seen).toBeGreaterThan(0)
   })
   it('the drive never clips a building', () => {
+    let seen = 0
     for (const f of ['perimeter', 'terrace', 'shophouse'] as const) for (let s = 0; s < 30; s++) {
       const out = layoutPiece(piece, sides, f, ctxS(s, 'residential')), open = out.filter((l) => l.parking || (l.kind === 'yard' && !l.interior))
+      if (out.some((l) => l.parking && !onStreet(l.poly, sides))) seen++
       for (const l of out) for (const b of l.buildings) { expect(insideRing(b.footprint, l.poly, 0.05)).toBe(true); for (const o of open) expect(pairOverlapMax([o.poly, b.footprint])).toBeLessThanOrEqual(0.5) }
     }
+    expect(seen).toBeGreaterThan(0)
+  })
+  it('an end lot is building-less, on a street, and its host keeps the remainder', () => {
+    let seen = 0
+    for (const f of ['terrace', 'rows', 'perimeter'] as const) for (let s = 0; s < 40; s++) {
+      const out = layoutPiece(piece, sides, f, ctxS(s, 'residential')), lot = out.find((l) => l.parking && onStreet(l.poly, sides))
+      if (!lot) continue
+      seen++
+      expect(lot.buildings.length).toBe(0)
+      for (const b of out.flatMap((l) => l.buildings)) expect(pairOverlapMax([lot.poly, b.footprint])).toBeLessThanOrEqual(0.5)
+      expect(pairOverlapMax(out.filter((l) => l.kind !== 'pool').map((l) => l.poly))).toBeLessThanOrEqual(0.5)
+    }
+    expect(seen).toBeGreaterThan(0)
   })
   it('villas and detached houses get a 3 m driveway with 1-2 stalls', () => {
     let n = 0
     for (const f of ['villas', 'detached'] as const) for (let s = 0; s < 20; s++) {
       const out = layoutPiece(piece, sides, f, ctxP(s, 'residential')), houses = out.flatMap((l) => l.buildings), pools = out.filter((l) => l.kind === 'pool')
       for (const l of out.filter((x) => x.parking)) {
-        n++; expect(l.parking!.layout.kind).toBe('driveway'); expect([1, 2]).toContain(l.parking!.layout.stalls); expect(minWidth(l.parking!.layout.aisles[0])).toBeCloseTo(3, 3)
+        n++; expect(l.parking!.layout.kind).toBe('driveway'); expect([1, 2]).toContain(l.parking!.layout.stalls); { const [p0, p1, p2] = l.parking!.layout.bays[0], a = l.parking!.layout.aisles[0]; expect(Math.hypot(p1.x - p0.x, p1.y - p0.y)).toBeCloseTo(2.5 * l.parking!.layout.stalls, 6); expect(Math.hypot(p2.x - p1.x, p2.y - p1.y)).toBeCloseTo(5, 6); expect(ringGap([p0, p1], a)).toBeLessThan(1e-6); expect(((p2.x - p1.x) * (p1.x - p0.x) + (p2.y - p1.y) * (p1.y - p0.y))).toBeCloseTo(0, 6) } expect(minWidth(l.parking!.layout.aisles[0])).toBeCloseTo(3, 3)
         for (const o of [...houses.map((h) => h.footprint), ...pools.map((p) => p.poly)]) expect(pairOverlapMax([l.poly, o])).toBeLessThanOrEqual(0.5)
       }
     }
