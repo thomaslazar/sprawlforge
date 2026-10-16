@@ -3,7 +3,7 @@ import type { BlockStyle, ParkingLayout, ZoneType } from '../types'
 import type { Rng } from '../rng'
 import type { DensityClass } from './shapes'
 import { USES } from './uses'
-import type { FitBox } from './fitbox'
+import { fitBox, type FitBox } from './fitbox'
 
 /**
  * Parking budget: mode draw, demand, caps. Draw order on `stream('parking', block)`:
@@ -208,4 +208,12 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
     out.stalls += i1 - i0
   })
   return out
+}
+
+/** P11/P16: the same layout on any polygon, rows aligned to the served front; whole modules inside the fit box, null when none fits */
+export function layoutParking(area: Pt[], front: Pt[], stream: Rng, opts: { lane?: Lane; street?: [Pt, Pt] } = {}): ParkingLayout | null {
+  const fit = fitBox(area, [front[0], front[front.length - 1]])
+  const st = opts.street ? nearestEdge(fit, { x: (opts.street[0].x + opts.street[1].x) / 2, y: (opts.street[0].y + opts.street[1].y) / 2 }) : 'back'
+  const l = layoutBox(fit, 'front', st === 'front' ? 'back' : st, opts.lane ?? 'fire', stream)
+  return l.stalls > 0 ? l : null
 }

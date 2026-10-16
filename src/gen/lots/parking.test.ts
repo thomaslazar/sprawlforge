@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ZONE_TYPES, type ZoneType } from '../types'
-import { CAP_SHARE, K_OF_USE, PARK_ODDS, layoutBox, parkPlan, parkingMode, useK } from './parking'
+import { CAP_SHARE, K_OF_USE, PARK_ODDS, layoutBox, layoutParking, parkPlan, parkingMode, useK } from './parking'
 import { ringArea, type Pt } from '../geometry'
+import type { ParkingLayout } from '../types'
 import type { DensityClass } from './shapes'
 import { USES } from './uses'
+import { insideRing, rectPoly } from './fixtures'
 
 describe('parking budget', () => {
   it('budget table rows sum to 100', () => { for (const z of ZONE_TYPES) for (const d of ['sparse', 'dense', 'packed'] as const) expect(PARK_ODDS[z][d].reduce((a, b) => a + b, 0), `${z} ${d}`).toBe(100) }) // T1
@@ -64,5 +66,47 @@ describe('parking layout box', () => {
     for (const p of l.lanes[0]) expect(p.x).toBeLessThanOrEqual(7 + 1e-6)
     for (const e of l.entries) for (const p of e) expect(p.y).toBeLessThanOrEqual(1 + 1e-6)
   })
+  it('fixed metres come from the geometry', () => {
+    const l = layoutBox(B(60, 40), 'front', 'back', 'fire', mulberry32(1))
+    const sz = (p: Pt[]) => { const b = boxOf(p); return [b.x1 - b.x0, b.y1 - b.y0].sort((x, y) => x - y) }
+    for (const a of l.aisles) expect(sz(a)[0]).toBeCloseTo(6, 6)
+    expect(sz(l.walkways[0])[0]).toBeCloseTo(3, 6)
+    for (const i of l.islands) { const [a, b] = sz(i); expect(a).toBeCloseTo(2, 6); expect(b).toBeCloseTo(5, 6) }
+    for (const e of l.entries) { const [a, b] = sz(e); expect(a).toBeCloseTo(1, 6); expect(b).toBeCloseTo(8, 6) }
+    const b = boxOf(l.lanes[0]); expect(b.y1 - b.y0).toBeCloseTo(7, 6)
+  })
+  it('lane none and walk fill the right lists', () => {
+    const n = layoutBox(B(20, 16), 'front', 'back', 'none', mulberry32(1))
+    expect(n.lanes).toHaveLength(0); expect(n.walkways).toHaveLength(0)
+    const w = layoutBox(B(20, 16 + 3), 'front', 'back', 'walk', mulberry32(1))
+    expect(w.lanes).toHaveLength(0); expect(w.walkways).toHaveLength(1)
+    const b = boxOf(w.walkways[0]); expect(b.y1 - b.y0).toBeCloseTo(3, 6)
+  })
   it('under one module: nothing', () => { expect(layoutBox(B(12, 40), 'front', 'back', 'none', mulberry32(1)).stalls).toBe(0) })
+})
+
+describe('parking layout polygon', () => {
+  const inside = (l: ParkingLayout, area: Pt[], tol = 0.05) => [...l.bays, ...l.aisles, ...l.lanes, ...l.walkways, ...l.islands, ...l.entries].every((r) => insideRing(r, area, tol))
+  it('rotated front keeps everything inside and aligned', () => {
+    const a = 0.6, R = (x: number, y: number) => ({ x: 100 + x * Math.cos(a) - y * Math.sin(a), y: 50 + x * Math.sin(a) + y * Math.cos(a) })
+    const area = [R(0, 0), R(60, 0), R(60, 40), R(0, 40)], l = layoutParking(area, [R(0, 0), R(60, 0)], mulberry32(3))!
+    expect(inside(l, area, 1e-6)).toBe(true); expect(Math.abs(Math.sin(l.angle - a))).toBeLessThan(1e-6); expect(l.stalls).toBe(72)
+  })
+  it('trapezoid and L areas', () => {
+    const P = (...a: number[][]) => a.map(([x, y]) => ({ x, y }))
+    for (const area of [P([0, 0], [80, 0], [60, 50], [0, 50]), P([0, 0], [90, 0], [90, 30], [40, 30], [40, 70], [0, 70])]) {
+      const l = layoutParking(area, [area[0], area[1]], mulberry32(4))!
+      expect(inside(l, area)).toBe(true); expect(l.stalls).toBeGreaterThan(0)
+    }
+  })
+  it('one module is the minimum (T4)', () => {
+    const sq = (w: number, d: number) => rectPoly(0, 0, w, d), far = [{ x: 0, y: -10 }, { x: 1, y: -10 }]
+    expect(layoutParking(sq(12, 40), far, mulberry32(1), { lane: 'none' })).toBeNull()
+    const l = layoutParking(sq(13, 16), far, mulberry32(1), { lane: 'none' })!
+    expect(l.bays).toHaveLength(2); expect(l.stalls).toBe(6) // 5 + 5 stalls less the 4-stall entry cut
+  })
+  it('street edge from opts', () => {
+    const area = rectPoly(0, 0, 40, 30), l = layoutParking(area, [{ x: 0, y: 0 }, { x: 0, y: 30 }], mulberry32(2), { street: [{ x: 0, y: 30 }, { x: 40, y: 30 }] })!
+    for (const e of l.entries) for (const p of e) expect(p.y).toBeGreaterThanOrEqual(29 - 1e-6)
+  })
 })
