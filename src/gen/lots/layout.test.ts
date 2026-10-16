@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
-import { distToRing, insideRing, pairOverlapMax, rectPoly } from './fixtures'
+import { distToRing, insideRing, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
 import { VACANT, buildLot, layoutPiece, lotKind, type BlockCtx } from './layout'
 import { sidesOf } from './setback'
 import { onStreet } from './parking'
@@ -288,5 +288,48 @@ describe('parking reservation: strip, podium, tower-park', () => {
     const sb = [7.5, 7.5, 5, 7.5] // edge 2 (y = 120) is water
     for (const f of ['podium', 'tower-park'] as const) for (let s = 0; s < 30; s++)
       for (const l of layoutPiece(piece, sidesOf(piece, sb), f, ctxP(s, 'corp')).filter((x) => x.parking)) expect(boxOf(l.poly).y0, `${f} ${s}`).toBeLessThan(1e-6) // a side lot from the front street
+  })
+})
+
+const ctxS = (s: number, zone: SheetZone): BlockCtx => ({ ...ctxP(s, zone), density: 'sparse' })
+
+describe('parking: row fabrics and driveways', () => {
+  it('row blocks draw at most one lot; about half draw none', () => {
+    let some = 0
+    for (const f of ['perimeter', 'terrace', 'rows', 'shophouse', 'zeilen', 'blockfill'] as const) for (let s = 0; s < 40; s++) {
+      const n = layoutPiece(piece, sides, f, ctxS(s, 'commerce')).filter((l) => l.parking?.layout.kind === 'lot').length
+      expect(n).toBeLessThanOrEqual(1); some += n
+    }
+    expect(some / 240).toBeLessThanOrEqual(0.55)
+  })
+  it('a courtyard lot leaves 60 % free and is reached by a 4 m drive', () => {
+    let seen = 0
+    for (let s = 0; s < 60; s++) {
+      const out = layoutPiece(piece, sides, 'shophouse', ctxS(s, 'residential')), lot = out.find((l) => l.parking && !onStreet(l.poly, sides))
+      if (!lot) continue
+      seen++
+      const court = out.filter((l) => l.interior).reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0) + Math.abs(ringArea(lot.poly))
+      expect(Math.abs(ringArea(lot.poly)) / court).toBeLessThanOrEqual(0.4 + 1e-6)
+      const drive = out.find((l) => l.kind === 'yard' && !l.interior && onStreet(l.poly, sides) && ringGap(l.poly, lot.poly) <= 0.5)!
+      expect(drive).toBeTruthy(); expect(minWidth(drive.poly)).toBeCloseTo(4, 1)
+    }
+    expect(seen).toBeGreaterThan(0)
+  })
+  it('the drive never clips a building', () => {
+    for (const f of ['perimeter', 'terrace', 'shophouse'] as const) for (let s = 0; s < 30; s++) {
+      const out = layoutPiece(piece, sides, f, ctxS(s, 'residential')), open = out.filter((l) => l.parking || (l.kind === 'yard' && !l.interior))
+      for (const l of out) for (const b of l.buildings) { expect(insideRing(b.footprint, l.poly, 0.05)).toBe(true); for (const o of open) expect(pairOverlapMax([o.poly, b.footprint])).toBeLessThanOrEqual(0.5) }
+    }
+  })
+  it('villas and detached houses get a 3 m driveway with 1-2 stalls', () => {
+    let n = 0
+    for (const f of ['villas', 'detached'] as const) for (let s = 0; s < 20; s++) {
+      const out = layoutPiece(piece, sides, f, ctxP(s, 'residential')), houses = out.flatMap((l) => l.buildings), pools = out.filter((l) => l.kind === 'pool')
+      for (const l of out.filter((x) => x.parking)) {
+        n++; expect(l.parking!.layout.kind).toBe('driveway'); expect([1, 2]).toContain(l.parking!.layout.stalls); expect(minWidth(l.parking!.layout.aisles[0])).toBeCloseTo(3, 3)
+        for (const o of [...houses.map((h) => h.footprint), ...pools.map((p) => p.poly)]) expect(pairOverlapMax([l.poly, o])).toBeLessThanOrEqual(0.5)
+      }
+    }
+    expect(n).toBeGreaterThan(0)
   })
 })

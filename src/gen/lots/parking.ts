@@ -238,3 +238,9 @@ export function onStreet(ring: Pt[], sides: Side[]): boolean {
     return sides.some((s) => s.setback >= 7 && distToPolyline(m, s.pts) <= 0.5)
   })
 }
+
+/** smallest vertex-to-ring distance, either way round (0 for rings that share an edge) */
+export function ringGap(a: Pt[], b: Pt[]): number {
+  const d = (p: Pt[], q: Pt[]) => Math.min(...p.map((v) => distToPolyline(v, [...q, q[0]])))
+  return Math.min(d(a, b), d(b, a))
+}
