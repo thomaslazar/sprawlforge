@@ -324,6 +324,13 @@ are one round of their own, after the building pass:
   sawtooth; parking stripes aligned per lot without the 5° rounding;
   landmark variants by flavour pack (e.g. shrine instead of church).
 
+- **Property fence lines on blocks** (user, 2026-10-16) — draw fence lines
+  along property boundaries inside blocks, especially industrial ones, but
+  not always around the whole block (gaps, gates, partial runs); residential
+  areas get fences too (garden fences along lot lines). A fence is a thin
+  detail line in the R32 details layer, drawn per lot from the lot polygon,
+  with openings at parking entries and driveways.
+
 - **Podium follows the block form** (user, 2026-10-16) — the podium fabric
   today is a rectangle 0.45-0.65 of the fit box; wanted: a podium that fills
   the buildable block outline (setbacks applied) with 1-3 towers on top, as
@@ -353,6 +360,15 @@ are one round of their own, after the building pass:
   vertex-only containment and whole-module asserts, half-metre side padding,
   driveway test and underground popover line not asserted, vacuous
   `if (lot)` and fallback tests, hall frontage up to 0.5 m over 0.8 F).
+  Final review minors still open: M6, the sector describes print an
+  unhandled `[vitest-worker]: Timeout calling "onTaskUpdate"` (all tests
+  pass) — long synchronous generation (S782 `gen` plus `geo()`) starves
+  the worker's RPC heartbeat; it shows in a single long `it` too, so it is
+  not parking-specific. Split the per-seed work into separate hooks or
+  tests, or raise the worker RPC timeout, before CI reads it as a failure.
+  Lot volume stays at 21-34 % of surface blocks after the visual-pass
+  ruling; minimum modules and `k` wait for the next look. (I3, the
+  flush-cut rings, was fixed in the final fix wave, not parked.)
 
 - **Template gate rejections (phase A)** (2026-10-15, updated 2026-10-16) —
   after the final fix wave (E4, A1 and E1 classes gone) the acceptance gate

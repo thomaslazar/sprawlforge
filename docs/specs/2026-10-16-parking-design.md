@@ -39,21 +39,26 @@ User rulings (verbatim where given, 2026-10-16):
   |---|---|---|---|
   | industrial, docks | 90 | 0 | 10 |
   | commerce, entertainment | 80 (packed 50) | 10 (packed 40) | 10 |
-  | corp | 50 (packed 30) | 40 (packed 60) | 10 |
-  | residential | sparse 70, dense 35, packed 15 | sparse 0, dense 30, packed 50 | rest |
+  | corp | 60 (packed 30) | 30 (packed 60) | 10 |
+  | residential | sparse 70, dense 50, packed 25 | sparse 0, dense 20, packed 40 | rest |
+
+  (Corp and residential dense/packed as changed by the user's visual pass, §9; were corp 50/40,
+  residential dense 35/30, packed 15/50.)
   | slum | 10 | 0 | 90 |
 
   Blocks with style `plaza`, `megablock`, `compound`, `garage` and landmark blocks skip the draw
   (`none`; `garage` is its own lot already). Arcology home blocks: `none` in this round.
 - P2. Demand when `surface`: stalls = round(sum over the block's buildings of footprint m² / 100 ×
-  k), k = 2.5 for retail and entertainment uses, 1.0 offices, 0.5 housing, 0.5 industry (the use
+  k), k = 2.5 for retail and entertainment uses, 1.5 offices, 0.5 housing, 1.5 industry (offices
+  and industry were 1.0 and 0.5 until the user's visual pass, §9) (the use
   column comes from the block's fabric and zone as `uses.ts` reads them). Lot area target =
   stalls × 25 m² (12.5 m² stall + aisle share).
 - P3. Caps, applied after the demand, in this order:
   - share of the block's open ground (buildable area minus building footprints) given to lots:
     ≤ 50 % industrial/docks, 40 % commerce/entertainment, 30 % corp, 20 % residential, 15 % slum;
   - row fabrics (`perimeter`, `terrace`, `rows`, `shophouse`, `zeilen`, `blockfill`): at most ONE
-    shared lot per block; a second draw on the stream makes half of those blocks `none`; a
+    shared lot per block; a second draw on the stream makes one in four of those blocks `none`
+    (one in two until the user's visual pass, §9); a
     courtyard lot takes ≤ 40 % of the courtyard area;
   - `villas`, `detached`: no lot; each house gets a driveway (3 m wide, street edge to the house,
     one or two stalls beside it) — drawn as a `parking` lot with a `driveway` layout;
@@ -158,7 +163,7 @@ Shipped with `GENERATOR_VERSION` 11 (pins moved by the re-roll are commented `//
 
 - Pass 0 / pass 1: pass 0 is today's layout of the block; its accepted, dry footprints give the demand and the open ground. Pass 1 re-lays the main piece (largest piece without holes) with the reservation, streams continuing. Whole-block styles reserve before their buildings; row fabrics place lots after their rows (P6).
 - The spec's "commerce" is the `entertainment` zone (no commerce `ZoneType` exists). Density is the block's `densityClass` (the one the fabric draw uses), not the sector tag.
-- `k` is the mean of `K_OF_USE` over the fabric's `USES` list for the zone (the list `useName` draws from); `podium` = (1.0 + 2.5) / 2 = 1.75.
+- `k` is the mean of `K_OF_USE` over the fabric's `USES` list for the zone (the list `useName` draws from); `podium` = (1.5 + 2.5) / 2 = 2.0 (1.75 before the visual pass).
 - `fillerOf` never returns `parking` (apron, commerce and industrial interior give `yard`); only the generator makes parking. The garage (F14) lot stays `parking` without a layout.
 - Fire lane only where the lot abuts its building (bigbox and sheds front and side lots). Wrap side lots take a 3 m walkway band (`lane: 'walk'`); strip, podium, tower-park, courtyard and end lots have no lane. `layoutParking` defaults to `'fire'`.
 - Module = bay 5 + aisle 6 + bay 5 = 16 m across × at least 13 m along. Whole-block bands are `lane + 16·k` deep, `k = clamp(floor(√A / 16), 1, 3)`; strip, courtyard and end lots use `k = 1`. All lot dimensions and offsets are whole metres.
@@ -167,23 +172,32 @@ Shipped with `GENERATOR_VERSION` 11 (pins moved by the re-roll are commented `//
 - Entries must open on a street (1.25 m tolerance): 8 × 1 m rectangles inside the lot on the street edge; two when the stall count before entry cuts is over 40. Strip, rest and courtyard lots are accepted only when an entry ring lies on a street side; the courtyard box slides once so an entry opens onto the drive.
 - Single aisle (P10): orientation first (perpendicular when usable depth is at least the width), then whole modules; a parallel lot with one module is sheet C (one aisle, a bay each side, no walkway, no islands). A 30 m wide perpendicular lot has one aisle and counts as perpendicular.
 - Bay ring convention `[p0, p1, p2, p3]`: `p0→p1` along the aisle (2.5 · stalls), `p1→p2` 5 m away from the aisle; drawn stall count `round(|p0p1| / 2.5)`. Driveway stalls are the exception: they stand beside the strip (2.5 · s along the strip, 5 m deep), real perpendicular stalls.
-- Pass 1 is discarded (pass 0 kept) when it empties a block, keeps no dry accepted building, overlaps lots, drops a ring in `emit`, or trips the sparse guard (a block of 0.5 ha or more under 10 % built). The cap revert keeps the pass-1 buildings (the filler replaces the lot).
+- Pass 1 is discarded (pass 0 kept) when it holds no parking lot (final fix wave I1), empties a block, keeps no dry accepted building, overlaps lots, drops a ring in `emit`, or trips the sparse guard (a block of 0.5 ha or more under 10 % built). The overlap check skips pool pairs: a villas pool lies inside its house lot by design, the only lot drawn on top of another (I2). The cap revert keeps the pass-1 buildings (the filler replaces the lot).
 - Row fabrics = `perimeter, terrace, rows, shophouse, zeilen, blockfill`; `zeilen` and `blockfill` have no courtyard and only get end lots in building-less lots, so they hardly ever get one.
 - `layoutParking` returns `ParkingLayout | null` (null when no whole module fits) with `servesIds: []`; callers fill the ids. Bays path: one `<path data-parking-bays="<block style>">` per block style present.
-- Test-side measurement limits (sector test, commented there): entry check uses a 1.25 m tolerance at the entry-edge midpoint (fit boxes follow one chord, 1 m grid); lots on the map border are exempt; the courtyard-free share skips lots with no courtyard of their own beside them, which makes it vacuously 1 on P1 (and a weak 0.60 to 0.62 elsewhere).
-- Two phase A fixes found on the way: `layoutBox` with `front='back'` started its frame at x = 0 instead of x = w; the carve rest part with a hole is bridged by `solids()` so it no longer overlaps the park.
+- Test-side measurement limits (sector test, commented there): entry check uses a 1.25 m tolerance at the entry-edge midpoint (fit boxes follow one chord, 1 m grid); lots on the map border are exempt. The courtyard-free share counts a lot as a courtyard lot when it runs along no street edge and no entry opens on a street (an end lot a little off the street is not one), and its free part is every building-less part within 0.5 m but the 4 m drive its entries open on (a courtyard may reach a street at a block end). It is no longer vacuous on P1.
+- Two parking fixes found on the way (`layoutBox`, `carve` and `solids` are new on this branch): `layoutBox` with `front='back'` started its frame at x = 0 instead of x = w; the carve rest part with a hole is bridged by `solids()` so it no longer overlaps the park.
 
 ### User rulings
 
 - Reserve the lots everywhere surface parking is drawn, by zone and density, sharing lots (one lot serves neighbouring buildings); never let parking dominate (per-block and per-zone caps).
 - No uicheck until the branch end: the controller runs it once per branch (`PORT=4174 tools/uicheck/run.sh`) and looks at the shots. Spec review is folded into that visual pass. Perf is not a gate (two passes per surface block).
 - Phase A ratchets that rise from approved rounds are re-pinned and reported afterwards (2026-10-16); ratchets otherwise only tighten.
+- "Parking lots must be visually distinct" (2026-10-16): every theme's lot tint is a clear step darker than its plaza and yard (print `#c4c4c0` on `#f3f3f0`), with a 1 px kerb, stall ticks and bay centre lines in a stroke a strong step off the asphalt; entries stay kerb breaks (painted 6 m, the aisle). "Too faint": unmistakable at 1 px per 4 m. In the dark themes the stroke is the lighter step (a darker one would vanish); in print the building fill (`#e2e2dc`) stays lighter than the lot, buildings read by their outline.
+- Visual pass (2026-10-16): "for industrial lots i think they are too small and for the courtyard ones they are too few... seems like almost no block contains a parking lot". Changed P1, P2 and P6: P1 residential dense surface 35 -> 50 (underground 30 -> 20), packed 15 -> 25 (underground 50 -> 40), corp 50 -> 60 (underground 40 -> 30); P2 k industry 0.5 -> 1.5, offices 1.0 -> 1.5 (retail 2.5, housing 0.5 unchanged); P6/P3 row fabrics draw `none` one in four (was one in two), the courtyard rule stays (>= 60 % free, lot <= 40 % of the courtyard). Halls (bigbox, sheds) get lots two modules deep behind the lane (7 + 32 m, a 507 m2 floor = 13 x 39) when the cap allows, else one (299 m2); `reserve` tries each style two modules deep, then one (at most four attempts).
+
+### Final fix wave (final review I1-I3, M1-M8)
+
+- I1: pass 1 replaces pass 0 only when it holds a parking lot; a re-lay without one re-rolled the block's buildings for nothing (64-75 % of planned blocks). The phase A pins fell back toward their v10 values.
+- I2: the pass-1 overlap check skips pool pairs (the only by-design containment), so villas re-lays with pools keep their driveways.
+- I3, fixed rather than parked: a lot laid flush on the piece outline or the hall line sits up to 1 mm off it after clipper's 1 mm snap, and the sliver became a self-touching ring that `emit` drops (6 % of lot-bearing re-lays). `carve` and `bigbox` cut with the lot's outline edges (and edges an outline vertex touches, within 1 cm) moved 5 cm outward; bigbox cuts each side of the hall line in one clipper call and starts the hall half 5 cm before the hall line. A courtyard lot keeps 1 m2 of slack under 40 % of its courtyard (an exactly-40 % lot fell under it once the rest was snapped).
+- M1 end lots must open on a street; M2 driveways stop before the cap and a wrap's two lots are held to the cap together (no block-wide revert); M3 `layoutParking` throws when the street is the served front; M7 a regression test lays a `none`/`underground` block out as without the pass; M8 entries paint as a 6 m break. The parking SVG paths now carry attribute values (`data-parking-kerb="1"`): a bare attribute was not well-formed XML.
 
 ### Volume diagnosis (first Task 7 run)
 
 Only 19 to 21 % of surface blocks got a lot: row fabrics were half-none and had no courtyard or end lot that fit (42 %); halls lost the reservation in 12 to 16 % because the fire lane was not in the demand area; the demand was under one module in 10 to 16 %. The three fixes above (hall floor, module floor, courtyard `holds(cf, 13, 16)`) plus the 0.4 F width rule lifted this to 20 to 31 %.
 
-### Measurements (final code)
+### Measurements (Task 7 code, superseded below)
 
 | seed | lots | stalls | surface bld | underground bld | row blocks (with lot) | row share | courtyard free | open share | surface blocks with a lot |
 |---|---|---|---|---|---|---|---|---|---|
@@ -193,6 +207,23 @@ Only 19 to 21 % of surface blocks got a lot: row fabrics were half-none and had 
 | S426 | 21 | 351 | 26 | 1364 | 221 (7) | 0.032 | 0.601 | 0.00679 | 19/95 = 20 % |
 | S2268 | 118 | 1806 | 128 | 5317 | 626 (12) | 0.019 | 0.600 | 0.01065 | 112/364 = 31 % |
 
-Driveways: seed 6 has them (uicheck scene `parking-driveways`); S42 has none. Industrial open share .0183 / .0161 / .0232 / .0157 / .0342, docks .0189 / .0189 / .0172 / 0 / n.a. (P1, S42, S782, S426, S2268). Ratchets: `MIN_LOTS` per seed 79 / 90 / 246 / 21 / 118 (lower bound), `OPEN_SHARE` is a 0.1 sanity ceiling.
+Driveways: seed 6 has them (uicheck scene `parking-driveways`); P1 has none (S42 2, S782 2 at that time). Industrial open share .0183 / .0161 / .0232 / .0157 / .0342, docks .0189 / .0189 / .0172 / 0 / n.a. (P1, S42, S782, S426, S2268). Ratchets: `MIN_LOTS` per seed 79 / 90 / 246 / 21 / 118 (lower bound), `OPEN_SHARE` is a 0.1 sanity ceiling.
 
 Phase A pins moved by the re-roll (old → new): FACE_LAP S782 149 → 171; SIMPLIFIED_NEAR S42 1332 → 1347, S426 688 → 704, S2268 1373 → 1378 (S782 unchanged at 4118).
+
+### Measurements (after the final fix wave and the visual-pass ruling)
+
+Lots = `lot` layouts, driveways separate; share = surface blocks with any parking layout.
+
+| seed | after I1-I3: lots / driveways / stalls / share | final: lots / driveways / stalls | surface blocks | share | row share | courtyard free | open share |
+|---|---|---|---|---|---|---|---|
+| P1 | 85 / 0 / 1174 / 28.6 % | 91 / 0 / 1919 | 313 | 26.2 % | 0.054 | 0.633 | 0.0153 |
+| S42 | 92 / 3 / 1399 / 27.7 % | 115 / 3 / 2385 | 375 | 28.8 % | 0.099 | 0.633 | 0.0172 |
+| S782 | 253 / 2 / 4283 / 24.9 % | 335 / 2 / 7311 | 1157 | 27.0 % | 0.074 | 0.617 | 0.0151 |
+| S426 | 21 / 0 / 349 / 20.0 % | 24 / 0 / 627 | 105 | 21.0 % | 0.050 | 0.612 | 0.0116 |
+| S2268 | 127 / 0 / 1925 / 33.2 % | 154 / 0 / 3438 | 394 | 33.8 % | 0.035 | 0.628 | 0.0204 |
+
+Stalls rise 60-80 % (two-module halls, k 1.5); the share of surface blocks with a lot stays at 21-34 % because the odds put more blocks on the surface while row blocks still need a courtyard or end lot that fits. Ratchets: `MIN_LOTS` 91 / 118 / 337 / 24 / 154.
+
+Pins moved (old -> new): FACE_LAP S782 171 -> 149 (I1); SIMPLIFIED_NEAR S42 1347 -> 1330 -> 1327, S782 4118 -> 4103 -> 4102, S426 704 -> 687 -> 688, S2268 1378 -> 1370 -> 1367; SPARSE S42 13 -> 10, S782 29 -> 27 -> 26; ROW_SHARE P1 0.037 -> 0.055, S42 0.063 -> 0.099, S782 0.044 -> 0.074, S426 0.037 -> 0.05, S2268 0.023 -> 0.036 (one in four none); COURT_FREE re-measured with the entry-based courtyard test: P1 1 (vacuous) -> 0.633, S42 0.62 -> 0.633, S782 0.602 -> 0.616, S426 0.6 -> 0.612, S2268 0.6 -> 0.627.
+

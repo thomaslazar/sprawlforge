@@ -441,7 +441,7 @@ async function parkShot(url, x, y, bx, by, name, re) {
 }
 await parkShot(S42Q, 463, 2893, 461.4, 2894.4, 'parking-bigbox', /^Parking lot · \d+ stalls/) // 42 B3506 (front lot with fire lane)
 await parkShot(S42Q, 647, 2372, 641.8, 2374.4, 'parking-courtyard', /^Parking lot · \d+ stalls/) // 42 B1703 (shophouse courtyard lot)
-await parkShot('seed=6&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 428, 1003, 399, 1022, 'parking-driveways', /^Driveway$/) // 6 B3401 (detached driveways; S42 has none)
+await parkShot('seed=6&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 428, 1003, 399, 1022, 'parking-driveways', /^Driveway$/) // 6 B3401 (detached driveways; the app's seed 42 has none)
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707
 
