@@ -40,11 +40,11 @@ function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
     }
     bays.set(style.get(l.blockId) ?? '', g)
   }
-  if (walks.length) out.push(`<path data-parking-walks d="${walks.join(' ')}" fill="${theme.lot.plaza}"/>`)
-  if (isl.length) out.push(`<path data-parking-islands d="${isl.join(' ')}" fill="${theme.lot.green}"/>`)
+  if (walks.length) out.push(`<path data-parking-walks="1" d="${walks.join(' ')}" fill="${theme.lot.plaza}"/>`)
+  if (isl.length) out.push(`<path data-parking-islands="1" d="${isl.join(' ')}" fill="${theme.lot.green}"/>`)
   for (const [st, g] of bays) if (g.length) out.push(`<path data-parking-bays="${st}" d="${g.join(' ')}" fill="none" stroke="${theme.lot.stripe}" stroke-width="0.15"/>`)
-  if (kerb.length) out.push(`<path data-parking-kerb d="${kerb.join(' ')}" fill="none" stroke="${theme.lot.stripe}" stroke-width="0.6" vector-effect="non-scaling-stroke"/>`)
-  if (ent.length) out.push(`<path data-parking-entries d="${ent.join(' ')}" fill="${theme.lot.parking}" stroke="${theme.lot.parking}" stroke-width="0.6" vector-effect="non-scaling-stroke"/>`)
+  if (kerb.length) out.push(`<path data-parking-kerb="1" d="${kerb.join(' ')}" fill="none" stroke="${theme.lot.stripe}" stroke-width="1" vector-effect="non-scaling-stroke"/>`)
+  if (ent.length) out.push(`<path data-parking-entries="1" d="${ent.join(' ')}" fill="${theme.lot.parking}" stroke="${theme.lot.parking}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`)
 }
 
 interface Box {

@@ -380,6 +380,14 @@ describe('lots and details', () => {
     expect(len(breakOf([{ x: 0, y: 0 }, { x: 0, y: 8 }, { x: 1, y: 8 }, { x: 1, y: 0 }]))).toBeCloseTo(6, 9)
     expect(len(breakOf([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }, { x: 0, y: 1 }]))).toBeCloseTo(3, 9)
   })
+  it('parking reads as asphalt in every theme: a clear step darker than plaza and yard, kerb and ticks a strong step off it', () => {
+    const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), mean = (a: string, b: string) => rgb(a).reduce((t, v, i) => t + v - rgb(b)[i], 0) / 3
+    for (const t of Object.values(themes)) {
+      expect(mean(t.lot.plaza, t.lot.parking), t.id).toBeGreaterThanOrEqual(15); expect(mean(t.lot.yard, t.lot.parking), t.id).toBeGreaterThanOrEqual(8)
+      expect(Math.abs(mean(t.lot.stripe, t.lot.parking)), t.id).toBeGreaterThanOrEqual(64)
+    }
+    expect(themes.print.lot.parking).toBe('#c4c4c0') // user ruling 2026-10-16: unmistakable at 1 px per 4 m
+  })
   it('every theme has a green lot tint', () => {
     for (const t of Object.values(themes)) { const [h, s] = hsl(t.lot.green); expect(h, t.id).toBeGreaterThanOrEqual(80); expect(h).toBeLessThanOrEqual(160); expect(s).toBeGreaterThanOrEqual(0.2) }
   })
