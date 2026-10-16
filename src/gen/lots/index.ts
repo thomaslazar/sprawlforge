@@ -252,12 +252,15 @@ export function fillLots(
           // discarded when it leaves no building where pass 0 had one, or takes a 0.5 ha block under 10 % built (the sparse-block guard's floor)
           const after = laid.area - kept(laid.res[main][1]) + (again ? kept(again) : 0)
           const gone = !!again && kept(again) === 0 // no dry, accepted building left: no lot without a building
-          // a re-lay whose lots overlap, or whose ring `emit` would drop (a hole bridged shut), is not kept
+          // a re-lay whose lots overlap, or whose ring `emit` would drop (a hole bridged shut), is not kept;
+          // a villas pool lies inside its house lot by design (the only lot drawn on top of another), so pool pairs are skipped
           const sound = !again || again.every((l, i) => {
             const ps = simpleParts(ccw(l.poly))
-            return ps.length >= 1 && again.slice(i + 1).every((o) => !boxesMeet(boxOf(l.poly), boxOf(o.poly)) || intersection([toRing(ccw(l.poly))], [toRing(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0) <= 0.5)
+            return ps.length >= 1 && again.slice(i + 1).every((o) => l.kind === 'pool' || o.kind === 'pool' || !boxesMeet(boxOf(l.poly), boxOf(o.poly)) || intersection([toRing(ccw(l.poly))], [toRing(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0) <= 0.5)
           })
-          if (again && sound && !gone && !(blockArea >= 5000 && after < Math.min(laid.area, 0.1 * blockArea))) laid.res[main] = [f, again]
+          // pass 1 replaces pass 0 only when it parks: a re-lay without a lot would re-roll the buildings for nothing (streams continue)
+          const parks = !!again && again.some((l) => l.parking)
+          if (again && parks && sound && !gone && !(blockArea >= 5000 && after < Math.min(laid.area, 0.1 * blockArea))) laid.res[main] = [f, again]
           const outs = laid.res.flatMap(([, o]) => o)
           const lotArea = outs.reduce((t, l) => t + (l.parking ? Math.abs(ringArea(l.poly)) : 0), 0)
           if (lotArea > CAP_SHARE[district.zone] * (open - kept(outs))) {

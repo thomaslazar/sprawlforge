@@ -215,11 +215,12 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
   return out
 }
 
-/** P11/P16: the same layout on any polygon, rows aligned to the served front; whole modules inside the fit box, null when none fits */
+/** P11/P16: the same layout on any polygon, rows aligned to the served front; whole modules inside the fit box, null when none fits; throws when `opts.street` is the served front (phase B must pass another edge) */
 export function layoutParking(area: Pt[], front: Pt[], stream: Rng, opts: { lane?: Lane; street?: [Pt, Pt] } = {}): ParkingLayout | null {
   const fit = fitBox(area, [front[0], front[front.length - 1]])
   const st = opts.street ? nearestEdge(fit, { x: (opts.street[0].x + opts.street[1].x) / 2, y: (opts.street[0].y + opts.street[1].y) / 2 }) : 'back'
-  const l = layoutBox(fit, 'front', st === 'front' ? 'back' : st, opts.lane ?? 'fire', stream)
+  if (st === 'front') throw new Error('layoutParking: the street is the served front') // entries open on the street, never on the served front
+  const l = layoutBox(fit, 'front', st, opts.lane ?? 'fire', stream)
   return l.stalls > 0 ? l : null
 }
 

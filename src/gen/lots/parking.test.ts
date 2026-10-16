@@ -122,6 +122,9 @@ describe('parking layout polygon', () => {
     const l = layoutParking(sq(13, 16), far, mulberry32(1), { lane: 'none' })!
     expect(l.bays).toHaveLength(2); expect(l.stalls).toBe(6) // 5 + 5 stalls less the 4-stall entry cut
   })
+  it('a street on the served front throws (M3)', () => {
+    expect(() => layoutParking(rectPoly(0, 0, 40, 30), [{ x: 0, y: 0 }, { x: 40, y: 0 }], mulberry32(2), { street: [{ x: 0, y: 0 }, { x: 40, y: 0 }] })).toThrow()
+  })
   it('street edge from opts', () => {
     const area = rectPoly(0, 0, 40, 30), l = layoutParking(area, [{ x: 0, y: 0 }, { x: 0, y: 30 }], mulberry32(2), { street: [{ x: 0, y: 30 }, { x: 40, y: 30 }] })!
     for (const e of l.entries) for (const p of e) expect(p.y).toBeGreaterThanOrEqual(29 - 1e-6)

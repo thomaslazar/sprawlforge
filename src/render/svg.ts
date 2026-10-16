@@ -10,6 +10,15 @@ const esc = (s: string) =>
 const n = (v: number) => String(Math.round(v * 100) / 100)
 const ringD = (r: Pt[]) => `M${r.map((p) => `${n(p.x)},${n(p.y)}`).join('L')}Z`
 
+/** an entry ring painted as a 6 m break (the aisle width): the 8 m entry would cover a 1 m corner of the bays beside the aisle */
+export function breakOf(r: Pt[]): Pt[] {
+  if (r.length !== 4) return r
+  const [a, b, c, d] = r, ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y)
+  const [p, q, s, t] = ab >= bc ? [a, b, c, d] : [b, c, d, a], len = Math.max(ab, bc), k = Math.min(1, Math.max(0, (len - 6) / 2)) / len
+  const ux = (q.x - p.x) * k, uy = (q.y - p.y) * k
+  return [{ x: p.x + ux, y: p.y + uy }, { x: q.x - ux, y: q.y - uy }, { x: s.x - ux, y: s.y - uy }, { x: t.x + ux, y: t.y + uy }]
+}
+
 /** parking lots with a layout (lot fill stays in data-lots): walkways, islands, stall ticks per block style, kerb, entries (the break) */
 function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
   const style = new Map(model.blocks.map((b) => [b.id, b.style]))
@@ -21,7 +30,7 @@ function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
     kerb.push(ringD(l.poly))
     for (const r of L.walkways) walks.push(ringD(r))
     for (const r of L.islands) isl.push(ringD(r))
-    for (const r of L.entries) ent.push(ringD(r))
+    for (const r of L.entries) ent.push(ringD(breakOf(r)))
     const g = bays.get(style.get(l.blockId) ?? '') ?? []
     for (const [p0, p1, p2, p3] of L.bays) {
       const len = Math.hypot(p1.x - p0.x, p1.y - p0.y), k = Math.round(len / 2.5)

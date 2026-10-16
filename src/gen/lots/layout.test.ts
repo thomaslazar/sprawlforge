@@ -3,9 +3,10 @@ import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
 import { distToRing, insideRing, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
-import { VACANT, buildLot, courtyardLot, layoutPiece, lotKind, type BlockCtx, type LotOut } from './layout'
+import { VACANT, buildLot, courtyardLot, driveways, layoutPiece, lotKind, type BlockCtx, type LotOut } from './layout'
 import { parkPlan } from './parking'
 import { sidesOf } from './setback'
+import { simpleParts } from './strips'
 import { onStreet } from './parking'
 import { densityClass } from './fabrics'
 import type { DensityClass, SheetZone } from './shapes'
@@ -377,3 +378,31 @@ describe('parking volume fixes', () => {
     expect(insideRing(r!.lot.poly, out[1].poly, 0.05)).toBe(true)
   })
 })
+
+describe('parking final fix wave', () => {
+  it('a lot flush with a rotated piece front leaves every ring simple (I3)', () => {
+    let n = 0
+    for (const deg of [13, 37, 61]) for (const [W, H] of [[160, 120], [130, 110]]) {
+      const a = (deg * Math.PI) / 180, R = (x: number, y: number) => ({ x: 1000 + x * Math.cos(a) - y * Math.sin(a), y: 2000 + x * Math.sin(a) + y * Math.cos(a) })
+      const pc = [R(0, 0), R(W, 0), R(W, H), R(0, H)], sd = sidesOf(pc, pc.map(() => 7.5))
+      for (let s = 0; s < 20; s++) for (const f of ['bigbox', 'sheds'] as const) {
+        const out = layoutPiece(pc, sd, f, { ...ctx(s, 'industrial'), park: { rng: mulberry32(s + 3000), area: 2000, capArea: 4000, street: false } })
+        if (!out.some((l) => l.parking)) continue
+        n++
+        for (const l of out) { const p = simpleParts(ringArea(l.poly) < 0 ? [...l.poly].reverse() : l.poly); expect(p.length === 1 && p[0].length === l.poly.length, `${f} ${deg} ${W} ${s} ${l.kind}`).toBe(true) }
+      }
+    }
+    expect(n).toBeGreaterThan(20)
+  })
+  it('driveways stop before the cap, never past it (M2)', () => {
+    let some = 0
+    for (let s = 0; s < 20; s++) {
+      const out = layoutPiece(piece, sides, 'detached', ctx(s, 'residential'))
+      const cap = 60, d = driveways(out, { rng: mulberry32(s), area: 0, capArea: cap, street: false }).filter((l) => l.parking)
+      const total = d.reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0)
+      expect(total).toBeLessThanOrEqual(cap + 1e-6); some += d.length
+    }
+    expect(some).toBeGreaterThan(0)
+  })
+})
+

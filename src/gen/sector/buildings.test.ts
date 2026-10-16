@@ -37,12 +37,12 @@ const SEEDS: Array<[string, SectorParams]> = [['S42', S42], ['S782', S782], ['S4
 const NONRECT: Record<number, number> = { 42: 0, 782008753: 0, 426750495: 0, 2268324149: 0 } // measured 0 on all four seeds
 
 // building pairs excused as their blocks overlap (ROADMAP "Overlapping block faces")
-const FACE_LAP: Record<number, number> = { 42: 1, 782008753: 171, 426750495: 0, 2268324149: 184 } // parking re-roll (v11): S782 149 -> 171 — lots reserved before halls shift buildings; user ruling 2026-10-16; measured after the user review (variation round; S782 140 to 149 after the plaza/strip fix round re-rolls)
+const FACE_LAP: Record<number, number> = { 42: 1, 782008753: 149, 426750495: 0, 2268324149: 184 } // parking re-roll (v11): S782 171 -> 149 — final fix wave, pass 1 kept only with a lot; parking re-roll (v11): S782 149 -> 171 — lots reserved before halls shift buildings; user ruling 2026-10-16; measured after the user review (variation round; S782 140 to 149 after the plaza/strip fix round re-rolls)
 // buildings with a vertex nearer a road centreline than setback - 0.5 m (within the 2 m R1 simplification budget)
-const SIMPLIFIED_NEAR: Record<number, number> = { 42: 1347, 782008753: 4118, 426750495: 704, 2268324149: 1378 } // parking re-roll (v11): S42 1332 -> 1347, S426 688 -> 704, S2268 1373 -> 1378 — lots reserved before halls shift buildings; user ruling 2026-10-16; buildings re-roll (v11): old -> new — gate fix keeps buildings the gate used to drop; user ruling 2026-10-16: S42 1321 -> 1332, S782 4107 -> 4118, S426 686 -> 688, S2268 1365 -> 1373; measured after the user review (variation round; plaza/strip fix round: S42 1228 to 1235, S782 3818 to 3814, S426 621 to 620; sparse-block guard round, more buildings: S42 1235 to 1321, S782 3814 to 4107, S426 620 to 686, S2268 1266 to 1365)
+const SIMPLIFIED_NEAR: Record<number, number> = { 42: 1330, 782008753: 4103, 426750495: 687, 2268324149: 1370 } // parking re-roll (v11): S42 1347 -> 1330, S782 4118 -> 4103, S426 704 -> 687, S2268 1378 -> 1370 — final fix wave, pass 1 kept only with a lot; parking re-roll (v11): S42 1332 -> 1347, S426 688 -> 704, S2268 1373 -> 1378 — lots reserved before halls shift buildings; user ruling 2026-10-16; buildings re-roll (v11): old -> new — gate fix keeps buildings the gate used to drop; user ruling 2026-10-16: S42 1321 -> 1332, S782 4107 -> 4118, S426 686 -> 688, S2268 1365 -> 1373; measured after the user review (variation round; plaza/strip fix round: S42 1228 to 1235, S782 3818 to 3814, S426 621 to 620; sparse-block guard round, more buildings: S42 1235 to 1321, S782 3814 to 4107, S426 620 to 686, S2268 1266 to 1365)
 
 // blocks of 0.5 ha or more under 10 % built: the sparse-block guard re-lays them as sheds or rows (S42 59 and S782 206 before it); the rest sit behind highway setbacks or on water
-const SPARSE: Record<number, number> = { 42: 13, 782008753: 29 }
+const SPARSE: Record<number, number> = { 42: 10, 782008753: 27 } // parking re-roll (v11): S42 13 -> 10, S782 29 -> 27 — final fix wave
 
 const cache = new Map<string, SectorModel>()
 const gen = (p: SectorParams): SectorModel => {
@@ -228,9 +228,9 @@ describe('buildings phase A', () => {
   describe('parking', () => {
     // ratchets, measured (parking Task 7); open-ground share and row blocks with a lot are upper bounds, courtyard free share a lower bound
     const OPEN_SHARE: Record<string, number> = { P1: 0.1, S42: 0.1, S782: 0.1, S426: 0.1, S2268: 0.1 } // loose sanity ceiling; the cap test bounds every block
-    const MIN_LOTS: Record<string, number> = { P1: 79, S42: 90, S782: 246, S426: 21, S2268: 118 } // parking (v11): lower bound on the parked lots, measured, tightens upward
-    const ROW_SHARE: Record<string, number> = { P1: 0.037, S42: 0.063, S782: 0.044, S426: 0.037, S2268: 0.023 } // measured (parking Task 7)
-    const COURT_FREE: Record<string, number> = { P1: 1, S42: 0.62, S782: 0.602, S426: 0.6, S2268: 0.6 } // measured (parking Task 7); 1 = no courtyard lot with a courtyard of its own beside it
+    const MIN_LOTS: Record<string, number> = { P1: 85, S42: 95, S782: 255, S426: 21, S2268: 127 } // parking (v11): lower bound on the parked lots, measured, tightens upward; parking re-roll (v11): P1 79 -> 85, S42 90 -> 95, S782 246 -> 255, S2268 118 -> 127 (final fix wave)
+    const ROW_SHARE: Record<string, number> = { P1: 0.037, S42: 0.063, S782: 0.043, S426: 0.032, S2268: 0.023 } // measured (parking Task 7); parking re-roll (v11): S782 0.044 -> 0.043, S426 0.037 -> 0.032 (final fix wave)
+    const COURT_FREE: Record<string, number> = { P1: 1, S42: 0.62, S782: 0.602, S426: 0.602, S2268: 0.608 } // measured (parking Task 7); parking re-roll (v11): S426 0.6 -> 0.602, S2268 0.6 -> 0.608 (final fix wave); 1 = no courtyard lot with a courtyard of its own beside it
     const area = (r: Pt[]) => Math.abs(ringArea(r))
     const segDist = (p: Pt, a: Pt, b: Pt) => {
       const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy

@@ -4,7 +4,7 @@ import type { Pt, Rect } from '../gen/geometry'
 import { GENERATOR_VERSION, type SectorModel, type SectorParams } from '../gen/types'
 import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
-import { renderSector } from './svg'
+import { breakOf, renderSector } from './svg'
 import { getTheme, themes } from './theme'
 
 const rectPoly = (r: Rect): Pt[] => [
@@ -374,6 +374,11 @@ describe('lots and details', () => {
       expect(podiumCount(svg)).toBe(m.buildings.filter((b) => b.shape === 'A19').length)
       expect(svg).toContain('<pattern id="podium-hatch"')
     }
+  })
+  it('an 8 m entry paints as a 6 m break, a 3 m driveway entry stays (M8)', () => {
+    const len = (r: { x: number; y: number }[]) => Math.max(...r.map((p, i) => Math.hypot(r[(i + 1) % 4].x - p.x, r[(i + 1) % 4].y - p.y)))
+    expect(len(breakOf([{ x: 0, y: 0 }, { x: 0, y: 8 }, { x: 1, y: 8 }, { x: 1, y: 0 }]))).toBeCloseTo(6, 9)
+    expect(len(breakOf([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }, { x: 0, y: 1 }]))).toBeCloseTo(3, 9)
   })
   it('every theme has a green lot tint', () => {
     for (const t of Object.values(themes)) { const [h, s] = hsl(t.lot.green); expect(h, t.id).toBeGreaterThanOrEqual(80); expect(h).toBeLessThanOrEqual(160); expect(s).toBeGreaterThanOrEqual(0.2) }
