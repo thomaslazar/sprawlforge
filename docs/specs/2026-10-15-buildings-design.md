@@ -401,6 +401,25 @@ Known:
   lottery, whose candidates exclude landmark and arcology ground blocks. Rendering: `theme.building`, details in
   the R32 layer, grounds as lots.
 
+### 4.3 Podium follows the block form (user ruling, 2026-10-16)
+
+- R45. The `podium` fabric draws a variant on the block's `fabric` stream: `blockform` 80, `box` 20. `box` is
+  phase A's rectangle (0.45–0.65 of the fit box, 40–90 m). `blockform`: the podium footprint is the buildable
+  piece itself (R2 setbacks already applied) inset a further 2 m and simplified per R1, so the podium fills the
+  block the way the user's reference picture shows; a piece whose fit box exceeds 120 m on a side, or whose area
+  exceeds 2 ha, falls back to `box` (a podium is not a megablock). Towers: count = clamp(round(podium area /
+  4000), 1, 3), 20–30 m a side (A11/A12/A13 by the phase A draw), placed by `placeBoxes` inside the podium with
+  a 4 m margin and 6 m apart; a podium that holds no tower after 40 tries becomes `box`. Rendering is phase A's
+  V3 (hatched podium, solid towers). The podium is one A19 building with the towers as `details`, so the click
+  popover reads "Corporate headquarters · A19 tower on podium" as today.
+
+### 4.4 Click pass hooks
+
+- R46. `useName` (src/gen/lots/uses.ts) returns the landmark kind for `F<n>` shapes ("church", "power plant",
+  "data fort"…), and arcology annexes their A-id use in the `corp` column. `describeAt` returns the `Landmark`
+  for a point in its ground (after buildings, before arcologies); the popover leads with the kind and the
+  landmark's name, then the district.
+
 ## 5. Tests
 
 Reference seeds: **S42** `seed=42&tags=coastal,river,arcology` (4 km), **S782** the `seed 782008753 inland 6 km`
