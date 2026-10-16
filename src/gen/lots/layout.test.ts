@@ -264,3 +264,29 @@ describe('parking reservation: bigbox, sheds', () => {
     for (let s = 0; s < 10; s++) { const out = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'bigbox', ctxP(s, 'industrial')); expect(out.some((l) => l.parking)).toBe(false); expect(out.flatMap((l) => l.buildings).length).toBe(1) }
   })
 })
+
+describe('parking reservation: strip, podium, tower-park', () => {
+  it('a strip block gets at most one lot, before or beside one slab', () => {
+    const pc = rectPoly(0, 0, 200, 30), sb = [7.5, 12, 12, 12] // only edge 0 (y = 0) is the frontage road
+    // front or side is judged against the served slab: other lots' buildings stand at y = 0
+    let front = 0, side = 0
+    for (let s = 0; s < 40; s++) {
+      const out = layoutPiece(pc, sidesOf(pc, sb), 'strip', ctxP(s, 'commerce')), parks = out.filter((l) => l.parking), bs = out.flatMap((l) => l.buildings)
+      expect(parks.length).toBeLessThanOrEqual(1)
+      for (const l of parks) { expect(onStreet(l.poly, sidesOf(pc, sb))).toBe(true); for (const b of bs) expect(pairOverlapMax([l.poly, b.footprint])).toBeLessThanOrEqual(0.5); (boxOf(l.poly).y1 <= boxOf(l.parking!.serves[0].footprint).y0 + 1e-6 ? front++ : side++) }
+    }
+    expect(front).toBeGreaterThan(0); expect(side).toBeGreaterThan(0)
+  })
+  it('podium and tower-park: rear or side, buildings in the rest', () => {
+    for (const f of ['podium', 'tower-park'] as const) for (let s = 0; s < 30; s++) {
+      const out = layoutPiece(piece, sides, f, ctxP(s, 'corp')), parks = out.filter((l) => l.parking), bs = out.flatMap((l) => l.buildings)
+      expect(parks.length).toBeLessThanOrEqual(1); expect(bs.length, `${f} ${s}`).toBeGreaterThanOrEqual(1)
+      for (const l of parks) { expect(insideRing(l.poly, piece, 0.05)).toBe(true); expect(onStreet(l.poly, sides)).toBe(true); for (const b of bs) expect(pairOverlapMax([l.poly, b.footprint])).toBeLessThanOrEqual(0.5) }
+    }
+  })
+  it('rear lot falls back when the rear is no street', () => {
+    const sb = [7.5, 7.5, 5, 7.5] // edge 2 (y = 120) is water
+    for (const f of ['podium', 'tower-park'] as const) for (let s = 0; s < 30; s++)
+      for (const l of layoutPiece(piece, sidesOf(piece, sb), f, ctxP(s, 'corp')).filter((x) => x.parking)) expect(boxOf(l.poly).y0, `${f} ${s}`).toBeLessThan(1e-6) // a side lot from the front street
+  })
+})

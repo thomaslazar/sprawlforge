@@ -5,7 +5,7 @@ import type { BlockStyle, LotKind } from '../types'
 import { compositeChance, makeComposite } from './composites'
 import { accepted, boxRing, fitBox, holds, subBox, widthOk, type FitBox } from './fitbox'
 import { MIN_FIT } from './fabrics'
-import { band, layoutBox, onStreet, type BoxEdge, type Lane, type ParkPlan } from './parking'
+import { PARK, band, layoutBox, onStreet, type BoxEdge, type Lane, type ParkPlan } from './parking'
 import type { ParkingLayout } from '../types'
 import type { Side } from './setback'
 import { chooseShape, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
@@ -23,6 +23,8 @@ import { insetOrLargest } from '../streets/lots'
  * - tower-park / plaza: lots: n, then per try size (w, d), x, y; shapes: chooseShape on a successful placement, fitShape.
  * - podium: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
  * - bigbox / sheds with `ctx.park` (per attempt, at most two): park.rng: style, band side chance, g, offset (once, before the attempts), then layoutBox's one next() per lot; lots/shapes/composites draw as above for each attempt's halls.
+ * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot where the reservation works takes it (a failed try already drew its slab). Then layoutBox's one next().
+ * - podium / tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next(); rear -> side -> no lot, geometry checked before any building draw.
  * - garage: lots: which short end.
  * `building` (halls, strip lots): shapes chooseShape + sizeShape, composites chance (+ composite), shapes fitShape.
  */
@@ -98,12 +100,12 @@ function widen(fit: FitBox, lot: StripLot): FitBox {
 }
 
 /** per-lot step: corner rule (R26) -> shape -> size -> fit -> composite chance -> filler kind; also used for megablock rings */
-export function buildLot(lot: StripLot, fabric: BlockStyle, ctx: BlockCtx, shapes?: string[], avoid?: { shape: string; w: number }): LotOut {
+export function buildLot(lot: StripLot, fabric: BlockStyle, ctx: BlockCtx, shapes?: string[], avoid?: { shape: string; w: number }, fitOver?: FitBox): LotOut {
   const filler = (w: Parameters<typeof fillerOf>[2]) => fillerOf(fabric, ctx.zone, w)
   const none = (w: Parameters<typeof fillerOf>[2]): LotOut => ({ poly: lot.poly, kind: filler(w), buildings: [] })
   if (lot.filler) return none(lot.side < 0 ? 'interior' : 'gap')
-  let fit = fitBox(lot.poly, lot.chord)
-  if (CONTINUOUS.has(fabric) && !shapes) fit = widen(fit, lot)
+  let fit = fitOver ?? fitBox(lot.poly, lot.chord)
+  if (CONTINUOUS.has(fabric) && !shapes && !fitOver) fit = widen(fit, lot)
   let b: Bld | null = null
   let direct = false
   const quad = lot.corner !== undefined ? cornerQuad(lot) : null
@@ -221,6 +223,50 @@ export function carve(piece: Pt[], parks: LotOut[], bs: Bld[], filler: LotKind):
     out.push({ poly, kind: mine.length ? lotKind(poly, mine.map((b) => b.footprint), filler) : filler, buildings: mine })
   }
   return out
+}
+
+/** P5 for strip lots: the lot's fit box gives a 16 m module at the front or one end, the slab goes in the rest; null = lay the lot as before */
+function stripPark(l: StripLot, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], d: { front: boolean; at: 'start' | 'end'; g: number; off: number }): { out: LotOut[]; b: Bld } | null {
+  const park = ctx.park!, r = park.rng, fit = fitBox(l.poly, l.chord), M = PARK.module
+  const rest = d.front ? band(fit, 'front', M).rest : band(fit, d.at, M).rest
+  if (d.front ? rest.d < 8 : fit.d < 13 || rest.w < 8) return null
+  const b = buildLot(l, fabric, ctx, undefined, undefined, rest).buildings[0]
+  if (!b) return null
+  let lot: LotOut | null
+  if (d.front) {
+    const c = Math.cos(fit.angle), sn = Math.sin(fit.angle), xs = b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
+    const x0 = Math.min(...xs), F = Math.max(...xs) - x0, w = Math.min(Math.round(d.g * F), Math.floor(park.area / M))
+    if (w < Math.max(13, Math.ceil(0.4 * F))) return null
+    lot = parkLot(subBox(fit, Math.round(x0 + d.off * (F - w)), 0, w, M), 'back', 'front', 'none', [b], r)
+  } else {
+    const len = Math.min(Math.floor(fit.d), Math.floor(park.area / M))
+    if (len < 13) return null
+    lot = parkLot(subBox(fit, d.at === 'start' ? 0 : fit.w - M, 0, M, len), d.at === 'start' ? 'end' : 'start', 'front', 'none', [b], r)
+  }
+  if (!lot || !onStreet(lot.poly, sides)) return null
+  return { out: carve(l.poly, [lot], [b], fillerOf(fabric, ctx.zone, 'interior')), b }
+}
+
+/** P5 for podium and tower-park: a 16k deep lot at the rear, else at a street end, else none; the rest is where the buildings go */
+function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[]): { park: LotOut | null; rest: FitBox } {
+  const plan = ctx.park
+  if (!plan) return { park: null, rest: fit }
+  const r = plan.rng, rear = r.chance(0.6), at = r.chance(0.5) ? 'start' as const : 'end' as const, off = r.next()
+  const k = Math.min(3, Math.max(1, Math.floor(Math.sqrt(plan.area) / 16))), D = PARK.module * k, [mw, md] = MIN_FIT[fabric]!
+  const lotAt = (box: FitBox, rest: FitBox, front: BoxEdge, street: BoxEdge) => {
+    if (!holds(rest, mw, md)) return null
+    const lot = parkLot(box, front, street, 'none', [], r)
+    return lot && onStreet(lot.poly, sides) ? { park: lot, rest } : null
+  }
+  const tryRear = () => {
+    const w = Math.min(Math.floor(fit.w), Math.floor(plan.area / D))
+    return w < 13 || fit.d < D ? null : lotAt(subBox(fit, Math.round(off * (fit.w - w)), fit.d - D, w, D), band(fit, 'back', D).rest, 'front', 'back')
+  }
+  const trySide = () => {
+    const l = Math.min(Math.floor(fit.d), Math.floor(plan.area / D))
+    return l < 13 ? null : lotAt(subBox(fit, at === 'start' ? 0 : fit.w - D, 0, D, l), band(fit, at, D).rest, at === 'start' ? 'end' : 'start', 'front')
+  }
+  return (rear ? tryRear() : null) ?? trySide() ?? { park: null, rest: fit }
 }
 
 /**
@@ -434,10 +480,15 @@ export function layoutPiece(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx:
     const lots = stripLots(piece, sides, strips(rng), rng)
     const rear = REAR.has(fabric) && ctx.density !== 'sparse'
     let prev: { side: number; shape: string; w: number } | null = null
+    const pr = fabric === 'strip' ? ctx.park?.rng : undefined
+    const draw = pr ? { front: pr.chance(0.6), at: pr.chance(0.5) ? 'start' as const : 'end' as const, g: 0.4 + 0.4 * pr.next(), off: pr.next() } : null
+    let taken = false
     return lots.flatMap((l) => {
       if (rear && l.filler && l.side < 0) return rearRings(l.poly, fabric, ctx)
       // user review: a strip lot stays vacant now and then (R29 filler)
       if (!l.filler && rng.chance(VACANT[ctx.density])) { prev = null; return [{ poly: l.poly, kind: fillerOf(fabric, ctx.zone, 'interior'), buildings: [], vacant: true as const }] }
+      const sp = draw && !taken && !l.filler && l.corner === undefined ? stripPark(l, fabric, ctx, sides, draw) : null
+      if (sp) { taken = true; prev = { side: l.side, shape: sp.b.shape, w: frontWidth(sp.b.footprint, l.chord) }; return sp.out }
       const o = buildLot(l, fabric, ctx, undefined, prev && prev.side === l.side ? prev : undefined)
       const b = o.buildings[0]
       prev = b ? { side: l.side, shape: b.shape, w: frontWidth(b.footprint, l.chord) } : null
@@ -449,8 +500,12 @@ export function layoutPiece(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx:
   switch (fabric) {
     case 'zeilen': return whole(piece, fabric, ctx, zeilen(piece, chord, ctx))
     case 'tower-park': {
-      const f = fit(), cap = Math.floor(Math.min(f.w, f.d))
-      return whole(piece, fabric, ctx, scatter(f, Math.min(8, Math.max(2, Math.round(f.w * f.d / 3000))), () => { const s = Math.min(r.int(24, 36), cap); return [s, s] }, ['A2', 'A11', 'A12', 'A13', 'A14'], ctx, 12))
+      const run = (f: FitBox) => { const cap = Math.floor(Math.min(f.w, f.d)); return scatter(f, Math.min(8, Math.max(2, Math.round(f.w * f.d / 3000))), () => { const s = Math.min(r.int(24, 36), cap); return [s, s] }, ['A2', 'A11', 'A12', 'A13', 'A14'], ctx, 12) }
+      let { park, rest } = parkRest(fit(), fabric, ctx, sides), bs = run(rest)
+      if (park && !bs.length) { park = null; bs = run(fit()) } // no tower fits beside the lot: no lot
+      if (!park) return whole(piece, fabric, ctx, bs)
+      park.parking!.serves = bs
+      return carve(piece, [park], bs, fillerOf(fabric, ctx.zone, 'interior'))
     }
     case 'plaza': {
       // user review: 1-2 pavilions up to half the fit box a side, so a corp plaza reads as built, not as a park with a gazebo; 16 m at least while 4 m stay free (any box of 20 m holds one)
@@ -458,9 +513,12 @@ export function layoutPiece(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx:
       return whole(piece, fabric, ctx, scatter(f, r.int(1, 2), () => (hw < 16 || hd < 16 ? null : [r.int(16, hw), r.int(16, hd)]), ['A11', 'A12', 'A14', 'A17', 'A21', 'A22', 'A23'], ctx))
     }
     case 'podium': { // user review: 0.45-0.65 of the fit box a side (40 m floor, 90 m cap), anywhere in it on the 2 m grid; the rest plaza, green in residential
-      const f = fit(), side = (v: number) => Math.min(v, Math.max(40, Math.min(90, Math.floor(v * (0.45 + 0.2 * r.next())))))
+      const { park, rest: f } = parkRest(fit(), fabric, ctx, sides), side = (v: number) => Math.min(v, Math.max(40, Math.min(90, Math.floor(v * (0.45 + 0.2 * r.next())))))
       const w = side(f.w), d = side(f.d), x = 2 * r.int(0, Math.floor((f.w - w) / 2)), y = 2 * r.int(0, Math.floor((f.d - d) / 2))
-      return whole(piece, fabric, ctx, [{ shape: 'A19', ...fitShape('A19', subBox(f, x, y, w, d), ctx.rng.shapes) }], ctx.zone === 'residential' ? 'interior' : 'margin')
+      const bs = [{ shape: 'A19', ...fitShape('A19', subBox(f, x, y, w, d), ctx.rng.shapes) }], where = ctx.zone === 'residential' ? 'interior' : 'margin'
+      if (!park) return whole(piece, fabric, ctx, bs, where)
+      park.parking!.serves = bs
+      return carve(piece, [park], bs, fillerOf(fabric, ctx.zone, where))
     }
     case 'blockfill': return blockfill(piece, chord, ctx)
     case 'bigbox': { // a hall is 0.5-0.7 of the fit box a side: past 171 m it could top 120 m, so that box takes sheds (halls of 30-80 m)
