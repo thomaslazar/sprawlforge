@@ -62,7 +62,10 @@ export interface ParkPlan { rng: Rng; area: number; capArea: number; street: boo
 
 export function parkPlan(footprintM2: number, openM2: number, fabric: BlockStyle, zone: ZoneType, rng: Rng): ParkPlan | null {
   const capArea = CAP_SHARE[zone] * openM2
-  const area = Math.min(Math.round(footprintM2 / 100 * useK(fabric, zone)) * PARK.perStall, capArea)
+  const stalls = Math.round(footprintM2 / 100 * useK(fabric, zone))
+  let area = Math.min(stalls * PARK.perStall, capArea)
+  // 3 stalls or more get at least one module (208 m2); a hall's front band also carries the 7 m fire lane: 13 x (7 + 16) = 299 m2; each only when the cap allows
+  if (stalls >= 3) for (const floor of fabric === 'bigbox' || fabric === 'sheds' ? [299, PARK.minArea] : [PARK.minArea]) if (capArea >= floor) { area = Math.max(area, floor); break }
   if (area < PARK.minArea && fabric !== 'villas' && fabric !== 'detached') return null
   return { rng, area, capArea, street: zone === 'entertainment' }
 }
@@ -109,7 +112,7 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
   const neg = (p: Pt) => ({ x: -p.x, y: -p.y })
   const fr = {
     front: { o: box.origin, u: u0, v: un, W: box.w, D: box.d },
-    back: { o: boxPt(box, 0, box.d), u: neg(u0), v: neg(un), W: box.w, D: box.d },
+    back: { o: boxPt(box, box.w, box.d), u: neg(u0), v: neg(un), W: box.w, D: box.d },
     start: { o: boxPt(box, 0, box.d), u: neg(un), v: u0, W: box.d, D: box.w },
     end: { o: boxPt(box, box.w, 0), u: un, v: neg(u0), W: box.d, D: box.w },
   }[front]

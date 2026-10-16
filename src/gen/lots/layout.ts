@@ -8,6 +8,7 @@ import { MIN_FIT } from './fabrics'
 import { PARK, ROW_FABRICS, band, layoutBox, nearestEdge, onStreet, opposite, ringGap, type BoxEdge, type Lane, type ParkPlan } from './parking'
 import type { ParkingLayout } from '../types'
 import type { Side } from './setback'
+import { distToPolyline } from '../terrain/rivers'
 import { chooseShape, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
 import { STRIP_PARAMS, simpleParts, stripLots, type StripLot } from './strips'
 import { sidesOf } from './setback'
@@ -38,6 +39,28 @@ export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots:
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const unring = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
+
+/**
+ * the outer rings of a clipper result. A part with a hole (a lot a fit-box rounding left 0-0.5 m off the piece edge) is opened by a 0.3 m bridge
+ * from the hole's edge nearest the outline to the outline, so no ring swallows the lot; at most 8 nested bridges
+ */
+function solids(pgs: Array<[number, number][][]>, depth = 0): Pt[][] {
+  return pgs.flatMap((pg) => {
+    if (pg.length === 1 || depth > 8) return [ccw(unring(pg[0]))]
+    const h = unring(pg[1]), o = unring(pg[0]), closed = [...o, o[0]], c = ringCentroid(h)
+    let best = { d: Infinity, m: h[0], nx: 0, ny: 0 }
+    h.forEach((a, k) => {
+      const b = h[(k + 1) % h.length], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, d = distToPolyline(m, closed), L = Math.hypot(b.x - a.x, b.y - a.y) || 1
+      let nx = (b.y - a.y) / L, ny = -(b.x - a.x) / L
+      if (nx * (m.x - c.x) + ny * (m.y - c.y) < 0) { nx = -nx; ny = -ny }
+      if (d < best.d) best = { d, m, nx, ny }
+    })
+    const { m, nx, ny, d } = best, tx = -ny, ty = nx, e = 0.15
+    const at = (a: number, t: number) => ({ x: m.x + nx * a + tx * t, y: m.y + ny * a + ty * t })
+    const bridge = ring([at(-0.1, -e), at(d + 1, -e), at(d + 1, e), at(-0.1, e)])
+    return solids(difference(pg, [bridge]), depth + 1)
+  })
+}
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 const circle = (c: Pt, r: number): Pt[] => Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * Math.cos((i * Math.PI) / 12), y: c.y + r * Math.sin((i * Math.PI) / 12) }))
 const CONTINUOUS = new Set<BlockStyle>(['perimeter', 'terrace', 'shophouse'])
@@ -218,8 +241,7 @@ export function parkLot(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane
 /** R30: the parks, then what is left of the piece, each part holding the buildings whose centroid it contains (the rest `filler`) */
 export function carve(piece: Pt[], parks: LotOut[], bs: Bld[], filler: LotKind): LotOut[] {
   const out = [...parks]
-  for (const pg of difference([ring(piece)], ...parks.map((p) => [ring(p.poly)]))) {
-    const poly = ccw(unring(pg[0]))
+  for (const poly of solids(difference([ring(piece)], ...parks.map((p) => [ring(p.poly)])))) {
     if (Math.abs(ringArea(poly)) < 1) continue
     const mine = bs.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
     out.push({ poly, kind: mine.length ? lotKind(poly, mine.map((b) => b.footprint), filler) : filler, buildings: mine })
@@ -331,12 +353,10 @@ function bigbox(piece: Pt[], chord: [Pt, Pt], sides: Side[], fabric: BlockStyle,
   const h = (res?.placed ?? place(fit, 'centre', true))[0], hall = h?.b
   const left = difference([ring(piece)], ...parks.map((p) => [ring(p.poly)]))
   const half = ring(boxRing(subBox(fit, -1e4, h ? h.y : fit.d - Math.floor(fit.d * f), 2e4, 1e4)))
-  const polyOf = (pg: [number, number][][]) => ccw(unring(pg[0]))
   const out: LotOut[] = [...parks]
   const hc = hall ? ringCentroid(hall.footprint) : null
-  for (const pg of difference(left, [half])) if (Math.abs(ringArea(polyOf(pg))) >= 1) out.push({ poly: polyOf(pg), kind: fillerOf(fabric, ctx.zone, 'apron'), buildings: [] })
-  for (const pg of intersection(left, [half])) {
-    const poly = polyOf(pg)
+  for (const poly of solids(difference(left, [half]))) if (Math.abs(ringArea(poly)) >= 1) out.push({ poly, kind: fillerOf(fabric, ctx.zone, 'apron'), buildings: [] })
+  for (const poly of solids(intersection(left, [half]))) {
     if (Math.abs(ringArea(poly)) < 1) continue
     const mine = hall && hc && pointInRings(hc, [poly]) ? [hall] : []
     out.push(mine.length ? { poly, kind: lotKind(poly, [hall!.footprint], 'yard'), buildings: mine } : { poly, kind: fillerOf(fabric, ctx.zone, 'apron'), buildings: [] })
@@ -548,14 +568,16 @@ function streetEdge(poly: Pt[], sides: Side[]): [Pt, Pt] | null {
 }
 
 /** P6: the courtyard lot, reached by a 4 m drive cut from a street lot; null = no room */
-function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan): { res: LotOut[]; lot: LotOut } | null {
+export function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan): { res: LotOut[]; lot: LotOut } | null {
   const empty = out.filter((l) => l.interior && !l.buildings.length)
   if (!empty.length) return null
   const court = empty.reduce((b, l) => (Math.abs(ringArea(l.poly)) > Math.abs(ringArea(b.poly)) ? l : b))
   const cf = fitBox(court.poly, longestEdge(court.poly)), M = PARK.module
   const Ac = Math.min(plan.area, 0.4 * Math.abs(ringArea(court.poly)))
-  if (cf.d < 16 || cf.w < 13 || Ac < PARK.minArea) return null
-  const w = Math.min(Math.floor(cf.w), Math.floor(Ac / M)), D = PARK.drive
+  if (!holds(cf, PARK.moduleW, M) || Ac < PARK.minArea) return null
+  // 16 deep (>= 13 wide), or a 16-wide courtyard only 13 deep: a 13 m deep lot, laid across
+  const LD = cf.d >= M && cf.w >= PARK.moduleW ? M : PARK.moduleW
+  const w = Math.min(Math.floor(cf.w), Math.floor(Ac / LD)), D = PARK.drive
   const hosts = out.filter((l) => !l.interior && l.kind !== 'pool' && !l.parking && onStreet(l.poly, sides) && ringGap(l.poly, court.poly) <= 0.5)
   const fitOf = (l: LotOut) => fitBox(l.poly, l.chord ?? streetEdge(l.poly, sides)!)
   const stripAt = (l: LotOut, fit: FitBox, x0: number): Pt[] | null => {
@@ -581,11 +603,22 @@ function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan): { res: LotO
   for (const c of drives()) {
     const cen = ringCentroid(c.strip), px = (cen.x - cf.origin.x) * u.x + (cen.y - cf.origin.y) * u.y
     const x = Math.min(Math.floor(cf.w - w), Math.max(0, Math.round(px - w / 2)))
-    for (const y of cf.d > M ? [0, cf.d - M] : [0]) {
-      const box = subBox(cf, x, y, w, M)
-      if (ringGap(boxRing(box), c.strip) > 0.5) continue
-      const st = nearestEdge(box, cen), lot = parkLot(box, opposite(st), st, 'none', [], plan.rng)
-      if (!lot) continue
+    for (const y of cf.d > LD ? [0, cf.d - LD] : [0]) {
+      const at = (x0: number): LotOut | null => {
+        const box = subBox(cf, x0, y, w, LD)
+        if (ringGap(boxRing(box), c.strip) > 0.5) return null
+        const st = nearestEdge(box, cen)
+        return parkLot(box, opposite(st), st, 'none', [], plan.rng)
+      }
+      // an entry must open onto the drive (its outer edge midpoint on the strip): else slide the box once so the entry meets the strip's centre
+      const opens = (lt: LotOut) => lt.parking!.layout.entries.some((e) => e.some((p, i) => distToPolyline({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }, [...c.strip, c.strip[0]]) <= 0.5))
+      let lot = at(x)
+      if (lot && !opens(lot)) {
+        const ec = ringCentroid(lot.parking!.layout.entries[0]), ex = (ec.x - cf.origin.x) * u.x + (ec.y - cf.origin.y) * u.y
+        const x2 = Math.min(Math.floor(cf.w - w), Math.max(0, Math.round(x + px - ex)))
+        lot = x2 !== x ? at(x2) : null
+      }
+      if (!lot || !opens(lot)) continue
       const hostParts = carve(c.host.poly, [{ poly: c.strip, kind: 'yard', buildings: [] }], c.drop ? [] : c.host.buildings, c.host.kind === 'building' ? 'yard' : c.host.kind)
       const courtParts = carve(court.poly, [lot], [], court.kind).map((l, i) => (i ? { ...l, interior: true as const } : l))
       return { res: [...out.filter((l) => l !== court && l !== c.host), ...hostParts, ...courtParts], lot }

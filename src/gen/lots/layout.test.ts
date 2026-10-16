@@ -3,7 +3,8 @@ import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
 import { distToRing, insideRing, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
-import { VACANT, buildLot, layoutPiece, lotKind, type BlockCtx } from './layout'
+import { VACANT, buildLot, courtyardLot, layoutPiece, lotKind, type BlockCtx, type LotOut } from './layout'
+import { parkPlan } from './parking'
 import { sidesOf } from './setback'
 import { onStreet } from './parking'
 import { densityClass } from './fabrics'
@@ -346,5 +347,24 @@ describe('parking: row fabrics and driveways', () => {
       }
     }
     expect(n).toBeGreaterThan(0)
+  })
+})
+
+describe('parking volume fixes', () => {
+  it('a 2000 m2 hall at k 0.5 gets a lot on a bigbox piece', () => {
+    let n = 0
+    for (let s = 0; s < 40; s++) {
+      const plan = parkPlan(2000, 10000, 'bigbox', 'industrial', mulberry32(s + 3000))!
+      n += layoutPiece(piece, sides, 'bigbox', { ...ctx(s, 'industrial'), park: plan }).filter((l) => l.parking).length > 0 ? 1 : 0
+    }
+    expect(n).toBeGreaterThan(10)
+  })
+  it('a 16-wide courtyard only 13 m deep (a 40 x 14 m court) gets a lot across it', () => {
+    const pc = rectPoly(0, 0, 60, 50), sd = sidesOf(pc, pc.map(() => 7.5))
+    const out: LotOut[] = [{ poly: rectPoly(0, 0, 60, 36), kind: 'yard', buildings: [] }, { poly: rectPoly(10, 36, 40, 14), kind: 'yard', buildings: [], interior: true }]
+    const r = courtyardLot(out, sd, { rng: mulberry32(1), area: 400, capArea: 400, street: false })
+    expect(r).not.toBeNull()
+    expect(r!.lot.parking!.layout.stalls).toBeGreaterThan(0)
+    expect(insideRing(r!.lot.poly, out[1].poly, 0.05)).toBe(true)
   })
 })
