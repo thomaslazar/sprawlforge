@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { generateSector } from '../gen/sector/generate'
 import { ringCentroid } from '../gen/geometry'
 import type { SectorModel } from '../gen/types'
-import { describeAt } from './inspect'
+import { describeAt, parkingLine } from './inspect'
 import { stateFromSearch } from './params'
 import { materializeTags, resolveTags } from './tags'
 
@@ -47,4 +47,10 @@ describe('inspect', () => {
     expect(describeAt(model, p)?.arcology?.id).toBe(a.id)
   })
   // no megablock case: seed 42 app params generate none
+})
+
+describe('parking line', () => {
+  it('parking line names stalls and the served use', () => { const lot = model.lots.find((l) => l.layout?.kind === 'lot' && l.layout.servesIds.length)!; expect(parkingLine(lot, model)).toMatch(/^Parking lot · \d+ stalls · serves [A-Z]/) })
+  it('parking line without a served building', () => { const lot = model.lots.find((l) => l.layout?.kind === 'lot')!; expect(parkingLine({ ...lot, layout: { ...lot.layout!, servesIds: [] } }, model)).toMatch(/^Parking lot · \d+ stalls$/) })
+  it('driveway line', () => { const lot = model.lots.find((l) => l.layout?.kind === 'driveway'); if (lot) expect(parkingLine(lot, model)).toBe('Driveway') })
 })

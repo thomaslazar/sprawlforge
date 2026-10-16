@@ -427,6 +427,21 @@ await zoomShot(S42Q, 2985, 1951, 300, 'bigbox') // S42 B0734 (bigbox blocks hold
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: Escape did not close the popover')
 }
 await zoomShot('seed=2&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 2535, 1271, 300, 'villas') // seed 2 B0602 (no villas on S42/S2268/S426)
+// parking lots (spec 2026-10-16): zoom on a lot, assert the bays render, click it, the popover's first line names it
+async function parkShot(url, x, y, bx, by, name, re) {
+  await zoomShot(url, x, y, 300, name)
+  if ((await page.locator('svg [data-parking-bays]').count()) < 1) fail(`${name}: no parking bays rendered`)
+  const at = await page.evaluate(([px, py]) => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } }, [bx, by])
+  await page.mouse.click(at.x, at.y)
+  await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail(`${name}: no popover`))
+  const txt = (await page.locator('[data-popover]').innerText().catch(() => '')) || ''
+  if (!re.test(txt.split('\n')[0])) fail(`${name}: popover text ${JSON.stringify(txt)}`)
+  await page.screenshot({ path: `${OUT}/${name}-popover.png` })
+  await page.keyboard.press('Escape')
+}
+await parkShot(S42Q, 463, 2893, 461.4, 2894.4, 'parking-bigbox', /^Parking lot · \d+ stalls/) // 42 B3506 (front lot with fire lane)
+await parkShot(S42Q, 647, 2372, 641.8, 2374.4, 'parking-courtyard', /^Parking lot · \d+ stalls/) // 42 B1703 (shophouse courtyard lot)
+await parkShot('seed=6&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 428, 1003, 399, 1022, 'parking-driveways', /^Driveway$/) // 6 B3401 (detached driveways; S42 has none)
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707
 

@@ -1,4 +1,6 @@
 import { bboxOf, pointInRings, type Pt } from '../gen/geometry'
+import { t } from './strings'
+import { useName } from '../gen/lots/uses'
 import type { Arcology, Block, Building, District, Lot, Megablock, SectorModel } from '../gen/types'
 
 export interface Pick { building?: Building; lot?: Lot; block?: Block; district?: District; arcology?: Arcology; megablock?: Megablock }
@@ -20,4 +22,14 @@ export function describeAt(model: SectorModel, p: Pt): Pick | null {
   const dId = building?.districtId ?? block?.districtId
   const district = model.districts.find((d) => d.id === dId) ?? model.districts.find((d) => hit(d.poly, p))
   return { building, lot, block, district, arcology, megablock }
+}
+
+/** popover line for a parking lot: stalls and the first served use, or Driveway; null without a layout */
+export function parkingLine(lot: Lot, model: SectorModel): string | null {
+  const L = lot.layout
+  if (!L) return null
+  if (L.kind === 'driveway') return t.inspect.driveway
+  const b = model.buildings.find((x) => L.servesIds.includes(x.id)), block = b && model.blocks.find((k) => k.id === b.blockId), d = b && model.districts.find((k) => k.id === b.districtId)
+  const use = b && block && d ? useName(b, block, d) : ''
+  return `${t.inspect.parkingLot} · ${L.stalls} ${t.inspect.stalls}${use ? ` · ${t.inspect.serves} ${use[0].toUpperCase()}${use.slice(1)}` : ''}`
 }

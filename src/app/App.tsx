@@ -6,7 +6,7 @@ import type { GenRequest, GenResponse } from './genWorker'
 import { KnobPanel } from './KnobPanel'
 import { SHAPE_NAMES } from '../gen/lots/shapes'
 import { useName } from '../gen/lots/uses'
-import { describeAt, type Pick } from './inspect'
+import { describeAt, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
 import { MapView } from './MapView'
 import { stateFromSearch, stateToSearch, type AppState } from './params'
@@ -207,11 +207,12 @@ export function App() {
           ) : (
             <>
               <div>
-                <b>{pick.pick.building && pick.pick.block && pick.pick.district ? cap(useName(pick.pick.building, pick.pick.block, pick.pick.district)) : t.inspect.noBuilding}</b>
+                <b>{pick.pick.building && pick.pick.block && pick.pick.district ? cap(useName(pick.pick.building, pick.pick.block, pick.pick.district)) : (pick.pick.lot && model && parkingLine(pick.pick.lot, model)) || t.inspect.noBuilding}</b>
               </div>
               {pick.pick.building && <div>{`${pick.pick.building.shape} ${SHAPE_NAMES[pick.pick.building.shape] ?? ''}`.trim()}</div>}
               {pick.pick.block && <div>{t.inspect.fabric}: {pick.pick.block.style}</div>}
-              {pick.pick.lot && !pick.pick.building && <div>{t.inspect.lot}: {pick.pick.lot.kind}</div>}
+              {pick.pick.building?.parking === 'underground' && <div>{t.inspect.underground}</div>}
+              {pick.pick.lot && !pick.pick.building && !pick.pick.lot.layout && <div>{t.inspect.lot}: {pick.pick.lot.kind}</div>}
             </>
           )}
           {pick.pick.district && <div>{t.inspect.district}: {pick.pick.district.name} ({pick.pick.district.zone})</div>}

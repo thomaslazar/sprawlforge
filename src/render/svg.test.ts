@@ -346,6 +346,10 @@ const hsl = (hex: string): [number, number] => {
 }
 describe('lots and details', () => {
   const s42 = { ...base, seed: 42, size: 4, landform: 'coastal', river: true, arcology: true } as SectorParams
+  it('parking renders in every theme', { timeout: 120000 }, () => {
+    const m = generateSector(s42)
+    for (const id of Object.keys(themes)) for (const interactive of [false, true]) { const s = renderSector(m, getTheme(id), { interactive }); expect(s).toContain('data-parking-kerb'); expect(s).toContain('data-parking-entries') }
+  })
   it('lot and details paths in both modes', { timeout: 120000 }, () => {
     const m = generateSector(s42)
     for (const interactive of [false, true]) {
@@ -356,7 +360,11 @@ describe('lots and details', () => {
       }
       expect(svg.indexOf('data-lots')).toBeLessThan(svg.indexOf('data-buildings') === -1 ? svg.indexOf('data-id="BLD') : svg.indexOf('data-buildings'))
       expect(svg).toMatch(/<path data-details="1"[^>]*vector-effect="non-scaling-stroke"/)
-      expect(svg).toMatch(/<pattern id="parking-\d+"/)
+      expect(svg).not.toContain('<pattern id="parking-')
+      const styles = new Set(m.lots.filter((l) => l.layout).map((l) => m.blocks.find((b) => b.id === l.blockId)!.style))
+      for (const st of styles) expect(svg).toContain(`<path data-parking-bays="${st}"`)
+      const bays = m.lots.flatMap((l) => l.layout?.bays ?? []), d = [...svg.matchAll(/<path data-parking-bays="[^"]*" d="([^"]*)"/g)].map((x) => x[1]).join(' ')
+      expect(d.split('M').length - 1).toBe(bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 2, 0))
       const towers = m.buildings.filter((b) => ['A19', 'E3', 'E5'].includes(b.shape) && b.details?.length)
       if (towers.length) {
         const d = svg.match(/<path data-towers="1" d="([^"]*)" fill="#/)![1]

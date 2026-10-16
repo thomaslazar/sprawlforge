@@ -67,6 +67,11 @@ export const strings = {
       megablock: 'Megablock',
       design: 'Design',
       access: 'access',
+      parkingLot: 'Parking lot',
+      stalls: 'stalls',
+      serves: 'serves',
+      driveway: 'Driveway',
+      underground: 'Underground parking',
     },
     crash: {
       title: 'SprawlForge hit an error and stopped.',
