@@ -1,7 +1,9 @@
-import type { BlockStyle, ZoneType } from '../types'
+import type { Pt } from '../geometry'
+import type { BlockStyle, ParkingLayout, ZoneType } from '../types'
 import type { Rng } from '../rng'
 import type { DensityClass } from './shapes'
 import { USES } from './uses'
+import type { FitBox } from './fitbox'
 
 /**
  * Parking budget: mode draw, demand, caps. Draw order on `stream('parking', block)`:
@@ -61,4 +63,149 @@ export function parkPlan(footprintM2: number, openM2: number, fabric: BlockStyle
   const area = Math.min(Math.round(footprintM2 / 100 * useK(fabric, zone)) * PARK.perStall, capArea)
   if (area < PARK.minArea && fabric !== 'villas' && fabric !== 'detached') return null
   return { rng, area, capArea, street: zone === 'entertainment' }
+}
+
+export type BoxEdge = 'front' | 'back' | 'start' | 'end'
+export type Lane = 'fire' | 'walk' | 'none'
+const OPP: Record<BoxEdge, BoxEdge> = { front: 'back', back: 'front', start: 'end', end: 'start' }
+export const opposite = (e: BoxEdge): BoxEdge => OPP[e]
+
+/** frame point (a along the box x axis, b along its y axis) in world meters */
+const boxPt = (box: FitBox, a: number, b: number): Pt => {
+  const c = Math.cos(box.angle), s = Math.sin(box.angle)
+  return { x: box.origin.x + c * a - s * b, y: box.origin.y + s * a + c * b }
+}
+
+export function edgeOf(box: FitBox, e: BoxEdge): [Pt, Pt] {
+  const { w, d } = box
+  const q: Record<BoxEdge, [number, number, number, number]> = { front: [0, 0, w, 0], back: [0, d, w, d], start: [0, 0, 0, d], end: [w, 0, w, d] }
+  const [a, b, c, f] = q[e]
+  return [boxPt(box, a, b), boxPt(box, c, f)]
+}
+
+/** the edge whose midpoint is nearest p */
+export function nearestEdge(box: FitBox, p: Pt): BoxEdge {
+  let best: BoxEdge = 'front', bd = Infinity
+  for (const e of ['front', 'back', 'start', 'end'] as const) {
+    const [a, b] = edgeOf(box, e), t = Math.hypot((a.x + b.x) / 2 - p.x, (a.y + b.y) / 2 - p.y)
+    if (t < bd) { bd = t; best = e }
+  }
+  return best
+}
+
+interface Strip { lo: number; hi: number; s0: number; s1: number; aisle: number; away: 1 | -1; island: 'lo' | 'hi' | null; first: number; n: number }
+
+/**
+ * P9/P10: modules (bay 5 | aisle 6 | bay 5), fire lane or walkway, islands, entries inside a rectangle.
+ * Works in a frame where `front` is y = 0; `street` is the edge the entries open on.
+ */
+export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng): ParkingLayout {
+  if (street === front) throw new Error('street edge equals the served edge')
+  const { stall, bay, aisle, module: M, lane: LANE, walk, island: ISL } = PARK
+  const c = Math.cos(box.angle), s = Math.sin(box.angle)
+  const un = { x: -s, y: c }, u0 = { x: c, y: s }
+  const neg = (p: Pt) => ({ x: -p.x, y: -p.y })
+  const fr = {
+    front: { o: box.origin, u: u0, v: un, W: box.w, D: box.d },
+    back: { o: boxPt(box, 0, box.d), u: neg(u0), v: neg(un), W: box.w, D: box.d },
+    start: { o: boxPt(box, 0, box.d), u: neg(un), v: u0, W: box.d, D: box.w },
+    end: { o: boxPt(box, box.w, 0), u: un, v: neg(u0), W: box.d, D: box.w },
+  }[front]
+  const { W, D } = fr
+  const W2 = (x: number, y: number): Pt => ({ x: fr.o.x + fr.u.x * x + fr.v.x * y, y: fr.o.y + fr.u.y * x + fr.v.y * y })
+  const ring = (pts: Array<[number, number]>): Pt[] => pts.map(([x, y]) => W2(x, y))
+  const rect = (x0: number, y0: number, x1: number, y1: number) => ring([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+  const out: ParkingLayout = { stalls: 0, angle: Math.atan2(fr.u.y, fr.u.x), bays: [], aisles: [], lanes: [], walkways: [], islands: [], entries: [], servesIds: [], kind: 'lot' }
+  const r = rng.next() // always drawn
+
+  const y0 = lane === 'fire' ? LANE : lane === 'walk' ? walk : 0
+  const Dp = D - y0
+  const fitsPerp = W >= 16 && Dp >= 13, fitsPar = W >= 13 && Dp >= 16
+  if (!fitsPerp && !fitsPar) return out
+  const perp = Dp >= W ? fitsPerp : !fitsPar
+  if (y0 > 0) (lane === 'fire' ? out.lanes : out.walkways).push(rect(0, 0, W, y0))
+
+  // E in the frame
+  let E: BoxEdge = 'back'
+  for (const e of ['back', 'start', 'end'] as const) if (nearestEdge(box, W2(e === 'back' ? W / 2 : e === 'start' ? 0 : W, e === 'back' ? D : e === 'start' ? D / 2 : D / 2)) === street) E = e
+
+  // axis 'y' (perpendicular) or 'x' (parallel); pt(t, s): t along the axis, s across it
+  const pt = (t: number, sc: number): [number, number] => (perp ? [sc, t] : [t, sc])
+  const aLo = perp ? y0 : 0, aHi = perp ? D : W // axis extent
+  const across = perp ? E === 'back' : E !== 'back' // E across the strips' axis
+  const mods: number[] = [] // cross-axis start of each module
+  let walkAt: number | null = null, halves: Array<[number, number]> = [[aLo, aHi]]
+  if (perp) {
+    let n = Math.floor((W - 3) / M), wk = true
+    if (n === 0) { n = 1; wk = false }
+    const pad = (W - M * n - (wk ? walk : 0)) / 2, after = Math.ceil(n / 2)
+    for (let i = 0; i < n; i++) mods.push(pad + M * i + (wk && i >= after ? walk : 0))
+    if (wk) { walkAt = pad + M * after; out.walkways.push(rect(walkAt, y0, walkAt + walk, D)) }
+  } else {
+    const n = Math.floor(Dp / M)
+    for (let i = 0; i < n; i++) mods.push(y0 + M * i)
+    if (n >= 2) {
+      const h = (W - walk) / 2
+      halves = [[0, h], [W - h, W]]
+      out.walkways.push(rect(h, y0, W - h, D))
+    }
+  }
+  const strips: Strip[] = []
+  const aisles: number[] = []
+  for (const m of mods) {
+    aisles.push(m + bay + aisle / 2)
+    const [a, b, d, e] = [m, m + bay, m + bay + aisle, m + M]
+    out.aisles.push(perp ? rect(b, aLo, d, aHi) : rect(aLo, b, aHi, d))
+    for (const [s0, s1, edge, away] of [[a, b, b, -1], [d, e, d, 1]] as const) {
+      for (let k = 0; k < halves.length; k++) {
+        const [lo, hi] = halves[k], L = hi - lo
+        let isl: 'lo' | 'hi' | null = null
+        if (L >= PARK.islandMin) isl = across ? (E === 'start' ? 'lo' : 'hi') : halves.length === 2 ? (k === 0 ? 'hi' : 'lo') : null
+        const n = Math.floor((L - (isl ? ISL : 0)) / stall)
+        const first = isl === 'lo' ? lo + ISL : isl === 'hi' ? hi - ISL - n * stall : lo
+        if (isl) { const t = isl === 'lo' ? lo : hi - ISL; const [t0, t1] = [t, t + ISL]; out.islands.push(perp ? rect(s0, t0, s1, t1) : rect(t0, s0, t1, s1)) }
+        strips.push({ lo, hi, s0, s1, aisle: edge, away, island: isl, first, n })
+      }
+    }
+  }
+
+  // entries
+  const total = strips.reduce((t, x) => t + x.n, 0)
+  const two = total > PARK.twoEntries
+  const ent = (c0: number, c1: number) => out.entries.push(E === 'back' ? rect(c0, D - 1, c1, D) : E === 'start' ? rect(0, c0, 1, c1) : rect(W - 1, c0, W, c1))
+  const keep = strips.map((x) => [0, x.n] as [number, number]) // stall index range kept
+  if (across) {
+    const picks = aisles.length === 1 ? [aisles[0]] : two ? [aisles[0], aisles[aisles.length - 1]] : [r < 0.5 ? aisles[0] : aisles[aisles.length - 1]]
+    for (const a of picks) ent(a - PARK.entry / 2, a + PARK.entry / 2)
+  } else {
+    const hiE = perp ? E === 'end' : true // E on the high cross side
+    const near = hiE ? Math.max(...strips.map((x) => x.s1)) : Math.min(...strips.map((x) => x.s0))
+    const ends: Array<'lo' | 'hi'> = two ? ['lo', 'hi'] : [r < 0.5 ? 'lo' : 'hi']
+    for (const end of ends) {
+      const [c0, c1] = end === 'lo' ? [aLo, aLo + PARK.cut] : [aHi - PARK.cut, aHi]
+      ent(end === 'lo' ? aLo : aHi - PARK.entry, end === 'lo' ? aLo + PARK.entry : aHi)
+      strips.forEach((x, i) => {
+        if ((hiE ? x.s1 : x.s0) !== near) return
+        const [i0, i1] = keep[i]
+        let a = i0, b = i1
+        for (let j = i0; j < i1; j++) {
+          const t0 = x.first + j * stall, t1 = t0 + stall
+          if (t0 < c1 - 1e-9 && t1 > c0 + 1e-9) { if (j === a) a++; else b = Math.min(b, j) }
+        }
+        keep[i] = [a, b]
+      })
+    }
+  }
+  strips.forEach((x, i) => {
+    const [i0, i1] = keep[i]
+    if (i1 <= i0) return
+    const t0 = x.first + i0 * stall, t1 = x.first + i1 * stall
+    // p0 -> p1 along the aisle, p1 -> p2 away from it, counter-clockwise
+    const fwd = perp ? x.away === -1 : x.away === 1
+    const [ta, tb] = fwd ? [t0, t1] : [t1, t0]
+    const far = x.aisle + x.away * bay
+    out.bays.push([pt(ta, x.aisle), pt(tb, x.aisle), pt(tb, far), pt(ta, far)].map(([px, py]) => W2(px, py)))
+    out.stalls += i1 - i0
+  })
+  return out
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ZONE_TYPES, type ZoneType } from '../types'
-import { CAP_SHARE, K_OF_USE, PARK_ODDS, parkPlan, parkingMode, useK } from './parking'
+import { CAP_SHARE, K_OF_USE, PARK_ODDS, layoutBox, parkPlan, parkingMode, useK } from './parking'
+import { ringArea, type Pt } from '../geometry'
 import type { DensityClass } from './shapes'
 import { USES } from './uses'
 
@@ -29,4 +30,39 @@ describe('parking budget', () => {
     expect(parkPlan(1000, 1000, 'villas', 'residential', mulberry32(1))).not.toBeNull()
     expect(parkPlan(4000, 10000, 'shophouse', 'entertainment', mulberry32(1))!.street).toBe(true)
   })
+})
+
+describe('parking layout box', () => {
+  const B = (w: number, d: number) => ({ origin: { x: 0, y: 0 }, angle: 0, w, d })
+  const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+  const boxOf = (p: Pt[]) => ({ x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), y0: Math.min(...p.map((q) => q.y)), y1: Math.max(...p.map((q) => q.y)) })
+  const long = (p: Pt[]) => { const b = boxOf(p); return b.x1 - b.x0 > b.y1 - b.y0 ? 'x' : 'y' }
+  it('60 x 40, front on the long side: rows parallel', () => {
+    const l = layoutBox(B(60, 40), 'front', 'back', 'fire', mulberry32(1))
+    expect(l.aisles.map(long)).toEqual(['x', 'x']); expect(l.lanes).toHaveLength(1); expect(boxOf(l.lanes[0]).y1).toBeCloseTo(7, 6)
+    expect(l.walkways).toHaveLength(1); expect(l.islands).toHaveLength(8); expect(l.entries).toHaveLength(2); expect(l.stalls).toBe(72)
+  })
+  it('30 x 60, front on the short side: rows perpendicular', () => {
+    const l = layoutBox(B(30, 60), 'front', 'back', 'fire', mulberry32(1))
+    expect(l.aisles.map(long)).toEqual(['y']); expect(l.stalls).toBe(40); expect(l.entries).toHaveLength(1); expect(l.islands).toHaveLength(2)
+  })
+  it('20 x 16 without a lane: the single aisle', () => {
+    const l = layoutBox(B(20, 16), 'front', 'back', 'none', mulberry32(1))
+    expect(l.aisles.map(long)).toEqual(['x']); expect(l.walkways).toHaveLength(0); expect(l.islands).toHaveLength(0); expect(l.stalls).toBe(12)
+  })
+  it('bays are whole stalls, 5 m deep; stalls = drawn stalls; entries on the street edge', () => {
+    for (const [w, d] of [[60, 40], [30, 60], [20, 16], [47, 83], [90, 35]]) for (const lane of ['fire', 'walk', 'none'] as const) {
+      const l = layoutBox(B(w, d), 'front', 'back', lane, mulberry32(w))
+      for (const b of l.bays) { const s = dist(b[0], b[1]) / 2.5; expect(Math.abs(s - Math.round(s))).toBeLessThan(1e-6); expect(dist(b[1], b[2])).toBeCloseTo(5, 6) }
+      for (const g of [l.bays, l.aisles, l.lanes, l.walkways, l.islands, l.entries]) for (const p of g) expect(ringArea(p)).toBeGreaterThan(0)
+      expect(l.stalls).toBe(l.bays.reduce((t, b) => t + Math.round(dist(b[0], b[1]) / 2.5), 0))
+      for (const e of l.entries) for (const p of e) expect(p.y).toBeGreaterThanOrEqual(d - 1 - 1e-6)
+    }
+  })
+  it('side lot: lane on the served edge, entries on the street edge', () => {
+    const l = layoutBox(B(40, 30), 'start', 'front', 'fire', mulberry32(2))
+    for (const p of l.lanes[0]) expect(p.x).toBeLessThanOrEqual(7 + 1e-6)
+    for (const e of l.entries) for (const p of e) expect(p.y).toBeLessThanOrEqual(1 + 1e-6)
+  })
+  it('under one module: nothing', () => { expect(layoutBox(B(12, 40), 'front', 'back', 'none', mulberry32(1)).stalls).toBe(0) })
 })
