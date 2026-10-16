@@ -3,7 +3,9 @@ import type { BlockStyle, ParkingLayout, ZoneType } from '../types'
 import type { Rng } from '../rng'
 import type { DensityClass } from './shapes'
 import { USES } from './uses'
-import { fitBox, type FitBox } from './fitbox'
+import { fitBox, subBox, type FitBox } from './fitbox'
+import type { Side } from './setback'
+import { distToPolyline } from '../terrain/rivers'
 
 /**
  * Parking budget: mode draw, demand, caps. Draw order on `stream('parking', block)`:
@@ -216,4 +218,23 @@ export function layoutParking(area: Pt[], front: Pt[], stream: Rng, opts: { lane
   const st = opts.street ? nearestEdge(fit, { x: (opts.street[0].x + opts.street[1].x) / 2, y: (opts.street[0].y + opts.street[1].y) / 2 }) : 'back'
   const l = layoutBox(fit, 'front', st === 'front' ? 'back' : st, opts.lane ?? 'fire', stream)
   return l.stalls > 0 ? l : null
+}
+
+/** cut `depth` m off one edge of the fit box: the lot and what is left */
+export function band(fit: FitBox, at: BoxEdge, depth: number): { lot: FitBox; rest: FitBox } {
+  const { w, d } = fit
+  switch (at) {
+    case 'front': return { lot: subBox(fit, 0, 0, w, depth), rest: subBox(fit, 0, depth, w, d - depth) }
+    case 'back': return { lot: subBox(fit, 0, d - depth, w, depth), rest: subBox(fit, 0, 0, w, d - depth) }
+    case 'start': return { lot: subBox(fit, 0, 0, depth, d), rest: subBox(fit, depth, 0, w - depth, d) }
+    case 'end': return { lot: subBox(fit, w - depth, 0, depth, d), rest: subBox(fit, 0, 0, w - depth, d) }
+  }
+}
+
+/** some ring edge midpoint lies within 0.5 m of a side polyline whose setback is >= 7 (a street, not water or ground) */
+export function onStreet(ring: Pt[], sides: Side[]): boolean {
+  return ring.some((a, i) => {
+    const b = ring[(i + 1) % ring.length], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    return sides.some((s) => s.setback >= 7 && distToPolyline(m, s.pts) <= 0.5)
+  })
 }

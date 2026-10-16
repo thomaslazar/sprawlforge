@@ -75,6 +75,12 @@ export function boxRing(b: FitBox): Pt[] {
   return [[0, 0], [b.w, 0], [b.w, b.d], [0, b.d]].map(([a, c]) => ({ x: b.origin.x + u.x * a + n.x * c, y: b.origin.y + u.y * a + n.y * c }))
 }
 
+/** the box (x along its front, y inward) inside `f` at (x, y), w x d */
+export const subBox = (f: FitBox, x: number, y: number, w: number, d: number): FitBox => {
+  const c = Math.cos(f.angle), s = Math.sin(f.angle)
+  return { origin: { x: f.origin.x + c * x - s * y, y: f.origin.y + s * x + c * y }, angle: f.angle, w, d }
+}
+
 export const holds = (b: FitBox, w: number, d: number): boolean => (b.w >= w && b.d >= d) || (b.w >= d && b.d >= w)
 
 /** T5 probe: from every edge midpoint the inward normal runs >= min before meeting another edge */
