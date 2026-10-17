@@ -1,4 +1,4 @@
-import { bboxOf, bspSplit, onWindowEdge, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
+import { bboxOf, boxOf, bspSplit, onWindowEdge, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { generateName } from '../names/names'
 import { getPack } from '../names/packs'
@@ -20,6 +20,7 @@ import { GENERATOR_VERSION, type Block, type District, type HighwaySegment, type
 import { placePiers } from './piers'
 import { placePois } from './pois'
 import { selectCompounds } from '../landmarks/compounds'
+import { difference, intersection } from '../clip'
 import { dryRuns, inWater, landM2 as landM2Of, markWetSpans, nearWater } from './bridges'
 import { streetWaterAnchor, traceRoads } from './streets'
 import { assignZones } from './zoning'
@@ -331,6 +332,36 @@ export function toBlocks(faces: Face[], districts: District[]): Block[] {
 }
 
 /**
+ * ROADMAP "Overlapping block faces": the planar graph can emit a face that also covers other faces (seed 42, user tags: B0211
+ * is exactly B0241 + B0243 + B0249), so the lot pass fills that ground twice. One pass over the block pairs (bbox prefilter):
+ * a block lying inside another (shared area >= 95 % of the smaller) is cut out of the bigger one, any other overlap over
+ * 50 m2 is cut out of the earlier block. A cut keeps the largest ring and drops holes (as `buildable` does); a block whose rest
+ * is a sliver (`dropSlivers`) or nothing goes.
+ * ponytail: a block wholly inside another without touching its edge leaves only a hole, which is dropped, so that pair still overlaps
+ */
+export function cutNestedBlocks(blocks: Block[]): Block[] {
+  const R = (p: Pt[]) => [[...p.map((q) => [q.x, q.y] as [number, number]), [p[0].x, p[0].y] as [number, number]]]
+  const area = (p: Pt[]) => Math.abs(ringArea(p))
+  const out: Array<Block | null> = blocks.map((b) => ({ ...b }))
+  const boxes = blocks.map((b) => boxOf(b.footprint))
+  const cut = (k: number, by: Pt[]) => {
+    const b = out[k]!, rest = (r: Pt[]) => difference([R(r)], [R(by)]).map((pg) => pg[0].slice(0, -1).map(([x, y]) => ({ x, y }))).reduce<Pt[] | null>((m, q) => (!m || area(q) > area(m) ? q : m), null)
+    const fp = rest(b.footprint)
+    if (!fp || !dropSlivers([fp]).length) { out[k] = null; return }
+    out[k] = { ...b, footprint: fp, poly: rest(b.poly) ?? fp }
+  }
+  for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length && out[i]; j++) {
+    const a = boxes[i], c = boxes[j]
+    if (!out[j] || a.x0 >= c.x1 || c.x0 >= a.x1 || a.y0 >= c.y1 || c.y0 >= a.y1) continue
+    const fi = out[i]!.footprint, fj = out[j]!.footprint
+    const lap = intersection([R(fi)], [R(fj)]).reduce((t, pg) => t + area(pg[0].slice(0, -1).map(([x, y]) => ({ x, y }))), 0)
+    if (lap <= 50) continue
+    if (lap >= 0.95 * Math.min(area(fi), area(fj))) { if (area(fi) >= area(fj)) cut(i, fj); else cut(j, fi) } else cut(i, fj)
+  }
+  return out.filter((b): b is Block => b !== null)
+}
+
+/**
  * A ground-level cut leaves street ends at the corridor edge; the highway never
  * anchors a street, so cut those back to a real junction. Ends outside the
  * corridor were already validated by traceRoads and are kept as they are.
@@ -427,7 +458,7 @@ export function generateSector(params: SectorParams): SectorModel {
   const prunedStreets = finalStreetPrune(welded, [...hw, ...arterials, ...ramps], terrain, sizeM, decayEnds, infillIds)
   const minor = prunedStreets.filter((r) => !infillIds.has(r.id.split('-')[0]))
   const infillKept = prunedStreets.filter((r) => infillIds.has(r.id.split('-')[0]))
-  const rawBlocks = toBlocks(faces, districts)
+  const rawBlocks = cutNestedBlocks(toBlocks(faces, districts))
 
   const roads = markWetSpans([...hw, ...arterials, ...minor, ...infillKept, ...ramps], terrain)
 

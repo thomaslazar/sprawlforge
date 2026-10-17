@@ -252,12 +252,17 @@ are one round of their own, after the building pass:
   `src/gen/sector/perf.test.ts` is red at `PERF_SLACK=1` and skipped on CI.
   Floor: Clipper2 (`src/gen/clip.ts`) in the lot pass and face clipping, plus tracing.
   Measure on a laptop and profile before optimizing.
-- **Overlapping block faces** — some block footprints overlap each other
-  (already on main), so the lot pass fills both and their buildings overlap:
-  S42 B0716/B0749; S2268 B2407/B2428, B2410/B2422, B2107/B2117, B2105/B2116;
-  S782 B15212/B15230, B15212/B15235, B13906/B13907, B6313/B6330 (and smaller
-  ones). Arcology / boulevard re-cuts are the suspects. The sector building
-  test excuses these pairs and ratchets their count per seed.
+- **Overlapping block faces** — partly fixed 2026-10-17 (parking branch):
+  the planar graph emits some faces that also cover other faces (user's
+  seed 42: B0211 is exactly B0241 + B0243 + B0249; B0615 likewise), so the
+  lot pass filled that ground twice. `cutNestedBlocks` (sector/generate.ts,
+  right after `toBlocks`) now cuts a nested block out of the bigger one and
+  any other overlap over 50 m2 out of the earlier block; a block left a
+  sliver goes. The excused building-pair ratchet (FACE_LAP) fell to 0 on all
+  four seeds. Remains: the face extraction itself (why `facesOf` emits the
+  covering face) is not fixed; a block wholly inside another without
+  touching its edge would only leave a hole, which is dropped, so such a
+  pair would still overlap (none seen); overlaps of 50 m2 or less stay.
 - **Shore steer disagrees with the prune** (P3 ratchet raised 20 → 26 on 2026-10-16 to
   unblock the Pages deploy; tighten back to 20 when fixed) — the arterial shore steer, the
   singularity stop and the 15 m water anchor disagree: a steered walker
