@@ -15,7 +15,7 @@ import { RoadIndex } from '../streets/trace'
 import { fractalNoise2D } from '../terrain/noise'
 import type { Building, Lot, ParkingLayout, SectorModel, SectorParams } from '../types'
 import { distToPolyline } from '../terrain/rivers'
-import { difference } from '../clip'
+import { difference, intersection } from '../clip'
 import { simpleParts } from '../lots/strips'
 import { generateSector } from './generate'
 import { inWater } from './bridges'
@@ -404,5 +404,21 @@ describe('buildings phase A', () => {
     expect(open.length).toBeGreaterThan(0)
     expect(open.some(Boolean)).toBe(true)
     expect(holeBuilt / open.length).toBeLessThanOrEqual(0.25)
+  }, 300000)
+})
+
+// ROADMAP "Overlapping block faces": `cutNestedBlocks` cuts nested and overlapping blocks out of each other (overlaps of 50 m2 or less stay)
+describe('nested blocks', () => {
+  it.each([['P1', P1], ...SEEDS])('no two blocks share more than 50 m2 (%s)', (_, params) => {
+    const m = gen(params), R = (r: Pt[]) => [r.map((p) => [p.x, p.y] as [number, number])]
+    const box = m.blocks.map((b) => { const xs = b.footprint.map((p) => p.x), ys = b.footprint.map((p) => p.y); return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)] })
+    const bad: string[] = []
+    for (let i = 0; i < m.blocks.length; i++) for (let j = i + 1; j < m.blocks.length; j++) {
+      const [a0, a1, b0, b1] = box[i], [c0, c1, d0, d1] = box[j]
+      if (a0 >= c1 || c0 >= a1 || b0 >= d1 || d0 >= b1) continue
+      const lap = intersection(R(m.blocks[i].footprint), R(m.blocks[j].footprint)).reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
+      if (lap > 50) bad.push(`${m.blocks[i].id}/${m.blocks[j].id} ${lap.toFixed(0)} m2`)
+    }
+    none('blocks sharing more than 50 m2', bad)
   }, 300000)
 })

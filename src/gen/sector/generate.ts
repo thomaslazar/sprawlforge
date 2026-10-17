@@ -337,7 +337,7 @@ export function toBlocks(faces: Face[], districts: District[]): Block[] {
  * a block lying inside another (shared area >= 95 % of the smaller) is cut out of the bigger one, any other overlap over
  * 50 m2 is cut out of the earlier block. A cut keeps the largest ring and drops holes (as `buildable` does); a block whose rest
  * is a sliver (`dropSlivers`) or nothing goes.
- * ponytail: a block wholly inside another without touching its edge leaves only a hole, which is dropped, so that pair still overlaps
+ * ponytail: a block wholly inside another without touching its edge leaves the outer block uncut (`difference` returns the outer ring with a hole, and the hole is not applied), so that pair still overlaps; none seen
  */
 export function cutNestedBlocks(blocks: Block[]): Block[] {
   const R = (p: Pt[]) => [[...p.map((q) => [q.x, q.y] as [number, number]), [p[0].x, p[0].y] as [number, number]]]

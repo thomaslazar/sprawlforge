@@ -261,8 +261,10 @@ are one round of their own, after the building pass:
   sliver goes. The excused building-pair ratchet (FACE_LAP) fell to 0 on all
   four seeds. Remains: the face extraction itself (why `facesOf` emits the
   covering face) is not fixed; a block wholly inside another without
-  touching its edge would only leave a hole, which is dropped, so such a
-  pair would still overlap (none seen); overlaps of 50 m2 or less stay.
+  touching its edge leaves the outer block uncut (`difference` returns the
+  outer ring with a hole, which is not applied), so such a pair would still
+  overlap (none seen); overlaps of 50 m2 or less stay. The sector building
+  test checks every reference seed for pairs over 50 m2.
 - **Shore steer disagrees with the prune** (P3 ratchet raised 20 → 26 on 2026-10-16 to
   unblock the Pages deploy; tighten back to 20 when fixed) — the arterial shore steer, the
   singularity stop and the 15 m water anchor disagree: a steered walker
