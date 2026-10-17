@@ -328,24 +328,23 @@ function reserve(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], 
   const park = ctx.park
   if (!park) return null
   const r = park.rng
-  const style = r.weighted<'front' | 'side' | 'wrap'>([['front', 50], ['side', 25], ['wrap', 25]])
+  // user ruling 2026-10-17: no `wrap` (its two lots read as slapped on); one lot per hall block, front 65 / side 35
+  const style = r.weighted<'front' | 'side'>([['front', 65], ['side', 35]])
   const at = r.chance(0.5) ? 'start' as const : 'end' as const, g = 0.4 + 0.4 * r.next(), off = r.next()
-  const attempt = (st: 'front' | 'side' | 'wrap', kMin: number) => {
-    const A = st === 'wrap' ? park.area / 2 : park.area
+  const attempt = (st: 'front' | 'side', kMin: number) => {
+    const A = park.area
     const k = Math.min(3, Math.max(kMin, Math.floor(Math.sqrt(A) / 16)))
-    const D = 7 + 16 * k, Wd = (st === 'wrap' ? 3 : 7) + 16 * k
-    let rest = fit
-    if (st !== 'side') rest = band(rest, 'front', D).rest
-    if (st !== 'front') rest = band(rest, at, Wd).rest
+    const D = 7 + 16 * k
+    const rest = st === 'front' ? band(fit, 'front', D).rest : band(fit, at, D).rest
     const [mw, md] = MIN_FIT[fabric]!
     if (!holds(rest, mw, md)) return null
-    const rx = st !== 'front' && at === 'start' ? Wd : 0, ry = st === 'side' ? 0 : D
+    const rx = st === 'side' && at === 'start' ? D : 0, ry = st === 'side' ? 0 : D
     const placed = halls(rest, st === 'front' ? 'centre' : at).map((h) => ({ ...h, x: h.x + rx, y: h.y + ry }))
     if (!placed.length) return null
     const big = placed.reduce((a, h) => (h.w * h.d > a.w * a.d ? h : a)), adj = at === 'start' ? placed[0] : placed[placed.length - 1]
     if (!accepted(ccw(big.b.footprint)) || !accepted(ccw(adj.b.footprint))) return null
     const parks: LotOut[] = []
-    if (st !== 'side') {
+    if (st === 'front') {
       const c = Math.cos(fit.angle), sn = Math.sin(fit.angle), xs = big.b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
       const x0 = Math.min(...xs), F = Math.max(...xs) - x0 // the served frontage is the footprint's, which can be narrower than its box
       const w = Math.max(Math.ceil(0.4 * F), Math.min(Math.round(g * F), Math.floor(A / D))) // the 0.4 F frontage wins over a small plan area; the cap stays the limit
@@ -353,15 +352,13 @@ function reserve(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], 
       const lot = parkLot(subBox(fit, Math.round(x0 + off * (F - w)), 0, w, D), 'back', 'front', 'fire', [big.b], r)
       if (!lot) return null
       parks.push(lot)
-    }
-    if (st !== 'front') {
-      const l = Math.min((st === 'wrap' ? D : 0) + adj.d, Math.floor(A / Wd))
+    } else {
+      const l = Math.min(adj.d, Math.floor(A / D))
       if (l < 13) return null
-      const lot = parkLot(subBox(fit, at === 'start' ? 0 : fit.w - Wd, 0, Wd, l), at === 'start' ? 'end' : 'start', 'front', st === 'wrap' ? 'walk' : 'fire', [adj.b], r)
+      const lot = parkLot(subBox(fit, at === 'start' ? 0 : fit.w - D, 0, D, l), at === 'start' ? 'end' : 'start', 'front', 'fire', [adj.b], r)
       if (!lot) return null
       parks.push(lot)
     }
-    if (parks.reduce((t, p) => t + Math.abs(ringArea(p.poly)), 0) > park.capArea) return null // a wrap's two lots together, so the block cap never reverts them
     return parks.every((p) => onStreet(p.poly, sides) && opensOnStreet(p, sides)) ? { parks, placed } : null
   }
   // user visual pass 2026-10-16: two modules deep when the cap allows, else one (at most four attempts)

@@ -73,8 +73,8 @@ User rulings (verbatim where given, 2026-10-16):
 
 - P5. Whole-block fabrics reserve the lot rectangle inside the buildable piece first, then lay
   their buildings in the rest (the fit box of the remainder):
-  - `bigbox`, `sheds`: style draw `front` 50, `side` 25, `wrap` 25 (front plus one side; the
-    walkway runs around the hall on the wrapped sides). The hall shrinks or shifts to the remainder
+  - `bigbox`, `sheds`: style draw `front` 65, `side` 35, one lot per block (until the user's
+    ruling of 2026-10-17, §9: `front` 50, `side` 25, `wrap` 25, a front plus a side lot). The hall shrinks or shifts to the remainder
     per phase A's rules; a hall that then fails the gate falls back to `front`, then to `none`.
   - `strip` (highway): lot between the highway setback and the slab (`front`) 60, beside the slab
     40.
@@ -165,7 +165,7 @@ Shipped with `GENERATOR_VERSION` 11 (pins moved by the re-roll are commented `//
 - The spec's "commerce" is the `entertainment` zone (no commerce `ZoneType` exists). Density is the block's `densityClass` (the one the fabric draw uses), not the sector tag.
 - `k` is the mean of `K_OF_USE` over the fabric's `USES` list for the zone (the list `useName` draws from); `podium` = (1.5 + 2.5) / 2 = 2.0 (1.75 before the visual pass).
 - `fillerOf` never returns `parking` (apron, commerce and industrial interior give `yard`); only the generator makes parking. The garage (F14) lot stays `parking` without a layout.
-- Fire lane only where the lot abuts its building (bigbox and sheds front and side lots). Wrap side lots take a 3 m walkway band (`lane: 'walk'`); strip, podium, tower-park, courtyard and end lots have no lane. `layoutParking` defaults to `'fire'`.
+- Fire lane only where the lot abuts its building (bigbox and sheds front and side lots). Strip, podium, tower-park, courtyard and end lots have no lane. `layoutParking` defaults to `'fire'`.
 - Module = bay 5 + aisle 6 + bay 5 = 16 m across × at least 13 m along. Whole-block bands are `lane + 16·k` deep, `k = clamp(floor(√A / 16), 1, 3)`; strip, courtyard and end lots use `k = 1`. All lot dimensions and offsets are whole metres.
 - Changes to P3's text (found by the volume diagnosis, see below): (1) the module floor, a block target of 3 or more stalls is lifted to one module, only less than 3 draws nothing; (2) the hall floor, a hall's demand area is at least 299 m² (the fire lane is not in the demand area); (3) the 0.4 F width lift, a hall front lot is `max(ceil(0.4 F), min(round(g F), floor(A / D)))` wide, rejected only below 13 m or above the cap area.
 - Street edge: a piece edge with setback of at least 7 m (street, ramp, arterial, highway, sunken, other); water 5, ground 6 and window 0 are not. The courtyard drive (a `yard` lot) counts as the alley (P7).
@@ -191,7 +191,7 @@ Shipped with `GENERATOR_VERSION` 11 (pins moved by the re-roll are commented `//
 - I1: pass 1 replaces pass 0 only when it holds a parking lot; a re-lay without one re-rolled the block's buildings for nothing (64-75 % of planned blocks). The phase A pins fell back toward their v10 values.
 - I2: the pass-1 overlap check skips pool pairs (the only by-design containment), so villas re-lays with pools keep their driveways.
 - I3, fixed rather than parked: a lot laid flush on the piece outline or the hall line sits up to 1 mm off it after clipper's 1 mm snap, and the sliver became a self-touching ring that `emit` drops (6 % of lot-bearing re-lays). `carve` and `bigbox` cut with the lot's outline edges (and edges an outline vertex touches, within 1 cm) moved 5 cm outward; bigbox cuts each side of the hall line in one clipper call and starts the hall half 5 cm before the hall line. A courtyard lot keeps 1 m2 of slack under 40 % of its courtyard (an exactly-40 % lot fell under it once the rest was snapped).
-- M1 end lots must open on a street; M2 driveways stop before the cap and a wrap's two lots are held to the cap together (no block-wide revert); M3 `layoutParking` throws when the street is the served front; M7 a regression test lays a `none`/`underground` block out as without the pass; M8 entries paint as a 6 m break. The parking SVG paths now carry attribute values (`data-parking-kerb="1"`): a bare attribute was not well-formed XML.
+- M1 end lots must open on a street; M2 driveways stop before the cap and a wrap's two lots were held to the cap together (wrap removed 2026-10-17); M3 `layoutParking` throws when the street is the served front; M7 a regression test lays a `none`/`underground` block out as without the pass; M8 entries paint as a 6 m break. The parking SVG paths now carry attribute values (`data-parking-kerb="1"`): a bare attribute was not well-formed XML.
 
 ### Volume diagnosis (first Task 7 run)
 
@@ -227,3 +227,6 @@ Stalls rise 60-80 % (two-module halls, k 1.5); the share of surface blocks with 
 
 Pins moved (old -> new): FACE_LAP S782 171 -> 149 (I1); SIMPLIFIED_NEAR S42 1347 -> 1330 -> 1327, S782 4118 -> 4103 -> 4102, S426 704 -> 687 -> 688, S2268 1378 -> 1370 -> 1367; SPARSE S42 13 -> 10, S782 29 -> 27 -> 26; ROW_SHARE P1 0.037 -> 0.055, S42 0.063 -> 0.099, S782 0.044 -> 0.074, S426 0.037 -> 0.05, S2268 0.023 -> 0.036 (one in four none); COURT_FREE re-measured with the entry-based courtyard test: P1 1 (vacuous) -> 0.633, S42 0.62 -> 0.633, S782 0.602 -> 0.616, S426 0.6 -> 0.612, S2268 0.6 -> 0.627.
 
+### User visual pass 2 (2026-10-17)
+
+- P5 changed by user ruling: the two lots of a `wrap` hall (B2204, B2703 on seed 42 with the user's tags) "look slapped on" a building: two budget-sized rectangles of different orientation at one corner of a large yard. `wrap` is gone; the hall style draw is `front` 65 / `side` 35 on the same stream (one weighted draw, so the later draws keep their order), each hall block gets at most one lot.

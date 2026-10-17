@@ -252,14 +252,14 @@ describe('parking reservation: bigbox, sheds', () => {
     }
     expect(fronts).toBeGreaterThan(0)
   })
-  it('front, side and wrap all occur', () => {
+  it('front and side both occur, never two lots (user ruling 2026-10-17: no wrap)', () => {
     const seen = new Set<string>()
     for (let s = 0; s < 60; s++) {
       const out = layoutPiece(piece, sides, 'bigbox', ctxP(s, 'industrial')), parks = out.filter((l) => l.parking), hall = out.flatMap((l) => l.buildings)[0]
-      if (parks.length === 2) seen.add('wrap')
-      else if (parks.length === 1) seen.add(boxOf(parks[0].poly).y1 <= boxOf(hall.footprint).y0 + 1e-6 ? 'front' : 'side')
+      expect(parks.length).toBeLessThanOrEqual(1)
+      if (parks.length === 1) seen.add(boxOf(parks[0].poly).y1 <= boxOf(hall.footprint).y0 + 1e-6 ? 'front' : 'side')
     }
-    expect([...seen].sort()).toEqual(['front', 'side', 'wrap'])
+    expect([...seen].sort()).toEqual(['front', 'side'])
   })
   it('a piece too small for any band keeps its hall and draws no lot', () => {
     const pc = rectPoly(0, 0, 70, 60)
