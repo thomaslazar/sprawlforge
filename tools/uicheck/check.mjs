@@ -415,9 +415,9 @@ await zoomShot(S42Q, 2707, 1916, 300, 'terrace') // S42 B1012
 await zoomShot(S42Q, 2857, 3244, 300, 'zeilen') // S42 B4601
 await zoomShot(S42Q, 2416, 2571, 300, 'podium') // S42 B2405 (podium blocks hold one building each)
 await zoomShot(S42Q, 2985, 1951, 300, 'bigbox') // S42 B0734 (bigbox blocks hold 1-3 buildings)
-// click-to-inspect: the view is still on S42 B0734 — click its middle building (BLD6679, an A2 at 2981,1975 m)
+// click-to-inspect: the view is still on S42 B0734 — click its middle building (BLD6698, an E6 at 2983,1990 m after the parking re-roll)
 {
-  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2981.3, 1974.6).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
+  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2983.2, 1990.3).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-building: no popover'))
   const txt = (await page.locator('[data-popover]').innerText().catch(() => '')) || ''
