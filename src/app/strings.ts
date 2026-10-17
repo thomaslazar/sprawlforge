@@ -63,6 +63,7 @@ export const strings = {
       lot: 'Lot',
       district: 'District',
       noBuilding: 'no building',
+      copy: 'Click to copy',
       arcology: 'Arcology',
       megablock: 'Megablock',
       design: 'Design',

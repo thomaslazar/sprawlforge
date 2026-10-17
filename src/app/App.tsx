@@ -6,7 +6,7 @@ import type { GenRequest, GenResponse } from './genWorker'
 import { KnobPanel } from './KnobPanel'
 import { SHAPE_NAMES } from '../gen/lots/shapes'
 import { useName } from '../gen/lots/uses'
-import { describeAt, parkingLine, type Pick } from './inspect'
+import { describeAt, idLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
 import { MapView } from './MapView'
 import { stateFromSearch, stateToSearch, type AppState } from './params'
@@ -123,7 +123,7 @@ export function App() {
   )
 
   // click-to-inspect popover; Escape or a click on bare ground closes it
-  const [pick, setPick] = useState<{ pick: Pick; at: { x: number; y: number } } | null>(null)
+  const [pick, setPick] = useState<{ pick: Pick; at: { x: number; y: number }; p: { x: number; y: number } } | null>(null)
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setPick(null)
     window.addEventListener('keydown', esc)
@@ -132,7 +132,7 @@ export function App() {
   useEffect(() => setPick(null), [model])
   const onPick = (p: { x: number; y: number }, at: { x: number; y: number }) => {
     const r = model && describeAt(model, p)
-    setPick(r && (r.building || r.lot || r.arcology || r.megablock) ? { pick: r, at } : null)
+    setPick(r && (r.building || r.lot || r.arcology || r.megablock) ? { pick: r, at, p } : null)
   }
 
   const exportName = `sprawlforge-sector-${params.seed}`
@@ -216,6 +216,13 @@ export function App() {
             </>
           )}
           {pick.pick.district && <div>{t.inspect.district}: {pick.pick.district.name} ({pick.pick.district.zone})</div>}
+          <div
+            title={t.inspect.copy}
+            onClick={(e) => { void navigator.clipboard.writeText(e.currentTarget.textContent ?? '').catch(() => {}) }}
+            style={{ font: '11px/1.4 ui-monospace, monospace', color: '#666', pointerEvents: 'auto', cursor: 'pointer' }}
+          >
+            {idLine(pick.pick, pick.p)}
+          </div>
         </div>
       )}
     </div>

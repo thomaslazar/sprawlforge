@@ -33,3 +33,9 @@ export function parkingLine(lot: Lot, model: SectorModel): string | null {
   const use = b && block && d ? useName(b, block, d) : ''
   return `${t.inspect.parkingLot} · ${L.stalls} ${t.inspect.stalls}${use ? ` · ${t.inspect.serves} ${use[0].toUpperCase()}${use.slice(1)}` : ''}`
 }
+
+/** copyable ids line: block, building or landmark, lot, then the picked map position in whole metres */
+export function idLine(pick: Pick, p: Pt): string {
+  const ids = [pick.block?.id, pick.building?.id ?? pick.arcology?.id ?? pick.megablock?.id, pick.lot?.id].filter(Boolean)
+  return [...ids, `${Math.round(p.x)}, ${Math.round(p.y)} m`].join(' · ')
+}
