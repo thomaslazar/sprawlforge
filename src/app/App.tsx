@@ -6,7 +6,7 @@ import type { GenRequest, GenResponse } from './genWorker'
 import { KnobPanel } from './KnobPanel'
 import { SHAPE_NAMES } from '../gen/lots/shapes'
 import { useName } from '../gen/lots/uses'
-import { describeAt, idLine, parkingLine, type Pick } from './inspect'
+import { copyText, describeAt, idLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
 import { MapView } from './MapView'
 import { stateFromSearch, stateToSearch, type AppState } from './params'
@@ -218,8 +218,8 @@ export function App() {
           {pick.pick.district && <div>{t.inspect.district}: {pick.pick.district.name} ({pick.pick.district.zone})</div>}
           <div
             title={t.inspect.copy}
-            onClick={(e) => { void navigator.clipboard.writeText(e.currentTarget.textContent ?? '').catch(() => {}) }}
-            style={{ font: '11px/1.4 ui-monospace, monospace', color: '#666', pointerEvents: 'auto', cursor: 'pointer' }}
+            onClick={(e) => { void copyText(e.currentTarget.textContent ?? '') }}
+            style={{ font: '11px/1.4 ui-monospace, monospace', color: '#666', pointerEvents: 'auto', userSelect: 'text', cursor: 'pointer' }}
           >
             {idLine(pick.pick, pick.p)}
           </div>

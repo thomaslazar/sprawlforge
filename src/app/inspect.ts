@@ -39,3 +39,19 @@ export function idLine(pick: Pick, p: Pt): string {
   const ids = [pick.block?.id, pick.building?.id ?? pick.arcology?.id ?? pick.megablock?.id, pick.lot?.id].filter(Boolean)
   return [...ids, `${Math.round(p.x)}, ${Math.round(p.y)} m`].join(' · ')
 }
+
+/** copy text; navigator.clipboard is undefined on plain-http origins, so fall back to a hidden textarea + execCommand */
+export async function copyText(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return }
+  } catch { /* fall through */ }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    ta.remove()
+  } catch { /* no error UI */ }
+}
