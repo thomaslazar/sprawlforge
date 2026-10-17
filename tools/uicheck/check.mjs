@@ -426,6 +426,9 @@ await zoomShot(S42Q, 2985, 1951, 300, 'bigbox') // S42 B0734 (bigbox blocks hold
   await page.screenshot({ path: `${OUT}/click-building.png` })
   await page.keyboard.press('Escape')
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: Escape did not close the popover')
+  await page.mouse.click(at.x, at.y); await page.waitForSelector('[data-popover]', { timeout: 3000 })
+  await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 60, at.y, { steps: 6 }); await page.mouse.up()
+  if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: dragging the map did not close the popover')
 }
 await zoomShot('seed=2&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 2535, 1271, 300, 'villas') // seed 2 B0602 (no villas on S42/S2268/S426)
 // parking lots (spec 2026-10-16): zoom on a lot, assert the bays render, click it, the popover's first line names it

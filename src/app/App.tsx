@@ -178,6 +178,7 @@ export function App() {
         svg={svg}
         busy={busy}
         onPick={onPick}
+        onMove={() => setPick(null)}
         onZoom={(z) => setLabelZoom(Math.min(8, Math.max(1, 2 ** Math.floor(Math.log2(z)))))}
       />
       {pick && (

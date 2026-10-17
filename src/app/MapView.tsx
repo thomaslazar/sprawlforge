@@ -6,12 +6,15 @@ export function MapView({
   busy,
   onZoom,
   onPick,
+  onMove,
 }: {
   svg: string
   busy?: boolean
   onZoom?: (zoom: number) => void
   /** a click (pointer moved < 4 px): map metres under it, plus the client position for the popover */
   onPick?: (p: { x: number; y: number }, at: { x: number; y: number }) => void
+  /** the map is being panned (past the click threshold) or zoomed */
+  onMove?: () => void
 }) {
   const [view, setView] = useState({ x: 0, y: 0, zoom: 1 })
   const drag = useRef<{ x: number; y: number } | null>(null)
@@ -46,6 +49,7 @@ export function MapView({
         cursor: dragging ? 'grabbing' : 'default',
       }}
       onWheel={(e) => {
+        onMove?.()
         const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
         const oldZoom = zoomRef.current
         const zoom = Math.min(20, Math.max(0.2, oldZoom * factor))
@@ -71,6 +75,7 @@ export function MapView({
       }}
       onPointerMove={(e) => {
         if (!drag.current) return
+        if (down.current && Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) >= 4) onMove?.()
         // read the ref NOW — the updater runs later, possibly after pointerup
         // has nulled it, and a throw during render unmounts the whole app
         const x = e.clientX - drag.current.x
