@@ -1,4 +1,4 @@
-import type { Pt } from '../geometry'
+import { ringArea, type Pt } from '../geometry'
 import type { BlockStyle, ParkingLayout, ZoneType } from '../types'
 import type { Rng } from '../rng'
 import type { DensityClass } from './shapes'
@@ -18,7 +18,7 @@ export type ParkMode = 'surface' | 'underground' | 'none'
 /** a hall lot two modules deep behind its fire lane, 13 m wide: 13 x (7 + 32) */
 const HALL2 = 13 * (7 + 32)
 
-export const PARK = { stall: 2.5, bay: 5, aisle: 6, module: 16, moduleW: 13, lane: 7, walk: 3, island: 2, islandMin: 14.5, entry: 8, cut: 10, drive: 4, driveway: 3, perStall: 25, twoEntries: 40, minArea: 208 } as const
+export const PARK = { stall: 2.5, bay: 5, aisle: 6, module: 16, moduleW: 13, single: 11, singleW: 10, lane: 7, walk: 3, island: 2, islandMin: 14.5, entry: 8, cut: 10, drive: 4, driveway: 3, perStall: 25, twoEntries: 40, minArea: 208 } as const
 
 const row = (s: number, u: number, n: number) => [s, u, n] as const
 const IND = { sparse: row(90, 0, 10), dense: row(90, 0, 10), packed: row(90, 0, 10) }
@@ -107,8 +107,9 @@ interface Strip { lo: number; hi: number; s0: number; s1: number; aisle: number;
 /**
  * P9/P10: modules (bay 5 | aisle 6 | bay 5), fire lane or walkway, islands, entries inside a rectangle.
  * Works in a frame where `front` is y = 0; `street` is the edge the entries open on.
+ * `single`: when no double module fits, one single bay (aisle 6 | bay 5 = 11 m across, >= 4 stalls along, user ruling 2026-10-17).
  */
-export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng): ParkingLayout {
+export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng, single = false): ParkingLayout {
   if (street === front) throw new Error('street edge equals the served edge')
   const { stall, bay, aisle, module: M, lane: LANE, walk, island: ISL } = PARK
   const c = Math.cos(box.angle), s = Math.sin(box.angle)
@@ -130,13 +131,13 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
   const y0 = lane === 'fire' ? LANE : lane === 'walk' ? walk : 0
   const Dp = D - y0
   const fitsPerp = W >= 16 && Dp >= 13, fitsPar = W >= 13 && Dp >= 16
-  if (!fitsPerp && !fitsPar) return out
-  const perp = Dp >= W ? fitsPerp : !fitsPar
-  if (y0 > 0) (lane === 'fire' ? out.lanes : out.walkways).push(rect(0, 0, W, y0))
-
   // E in the frame
   let E: BoxEdge = 'back'
   for (const e of ['back', 'start', 'end'] as const) if (nearestEdge(box, W2(e === 'back' ? W / 2 : e === 'start' ? 0 : W, e === 'back' ? D : e === 'start' ? D / 2 : D / 2)) === street) E = e
+  const ent = (c0: number, c1: number) => out.entries.push(E === 'back' ? rect(c0, D - 1, c1, D) : E === 'start' ? rect(0, c0, 1, c1) : rect(W - 1, c0, W, c1))
+  if (!fitsPerp && !fitsPar) return single ? singleBay() : out
+  const perp = Dp >= W ? fitsPerp : !fitsPar
+  if (y0 > 0) (lane === 'fire' ? out.lanes : out.walkways).push(rect(0, 0, W, y0))
 
   // axis 'y' (perpendicular) or 'x' (parallel); pt(t, s): t along the axis, s across it
   const pt = (t: number, sc: number): [number, number] => (perp ? [sc, t] : [t, sc])
@@ -181,7 +182,6 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
   // entries
   const total = strips.reduce((t, x) => t + x.n, 0)
   const two = total > PARK.twoEntries
-  const ent = (c0: number, c1: number) => out.entries.push(E === 'back' ? rect(c0, D - 1, c1, D) : E === 'start' ? rect(0, c0, 1, c1) : rect(W - 1, c0, W, c1))
   const keep = strips.map((x) => [0, x.n] as [number, number]) // stall index range kept
   if (across) {
     const picks = aisles.length === 1 ? [aisles[0]] : two ? [aisles[0], aisles[aisles.length - 1]] : [r < 0.5 ? aisles[0] : aisles[aisles.length - 1]]
@@ -217,6 +217,30 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
     out.stalls += i1 - i0
   })
   return out
+
+  /**
+   * one bay beside one aisle, rows along the longer usable side; no islands, no walkway. The entry is at the aisle's end when the
+   * rows point at E, else the aisle runs flush along E and the entry is 8 m at one end of it (no stall is cut).
+   * ponytail: one entry even past 40 stalls (100 m of bay); a second at the far end when such lots show up
+   */
+  function singleBay(): ParkingLayout {
+    const S = PARK.single, opts = ([['y', W, Dp], ['x', Dp, W]] as const).filter(([, cr, al]) => cr >= S && al >= PARK.singleW).sort((a, b) => b[2] - a[2])
+    if (!opts.length) return out
+    if (y0 > 0) (lane === 'fire' ? out.lanes : out.walkways).push(rect(0, 0, W, y0))
+    const ax = opts[0][0], P = (t: number, c: number) => (ax === 'y' ? W2(c, t) : W2(t, c))
+    const [aLo, aHi] = ax === 'y' ? [y0, D] : [0, W], [cLo, cHi] = ax === 'y' ? [0, W] : [y0, D]
+    const across = (ax === 'y') === (E === 'back'), hiE = E === 'back' || E === 'end' // E at the rows' end / E on the high cross side
+    const a0 = across ? cLo + (cHi - cLo - S) / 2 : hiE ? cHi - aisle : cLo, a1 = a0 + aisle // the aisle across
+    const low = !across && hiE, bA = low ? a0 : a1, bF = low ? a0 - bay : a1 + bay // the bay's edge on the aisle and its far edge (below the aisle when it is flush on a high E)
+    out.aisles.push(ax === 'y' ? rect(a0, aLo, a1, aHi) : rect(aLo, a0, aHi, a1))
+    const n = Math.floor((aHi - aLo) / stall), t1 = aLo + n * stall
+    let bayRing = [P(aLo, bA), P(t1, bA), P(t1, bF), P(aLo, bF)]
+    if (ringArea(bayRing) < 0) bayRing = [P(t1, bA), P(aLo, bA), P(aLo, bF), P(t1, bF)]
+    out.bays.push(bayRing); out.stalls = n
+    if (across) { const m = (a0 + a1) / 2; ent(Math.max(cLo, m - PARK.entry / 2), Math.min(cHi, m + PARK.entry / 2)) }
+    else ent(r < 0.5 ? aLo : aHi - PARK.entry, r < 0.5 ? aLo + PARK.entry : aHi)
+    return out
+  }
 }
 
 /** P11/P16: the same layout on any polygon, rows aligned to the served front; whole modules inside the fit box, null when none fits; throws when `opts.street` is the served front (phase B must pass another edge) */

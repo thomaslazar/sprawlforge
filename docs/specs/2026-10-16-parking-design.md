@@ -62,7 +62,8 @@ User rulings (verbatim where given, 2026-10-16):
     courtyard lot takes ≤ 40 % of the courtyard area;
   - `villas`, `detached`: no lot; each house gets a driveway (3 m wide, street edge to the house,
     one or two stalls beside it) — drawn as a `parking` lot with a `driveway` layout;
-  - minimum lot = one module: two bays and one aisle, 16 m deep × 13 m wide (10 stalls). A block
+  - minimum lot = one module: two bays and one aisle, 16 m deep × 13 m wide (10 stalls); courtyard
+    and end lots of row fabrics may take a single bay, 11 m × 10 m (4 stalls; user ruling 2026-10-17, §9). A block
     whose capped target is below one module draws nothing (street parking, not drawn);
   - a lot is never the full width of the building it serves: width drawn 0.4–0.8 of that frontage
     on the `parking` stream, or the lot sits beside the building (P5 side styles).
@@ -84,7 +85,8 @@ User rulings (verbatim where given, 2026-10-16):
 - P6. Row fabrics place the one shared lot after their rows are laid, in the leftover ground: in the
   courtyard (reached through a 4 m gap cut from one row, drawn as a `yard` lot) when the courtyard
   holds a module with ≥ 60 % of its area left free; otherwise at one block end where a module fits;
-  otherwise `none`.
+  otherwise, for `terrace`, `rows`, `zeilen` and `perimeter`, one in two gives up the end house of a row
+  (user ruling 2026-10-17, §9); otherwise `none`.
 - P7. Side draw weights per fabric: street side wins for shops (commerce/entertainment) 70/30, rear
   wins for offices and housing 70/30. Every lot touches a street edge of the block or the block's
   alley, so it has an entry; a reserved rectangle that touches neither is dropped.
@@ -230,3 +232,19 @@ Pins moved (old -> new): FACE_LAP S782 171 -> 149 (I1); SIMPLIFIED_NEAR S42 1347
 ### User visual pass 2 (2026-10-17)
 
 - P5 changed by user ruling: the two lots of a `wrap` hall (B2204, B2703 on seed 42 with the user's tags) "look slapped on" a building: two budget-sized rectangles of different orientation at one corner of a large yard. `wrap` is gone; the hall style draw is `front` 65 / `side` 35 on the same stream (one weighted draw, so the later draws keep their order), each hall block gets at most one lot.
+- P6 changed by user ruling ("hardly any parking lots on the whole map"; 53 % of the surface row blocks found no room on the user's sector):
+  - Single bay: a courtyard or end lot that cannot hold a double module (16 × 13) may hold one single bay: a 6 m aisle and one 5 m bay, 11 m deep, at least 4 stalls (10 m) along, laid by `layoutBox(…, single = true)`: bays on one side, no islands, no walkway, rows along the longer side; the entry is at the aisle's end when the rows point at the street (or drive), else the aisle runs flush along it and the entry is 8 m at one end (no stall cut). The double module stays preferred; the 40 % courtyard cap and the ≥ 60 % free rule hold. One entry even past 40 stalls (no such lot seen).
+  - End house: when neither a courtyard nor an end lot fits, `terrace`, `rows`, `zeilen` and `perimeter` draw 0.5 on the parking stream; on true the building nearest a street corner (side chain endpoint, setback ≥ 7) goes and its lot takes the parking lot at its street front, centred on the house (double, else single bay), off any building left in that lot; the four nearest buildings are tried in turn, at most one lot per block. A re-lay the sparse guard or the "no dry building left" rule rejects is dropped whole by `fillLots` (pass 0 kept), so the guard never loses a building to it. `shophouse` and `blockfill` never give up a house.
+
+Measurements after this wave (lots = `lot` layouts; share = surface blocks with a lot; row = surface row-fabric blocks with a lot):
+
+| sector | before (fix wave 2 base, no wrap) lots / stalls / share / row | after single bays and end houses: lots (single) / stalls / share / row |
+|---|---|---|
+| user's (seed 42, no arcology) | 76 / 1539 / 24.9 % / 25 of 164 | 110 (23) / 1782 / 36.1 % / 59 of 164 |
+| P1 | 84 / 2041 / 26.8 % / 24 of 176 | 126 (32) / 2318 / 40.3 % / 66 of 176 |
+| S42 | 107 / 2414 / 29.3 % / 43 of 235 | 148 (32) / 2691 / 40.3 % / 84 of 235 |
+| S782 | 309 / 7038 / 26.9 % / 133 of 800 | 424 (85) / 7817 / 36.8 % / 248 of 800 |
+| S426 | 23 / 683 / 21.9 % / 11 of 73 | 38 (9) / 779 / 36.2 % / 26 of 73 |
+| S2268 | 129 / 3197 / 32.7 % / 22 of 218 | 170 (24) / 3507 / 43.1 % / 63 of 218 |
+
+Pins moved (old -> new): `MIN_LOTS` 91/118/337/24/154 -> 84/110/311/23/129 (no wrap) -> 126/151/426/38/170; `ROW_SHARE` P1 0.055 -> 0.149, S42 0.099 -> 0.194, S782 0.074 -> 0.138, S426 0.05 -> 0.118, S2268 0.036 -> 0.101; `COURT_FREE` P1 0.633 -> 0.63; `FACE_LAP` S782 149 -> 151, S2268 184 -> 181; `SIMPLIFIED_NEAR` S42 1327 -> 1342, S782 4102 -> 4101, S2268 1367 -> 1374.

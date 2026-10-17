@@ -102,6 +102,26 @@ describe('parking layout box', () => {
     const b = boxOf(w.walkways[0]); expect(b.y1 - b.y0).toBeCloseTo(3, 6)
   })
   it('under one module: nothing', () => { expect(layoutBox(B(12, 40), 'front', 'back', 'none', mulberry32(1)).stalls).toBe(0) })
+  it('single bay (user ruling 2026-10-17): aisle 6 + bay 5, >= 4 stalls, entry on the aisle at the street edge', () => {
+    const sz = (p: Pt[]) => { const b = boxOf(p); return [b.x1 - b.x0, b.y1 - b.y0].sort((x, y) => x - y) }
+    // [w, d, street]: rows along the long side; the aisle flush on a long street edge, or its end on a short one
+    for (const [w, d, street] of [[20, 11, 'back'], [11, 20, 'back'], [30, 12, 'end'], [10, 11, 'back'], [11, 10, 'start']] as const) {
+      const l = layoutBox(B(w, d), 'front', street, 'none', mulberry32(w), true), tag = `${w} x ${d} ${street}`
+      expect(l.bays, tag).toHaveLength(1); expect(l.aisles).toHaveLength(1); expect(l.islands).toHaveLength(0); expect(l.walkways).toHaveLength(0); expect(l.entries).toHaveLength(1)
+      expect(sz(l.aisles[0])[0]).toBeCloseTo(6, 6); expect(dist(l.bays[0][1], l.bays[0][2])).toBeCloseTo(5, 6); expect(ringArea(l.bays[0])).toBeGreaterThan(0)
+      expect(l.stalls).toBe(Math.round(dist(l.bays[0][0], l.bays[0][1]) / 2.5)); expect(l.stalls).toBe(Math.floor(Math.max(w, d) / 2.5))
+      expect(l.stalls).toBeGreaterThanOrEqual(4)
+      const bx = boxOf(l.bays[0]), ax = boxOf(l.aisles[0]), ov = Math.max(0, Math.min(bx.x1, ax.x1) - Math.max(bx.x0, ax.x0)) * Math.max(0, Math.min(bx.y1, ax.y1) - Math.max(bx.y0, ax.y0))
+      expect(ov).toBeLessThan(1e-6) // the bay beside the aisle
+      for (const r of [...l.bays, ...l.aisles, ...l.entries]) for (const p of r) expect(p.x >= -1e-6 && p.x <= w + 1e-6 && p.y >= -1e-6 && p.y <= d + 1e-6, tag).toBe(true)
+      const e = boxOf(l.entries[0]), onEdge = street === 'back' ? e.y1 > d - 1e-6 : street === 'end' ? e.x1 > w - 1e-6 : e.x0 < 1e-6
+      expect(onEdge, tag).toBe(true)
+      expect(Math.max(0, Math.min(e.x1, ax.x1) - Math.max(e.x0, ax.x0)) * Math.max(0, Math.min(e.y1, ax.y1) - Math.max(e.y0, ax.y0)), tag).toBeGreaterThan(0) // the entry opens on the aisle
+    }
+    expect(layoutBox(B(20, 11), 'front', 'back', 'none', mulberry32(1)).stalls).toBe(0) // only when asked
+    expect(layoutBox(B(9, 11), 'front', 'back', 'none', mulberry32(1), true).stalls).toBe(0) // under 4 stalls
+    expect(layoutBox(B(20, 16), 'front', 'back', 'none', mulberry32(1), true).bays.length).toBeGreaterThanOrEqual(2) // a double module still wins
+  })
 })
 
 describe('parking layout polygon', () => {

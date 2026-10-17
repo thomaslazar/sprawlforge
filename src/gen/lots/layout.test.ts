@@ -3,7 +3,7 @@ import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
 import { distToRing, insideRing, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
-import { VACANT, buildLot, courtyardLot, driveways, layoutPiece, lotKind, type BlockCtx, type LotOut } from './layout'
+import { VACANT, buildLot, courtyardLot, driveways, layoutPiece, lotKind, rowLot, type BlockCtx, type LotOut } from './layout'
 import { parkPlan } from './parking'
 import { sidesOf } from './setback'
 import { simpleParts } from './strips'
@@ -376,6 +376,47 @@ describe('parking volume fixes', () => {
     expect(r).not.toBeNull()
     expect(r!.lot.parking!.layout.stalls).toBeGreaterThan(0)
     expect(insideRing(r!.lot.poly, out[1].poly, 0.05)).toBe(true)
+  })
+})
+
+describe('parking: single bays and end houses (user ruling 2026-10-17)', () => {
+  it('a courtyard too shallow for a double module (40 x 12 m) gets a single bay', () => {
+    const pc = rectPoly(0, 0, 60, 50), sd = sidesOf(pc, pc.map(() => 7.5))
+    const out: LotOut[] = [{ poly: rectPoly(0, 0, 60, 38), kind: 'yard', buildings: [] }, { poly: rectPoly(10, 38, 40, 12), kind: 'yard', buildings: [], interior: true }]
+    const r = courtyardLot(out, sd, { rng: mulberry32(1), area: 400, capArea: 400, street: false })
+    expect(r).not.toBeNull()
+    const l = r!.lot.parking!.layout
+    expect(l.bays).toHaveLength(1); expect(l.stalls).toBeGreaterThanOrEqual(4)
+    expect(insideRing(r!.lot.poly, out[1].poly, 0.05)).toBe(true)
+    expect(Math.abs(ringArea(r!.lot.poly)) / 480).toBeLessThanOrEqual(0.4) // the 40 % rule holds
+  })
+  it('a row with no court and no bare lot gives up its end house: one building gone, the lot on the street', () => {
+    // four 15 x 30 house lots along the street y = 0 (the only street), each with a 10 x 10 house at its front
+    const pc = rectPoly(0, 0, 60, 30), sd = sidesOf(pc, [7.5, 0, 0, 0])
+    const row = (): LotOut[] => [0, 15, 30, 45].map((x) => ({ poly: rectPoly(x, 0, 15, 30), kind: 'building', chord: [{ x, y: 0 }, { x: x + 15, y: 0 }], buildings: [{ shape: 'A1', footprint: rectPoly(x + 2.5, 0, 10, 10), details: [] }] }))
+    let seen = 0, none = 0
+    for (let s = 0; s < 40; s++) {
+      const res = rowLot(row(), sd, { rng: mulberry32(s), area: 300, capArea: 400, street: false }, 'rows', 'residential')
+      const lots = res.filter((l) => l.parking)
+      if (!lots.length) { none++; continue }
+      seen++
+      expect(lots).toHaveLength(1)
+      const bs = res.flatMap((l) => l.buildings)
+      expect(bs).toHaveLength(3)
+      const lot = lots[0], b = boxOf(lot.poly)
+      expect(onStreet(lot.poly, sd)).toBe(true)
+      expect(b.x0 < 15 || b.x1 > 45, `${s}: an end lot`).toBe(true)
+      for (const h of bs) expect(pairOverlapMax([lot.poly, h.footprint])).toBeLessThanOrEqual(0.01)
+      expect(pairOverlapMax(res.map((l) => l.poly))).toBeLessThanOrEqual(0.5)
+    }
+    expect(seen).toBeGreaterThan(5); expect(none).toBeGreaterThan(5) // one in four none, then one in two
+  })
+  it('shophouse and blockfill never give up a house', () => {
+    const pc = rectPoly(0, 0, 60, 30), sd = sidesOf(pc, [7.5, 0, 0, 0])
+    for (const f of ['shophouse', 'blockfill'] as const) for (let s = 0; s < 20; s++) {
+      const row: LotOut[] = [0, 15, 30, 45].map((x) => ({ poly: rectPoly(x, 0, 15, 30), kind: 'building', chord: [{ x, y: 0 }, { x: x + 15, y: 0 }], buildings: [{ shape: 'A1', footprint: rectPoly(x + 2.5, 0, 10, 10), details: [] }] }))
+      expect(rowLot(row, sd, { rng: mulberry32(s), area: 300, capArea: 400, street: false }, f, 'residential').flatMap((l) => l.buildings)).toHaveLength(4)
+    }
   })
 })
 
