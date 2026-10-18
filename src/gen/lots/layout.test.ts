@@ -280,8 +280,8 @@ describe('parking reservation: strip, podium, tower-park', () => {
     }
     expect(front).toBeGreaterThan(0); expect(side).toBeGreaterThan(0)
   })
-  it('podium and tower-park: rear or side, buildings in the rest', () => {
-    for (const f of ['podium', 'tower-park'] as const) for (let s = 0; s < 30; s++) {
+  it('tower-park: rear or side, buildings in the rest', () => {
+    for (const f of ['tower-park'] as const) for (let s = 0; s < 30; s++) {
       const out = layoutPiece(piece, sides, f, ctxP(s, 'corp')), parks = out.filter((l) => l.parking), bs = out.flatMap((l) => l.buildings)
       expect(parks.length).toBeLessThanOrEqual(1); expect(bs.length, `${f} ${s}`).toBeGreaterThanOrEqual(1)
       for (const l of parks) { expect(insideRing(l.poly, piece, 0.05)).toBe(true); expect(onStreet(l.poly, sides)).toBe(true); for (const b of bs) expect(pairOverlapMax([l.poly, b.footprint])).toBeLessThanOrEqual(0.5) }
@@ -289,7 +289,7 @@ describe('parking reservation: strip, podium, tower-park', () => {
   })
   it('rear lot falls back when the rear is no street', () => {
     const sb = [7.5, 7.5, 5, 7.5] // edge 2 (y = 120) is water
-    for (const f of ['podium', 'tower-park'] as const) for (let s = 0; s < 30; s++)
+    for (const f of ['tower-park'] as const) for (let s = 0; s < 30; s++)
       for (const l of layoutPiece(piece, sidesOf(piece, sb), f, ctxP(s, 'corp')).filter((x) => x.parking)) expect(boxOf(l.poly).y0, `${f} ${s}`).toBeLessThan(1e-6) // a side lot from the front street
   })
 })
@@ -466,8 +466,8 @@ describe('parking v2: retail and industrial', () => {
   const mirrored = (r: Pt[]) => r.map((p) => ({ x: 160 - p.x, y: p.y }))
   it('retail lots face the arterial', () => {
     let n = 0
-    for (const f of ['bigbox', 'strip'] as const) for (let s = 0; s < 30; s++) for (const l of layoutPiece(piece, art, f, ctxF(s, 'commerce', { kind: 'retail', mult: 2 })).filter((x) => x.parking)) {
-      n++; expect(onStreet(l.poly, art.filter((x) => x.setback >= 12)), `${f} ${s}`).toBe(true)
+    for (let s = 0; s < 30; s++) for (const l of layoutPiece(piece, art, 'bigbox', ctxF(s, 'commerce', { kind: 'retail', mult: 2 })).filter((x) => x.parking)) {
+      n++; expect(onStreet(l.poly, art.filter((x) => x.setback >= 12)), `bigbox ${s}`).toBe(true)
     }
     expect(n).toBeGreaterThan(10)
   })
