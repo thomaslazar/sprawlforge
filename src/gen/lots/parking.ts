@@ -368,7 +368,7 @@ export function ringGap(a: Pt[], b: Pt[]): number {
 
 export interface PoolBlock { id: string; districtId: string; zone: ZoneType; landValue: number; hidden: boolean; demand: number; arterialDist: number; fits: boolean }
 
-/** V5: per corp or entertainment district, the hidden demand of blocks with land value >= 3 buys one garage per 600 stalls (<= 3): the fitting blocks within 150 m of an arterial, nearest first (array order on ties) */
+/** V5: per corp or entertainment district, the hidden demand of blocks with land value >= 3 buys one garage per 600 stalls (<= 3): the fitting blocks within 150 m of an arterial, nearest first (array order on ties); only hidden land value >= 3 blocks are candidates, so a non-hidden block nearer the arterial never becomes the garage */
 export function poolGarages(blocks: PoolBlock[]): Set<string> {
   const out = new Set<string>(), by = new Map<string, PoolBlock[]>()
   for (const b of blocks) if ((b.zone === 'corp' || b.zone === 'entertainment') && b.landValue >= 3 && b.hidden) by.set(b.districtId, [...(by.get(b.districtId) ?? []), b])

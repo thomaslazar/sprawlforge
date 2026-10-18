@@ -197,7 +197,7 @@ export function fillLots(
         megablockCores.set(mega.id, r.core)
         emit(block, district, 'megablock', ctx, r.lots)
         for (const out of rest) emit(block, district, 'rows', ctx, out)
-        outBlocks.push({ ...block, style: 'megablock', alleys: r.alleys, flags: { ...block.flags, megablock: mega.id }, landValue: lv })
+        outBlocks.push({ ...block, style: 'megablock', alleys: r.alleys, flags: { ...block.flags, megablock: mega.id, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
       })
     } else {
       const fabricRng = stream('fabric', block)

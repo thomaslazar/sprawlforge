@@ -237,6 +237,11 @@ describe('pooled garages', () => {
     expect(poolGarages(Array.from({ length: 12 }, (_, i) => pb(`k${i}`, { arterialDist: i })))).toEqual(new Set(['k0', 'k1', 'k2']))
     expect(poolGarages([pb('a', { demand: 599 })]).size).toBe(0)
   })
+  it('districts pool independently; a distance tie goes to array order', () => {
+    expect(poolGarages([pb('a'), pb('b', { districtId: 'D2' })]).size).toBe(0)
+    expect(poolGarages([pb('a', { demand: 600, arterialDist: 10 }), pb('b', { demand: 600, arterialDist: 10 })])).toEqual(new Set(['a', 'b']))
+    expect(poolGarages([pb('x', { demand: 300, arterialDist: 10 }), pb('y', { demand: 300, arterialDist: 10 })])).toEqual(new Set(['x']))
+  })
   it('no candidate, no garage', () => {
     expect(poolGarages([pb('a', { arterialDist: 151 }), pb('b', { fits: false })]).size).toBe(0)
     expect(poolGarages([pb('a', { zone: 'residential', demand: 2000 })]).size).toBe(0)
