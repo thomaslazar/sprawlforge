@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { generateSector } from '../gen/sector/generate'
 import { ringCentroid } from '../gen/geometry'
 import type { SectorModel } from '../gen/types'
-import { describeAt } from './inspect'
+import { describeAt, idLine, parkingLine } from './inspect'
 import { stateFromSearch } from './params'
 import { materializeTags, resolveTags } from './tags'
 
@@ -47,4 +47,23 @@ describe('inspect', () => {
     expect(describeAt(model, p)?.arcology?.id).toBe(a.id)
   })
   // no megablock case: seed 42 app params generate none
+})
+
+describe('parking line', () => {
+  it('parking line names stalls and the served use', () => { const lot = model.lots.find((l) => l.layout?.kind === 'lot' && l.layout.servesIds.length)!; expect(parkingLine(lot, model)).toMatch(/^Parking lot · \d+ stalls · serves [A-Z]/) })
+  it('parking line without a served building', () => { const lot = model.lots.find((l) => l.layout?.kind === 'lot')!; expect(parkingLine({ ...lot, layout: { ...lot.layout!, servesIds: [] } }, model)).toMatch(/^Parking lot · \d+ stalls$/) })
+  it('driveway line', () => { const lot = model.lots.find((l) => l.layout?.kind === 'driveway'); if (lot) expect(parkingLine(lot, model)).toBe('Driveway') })
+})
+
+describe('idLine', () => {
+  const blk = { id: 'B3506' } as never, bld = { id: 'BLD6679' } as never, lot = { id: 'LOT1842' } as never
+  it('block + building + lot + rounded position', () => {
+    expect(idLine({ block: blk, building: bld, lot }, { x: 2981.4, y: 1974.6 })).toBe('B3506 · BLD6679 · LOT1842 · 2981, 1975 m')
+  })
+  it('landmark pick', () => {
+    expect(idLine({ arcology: { id: 'A1' } as never }, { x: 1, y: 2 })).toBe('A1 · 1, 2 m')
+  })
+  it('lot-only pick', () => {
+    expect(idLine({ block: blk, lot }, { x: 5, y: 6 })).toBe('B3506 · LOT1842 · 5, 6 m')
+  })
 })

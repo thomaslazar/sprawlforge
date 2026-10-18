@@ -252,12 +252,19 @@ are one round of their own, after the building pass:
   `src/gen/sector/perf.test.ts` is red at `PERF_SLACK=1` and skipped on CI.
   Floor: Clipper2 (`src/gen/clip.ts`) in the lot pass and face clipping, plus tracing.
   Measure on a laptop and profile before optimizing.
-- **Overlapping block faces** — some block footprints overlap each other
-  (already on main), so the lot pass fills both and their buildings overlap:
-  S42 B0716/B0749; S2268 B2407/B2428, B2410/B2422, B2107/B2117, B2105/B2116;
-  S782 B15212/B15230, B15212/B15235, B13906/B13907, B6313/B6330 (and smaller
-  ones). Arcology / boulevard re-cuts are the suspects. The sector building
-  test excuses these pairs and ratchets their count per seed.
+- **Overlapping block faces** — partly fixed 2026-10-17 (parking branch):
+  the planar graph emits some faces that also cover other faces (user's
+  seed 42: B0211 is exactly B0241 + B0243 + B0249; B0615 likewise), so the
+  lot pass filled that ground twice. `cutNestedBlocks` (sector/generate.ts,
+  right after `toBlocks`) now cuts a nested block out of the bigger one and
+  any other overlap over 50 m2 out of the earlier block; a block left a
+  sliver goes. The excused building-pair ratchet (FACE_LAP) fell to 0 on all
+  four seeds. Remains: the face extraction itself (why `facesOf` emits the
+  covering face) is not fixed; a block wholly inside another without
+  touching its edge leaves the outer block uncut (`difference` returns the
+  outer ring with a hole, which is not applied), so such a pair would still
+  overlap (none seen); overlaps of 50 m2 or less stay. The sector building
+  test checks every reference seed for pairs over 50 m2.
 - **Shore steer disagrees with the prune** (P3 ratchet raised 20 → 26 on 2026-10-16 to
   unblock the Pages deploy; tighten back to 20 when fixed) — the arterial shore steer, the
   singularity stop and the 15 m water anchor disagree: a steered walker
@@ -324,6 +331,13 @@ are one round of their own, after the building pass:
   sawtooth; parking stripes aligned per lot without the 5° rounding;
   landmark variants by flavour pack (e.g. shrine instead of church).
 
+- **Property fence lines on blocks** (user, 2026-10-16) — draw fence lines
+  along property boundaries inside blocks, especially industrial ones, but
+  not always around the whole block (gaps, gates, partial runs); residential
+  areas get fences too (garden fences along lot lines). A fence is a thin
+  detail line in the R32 details layer, drawn per lot from the lot polygon,
+  with openings at parking entries and driveways.
+
 - **Podium follows the block form** (user, 2026-10-16) — the podium fabric
   today is a rectangle 0.45-0.65 of the fit box; wanted: a podium that fills
   the buildable block outline (setbacks applied) with 1-3 towers on top, as
@@ -344,20 +358,24 @@ are one round of their own, after the building pass:
   (a row of workshops, not a random draw per building). Ties in with the POI
   rework and the flavor packs.
 
-- **Parking lot generator** (user, 2026-10-16) — parking lots today are a
-  tint with stall stripes every 2.5 m, "rows and rows" with nothing else, and
-  the lot is always exactly the building's width. Wanted: a generator that
-  lays each lot out like a real one (stalls 2.5 × 5 m, double bays 10 m,
-  aisles 6 m, fire lane along the building, walkway to the entrance, entries
-  from the street, islands at the row ends) with varied styles: rows
-  perpendicular or parallel to the hall, lots on the front and back, lots on
-  two sides, walkways around the shop itself, small rear lots with one aisle
-  behind shophouse rows (sheet temp/sheet/parking.html A/B/C, all three
-  approved). Lots are never the same width as the building. Not only malls
-  and shops: residential blocks, company headquarters and the like get lots
-  too, but not all of them, since some have underground parking that must
-  not show on the map. Own round after the building pass merge; needs a
-  spec.
+- **Parking lot generator** (user, 2026-10-16) — *done* (docs/specs/2026-10-16-parking-design.md).
+  Follow-ups: zeilen and blockfill open ground gets no lot yet; terrace gets
+  end lots only; street parking is not drawn; lots for landmark grounds come
+  in phase B via `layoutParking`; a lot on the map border (S782) is exempt
+  from the street-entry test; `carve`/`solids` has no unit test; deferred
+  minors from the task reviews (parkingMode landmark skip left to the caller,
+  vertex-only containment and whole-module asserts, half-metre side padding,
+  driveway test and underground popover line not asserted, vacuous
+  `if (lot)` and fallback tests, hall frontage up to 0.5 m over 0.8 F).
+  Final review minors still open: M6, the sector describes print an
+  unhandled `[vitest-worker]: Timeout calling "onTaskUpdate"` (all tests
+  pass) — long synchronous generation (S782 `gen` plus `geo()`) starves
+  the worker's RPC heartbeat; it shows in a single long `it` too, so it is
+  not parking-specific. Split the per-seed work into separate hooks or
+  tests, or raise the worker RPC timeout, before CI reads it as a failure.
+  Lot volume stays at 21-34 % of surface blocks after the visual-pass
+  ruling; minimum modules and `k` wait for the next look. (I3, the
+  flush-cut rings, was fixed in the final fix wave, not parked.)
 
 - **Template gate rejections (phase A)** (2026-10-15, updated 2026-10-16) —
   after the final fix wave (E4, A1 and E1 classes gone) the acceptance gate

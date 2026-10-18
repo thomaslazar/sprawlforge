@@ -1,4 +1,6 @@
 import { bboxOf, pointInRings, type Pt } from '../gen/geometry'
+import { t } from './strings'
+import { useName } from '../gen/lots/uses'
 import type { Arcology, Block, Building, District, Lot, Megablock, SectorModel } from '../gen/types'
 
 export interface Pick { building?: Building; lot?: Lot; block?: Block; district?: District; arcology?: Arcology; megablock?: Megablock }
@@ -20,4 +22,36 @@ export function describeAt(model: SectorModel, p: Pt): Pick | null {
   const dId = building?.districtId ?? block?.districtId
   const district = model.districts.find((d) => d.id === dId) ?? model.districts.find((d) => hit(d.poly, p))
   return { building, lot, block, district, arcology, megablock }
+}
+
+/** popover line for a parking lot: stalls and the first served use, or Driveway; null without a layout */
+export function parkingLine(lot: Lot, model: SectorModel): string | null {
+  const L = lot.layout
+  if (!L) return null
+  if (L.kind === 'driveway') return t.inspect.driveway
+  const b = model.buildings.find((x) => L.servesIds.includes(x.id)), block = b && model.blocks.find((k) => k.id === b.blockId), d = b && model.districts.find((k) => k.id === b.districtId)
+  const use = b && block && d ? useName(b, block, d) : ''
+  return `${t.inspect.parkingLot} · ${L.stalls} ${t.inspect.stalls}${use ? ` · ${t.inspect.serves} ${use[0].toUpperCase()}${use.slice(1)}` : ''}`
+}
+
+/** copyable ids line: block, building or landmark, lot, then the picked map position in whole metres */
+export function idLine(pick: Pick, p: Pt): string {
+  const ids = [pick.block?.id, pick.building?.id ?? pick.arcology?.id ?? pick.megablock?.id, pick.lot?.id].filter(Boolean)
+  return [...ids, `${Math.round(p.x)}, ${Math.round(p.y)} m`].join(' · ')
+}
+
+/** copy text; navigator.clipboard is undefined on plain-http origins, so fall back to a hidden textarea + execCommand */
+export async function copyText(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return }
+  } catch { /* fall through */ }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    ta.remove()
+  } catch { /* no error UI */ }
 }

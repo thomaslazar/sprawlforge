@@ -1,7 +1,8 @@
 import { expect } from 'vitest'
 import { COMPOSITES, makeComposite } from './composites'
 import { mulberry32 } from '../rng'
-import { arcEdges } from './fitbox'
+import { arcEdges, fitBox } from './fitbox'
+export { ringGap } from './parking'
 // test helpers for the lot pass (not production code)
 import { boxOf, pointInRings, ringArea, type Pt } from '../geometry'
 import { intersection } from '../clip'
@@ -131,3 +132,10 @@ export const firstWith = (id: keyof typeof COMPOSITES) => {
 
 /** every vertex of inner lies inside outer or within tol of its edge */
 export const insideRing = (inner: Pt[], outer: Pt[], tol: number): boolean => inner.every((p) => insideOrOn(p, outer, tol))
+
+/** the smaller fit-box side on the ring's longest edge */
+export const minWidth = (r: Pt[]): number => {
+  const e = r.map((p, i): [Pt, Pt] => [p, r[(i + 1) % r.length]]).reduce((b, x) => (Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) > Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) ? x : b))
+  const f = fitBox(r, e)
+  return Math.min(f.w, f.d)
+}

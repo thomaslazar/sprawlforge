@@ -1,6 +1,6 @@
 import type { Pt, Rect } from './geometry'
 
-export const GENERATOR_VERSION = 10
+export const GENERATOR_VERSION = 11
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -141,7 +141,9 @@ export type BlockStyle = 'perimeter' | 'terrace' | 'shophouse' | 'rows' | 'zeile
   | 'tower-park' | 'podium' | 'bigbox' | 'sheds' | 'plaza' | 'garage' | 'strip' | 'megablock' | 'compound' | 'blockfill'
 
 export type LotKind = 'building' | 'parking' | 'plaza' | 'yard' | 'green' | 'pool'
-export interface Lot { id: string; blockId: string; poly: Pt[]; kind: LotKind; buildingIds: string[] }
+/** a parking lot's drawn parts, meters (bay ring convention: see lots/parking.ts) */
+export interface ParkingLayout { stalls: number; angle: number; bays: Pt[][]; aisles: Pt[][]; lanes: Pt[][]; walkways: Pt[][]; islands: Pt[][]; entries: Pt[][]; servesIds: string[]; kind: 'lot' | 'driveway' }
+export interface Lot { id: string; blockId: string; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout }
 
 export interface Block {
   id: string
@@ -168,6 +170,8 @@ export interface Building {
   lotId: string
   /** extra rings drawn on the roof (courtyards, pools, parking rings) */
   details?: Pt[][]
+  /** how the building parks its cars, when it is told (popover) */
+  parking?: 'surface' | 'underground'
 }
 
 export interface Pier {
