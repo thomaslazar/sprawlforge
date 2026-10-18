@@ -591,3 +591,38 @@ describe('parking v2: garage rows', () => {
     expect(pairOverlapMax([lots[0].poly, rows[0].poly])).toBeLessThanOrEqual(0.5); expect(rows[0].parking!.layout.stalls).toBeGreaterThanOrEqual(6)
   })
 })
+
+describe('parking v2: gap sites and courtyards', () => {
+  it('a gap-site lot fills a vacant lot, entry on the street, one per block', () => {
+    let n = 0
+    for (const f of ['perimeter', 'shophouse'] as const) for (let s = 0; s < 80; s++) {
+      const c = { ...ctxF(s, 'residential', { kind: 'gap', court: false }), density: 'sparse' as const } // VACANT sparse 0.15
+      const out = layoutPiece(piece, sides, f, c), lots = out.filter((l) => l.parking)
+      expect(lots.length).toBeLessThanOrEqual(1)
+      for (const l of lots) { n++; expect(l.parking!.layout.entries.some((e) => onStreet(e, sides, 1.25))).toBe(true); expect(insideRing(l.poly, piece, 0.05)).toBe(true) }
+    }
+    expect(n).toBeGreaterThan(5)
+  })
+  it('no vacant lot and no courtyard draw: street', () => {
+    let seen = 0
+    for (let s = 0; s < 20; s++) {
+      const mk = (form: ParkForm) => ({ ...ctxF(s, 'residential', form), density: 'packed' as const }) // fresh streams per lay
+      const out = layoutPiece(piece, sides, 'perimeter', mk({ kind: 'gap', court: false })), base = layoutPiece(piece, sides, 'perimeter', mk({ kind: 'street' })) // the lot consumes its vacancy, so read it from a street-form lay of the same seed
+      if (!base.some((l) => l.vacant)) { seen++; expect(out.some((l) => l.parking)).toBe(false) }
+    }
+    expect(seen).toBeGreaterThan(5)
+  })
+  it('a paved courtyard keeps >= 60 % free', () => {
+    let n = 0
+    for (let s = 0; s < 60; s++) {
+      const out = layoutPiece(piece, sides, 'shophouse', { ...ctxF(s, 'residential', { kind: 'gap', court: true }), density: 'sparse' }), lot = out.find((l) => l.parking && !onStreet(l.poly, sides))
+      if (!lot) continue
+      n++; const court = out.filter((l) => l.interior).reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0) + Math.abs(ringArea(lot.poly))
+      expect(Math.abs(ringArea(lot.poly)) / court).toBeLessThanOrEqual(0.4 + 1e-6)
+    }
+    expect(n).toBeGreaterThan(0)
+  })
+  it('villas and detached keep their driveways', () => {
+    expect(Array.from({ length: 20 }, (_, s) => layoutPiece(piece, sides, 'detached', ctxF(s, 'residential', { kind: 'driveway' })).some((l) => l.parking?.layout.kind === 'driveway')).filter(Boolean).length).toBeGreaterThan(5)
+  })
+})

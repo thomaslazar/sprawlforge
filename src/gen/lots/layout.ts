@@ -26,7 +26,7 @@ import { insetOrLargest } from '../streets/lots'
  * - bigbox / sheds with `ctx.park` (per attempt, at most two): park.rng: style, band side chance, g, offset, (industrial form only) the truck yard multiplier m = 1 + next() (once, before the attempts), then layoutBox's one next() per lot (retail and deck forms draw the style too and ignore it); lots/shapes/composites draw as above for each attempt's halls (at most four: the style, then front, each two modules deep, then one).
  * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot where the reservation works takes it (a failed try already drew its slab). Then layoutBox's one next().
  * - tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next() (none for a deck form); rear -> side -> no lot, geometry checked before any building draw. podium draws nothing on park.rng.
- * - row fabrics with `ctx.park` (after the whole layout): park.rng: none chance 0.25 (true = no lot; user visual pass 2026-10-16, was 0.5), side chance 0.7 (preferred side: street shops end, else courtyard), then layoutBox's one next() per lot tried; when neither fits, terrace/rows/zeilen/perimeter draw the end-house chance 0.5, then layoutBox's next() per lot tried.
+ * - gap form (perimeter, shophouse, blockfill; after the whole layout): park.rng: layoutBox's one next() per lot tried (vacant lots by area, then the courtyard's drives); no other draw (rowLot's none/side/end-house draws are v1).
  * - villas / detached with `ctx.park` (after the strips and pools): park.rng: per built lot with a chord, stall count chance 0.5 (true = 2); a driveway that would take the total over capArea is skipped.
  * - garage rows (garageRow form; terrace, rows): after the whole layout, no park.rng draw (garageRow draws none; frontLot / courtyardLot make no layoutBox call). zeilen garage row: no draw.
  * - garage: lots: which short end.
@@ -864,6 +864,14 @@ export function garageRowLot(out: LotOut[], sides: Side[], plan: ParkPlan): LotO
   return o.res
 }
 
+/** V10: a gap-site lot on a vacant lot (street entry), else when `court` the paved courtyard (<= 40 %); at most one, served = the lots within 0.5 m */
+export function gapLot(out: LotOut[], sides: Side[], plan: ParkPlan, court: boolean): LotOut[] {
+  const o = endLot(out, sides, plan, { pick: (l) => !!l.vacant }) ?? (court ? courtyardLot(out, sides, plan) : null)
+  if (!o) return out
+  o.lot.parking!.serves = o.res.filter((l) => l !== o.lot && ringGap(o.lot.poly, l.poly) <= 0.5).flatMap((l) => l.buildings)
+  return o.res
+}
+
 /** P12: per house, a 3 m strip beside it from the street to its front plus 1-2 stalls on the strip's outer side */
 export function driveways(out: LotOut[], plan: ParkPlan): LotOut[] {
   const r = plan.rng, pools = out.filter((l) => l.kind === 'pool').map((l) => l.poly)
@@ -896,6 +904,10 @@ export function layoutPiece(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx:
   if (!ctx.park) return out
   if (fabric === 'zeilen' && ctx.park.form.kind === 'zeilen') return out
   if (ctx.park.form.kind === 'garageRow') return garageRowLot(out, sides, ctx.park)
+  if (ctx.park.form.kind === 'gap') return gapLot(out, sides, ctx.park, ctx.park.form.court)
+  if (ctx.park.form.kind === 'driveway') return driveways(out, ctx.park)
+  // ponytail: v1 plans (parkPlan) still carry form 'industrial' for every fabric; Task 8 drops this legacy line with parkPlan
+  if (ctx.park.form.kind !== 'industrial') return out
   if (ROW_FABRICS.has(fabric)) return rowLot(out, sides, ctx.park, fabric, ctx.zone)
   return fabric === 'villas' || fabric === 'detached' ? driveways(out, ctx.park) : out
 }
