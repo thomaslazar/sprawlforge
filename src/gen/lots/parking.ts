@@ -111,6 +111,12 @@ export function strategyFor(b: { fabric: BlockStyle; zone: ZoneType }, landValue
   return form
 }
 
+/** the highest-class side: largest setback >= 7 (highway or sunken > arterial > street > ramp), the longest chord on a tie; no street at all: the longest chord */
+export function frontSide(sides: Side[]): Side {
+  const key = (s: Side): [number, number] => [s.setback >= 7 ? s.setback : 0, Math.hypot(s.chord[1].x - s.chord[0].x, s.chord[1].y - s.chord[0].y)]
+  return sides.reduce((b, s) => { const [a, l] = key(s), [ba, bl] = key(b); return a > ba || (a === ba && l > bl) ? s : b })
+}
+
 const SKIP: ReadonlySet<BlockStyle> = new Set<BlockStyle>(['plaza', 'megablock', 'compound', 'garage'])
 
 export function parkingMode(zone: ZoneType, dc: DensityClass, fabric: BlockStyle, home: boolean, rng: Rng): ParkMode {

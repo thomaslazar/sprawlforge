@@ -4,7 +4,7 @@ import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
 import { distToRing, insideRing, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
 import { VACANT, buildLot, courtyardLot, driveways, layoutPiece, lotKind, rowLot, type BlockCtx, type LotOut } from './layout'
-import { parkPlan } from './parking'
+import { parkPlan, type ParkForm } from './parking'
 import { sidesOf } from './setback'
 import { simpleParts } from './strips'
 import { onStreet } from './parking'
@@ -232,6 +232,7 @@ describe('layoutPiece', () => {
 })
 
 const ctxP = (s: number, zone: SheetZone): BlockCtx => ({ ...ctx(s, zone), park: { rng: mulberry32(s + 3000), area: 4000, capArea: 4000, street: false, form: { kind: 'industrial' }, demand: 160, maxFp: 4000 } })
+const ctxF = (s: number, zone: SheetZone, form: ParkForm): BlockCtx => { const c = ctxP(s, zone); return { ...c, park: { ...c.park!, form } } }
 const along = (poly: Pt[], u: Pt) => { const t = poly.map((p) => p.x * u.x + p.y * u.y); return Math.max(...t) - Math.min(...t) }
 
 describe('parking reservation: bigbox, sheds', () => {
@@ -262,18 +263,18 @@ describe('parking reservation: bigbox, sheds', () => {
     expect([...seen].sort()).toEqual(['front', 'side'])
   })
   it('a piece too small for any band keeps its hall and draws no lot', () => {
-    const pc = rectPoly(0, 0, 70, 60)
+    const pc = rectPoly(0, 0, 60, 50) // parking v2: k counts down to 1, so 70 x 60 now holds a one-module side lot
     for (let s = 0; s < 10; s++) { const out = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'bigbox', ctxP(s, 'industrial')); expect(out.some((l) => l.parking)).toBe(false); expect(out.flatMap((l) => l.buildings).length).toBe(1) }
   })
 })
 
 describe('parking reservation: strip, podium, tower-park', () => {
   it('a strip block gets at most one lot, before or beside one slab', () => {
-    const pc = rectPoly(0, 0, 200, 30), sb = [7.5, 12, 12, 12] // only edge 0 (y = 0) is the frontage road
+    const pc = rectPoly(0, 0, 200, 30), sb = [7.5, 7.5, 5, 7.5] // strips lay on 7.5 m streets only; edge 0 (y = 0) is the longest of them, so retail parks there
     // front or side is judged against the served slab: other lots' buildings stand at y = 0
     let front = 0, side = 0
     for (let s = 0; s < 40; s++) {
-      const out = layoutPiece(pc, sidesOf(pc, sb), 'strip', ctxP(s, 'commerce')), parks = out.filter((l) => l.parking), bs = out.flatMap((l) => l.buildings)
+      const out = layoutPiece(pc, sidesOf(pc, sb), 'strip', ctxF(s, 'commerce', { kind: 'retail', mult: 1 })), parks = out.filter((l) => l.parking), bs = out.flatMap((l) => l.buildings)
       expect(parks.length).toBeLessThanOrEqual(1)
       for (const l of parks) { expect(onStreet(l.poly, sidesOf(pc, sb))).toBe(true); for (const b of bs) expect(pairOverlapMax([l.poly, b.footprint])).toBeLessThanOrEqual(0.5); (boxOf(l.poly).y1 <= boxOf(l.parking!.serves[0].footprint).y0 + 1e-6 ? front++ : side++) }
     }
@@ -448,12 +449,59 @@ describe('parking final fix wave', () => {
   it('a hall lot is two modules deep behind its lane when the cap allows (user visual pass)', () => {
     let two = 0, one = 0
     for (let s = 0; s < 40; s++) {
-      const plan = parkPlan(500, 10000, 'bigbox', 'industrial', mulberry32(s + 3000))!
+      const plan = { ...parkPlan(500, 10000, 'bigbox', 'industrial', mulberry32(s + 3000))!, area: 1024 } // sqrt(1024) / 16 = 2: two modules (v2 counts k down from the plan area)
       for (const l of layoutPiece(piece, sides, 'bigbox', { ...ctx(s, 'industrial'), park: plan }).filter((x) => x.parking?.layout.lanes.length)) {
         const b = boxOf(l.poly), h = boxOf(l.parking!.serves[0].footprint), d = b.y1 <= h.y0 + 1e-6 ? b.y1 - b.y0 : b.x1 - b.x0 // a front lot is deep along y, a side lot across x
         if (d >= 39 - 1e-6) two++; else one++
       }
     }
     expect(two).toBeGreaterThan(one)
+  })
+})
+
+describe('parking v2: retail and industrial', () => {
+  const art = sidesOf(piece, [12, 7.5, 7.5, 7.5]) // edge 0 (y = 0) is an arterial
+  const cornerDist = (r: Pt[]) => { const c = ringCentroid(r); return Math.min(...sides.filter((x) => x.setback >= 7).flatMap((x) => x.chord).map((p) => Math.hypot(p.x - c.x, p.y - c.y))) }
+  // the lot reflected across the piece's centre line perpendicular to the frontage (the hall's own centre line mirrors a wide side lot past the hall onto the other corner)
+  const mirrored = (r: Pt[]) => r.map((p) => ({ x: 160 - p.x, y: p.y }))
+  it('retail lots face the arterial', () => {
+    let n = 0
+    for (const f of ['bigbox', 'strip'] as const) for (let s = 0; s < 30; s++) for (const l of layoutPiece(piece, art, f, ctxF(s, 'commerce', { kind: 'retail', mult: 2 })).filter((x) => x.parking)) {
+      n++; expect(onStreet(l.poly, art.filter((x) => x.setback >= 12)), `${f} ${s}`).toBe(true)
+    }
+    expect(n).toBeGreaterThan(10)
+  })
+  it('retail lot never faces a lesser street', () => {
+    const pc = rectPoly(0, 0, 60, 160), sb = sidesOf(pc, [12, 7.5, 7.5, 7.5]) // the arterial side is 60 m: too short for the front band and the hall
+    for (let s = 0; s < 20; s++) for (const l of layoutPiece(pc, sb, 'bigbox', ctxF(s, 'commerce', { kind: 'retail', mult: 3 })).filter((x) => x.parking)) expect(onStreet(l.poly, sb.filter((x) => x.setback >= 12))).toBe(true)
+  })
+  it('a deck is one F14 on a parking lot, else the front lot', () => {
+    let decks = 0
+    for (let s = 0; s < 30; s++) for (const l of layoutPiece(piece, art, 'bigbox', ctxF(s, 'corp', { kind: 'deck' })).filter((x) => x.kind === 'parking')) {
+      if (l.parking!.layout.kind === 'deck') { decks++; expect(l.buildings.map((b) => b.shape)).toEqual(['F14']); expect(l.parking!.layout.stalls).toBeGreaterThan(0) } else expect(l.parking!.layout.kind).toBe('lot')
+    }
+    expect(decks).toBeGreaterThan(0)
+  })
+  it('industrial: employee lot at the corner end, truck yard with a 12 m apron', () => {
+    let yards = 0
+    for (const f of ['bigbox', 'sheds'] as const) for (let s = 0; s < 30; s++) {
+      const out = layoutPiece(piece, sides, f, ctxF(s, 'industrial', { kind: 'industrial' })), lot = out.find((l) => l.parking), yard = out.find((l) => l.apron)
+      if (!lot) continue
+      const hall = lot.parking!.serves[0].footprint
+      expect(cornerDist(lot.poly)).toBeLessThanOrEqual(cornerDist(mirrored(lot.poly)) + 1e-6) // the corner end
+      if (!yard) continue
+      yards++; expect(yard.kind).toBe('yard'); expect(minWidth(yard.apron!)).toBeCloseTo(12, 1); expect(ringGap(yard.apron!, hall)).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(ringArea(yard.poly))).toBeLessThanOrEqual(2 * Math.abs(ringArea(hall)) + 1e-6); expect(onStreet(yard.poly, sides)).toBe(true)
+      for (const o of out) if (o !== yard && o.kind !== 'pool') expect(pairOverlapMax([yard.poly, o.poly])).toBeLessThanOrEqual(0.5)
+    }
+    expect(yards).toBeGreaterThan(15)
+  })
+  it('no room for the truck yard keeps the employee lot', () => {
+    const pc = rectPoly(0, 0, 110, 75)
+    for (let s = 0; s < 20; s++) { const out = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'bigbox', ctxF(s, 'industrial', { kind: 'industrial' })); if (out.some((l) => l.parking)) expect(out.filter((l) => l.apron).every((l) => minWidth(l.poly) >= 12 - 1e-6)).toBe(true) }
+  })
+  it('a big plan shrinks k until the band fits', () => {
+    const pc = rectPoly(0, 0, 120, 100)
+    expect(Array.from({ length: 20 }, (_, s) => layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'bigbox', { ...ctxF(s, 'industrial', { kind: 'industrial' }), park: { ...ctxF(s, 'industrial', { kind: 'industrial' }).park!, area: 9000 } }).some((l) => l.parking)).filter(Boolean).length).toBeGreaterThan(5)
   })
 })
