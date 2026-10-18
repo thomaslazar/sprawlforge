@@ -471,6 +471,16 @@ describe('parking v2: retail and industrial', () => {
     }
     expect(n).toBeGreaterThan(10)
   })
+  it('a retail strip block parks on the front street lots only; with an arterial side it parks nowhere (V8 pin)', () => {
+    const pc = rectPoly(0, 0, 200, 30), sb = sidesOf(pc, [7.5, 7.5, 5, 7.5]) // strips lay on 7.5 m streets only; edge 0 is the longest
+    let n = 0
+    for (let s = 0; s < 40; s++) for (const l of layoutPiece(pc, sb, 'strip', ctxF(s, 'commerce', { kind: 'retail', mult: 1 })).filter((x) => x.parking)) {
+      n++; expect(onStreet(l.poly, [sb[0]]), `${s}`).toBe(true)
+    }
+    expect(n).toBeGreaterThan(5)
+    const ar = sidesOf(pc, [12, 7.5, 7.5, 7.5]) // the arterial side carries no strip lots: no parking at all
+    for (let s = 0; s < 40; s++) expect(layoutPiece(pc, ar, 'strip', ctxF(s, 'commerce', { kind: 'retail', mult: 1 })).some((x) => x.parking), `${s}`).toBe(false)
+  })
   it('retail lot never faces a lesser street', () => {
     const pc = rectPoly(0, 0, 60, 160), sb = sidesOf(pc, [12, 7.5, 7.5, 7.5]) // the arterial side is 60 m: too short for the front band and the hall
     for (let s = 0; s < 20; s++) for (const l of layoutPiece(pc, sb, 'bigbox', ctxF(s, 'commerce', { kind: 'retail', mult: 3 })).filter((x) => x.parking)) expect(onStreet(l.poly, sb.filter((x) => x.setback >= 12))).toBe(true)
