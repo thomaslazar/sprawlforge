@@ -48,7 +48,7 @@ export const SHAPE_NAMES: Record<string, string> = {
   A10: 'open courtyard C', A11: 'point tower', A12: 'round tower', A13: 'oval tower', A14: 'cross / plus', A15: 'trapezoid corner',
   A16: 'triangle (flatiron)', A17: 'rounded rectangle', A18: 'hall', A19: 'tower on podium', A20: 'notched rectangle', A21: 'D-shape',
   A22: 'stadium', A23: 'big-radius rounded rect', B1: 'block mass', B1T: 'block mass with towers',
-  E1: 'corner-tower house', E2: 'house with garage', E3: 'slab with roof towers', E4: 'bay composite', E5: 'stepped tower', E6: 'hall with head building',
+  E1: 'corner-tower house', E2: 'house with garage', E3: 'slab with roof towers', E4: 'bay composite', E5: 'stepped tower', E6: 'hall with head building', G1: 'garage row',
 }
 
 /** R25 */

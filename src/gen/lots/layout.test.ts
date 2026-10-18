@@ -3,7 +3,8 @@ import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
 import { distToRing, insideRing, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
-import { VACANT, buildLot, courtyardLot, driveways, layoutPiece, lotKind, rowLot, zeilenPark, type BlockCtx, type LotOut } from './layout'
+import { VACANT, buildLot, courtyardLot, driveways, garageRow, layoutPiece, lotKind, rowLot, zeilenPark, type BlockCtx, type LotOut } from './layout'
+import type { FitBox } from './fitbox'
 import { parkPlan, type ParkForm } from './parking'
 import { sidesOf } from './setback'
 import { simpleParts } from './strips'
@@ -554,4 +555,39 @@ describe('parking v2: zeilen and tower-park', () => {
     expect(lots).toBeGreaterThan(0); expect(decks).toBeGreaterThan(0)
   })
   it('podium draws no lot', () => { for (let s = 0; s < 10; s++) expect(layoutPiece(piece, sides, 'podium', ctxF(s, 'corp', { kind: 'hidden' })).some((l) => l.kind === 'parking')).toBe(false) })
+})
+
+describe('parking v2: garage rows', () => {
+  const big = rectPoly(0, 0, 200, 140), bigSides = sidesOf(big, big.map(() => 7.5))
+  it('garageRow: 3 x 6 boxes, 6 m lane, 6-16 boxes', () => {
+    const B = (w: number, d: number): FitBox => ({ origin: { x: 0, y: 0 }, angle: 0, w, d })
+    const r = garageRow(B(30, 12), 'front', 'front', 16)!
+    expect(r.buildings[0].shape).toBe('G1'); expect(r.buildings[0].details).toHaveLength(10); expect(r.parking!.layout.kind).toBe('garages'); expect(r.parking!.layout.stalls).toBe(10)
+    for (const d of r.buildings[0].details) { const b = boxOf(d); expect(b.x1 - b.x0).toBeCloseTo(3, 6); expect(b.y1 - b.y0).toBeCloseTo(6, 6) }
+    expect(minWidth(r.parking!.layout.aisles[0])).toBeCloseTo(6, 6); expect(boxOf(r.parking!.layout.aisles[0]).y0).toBeCloseTo(0, 6)
+    expect(garageRow(B(17, 12), 'front', 'front', 16)).toBeNull(); expect(garageRow(B(30, 11), 'front', 'front', 16)).toBeNull()
+    expect(garageRow(B(80, 12), 'front', 'front', 20)!.buildings[0].details).toHaveLength(16)
+    const side = garageRow(B(30, 12), 'front', 'start', 8)!; expect(boxOf(side.parking!.layout.entries[0]).x0).toBeCloseTo(boxOf(side.poly).x0, 6) // the lane mouth
+    expect(garageRow(B(30, 12), 'front', 'back', 8)).toBeNull() // the street is opposite the lane
+  })
+  it('terrace and rows: at most one garage row, on a street or the courtyard drive', () => {
+    let n = 0
+    for (const f of ['terrace', 'rows'] as const) for (let s = 0; s < 40; s++) {
+      const out = layoutPiece(piece, sides, f, ctxF(s, 'residential', { kind: 'garageRow' })), rows = out.filter((l) => l.parking?.layout.kind === 'garages')
+      expect(rows.length).toBeLessThanOrEqual(1)
+      for (const r of rows) { n++; expect(r.parking!.layout.entries.some((e) => onStreet(e, sides, 1.25)) || out.some((y) => y.kind === 'yard' && !y.interior && ringGap(y.poly, r.poly) <= 0.5)).toBe(true); for (const b of out.flatMap((l) => (l === r ? [] : l.buildings))) expect(pairOverlapMax([r.poly, b.footprint])).toBeLessThanOrEqual(0.5) }
+    }
+    expect(n).toBeGreaterThan(5)
+  })
+  it('zeilen: a garage row at a gap end', () => {
+    expect(Array.from({ length: 40 }, (_, s) => layoutPiece(big, bigSides, 'zeilen', ctxF(s, 'residential', { kind: 'zeilen', share: 1, garageRow: true })).some((l) => l.parking?.layout.kind === 'garages')).filter(Boolean).length).toBeGreaterThan(5)
+  })
+  it('zeilen: a share-1 lot leaves 18 m of the first gap for the row', () => {
+    const pc = rectPoly(0, 0, 100, 60), sd = sidesOf(pc, pc.map(() => 7.5)), slab = (y: number) => ({ shape: 'A3', footprint: rectPoly(10, y - 6, 80, 12), details: [] })
+    const z = { bs: [slab(6), slab(54)], ang: 0, rows: [{ y: 6, a: 10, b: 90 }, { y: 54, a: 10, b: 90 }], ymin: 0, ymax: 60 }
+    const pl = ctxF(1, 'residential', { kind: 'zeilen', share: 1, garageRow: true }).park!, out = zeilenPark(pc, sd, z, pl, { share: 1, garageRow: true })
+    const rows = out.filter((l) => l.parking?.layout.kind === 'garages'), lots = out.filter((l) => l.parking?.layout.kind === 'lot')
+    expect(lots).toHaveLength(1); expect(rows).toHaveLength(1)
+    expect(pairOverlapMax([lots[0].poly, rows[0].poly])).toBeLessThanOrEqual(0.5); expect(rows[0].parking!.layout.stalls).toBeGreaterThanOrEqual(6)
+  })
 })

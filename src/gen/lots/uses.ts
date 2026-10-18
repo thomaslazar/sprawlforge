@@ -25,7 +25,7 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
 
 /** plain-language use of a building, deterministic from its id (lowercase; capitalise for display) */
 export function useName(b: Building, block: Block, district: District): string {
-  const shape: string[] | undefined = b.shape === 'A19' ? ['corporate headquarters', 'hotel tower'] : b.shape === 'F14' ? ['parking garage'] : b.shape === 'hive' ? ['hive cell'] : undefined
+  const shape: string[] | undefined = b.shape === 'A19' ? ['corporate headquarters', 'hotel tower'] : b.shape === 'F14' ? ['parking garage'] : b.shape === 'G1' ? ['garage row'] : b.shape === 'hive' ? ['hive cell'] : undefined
   const t = USES[block.style]
   const list = shape ?? t[district.zone] ?? t._!
   return mulberry32(hashSeed(0, 'use', b.id)).pick(list)
