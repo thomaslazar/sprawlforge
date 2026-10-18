@@ -202,10 +202,21 @@ describe('parking strategy', () => {
     for (const [row, cells] of Object.entries(STRATEGY)) for (let v = 0; v < 5; v++) {
       const cell = cells[v], [f, z] = rep[row]
       expect(strategyRow(f, z), row).toBe(row)
-      const kinds = new Set(Array.from({ length: 300 }, (_, s) => strategyFor({ fabric: f, zone: z }, v, mulberry32(s)).kind))
-      const want = new Set([cell.form.kind, ...(cell.p !== undefined ? [cell.alt!.kind] : [])])
-      expect(kinds, `${row} ${v}`).toEqual(want)
-      if (cell.p !== undefined) expect(cell.alt, `${row} ${v}`).toBeDefined()
+      const N = 400, draws = Array.from({ length: N }, (_, i) => strategyFor({ fabric: f, zone: z }, v, mulberry32(i)))
+      const freq = (k: string) => draws.filter((d) => d.kind === k).length / N
+      const want = cell.p !== undefined ? new Set([cell.form.kind, cell.alt!.kind]) : new Set([cell.form.kind])
+      expect(new Set(draws.map((d) => d.kind)), `${row} ${v}`).toEqual(want)
+      if (cell.p !== undefined) expect(Math.abs(freq(cell.form.kind) - cell.p), `${row} ${v} odds`).toBeLessThanOrEqual(0.08)
+      for (const d of draws) {
+        if (d.kind === 'retail') {
+          const [lo, hi] = cell.mult ?? [(cell.form as { mult: number }).mult, (cell.form as { mult: number }).mult]
+          expect(d.mult, `${row} ${v} mult`).toBeGreaterThanOrEqual(lo); expect(d.mult, `${row} ${v} mult`).toBeLessThanOrEqual(hi)
+        }
+        if (d.kind === 'zeilen') { const zf = cell.form as { share: number; garageRow: boolean }; expect(d.share).toBe(zf.share); expect(d.garageRow).toBe(zf.garageRow) }
+      }
+      if (cell.mult && cell.mult[0] < cell.mult[1]) { const m = draws.map((d) => (d as { mult: number }).mult); expect(Math.min(...m), `${row} ${v} lo`).toBeLessThan(cell.mult[0] + 0.2); expect(Math.max(...m), `${row} ${v} hi`).toBeGreaterThan(cell.mult[1] - 0.2) }
+      const courts = draws.filter((d) => d.kind === 'gap' && d.court).length / N
+      expect(Math.abs(courts - (cell.courtP ?? 0)), `${row} ${v} court`).toBeLessThanOrEqual(0.08)
     }
   })
   it('plan area by form', () => {

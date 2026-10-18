@@ -85,12 +85,13 @@ export interface Cell { form: ParkForm; p?: number; alt?: ParkForm; mult?: reado
 const c = (form: ParkForm, o: Omit<Cell, 'form'> = {}): Cell => ({ form, ...o })
 const five = (x: Cell, y: Cell, z: Cell, u: Cell, v: Cell) => [x, y, z, u, v] as const
 const all = (x: Cell) => five(x, x, x, x, x)
+const DECK_OR_1X = c({ kind: 'deck' }, { p: 0.3, alt: { kind: 'retail', mult: 1 }, mult: [1, 1] })
 const retail = (lo: number, hi: number) => c({ kind: 'retail', mult: lo }, { mult: [lo, hi] })
 const HIDDEN = c({ kind: 'hidden' }), STREET = c({ kind: 'street' })
 const rowsCell = (p: number) => c({ kind: 'garageRow' }, { p, alt: { kind: 'street' } })
 /** fabric row x land value 0-4 -> parking form: the one place to read every cell */
 export const STRATEGY: Record<StrategyRow, readonly [Cell, Cell, Cell, Cell, Cell]> = {
-  retail: five(retail(1, 3), retail(1, 3), retail(1, 2), c({ kind: 'deck' }, { p: 0.3, alt: { kind: 'retail', mult: 1 }, mult: [1, 1] }), c({ kind: 'deck' }, { p: 0.3, alt: { kind: 'retail', mult: 1 }, mult: [1, 1] })),
+  retail: five(retail(1, 3), retail(1, 3), retail(1, 2), DECK_OR_1X, DECK_OR_1X),
   industrial: all(c({ kind: 'industrial' }, { p: 0.9, alt: { kind: 'street' } })),
   zeilen: five(...Array(3).fill(c({ kind: 'zeilen', share: 1, garageRow: true })) as [Cell, Cell, Cell], ...Array(2).fill(c({ kind: 'zeilen', share: 0.5, garageRow: false })) as [Cell, Cell]),
   'tower-park': five(c({ kind: 'tower' }), c({ kind: 'tower' }), c({ kind: 'deck' }, { p: 0.5, alt: { kind: 'hidden' } }), HIDDEN, HIDDEN),
@@ -121,7 +122,7 @@ export function parkingMode(zone: ZoneType, dc: DensityClass, fabric: BlockStyle
 /** `area` = lot area allowed, `capArea` = cap x open ground (v2: the open ground), `street` = shops prefer the street side */
 export interface ParkPlan { rng: Rng; area: number; capArea: number; street: boolean; form: ParkForm; demand: number; maxFp: number }
 
-/** v1 use factors, kept for `parkPlan` until fillLots goes v2 (Task 8) */
+/** v1 use factors, kept for `parkPlan` (delete in Task 8, when fillLots goes v2) */
 const V1_HIGH = new Set(RETAIL), V1_MID = new Set(OFFICE), V1_IND = new Set(INDUSTRY)
 const v1K = (fabric: BlockStyle, zone: ZoneType): number => {
   const t = USES[fabric], list = t[zone] ?? t._!
