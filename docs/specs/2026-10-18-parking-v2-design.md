@@ -1,0 +1,111 @@
+# Parking v2 — strategy by demand and land value
+
+Status: draft for the user's review (2026-10-18). Branch `spec/parking-v2`, built on parking v1
+(docs/specs/2026-10-16-parking-design.md, merged a16cdf1). Replaces v1 §2 (budget) and §3
+(placement); keeps v1 §4 (layout inside a lot), §5 (model, rendering, popover) and the block-stage
+nested-block cut.
+
+## 1. Why v2
+
+The user's visual pass on v1: "uniform random signature. The lots are small and roughly the same
+size, and they're sprinkled at similar density across Upper Junction, Neon Gardens and Carbon Yards.
+Carbon Yards, which should be full of parking, gets about as much as the residential areas."
+
+v1 draws a parking mode per block by zone odds, then caps and a one-module minimum flatten every
+lot to the same size, and nothing pools demand. v2 makes parking follow from demand per building
+and from land value: cheap land gets surface lots, expensive land hides parking in or under
+buildings, and demand in dense areas pools into a few large garages. The result is meant to be
+uneven: most blocks show no lot at all, a few show large ones.
+
+User rulings carried over from v1: real layouts (v1 §4), lots never the building's width, metric
+only, Realschule math, seeded streams only, perf not a gate, uicheck once per branch, ratchets
+re-pinned and reported afterwards, spec review folded into the visual pass unless the user says
+otherwise (this time the user reviews the spec first).
+
+## 2. Land value (per block)
+
+- V1. `landValue(block) ∈ {0, 1, 2, 3, 4}` = zone base (corp 3, entertainment 3, residential 2,
+  docks 1, industrial 1, slum 0) + 1 if the block centre lies within a quarter of the sector side
+  from the sector centre − 1 if it lies in the outer quarter + density tag (packed +1, sparse −1),
+  clamped to 0–4. Stored on the block as `block.landValue` for the popover ("Land value: 3 of 4").
+- V2. Nothing else in the generator reads land value in this round.
+
+## 3. Demand (per building, kept from v1 P2 with new rates)
+
+- V3. stalls = round(footprint m² / 100 × k), k by use (from `uses.ts`): retail and entertainment
+  2.5, offices 1.5, industry 1.0, housing 1.0 (one space per flat: rows, zeilen, perimeter,
+  blockfill, terrace at 0.7), villas and detached 2 (as driveway stalls), hive cells 0.
+- V4. Block demand D = sum over the block's buildings. Lot area target = D × 25 m². There is no
+  cap on the share of open ground any more; the strategy decides what is visible.
+
+## 4. Strategy (per block, by fabric × land value)
+
+The block draws nothing by chance; the strategy is fixed per fabric and land value, with one seeded
+draw only where the table says "sometimes". "Hidden" means underground or inside: nothing drawn,
+`Building.parking = 'underground'`, popover says so. "Street" means on-street, nothing drawn.
+
+| fabric | land value 0–1 (cheap) | 2 | 3–4 (expensive) |
+|---|---|---|---|
+| bigbox, strip (retail/commerce) | front lot 1–3 × footprint, facing the arterial or highway | same, 1–2 × | front lot 1 ×; sometimes (30 %) a parking deck as F14 instead |
+| sheds, bigbox in industrial/docks | employee lot (D stalls) at the office end + truck yard and loading apron at the back or side, on nearly every parcel (90 %) | same | same |
+| zeilen (slab estates) | lots between and beside the slabs along the access side, area ≈ building footprint (one space per flat), plus a garage row | same | lots at 0.5 × footprint, rest hidden |
+| tower-park | one lot beside the towers (D stalls, capped at 2 × the largest tower footprint) | parking deck (F14) sometimes (50 %), else hidden | hidden |
+| terrace, rows | garage row (Garagenhof) at a block end or in the interior lane, 40 % of blocks; else street | garage row 20 %; else street | street / hidden |
+| perimeter, shophouse, blockfill | gap-site lot where a vacant lot exists (v1 vacancy draw), else paved courtyard (≤ 40 % of the courtyard) 30 % | gap-site lot only | hidden (ramp only, not drawn) |
+| villas, detached | driveway + 1–2 stalls per house; a surface lot only at an amenity cluster (a block with ≥ 3 non-housing uses: lot of D stalls at the amenity) | same | same |
+| podium | hidden | hidden | hidden |
+| plaza, garage, megablock, compound, landmark, arcology | unchanged / none | | |
+
+- V5. Pooled garages (CBD rule): for every corp or entertainment district with land value ≥ 3, sum
+  the hidden demand of its blocks; for every 600 stalls place one multi-storey garage: the block
+  nearest an arterial whose fit box holds 60 × 40 m becomes the `garage` fabric (F14, v1), 4 decks
+  (popover "Parking garage · ~600 stalls on 4 decks"); at most 3 per district; the rest stays hidden.
+- V6. Garage row (Garagenhof): a row of 3 × 6 m garage boxes with a 6 m lane in front, 6–16 boxes,
+  along a block end or the interior lane, drawn as one `B1`-like mass with box lines as details
+  (`shape: 'G1'`, use "garage row"); it replaces nothing and is placed only where v1's end lot or
+  courtyard fit succeeds; never more than one per block.
+- V7. Industrial parcel: the employee lot (v1 front/side reservation, D stalls, two modules
+  minimum) sits at the office end (the end nearest the street corner); the truck yard is a plain
+  `yard` lot behind or beside the hall sized 1–2 × footprint with a loading apron strip of 12 m
+  along the hall (drawn as the lot's plain paving with no bays); 90 % of parcels, the rest street.
+- V8. Retail front lot: 1–3 × footprint (draw on the block stream) but never over the block's
+  open ground; rows aligned to the hall front, facing the street of highest class touching the
+  block (highway > arterial > street).
+- V9. Zeilen lots lie in the gaps between slabs (the v1 `interior` pieces), rows parallel to the
+  slabs, one entry from the access side; a garage row fills one gap end.
+- V10. Gap-site lot: a v1 vacant lot (`LotOut.vacant`) in perimeter/shophouse/blockfill becomes a
+  parking lot (single or double bay as fits) with entry on the street; at most one per block.
+- V11. Overflow (demand not met by the chosen form) is on-street and draws nothing; the popover
+  shows "Parking: on street" for buildings with no lot and no hidden parking.
+- V12. Size variety is a goal, not a side effect: T2 pins the distribution (see §6).
+
+## 5. Placement rules (kept from v1, binding)
+
+- Every lot touches a street with an entry gap (v1 P7, entry on a street within 1.25 m).
+- Lots are rectangles aligned to the street or the served building, in multiples of the module.
+- Commercial and industrial lots go between the building and the street; residential lots beside
+  or behind buildings or between slabs.
+- A lot never overlaps a building or a road clearance; pass 1 is discarded on overlap (v1).
+
+## 6. Tests
+
+- T1. Land value: the five reference seeds have blocks at every value 0–4; corp near the centre is
+  ≥ 3; slum at the edge is 0.
+- T2. Distribution, per reference seed: share of blocks with a visible lot ≤ 35 % and ≥ 8 %;
+  the lot-size distribution has a 90th percentile ≥ 4 × the median (variety); industrial/docks
+  blocks with a lot ≥ 70 % of their surface-eligible parcels; residential rows/terrace blocks with a
+  lot ≤ 30 %; corp districts with land value ≥ 3: at most 3 garages and ≤ 10 % of blocks with a
+  surface lot. Pinned at measured values, tighten only.
+- T3. Pooled garages: every garage block is within 150 m of an arterial, fit box holds 60 × 40.
+- T4. Garage rows: boxes 3 × 6 m, lane 6 m, 6–16 boxes, on a street or the interior lane.
+- T5. v1 invariants stay: no lot overlaps a building/road/water/another lot; every lot has an entry;
+  determinism; the nested-block test.
+- uicheck (once at the branch end): an industrial parcel (employee lot + truck yard), a zeilen
+  estate with lots between slabs and a garage row, a corp district with one pooled garage and
+  hidden parking, a retail front lot facing an arterial; popover on each; shots looked at.
+
+## 7. Out of scope (ROADMAP)
+
+Parked-car marks along kerbs; transit factor; era factor; cyberpunk hooks (gap-site night markets,
+fenced half-empty industrial lots, dead-mall lots, stacker garages as tall windowless towers);
+landmark grounds (phase B via `layoutParking`).
