@@ -11,7 +11,7 @@ import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fa
 import { accepted, fitBox } from './fitbox'
 import { compoundLots, megablockLots, outset } from './landmarks'
 import { buildLot, fillerOf, layoutPiece, type BlockCtx, type Bld, type LotOut } from './layout'
-import { CAP_SHARE, parkPlan, parkingMode } from './parking'
+import { CAP_SHARE, landValue, parkPlan, parkingMode } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, type SetbackCtx } from './setback'
 
@@ -124,6 +124,7 @@ export function fillLots(
     const cc = ringCentroid(block.footprint)
     const d = clamp01(0.6 * params.density + 0.6 * neighbourhood(cc.x / 500, cc.y / 500) - 0.1)
     const dc = densityClass(d)
+    const lv = landValue(district.zone, cc, sizeM, dc)
     const ctx: BlockCtx = {
       zone: sheetZone(district.zone, dc), density: dc,
       rng: { lots: stream('lots', block), shapes: stream('shapes', block), composites: stream('composites', block) },
@@ -131,7 +132,7 @@ export function fillLots(
     const arc = ringArcologyOf(block, landmarks)
     if (arc) {
       emit(block, district, 'plaza', ctx, [{ poly: block.footprint, kind: 'plaza', buildings: [] }])
-      outBlocks.push({ ...block, style: 'plaza', alleys: [], flags: { ...block.flags, arcology: arc.id } })
+      outBlocks.push({ ...block, style: 'plaza', alleys: [], flags: { ...block.flags, arcology: arc.id }, landValue: lv })
       continue
     }
     const mega = megablockOf(block, landmarks)
@@ -149,7 +150,7 @@ export function fillLots(
         emit(block, district, 'compound', ctx, res.lots)
         const cid = `CMP${compounds.length + 1}`
         compounds.push({ id: cid, name: '', blockId: block.id, districtId: district.id, center: ringCentroid(res.fence), fence: res.fence, gate: res.gate })
-        outBlocks.push({ ...block, style: 'compound', alleys: [], flags: { ...block.flags, compound: cid } })
+        outBlocks.push({ ...block, style: 'compound', alleys: [], flags: { ...block.flags, compound: cid }, landValue: lv })
         continue
       }
     }
@@ -273,7 +274,7 @@ export function fillLots(
       if (mode === 'underground') for (const b of buildings.slice(b0)) b.parking = 'underground'
       style = laid.st
     }
-    outBlocks.push({ ...block, style, alleys, flags: { ...block.flags, ...(mega ? { megablock: mega.id } : {}), ...(home ? { arcology: home.id } : {}) } })
+    outBlocks.push({ ...block, style, alleys, flags: { ...block.flags, ...(mega ? { megablock: mega.id } : {}), ...(home ? { arcology: home.id } : {}) }, landValue: lv })
   }
 
   return { buildings, lots, blocks: outBlocks, megablockCores, compounds, rejected }

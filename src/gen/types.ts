@@ -157,6 +157,8 @@ export interface Block {
   /** hive alley centrelines, meters; megablocks only */
   alleys: Array<[Pt, Pt]>
   flags: LandmarkFlags
+  /** 0-4, from zone, distance to the sector centre and density class (set by fillLots) */
+  landValue?: number
 }
 
 export interface Building {

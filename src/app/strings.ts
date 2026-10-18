@@ -60,6 +60,7 @@ export const strings = {
     },
     inspect: {
       fabric: 'Fabric',
+      landValue: 'Land value',
       lot: 'Lot',
       district: 'District',
       noBuilding: 'no building',

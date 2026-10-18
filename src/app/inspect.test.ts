@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { generateSector } from '../gen/sector/generate'
 import { ringCentroid } from '../gen/geometry'
 import type { SectorModel } from '../gen/types'
-import { describeAt, idLine, parkingLine } from './inspect'
+import { describeAt, idLine, landValueLine, parkingLine } from './inspect'
 import { stateFromSearch } from './params'
 import { materializeTags, resolveTags } from './tags'
 
@@ -66,4 +66,8 @@ describe('idLine', () => {
   it('lot-only pick', () => {
     expect(idLine({ block: blk, lot }, { x: 5, y: 6 })).toBe('B3506 · LOT1842 · 5, 6 m')
   })
+})
+
+describe('land value line', () => {
+  it('reads n of 4', () => { expect(landValueLine({ ...model.blocks[0], landValue: 3 })).toBe('Land value: 3 of 4'); expect(landValueLine({ ...model.blocks[0], landValue: undefined })).toBeNull() })
 })

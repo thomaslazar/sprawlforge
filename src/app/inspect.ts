@@ -24,6 +24,11 @@ export function describeAt(model: SectorModel, p: Pt): Pick | null {
   return { building, lot, block, district, arcology, megablock }
 }
 
+/** popover line for a block's land value; null without one */
+export function landValueLine(block: Block): string | null {
+  return block.landValue === undefined ? null : `${t.inspect.landValue}: ${block.landValue} of 4`
+}
+
 /** popover line for a parking lot: stalls and the first served use, or Driveway; null without a layout */
 export function parkingLine(lot: Lot, model: SectorModel): string | null {
   const L = lot.layout

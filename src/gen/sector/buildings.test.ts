@@ -13,7 +13,7 @@ import { simplifyFace } from '../streets/graph'
 import { levelAt, nearestT } from '../streets/highway'
 import { RoadIndex } from '../streets/trace'
 import { fractalNoise2D } from '../terrain/noise'
-import type { Building, Lot, ParkingLayout, SectorModel, SectorParams } from '../types'
+import type { Block, Building, Lot, ParkingLayout, SectorModel, SectorParams } from '../types'
 import { distToPolyline } from '../terrain/rivers'
 import { difference, intersection } from '../clip'
 import { simpleParts } from '../lots/strips'
@@ -90,6 +90,20 @@ const roadIndex = (m: SectorModel) => {
 }
 
 describe('buildings phase A', () => {
+  describe.each([['P1', P1] as [string, SectorParams], ...SEEDS])('land value %s', (_, params) => {
+    let m: SectorModel
+    beforeAll(() => { m = gen(params) }, 300000)
+    it('every value 0-4 occurs; corp near the centre >= 3; slum at the edge is 0', () => {
+      const vs = new Set(m.blocks.map((b) => b.landValue)); expect([...vs].sort()).toEqual([0, 1, 2, 3, 4])
+      const S = params.size * 1000, zone = (b: Block) => m.districts.find((d) => d.id === b.districtId)!.zone
+      for (const b of m.blocks) {
+        const c = ringCentroid(b.footprint)
+        if (zone(b) === 'corp' && Math.hypot(c.x - S / 2, c.y - S / 2) <= S / 4) expect(b.landValue, b.id).toBeGreaterThanOrEqual(3)
+        if (zone(b) === 'slum' && Math.min(c.x, c.y, S - c.x, S - c.y) < S / 8) expect(b.landValue, b.id).toBe(0)
+      }
+    })
+  })
+
   describe.each(SEEDS)('%s', (_, params) => {
     let m: SectorModel
     beforeAll(() => { m = gen(params) }, 300000)

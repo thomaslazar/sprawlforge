@@ -14,6 +14,15 @@ import { distToPolyline } from '../terrain/rivers'
  * Bay ring convention: [p0, p1, p2, p3], p0->p1 along the aisle (2.5 m per stall),
  * p1->p2 5 m away from the aisle.
  */
+/** land value base per zone */
+export const LAND_BASE: Record<ZoneType, number> = { corp: 3, entertainment: 3, residential: 2, docks: 1, industrial: 1, slum: 0 }
+/** 0-4: zone base, +1 within a quarter of the sector side of the centre, -1 in the outer eighth band, +-1 by density class */
+export function landValue(zone: ZoneType, at: Pt, sizeM: number, dc: DensityClass): number {
+  const centre = Math.hypot(at.x - sizeM / 2, at.y - sizeM / 2) <= sizeM / 4 ? 1 : 0
+  const edge = Math.min(at.x, at.y, sizeM - at.x, sizeM - at.y) < sizeM / 8 ? 1 : 0
+  return Math.max(0, Math.min(4, LAND_BASE[zone] + centre - edge + (dc === 'packed' ? 1 : dc === 'sparse' ? -1 : 0)))
+}
+
 export type ParkMode = 'surface' | 'underground' | 'none'
 /** a hall lot two modules deep behind its fire lane, 13 m wide: 13 x (7 + 32) */
 const HALL2 = 13 * (7 + 32)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ZONE_TYPES, type ZoneType } from '../types'
-import { CAP_SHARE, K_OF_USE, PARK_ODDS, edgeOf, layoutBox, layoutParking, opposite, parkPlan, parkingMode, useK } from './parking'
+import { CAP_SHARE, K_OF_USE, landValue, PARK_ODDS, edgeOf, layoutBox, layoutParking, opposite, parkPlan, parkingMode, useK } from './parking'
 import { ringArea, type Pt } from '../geometry'
 import type { ParkingLayout } from '../types'
 import type { DensityClass } from './shapes'
@@ -150,5 +150,18 @@ describe('parking layout polygon', () => {
   it('street edge from opts', () => {
     const area = rectPoly(0, 0, 40, 30), l = layoutParking(area, [{ x: 0, y: 0 }, { x: 0, y: 30 }], mulberry32(2), { street: [{ x: 0, y: 30 }, { x: 40, y: 30 }] })!
     for (const e of l.entries) for (const p of e) expect(p.y).toBeGreaterThanOrEqual(29 - 1e-6)
+  })
+})
+
+describe('land value', () => {
+  it('zone base, centre and edge, density', () => {
+    const S = 4000, C = { x: 2000, y: 2000 }, mid = { x: 2000, y: 700 }, edge = { x: 2000, y: 300 }
+    expect(landValue('corp', C, S, 'dense')).toBe(4); expect(landValue('corp', mid, S, 'dense')).toBe(3); expect(landValue('corp', edge, S, 'dense')).toBe(2)
+    expect(landValue('residential', mid, S, 'packed')).toBe(3); expect(landValue('residential', mid, S, 'sparse')).toBe(1)
+    expect(landValue('industrial', mid, S, 'dense')).toBe(1); expect(landValue('docks', edge, S, 'dense')).toBe(0)
+  })
+  it('land value clamps to 0-4', () => {
+    expect(landValue('corp', { x: 2000, y: 2000 }, 4000, 'packed')).toBe(4)
+    expect(landValue('slum', { x: 100, y: 100 }, 4000, 'sparse')).toBe(0)
   })
 })
