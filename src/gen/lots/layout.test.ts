@@ -3,7 +3,7 @@ import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
 import { distToRing, insideRing, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
-import { VACANT, buildLot, courtyardLot, driveways, layoutPiece, lotKind, rowLot, type BlockCtx, type LotOut } from './layout'
+import { VACANT, buildLot, courtyardLot, driveways, layoutPiece, lotKind, rowLot, zeilenPark, type BlockCtx, type LotOut } from './layout'
 import { parkPlan, type ParkForm } from './parking'
 import { sidesOf } from './setback'
 import { simpleParts } from './strips'
@@ -514,4 +514,44 @@ describe('parking v2: retail and industrial', () => {
     const pc = rectPoly(0, 0, 120, 100)
     expect(Array.from({ length: 20 }, (_, s) => layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'bigbox', { ...ctxF(s, 'industrial', { kind: 'industrial' }), park: { ...ctxF(s, 'industrial', { kind: 'industrial' }).park!, area: 9000 } }).some((l) => l.parking)).filter(Boolean).length).toBeGreaterThan(5)
   })
+})
+
+describe('parking v2: zeilen and tower-park', () => {
+  const big = rectPoly(0, 0, 200, 140), bigSides = sidesOf(big, big.map(() => 7.5))
+  it('zeilen lots lie between the slabs, rows parallel, entry on a street, area <= share x footprint', () => {
+    let n = 0
+    for (const share of [1, 0.5]) for (let s = 0; s < 30; s++) {
+      const out = layoutPiece(big, bigSides, 'zeilen', ctxF(s, 'residential', { kind: 'zeilen', share, garageRow: false })), slabs = out.flatMap((l) => l.buildings), lots = out.filter((l) => l.parking)
+      const F = slabs.reduce((t, b) => t + Math.abs(ringArea(b.footprint)), 0)
+      expect(lots.reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0)).toBeLessThanOrEqual(share * F + 1e-6)
+      for (const l of lots) {
+        n++; const sa = Math.atan2(slabs[0].footprint[1].y - slabs[0].footprint[0].y, slabs[0].footprint[1].x - slabs[0].footprint[0].x)
+        expect(Math.abs(Math.sin(l.parking!.layout.angle - sa))).toBeLessThan(1e-6)
+        expect(l.parking!.layout.entries.some((e) => onStreet(e, bigSides, 1.25))).toBe(true)
+        for (const b of slabs) expect(pairOverlapMax([l.poly, b.footprint])).toBeLessThanOrEqual(0.5)
+      }
+    }
+    expect(n).toBeGreaterThan(10)
+  })
+  it('tight or landlocked gaps draw nothing', () => {
+    const water = sidesOf(big, [7.5, 5, 7.5, 5]) // slab-end sides are water: no gap end on a street
+    for (let s = 0; s < 20; s++) { const out = layoutPiece(big, water, 'zeilen', ctxF(s, 'residential', { kind: 'zeilen', share: 1, garageRow: false })); expect(out.filter((l) => l.parking).every((l) => onStreet(l.poly, water))).toBe(true) }
+    // slabs 24.9 m apart (12.9 m clear), margins 0: under the 13 m of a single bay, nothing fits
+    const pc = rectPoly(0, 0, 100, 36.9), sd = sidesOf(pc, pc.map(() => 7.5)), slab = (y: number) => ({ shape: 'A3', footprint: rectPoly(10, y - 6, 80, 12), details: [] })
+    const z = { bs: [slab(6), slab(30.9)], ang: 0, rows: [{ y: 6, a: 10, b: 90 }, { y: 30.9, a: 10, b: 90 }], ymin: 0, ymax: 36.9 }
+    expect(zeilenPark(pc, sd, z, ctxF(1, 'residential', { kind: 'zeilen', share: 1, garageRow: false }).park!, { share: 1, garageRow: false })).toEqual([])
+    z.rows[1].y = 31; z.bs[1] = slab(31) // 13 m clear: one single bay
+    expect(zeilenPark(pc, sd, z, ctxF(1, 'residential', { kind: 'zeilen', share: 1, garageRow: false }).park!, { share: 1, garageRow: false }).length).toBeGreaterThan(0)
+  })
+  it('tower lot <= 2 x the largest tower; deck or nothing', () => {
+    let lots = 0, decks = 0
+    for (let s = 0; s < 30; s++) {
+      const t = ctxF(s, 'residential', { kind: 'tower' }); t.park!.area = Math.min(t.park!.area, 2 * 900)
+      for (const l of layoutPiece(piece, sides, 'tower-park', t).filter((x) => x.parking)) expect(Math.abs(ringArea(l.poly))).toBeLessThanOrEqual(1800 + 1e-6)
+      lots += layoutPiece(piece, sides, 'tower-park', t).filter((x) => x.parking).length
+      for (const l of layoutPiece(piece, sides, 'tower-park', ctxF(s, 'corp', { kind: 'deck' })).filter((x) => x.kind === 'parking')) { decks++; expect(l.parking!.layout.kind).toBe('deck') }
+    }
+    expect(lots).toBeGreaterThan(0); expect(decks).toBeGreaterThan(0)
+  })
+  it('podium draws no lot', () => { for (let s = 0; s < 10; s++) expect(layoutPiece(piece, sides, 'podium', ctxF(s, 'corp', { kind: 'hidden' })).some((l) => l.kind === 'parking')).toBe(false) })
 })
