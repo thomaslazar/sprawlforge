@@ -173,7 +173,7 @@ export interface Building {
   /** extra rings drawn on the roof (courtyards, pools, parking rings) */
   details?: Pt[][]
   /** how the building parks its cars, when it is told (popover) */
-  parking?: 'surface' | 'underground'
+  parking?: 'surface' | 'underground' | 'street' | 'garage'
 }
 
 export interface Pier {

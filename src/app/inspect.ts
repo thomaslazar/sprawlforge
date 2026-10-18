@@ -1,4 +1,4 @@
-import { bboxOf, pointInRings, type Pt } from '../gen/geometry'
+import { bboxOf, pointInRings, ringArea, type Pt } from '../gen/geometry'
 import { t } from './strings'
 import { useName } from '../gen/lots/uses'
 import type { Arcology, Block, Building, District, Lot, Megablock, SectorModel } from '../gen/types'
@@ -22,6 +22,16 @@ export function describeAt(model: SectorModel, p: Pt): Pick | null {
   const dId = building?.districtId ?? block?.districtId
   const district = model.districts.find((d) => d.id === dId) ?? model.districts.find((d) => hit(d.poly, p))
   return { building, lot, block, district, arcology, megablock }
+}
+
+/** garage decks: the stall count shown is decks x footprint / 25 m2 */
+const GARAGE_DECKS = 4
+
+/** bold first line: the pooled garage with its computed stalls, else the capitalised use */
+export function buildingTitle(b: Building, block: Block, district: District): string {
+  if (b.parking === 'garage') return `${t.inspect.pooledGarage} · ~${Math.round(GARAGE_DECKS * Math.abs(ringArea(b.footprint)) / 25 / 10) * 10} ${t.inspect.stalls} on ${GARAGE_DECKS} ${t.inspect.decks}`
+  const u = useName(b, block, district)
+  return u[0].toUpperCase() + u.slice(1)
 }
 
 /** popover line for a block's land value; null without one */

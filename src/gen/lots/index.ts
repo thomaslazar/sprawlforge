@@ -1,5 +1,6 @@
 import { difference, intersection, type Geom } from '../clip'
 import { boxOf, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Box, type Pt } from '../geometry'
+import { distToPolyline } from '../terrain/rivers'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
 import { simplifyFace } from '../streets/graph'
@@ -10,8 +11,8 @@ import type { Arcology, Block, BlockStyle, Compound, District, Lot, Building, Me
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
 import { accepted, fitBox } from './fitbox'
 import { compoundLots, megablockLots, outset } from './landmarks'
-import { buildLot, fillerOf, layoutPiece, type BlockCtx, type Bld, type LotOut } from './layout'
-import { CAP_SHARE, landValue, parkPlan, parkingMode } from './parking'
+import { buildLot, fillerOf, garageFits, layoutPiece, type BlockCtx, type Bld, type LotOut } from './layout'
+import { CAP_SHARE, demandOf, landValue, parkPlan, parkingMode, poolGarages, strategyFor, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, type SetbackCtx } from './setback'
 
@@ -118,9 +119,12 @@ export function fillLots(
     }
   }
 
+  // every block collects (pass 0 and the sparse guard), then V5 pools garages, then the closures finish and emit in block order
+  const finish: Array<() => void> = [], pool: PoolBlock[] = []
+  const arterials = roads.filter((r) => r.class === 'arterial')
   for (const block of blocks) {
     const district = districtById.get(block.districtId)
-    if (!district) { outBlocks.push(block); continue }
+    if (!district) { finish.push(() => { outBlocks.push(block) }); continue }
     const cc = ringCentroid(block.footprint)
     const d = clamp01(0.6 * params.density + 0.6 * neighbourhood(cc.x / 500, cc.y / 500) - 0.1)
     const dc = densityClass(d)
@@ -131,8 +135,10 @@ export function fillLots(
     }
     const arc = ringArcologyOf(block, landmarks)
     if (arc) {
-      emit(block, district, 'plaza', ctx, [{ poly: block.footprint, kind: 'plaza', buildings: [] }])
-      outBlocks.push({ ...block, style: 'plaza', alleys: [], flags: { ...block.flags, arcology: arc.id }, landValue: lv })
+      finish.push(() => {
+        emit(block, district, 'plaza', ctx, [{ poly: block.footprint, kind: 'plaza', buildings: [] }])
+        outBlocks.push({ ...block, style: 'plaza', alleys: [], flags: { ...block.flags, arcology: arc.id }, landValue: lv })
+      })
       continue
     }
     const mega = megablockOf(block, landmarks)
@@ -147,10 +153,12 @@ export function fillLots(
       // a crescent block's fence centroid can fall in the bay: no compound there (its POI would sit in water)
       const dry = res ? res.lots.reduce((t, l) => t + l.buildings.filter((b) => !inWater(terrain, ringCentroid(b.footprint))).length, 0) : 0
       if (res && dry >= 2 && !inWater(terrain, ringCentroid(res.fence))) { // fewer than 2 dry buildings: a normal block
-        emit(block, district, 'compound', ctx, res.lots)
-        const cid = `CMP${compounds.length + 1}`
-        compounds.push({ id: cid, name: '', blockId: block.id, districtId: district.id, center: ringCentroid(res.fence), fence: res.fence, gate: res.gate })
-        outBlocks.push({ ...block, style: 'compound', alleys: [], flags: { ...block.flags, compound: cid }, landValue: lv })
+        finish.push(() => {
+          emit(block, district, 'compound', ctx, res.lots)
+          const cid = `CMP${compounds.length + 1}`
+          compounds.push({ id: cid, name: '', blockId: block.id, districtId: district.id, center: ringCentroid(res.fence), fence: res.fence, gate: res.gate })
+          outBlocks.push({ ...block, style: 'compound', alleys: [], flags: { ...block.flags, compound: cid }, landValue: lv })
+        })
         continue
       }
     }
@@ -176,8 +184,6 @@ export function fillLots(
       }
     }
     const strip = !mega && isStripBlock(block, highway, frontage)
-    let style: BlockStyle = 'rows'
-    let alleys: Array<[Pt, Pt]> = []
 
     if (mega) {
       // the piece holding the centre, else the biggest; a block with no piece at all lots its footprint
@@ -186,11 +192,13 @@ export function fillLots(
       const area = (p: { poly: Pt[] }) => Math.abs(ringArea(p.poly))
       const main = all.find((p) => pointInRings(mega.center, [p.poly])) ?? all.reduce((b, p) => (area(p) > area(b) ? p : b))
       const r = megablockLots(main.poly, stream('megablocks', block))
-      megablockCores.set(mega.id, r.core)
-      emit(block, district, 'megablock', ctx, r.lots)
-      alleys = r.alleys
-      style = 'megablock'
-      for (const p of all) if (p !== main) emit(block, district, 'rows', ctx, layoutPiece(p.poly, sidesOf(p.poly, p.setbacks), 'rows', ctx))
+      const rest = all.filter((p) => p !== main).map((p) => layoutPiece(p.poly, sidesOf(p.poly, p.setbacks), 'rows', ctx))
+      finish.push(() => {
+        megablockCores.set(mega.id, r.core)
+        emit(block, district, 'megablock', ctx, r.lots)
+        for (const out of rest) emit(block, district, 'rows', ctx, out)
+        outBlocks.push({ ...block, style: 'megablock', alleys: r.alleys, flags: { ...block.flags, megablock: mega.id }, landValue: lv })
+      })
     } else {
       const fabricRng = stream('fabric', block)
       /** the footprint area emit will keep (dry, accepted) */
@@ -242,6 +250,25 @@ export function fillLots(
       if (!laid.grounds) {
         pieces.forEach((p, k) => { if (!p.holes.length && (main < 0 || ringArea(p.poly) > ringArea(pieces[main].poly))) main = k })
       }
+      const keptN = (out: LotOut[]) => out.reduce((u, l) => u + l.buildings.filter((b) => { const fp = ccw(b.footprint); return !inWater(terrain, ringCentroid(fp)) && accepted(fp) }).length, 0)
+      if (main >= 0) {
+        const f = laid.res[main][0], mp = pieces[main]
+        // V5 collect: the v2 form and demand wait for Task 8; the pool only needs whether the block parks hidden, how much, and whether a garage fits
+        const rngP2 = stream('parking-v2', block)
+        const form = home ? { kind: 'none' as const } : strategyFor({ fabric: f, zone: district.zone }, lv, rngP2)
+        const arterialDist = arterials.reduce((m, r) => Math.min(m, distToPolyline(cc, r.points)), Infinity)
+        pool.push({ id: block.id, districtId: district.id, zone: district.zone, landValue: lv, hidden: form.kind === 'hidden', demand: demandOf(laid.area, laid.res.reduce((n, [, o]) => n + keptN(o), 0), f, district.zone), arterialDist, fits: garageFits(mp.poly, sidesOf(mp.poly, mp.setbacks)) })
+      }
+      finish.push(() => {
+      if (main >= 0 && garages.has(block.id)) {
+        const mp = pieces[main]
+        laid.res[main] = ['garage', layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), 'garage', ctx)]
+        const b0 = buildings.length
+        for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
+        for (const b of buildings.slice(b0)) b.parking = b.shape === 'F14' ? 'garage' : 'underground'
+        outBlocks.push({ ...block, style: 'garage', alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
+        return
+      }
       if (main >= 0) {
         const f = laid.res[main][0], rngP = stream('parking', block)
         mode = parkingMode(district.zone, dc, f, !!home, rngP)
@@ -272,10 +299,12 @@ export function fillLots(
       const b0 = buildings.length
       for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
       if (mode === 'underground') for (const b of buildings.slice(b0)) b.parking = 'underground'
-      style = laid.st
+      outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
+      })
     }
-    outBlocks.push({ ...block, style, alleys, flags: { ...block.flags, ...(mega ? { megablock: mega.id } : {}), ...(home ? { arcology: home.id } : {}) }, landValue: lv })
   }
+  const garages = poolGarages(pool)
+  for (const f of finish) f()
 
   return { buildings, lots, blocks: outBlocks, megablockCores, compounds, rejected }
 }

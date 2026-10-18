@@ -708,7 +708,7 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
     case 'sheds': return sheds(piece, chord, sides, fabric, ctx)
     case 'garage': {
       const f = fit()
-      if (!holds(f, 60, 40) || f.w < 60) return [{ poly: piece, kind: 'parking', buildings: [] }]
+      if (!garageFits(piece, sides)) return [{ poly: piece, kind: 'parking', buildings: [] }]
       const box = subBox(f, Math.floor((f.w - 60) / 2), 0, 60, 40), cx = r.chance(0.5) ? 16 : 44, at = (x: number, y: number) => subBox(box, x, y, 0, 0).origin
       const ringAt = (rad: number) => circle(at(cx, 20), rad)
       return [{ poly: piece, kind: 'parking', buildings: [{ shape: 'F14', footprint: boxRing(box), details: [ringAt(10), ringAt(2)] }] }]
@@ -896,6 +896,12 @@ export function driveways(out: LotOut[], plan: ParkPlan): LotOut[] {
     total += Math.abs(ringArea(poly))
     return carve(l.poly, [drive], l.buildings, 'green')
   })
+}
+
+/** the F14 garage's test: the longest-chord fit box holds 60 x 40 m, at least 60 m along */
+export function garageFits(piece: Pt[], sides: Side[]): boolean {
+  const f = fitBox(piece, sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b)).chord)
+  return holds(f, 60, 40) && f.w >= 60
 }
 
 /** §3.4 / R13-R15, R23-R30 for every fabric but megablock and compound; the parking plan adds the row lot or the driveways */

@@ -74,6 +74,8 @@ export const strings = {
       serves: 'serves',
       driveway: 'Driveway',
       underground: 'Underground parking',
+      pooledGarage: 'Parking garage',
+      decks: 'decks',
     },
     crash: {
       title: 'SprawlForge hit an error and stopped.',

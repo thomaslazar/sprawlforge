@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { generateSector } from '../gen/sector/generate'
 import { ringCentroid } from '../gen/geometry'
 import type { SectorModel } from '../gen/types'
-import { describeAt, idLine, landValueLine, parkingLine } from './inspect'
+import { describeAt, idLine, buildingTitle, landValueLine, parkingLine } from './inspect'
 import { stateFromSearch } from './params'
 import { materializeTags, resolveTags } from './tags'
 
@@ -70,4 +70,10 @@ describe('idLine', () => {
 
 describe('land value line', () => {
   it('reads n of 4', () => { expect(landValueLine({ ...model.blocks[0], landValue: 3 })).toBe('Land value: 3 of 4'); expect(landValueLine({ ...model.blocks[0], landValue: undefined })).toBeNull() })
+})
+
+it('pooled garage title', () => {
+  const b = model.buildings[0], fp = [{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 40 }, { x: 0, y: 40 }]
+  // 4 decks x 2400 m2 / 25 m2 = 384 stalls, shown to the 10
+  expect(buildingTitle({ ...b, footprint: fp, parking: 'garage' }, model.blocks.find((k) => k.id === b.blockId)!, model.districts.find((d) => d.id === b.districtId)!)).toBe('Parking garage · ~380 stalls on 4 decks')
 })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ZONE_TYPES, type ZoneType } from '../types'
-import { CAP_SHARE, K_OF_USE, STRATEGY, demandOf, landValue, planFor, strategyFor, strategyRow, type ParkForm, useK, PARK_ODDS, edgeOf, layoutBox, layoutParking, opposite, parkPlan, parkingMode } from './parking'
+import { CAP_SHARE, K_OF_USE, STRATEGY, demandOf, landValue, planFor, strategyFor, strategyRow, type ParkForm, useK, PARK_ODDS, edgeOf, layoutBox, layoutParking, opposite, parkPlan, parkingMode, poolGarages, type PoolBlock } from './parking'
 import { ringArea, type Pt } from '../geometry'
 import type { ParkingLayout } from '../types'
 import type { DensityClass } from './shapes'
@@ -227,5 +227,20 @@ describe('parking strategy', () => {
     expect(p({ kind: 'garageRow' }, 2)).toBeNull(); expect(p({ kind: 'garageRow' }, 20)!.area).toBe(576); expect(p({ kind: 'gap', court: false })!.area).toBe(500)
     expect(p({ kind: 'driveway' }, 0)!.area).toBe(0)
     for (const k of ['hidden', 'street', 'none'] as const) expect(p({ kind: k })).toBeNull()
+  })
+})
+
+describe('pooled garages', () => {
+  const pb = (id: string, o: Partial<PoolBlock> = {}): PoolBlock => ({ id, districtId: 'D1', zone: 'corp', landValue: 3, hidden: true, demand: 300, arterialDist: 50, fits: true, ...o })
+  it('one garage per 600 hidden stalls, at most 3, nearest the arterial first', () => {
+    expect(poolGarages([pb('a'), pb('b', { arterialDist: 20 })])).toEqual(new Set(['b']))
+    expect(poolGarages(Array.from({ length: 12 }, (_, i) => pb(`k${i}`, { arterialDist: i })))).toEqual(new Set(['k0', 'k1', 'k2']))
+    expect(poolGarages([pb('a', { demand: 599 })]).size).toBe(0)
+  })
+  it('no candidate, no garage', () => {
+    expect(poolGarages([pb('a', { arterialDist: 151 }), pb('b', { fits: false })]).size).toBe(0)
+    expect(poolGarages([pb('a', { zone: 'residential', demand: 2000 })]).size).toBe(0)
+    expect(poolGarages([pb('a', { landValue: 2, demand: 2000 })]).size).toBe(0)
+    expect(poolGarages([pb('a', { hidden: false, demand: 2000 })]).size).toBe(0)
   })
 })

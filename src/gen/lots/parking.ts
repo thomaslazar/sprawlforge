@@ -365,3 +365,16 @@ export function ringGap(a: Pt[], b: Pt[]): number {
   const d = (p: Pt[], q: Pt[]) => Math.min(...p.map((v) => distToPolyline(v, [...q, q[0]])))
   return Math.min(d(a, b), d(b, a))
 }
+
+export interface PoolBlock { id: string; districtId: string; zone: ZoneType; landValue: number; hidden: boolean; demand: number; arterialDist: number; fits: boolean }
+
+/** V5: per corp or entertainment district, the hidden demand of blocks with land value >= 3 buys one garage per 600 stalls (<= 3): the fitting blocks within 150 m of an arterial, nearest first (array order on ties) */
+export function poolGarages(blocks: PoolBlock[]): Set<string> {
+  const out = new Set<string>(), by = new Map<string, PoolBlock[]>()
+  for (const b of blocks) if ((b.zone === 'corp' || b.zone === 'entertainment') && b.landValue >= 3 && b.hidden) by.set(b.districtId, [...(by.get(b.districtId) ?? []), b])
+  for (const bs of by.values()) {
+    const n = Math.min(3, Math.floor(bs.reduce((t, b) => t + b.demand, 0) / 600))
+    bs.filter((b) => b.fits && b.arterialDist <= 150).sort((a, b) => a.arterialDist - b.arterialDist).slice(0, n).forEach((b) => out.add(b.id))
+  }
+  return out
+}

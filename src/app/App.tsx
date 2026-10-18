@@ -5,8 +5,7 @@ import { getTheme } from '../render/theme'
 import type { GenRequest, GenResponse } from './genWorker'
 import { KnobPanel } from './KnobPanel'
 import { SHAPE_NAMES } from '../gen/lots/shapes'
-import { useName } from '../gen/lots/uses'
-import { copyText, describeAt, idLine, landValueLine, parkingLine, type Pick } from './inspect'
+import { buildingTitle, copyText, describeAt, idLine, landValueLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
 import { MapView } from './MapView'
 import { stateFromSearch, stateToSearch, type AppState } from './params'
@@ -17,7 +16,6 @@ function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0]
 }
 
-const cap = (x: string) => x[0].toUpperCase() + x.slice(1)
 
 export function App() {
   // `applied` drives the visible map + URL. `pendingTags` is the chip
@@ -208,7 +206,7 @@ export function App() {
           ) : (
             <>
               <div>
-                <b>{pick.pick.building && pick.pick.block && pick.pick.district ? cap(useName(pick.pick.building, pick.pick.block, pick.pick.district)) : (pick.pick.lot && model && parkingLine(pick.pick.lot, model)) || t.inspect.noBuilding}</b>
+                <b>{pick.pick.building && pick.pick.block && pick.pick.district ? buildingTitle(pick.pick.building, pick.pick.block, pick.pick.district) : (pick.pick.lot && model && parkingLine(pick.pick.lot, model)) || t.inspect.noBuilding}</b>
               </div>
               {pick.pick.building && <div>{`${pick.pick.building.shape} ${SHAPE_NAMES[pick.pick.building.shape] ?? ''}`.trim()}</div>}
               {pick.pick.block && <div>{t.inspect.fabric}: {pick.pick.block.style}</div>}
