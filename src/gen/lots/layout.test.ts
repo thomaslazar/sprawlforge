@@ -231,7 +231,7 @@ describe('layoutPiece', () => {
   })
 })
 
-const ctxP = (s: number, zone: SheetZone): BlockCtx => ({ ...ctx(s, zone), park: { rng: mulberry32(s + 3000), area: 4000, capArea: 4000, street: false } })
+const ctxP = (s: number, zone: SheetZone): BlockCtx => ({ ...ctx(s, zone), park: { rng: mulberry32(s + 3000), area: 4000, capArea: 4000, street: false, form: { kind: 'industrial' }, demand: 160, maxFp: 4000 } })
 const along = (poly: Pt[], u: Pt) => { const t = poly.map((p) => p.x * u.x + p.y * u.y); return Math.max(...t) - Math.min(...t) }
 
 describe('parking reservation: bigbox, sheds', () => {
@@ -372,7 +372,7 @@ describe('parking volume fixes', () => {
   it('a 16-wide courtyard only 13 m deep (a 40 x 14 m court) gets a lot across it', () => {
     const pc = rectPoly(0, 0, 60, 50), sd = sidesOf(pc, pc.map(() => 7.5))
     const out: LotOut[] = [{ poly: rectPoly(0, 0, 60, 36), kind: 'yard', buildings: [] }, { poly: rectPoly(10, 36, 40, 14), kind: 'yard', buildings: [], interior: true }]
-    const r = courtyardLot(out, sd, { rng: mulberry32(1), area: 400, capArea: 400, street: false })
+    const r = courtyardLot(out, sd, { rng: mulberry32(1), area: 400, capArea: 400, street: false, form: { kind: 'industrial' }, demand: 160, maxFp: 4000 })
     expect(r).not.toBeNull()
     expect(r!.lot.parking!.layout.stalls).toBeGreaterThan(0)
     expect(insideRing(r!.lot.poly, out[1].poly, 0.05)).toBe(true)
@@ -383,7 +383,7 @@ describe('parking: single bays and end houses (user ruling 2026-10-17)', () => {
   it('a courtyard too shallow for a double module (40 x 12 m) gets a single bay', () => {
     const pc = rectPoly(0, 0, 60, 50), sd = sidesOf(pc, pc.map(() => 7.5))
     const out: LotOut[] = [{ poly: rectPoly(0, 0, 60, 38), kind: 'yard', buildings: [] }, { poly: rectPoly(10, 38, 40, 12), kind: 'yard', buildings: [], interior: true }]
-    const r = courtyardLot(out, sd, { rng: mulberry32(1), area: 400, capArea: 400, street: false })
+    const r = courtyardLot(out, sd, { rng: mulberry32(1), area: 400, capArea: 400, street: false, form: { kind: 'industrial' }, demand: 160, maxFp: 4000 })
     expect(r).not.toBeNull()
     const l = r!.lot.parking!.layout
     expect(l.bays).toHaveLength(1); expect(l.stalls).toBeGreaterThanOrEqual(4)
@@ -396,7 +396,7 @@ describe('parking: single bays and end houses (user ruling 2026-10-17)', () => {
     const row = (): LotOut[] => [0, 15, 30, 45].map((x) => ({ poly: rectPoly(x, 0, 15, 30), kind: 'building', chord: [{ x, y: 0 }, { x: x + 15, y: 0 }], buildings: [{ shape: 'A1', footprint: rectPoly(x + 2.5, 0, 10, 10), details: [] }] }))
     let seen = 0, none = 0
     for (let s = 0; s < 40; s++) {
-      const res = rowLot(row(), sd, { rng: mulberry32(s), area: 300, capArea: 400, street: false }, 'rows', 'residential')
+      const res = rowLot(row(), sd, { rng: mulberry32(s), area: 300, capArea: 400, street: false, form: { kind: 'industrial' }, demand: 160, maxFp: 4000 }, 'rows', 'residential')
       const lots = res.filter((l) => l.parking)
       if (!lots.length) { none++; continue }
       seen++
@@ -415,7 +415,7 @@ describe('parking: single bays and end houses (user ruling 2026-10-17)', () => {
     const pc = rectPoly(0, 0, 60, 30), sd = sidesOf(pc, [7.5, 0, 0, 0])
     for (const f of ['shophouse', 'blockfill'] as const) for (let s = 0; s < 20; s++) {
       const row: LotOut[] = [0, 15, 30, 45].map((x) => ({ poly: rectPoly(x, 0, 15, 30), kind: 'building', chord: [{ x, y: 0 }, { x: x + 15, y: 0 }], buildings: [{ shape: 'A1', footprint: rectPoly(x + 2.5, 0, 10, 10), details: [] }] }))
-      expect(rowLot(row, sd, { rng: mulberry32(s), area: 300, capArea: 400, street: false }, f, 'residential').flatMap((l) => l.buildings)).toHaveLength(4)
+      expect(rowLot(row, sd, { rng: mulberry32(s), area: 300, capArea: 400, street: false, form: { kind: 'industrial' }, demand: 160, maxFp: 4000 }, f, 'residential').flatMap((l) => l.buildings)).toHaveLength(4)
     }
   })
 })
@@ -427,7 +427,7 @@ describe('parking final fix wave', () => {
       const a = (deg * Math.PI) / 180, R = (x: number, y: number) => ({ x: 1000 + x * Math.cos(a) - y * Math.sin(a), y: 2000 + x * Math.sin(a) + y * Math.cos(a) })
       const pc = [R(0, 0), R(W, 0), R(W, H), R(0, H)], sd = sidesOf(pc, pc.map(() => 7.5))
       for (let s = 0; s < 20; s++) for (const f of ['bigbox', 'sheds'] as const) {
-        const out = layoutPiece(pc, sd, f, { ...ctx(s, 'industrial'), park: { rng: mulberry32(s + 3000), area: 2000, capArea: 4000, street: false } })
+        const out = layoutPiece(pc, sd, f, { ...ctx(s, 'industrial'), park: { rng: mulberry32(s + 3000), area: 2000, capArea: 4000, street: false, form: { kind: 'industrial' }, demand: 160, maxFp: 4000 } })
         if (!out.some((l) => l.parking)) continue
         n++
         for (const l of out) { const p = simpleParts(ringArea(l.poly) < 0 ? [...l.poly].reverse() : l.poly); expect(p.length === 1 && p[0].length === l.poly.length, `${f} ${deg} ${W} ${s} ${l.kind}`).toBe(true) }
@@ -439,7 +439,7 @@ describe('parking final fix wave', () => {
     let some = 0
     for (let s = 0; s < 20; s++) {
       const out = layoutPiece(piece, sides, 'detached', ctx(s, 'residential'))
-      const cap = 60, d = driveways(out, { rng: mulberry32(s), area: 0, capArea: cap, street: false }).filter((l) => l.parking)
+      const cap = 60, d = driveways(out, { rng: mulberry32(s), area: 0, capArea: cap, street: false, form: { kind: 'industrial' }, demand: 160, maxFp: 4000 }).filter((l) => l.parking)
       const total = d.reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0)
       expect(total).toBeLessThanOrEqual(cap + 1e-6); some += d.length
     }

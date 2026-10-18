@@ -11,6 +11,7 @@ import { distToPolyline } from '../terrain/rivers'
  * Parking budget: mode draw, demand, caps. Draw order on `stream('parking', block)`:
  * mode; row fabrics: the none chance (one in four); then the placement draws of the fabric;
  * then `layoutBox`'s one `next()` per lot.
+ * 'parking-v2': strategyFor (sometimes chance, retail multiplier, courtyard chance), then the plan's placement draws.
  * Bay ring convention: [p0, p1, p2, p3], p0->p1 along the aisle (2.5 m per stall),
  * p1->p2 5 m away from the aisle.
  */
@@ -45,20 +46,68 @@ export const CAP_SHARE: Record<ZoneType, number> = { industrial: 0.5, docks: 0.5
 
 export const ROW_FABRICS: ReadonlySet<BlockStyle> = new Set<BlockStyle>(['perimeter', 'terrace', 'rows', 'shophouse', 'zeilen', 'blockfill'])
 
-const HIGH = ['superstore', 'wholesale market', 'mall', 'multiplex', 'arena hall', 'row shops', 'shophouses', 'roadside store', 'motel', 'drive-in', 'filling station', 'hotel', 'hotel tower', 'pavilion', 'kiosk']
-const MID = ['office block', 'back-street offices', 'office tower', 'corporate headquarters', 'data centre', 'courtyard block']
+const RETAIL = ['superstore', 'wholesale market', 'mall', 'multiplex', 'arena hall', 'row shops', 'shophouses', 'roadside store', 'motel', 'drive-in', 'filling station', 'hotel', 'hotel tower', 'pavilion', 'kiosk']
+const OFFICE = ['office block', 'back-street offices', 'office tower', 'corporate headquarters', 'data centre', 'courtyard block']
 const INDUSTRY = ['factory hall', 'warehouse', 'logistics depot', 'workshop', 'storage', 'repair shop', 'boat shed', 'cold store', 'factory block']
-/** stalls per 100 m2 of footprint, by use name (user visual pass 2026-10-16: offices and industry 1.5); every other name is 0.5 */
+const ZERO = ['hive cell', 'parking garage', 'compound building', 'barracks', 'depot']
+/** stalls per 100 m2 of footprint, by use name: retail 2.5, offices 1.5, industry 1.0, housing 1.0, no demand 0 */
 export const K_OF_USE: Record<string, number> = {}
-for (const t of Object.values(USES)) for (const names of Object.values(t)) for (const n of names!) K_OF_USE[n] = 0.5
-for (const n of HIGH) K_OF_USE[n] = 2.5
-for (const n of [...MID, ...INDUSTRY]) K_OF_USE[n] = 1.5
+for (const t of Object.values(USES)) for (const names of Object.values(t)) for (const n of names!) K_OF_USE[n] = 1
+/** the names left at the housing default */
+export const HOUSING: ReadonlySet<string> = new Set(Object.keys(K_OF_USE).filter((n) => ![...RETAIL, ...OFFICE, ...INDUSTRY, ...ZERO].includes(n)))
+for (const n of RETAIL) K_OF_USE[n] = 2.5
+for (const n of OFFICE) K_OF_USE[n] = 1.5
+for (const n of ZERO) K_OF_USE[n] = 0
 
-/** mean use factor over the fabric's use list for the zone */
+/** mean use factor over the fabric's use list for the zone; terrace counts housing at 0.7 */
 export function useK(fabric: BlockStyle, zone: ZoneType): number {
   const t = USES[fabric]
   const list = t[zone] ?? t._!
-  return list.reduce((a, n) => a + K_OF_USE[n], 0) / list.length
+  return list.reduce((a, n) => a + (fabric === 'terrace' && HOUSING.has(n) ? 0.7 : K_OF_USE[n]), 0) / list.length
+}
+
+/** stalls a block asks for: villas and detached 2 per building, else footprint / 100 x the use factor */
+export function demandOf(footprintM2: number, buildings: number, fabric: BlockStyle, zone: ZoneType): number {
+  return fabric === 'villas' || fabric === 'detached' ? 2 * buildings : Math.round(footprintM2 / 100 * useK(fabric, zone))
+}
+
+export type ParkForm = { kind: 'retail'; mult: number } | { kind: 'deck' } | { kind: 'industrial' } | { kind: 'zeilen'; share: number; garageRow: boolean } | { kind: 'tower' } | { kind: 'garageRow' } | { kind: 'gap'; court: boolean } | { kind: 'driveway' } | { kind: 'hidden' } | { kind: 'street' } | { kind: 'none' }
+export type StrategyRow = 'retail' | 'industrial' | 'zeilen' | 'tower-park' | 'rows' | 'courtyard' | 'houses' | 'podium' | 'none'
+
+const ROW_OF: Partial<Record<BlockStyle, StrategyRow>> = { strip: 'retail', sheds: 'industrial', terrace: 'rows', rows: 'rows', perimeter: 'courtyard', shophouse: 'courtyard', blockfill: 'courtyard', villas: 'houses', detached: 'houses', zeilen: 'zeilen', 'tower-park': 'tower-park', podium: 'podium' }
+export function strategyRow(fabric: BlockStyle, zone: ZoneType): StrategyRow {
+  if (fabric === 'bigbox') return zone === 'industrial' || zone === 'docks' ? 'industrial' : 'retail'
+  return ROW_OF[fabric] ?? 'none'
+}
+
+/** `p` = odds of `form` (else `alt`); `mult` = retail multiplier range; `courtP` = paved-courtyard odds */
+export interface Cell { form: ParkForm; p?: number; alt?: ParkForm; mult?: readonly [number, number]; courtP?: number }
+const c = (form: ParkForm, o: Omit<Cell, 'form'> = {}): Cell => ({ form, ...o })
+const five = (x: Cell, y: Cell, z: Cell, u: Cell, v: Cell) => [x, y, z, u, v] as const
+const all = (x: Cell) => five(x, x, x, x, x)
+const retail = (lo: number, hi: number) => c({ kind: 'retail', mult: lo }, { mult: [lo, hi] })
+const HIDDEN = c({ kind: 'hidden' }), STREET = c({ kind: 'street' })
+const rowsCell = (p: number) => c({ kind: 'garageRow' }, { p, alt: { kind: 'street' } })
+/** fabric row x land value 0-4 -> parking form: the one place to read every cell */
+export const STRATEGY: Record<StrategyRow, readonly [Cell, Cell, Cell, Cell, Cell]> = {
+  retail: five(retail(1, 3), retail(1, 3), retail(1, 2), c({ kind: 'deck' }, { p: 0.3, alt: { kind: 'retail', mult: 1 }, mult: [1, 1] }), c({ kind: 'deck' }, { p: 0.3, alt: { kind: 'retail', mult: 1 }, mult: [1, 1] })),
+  industrial: all(c({ kind: 'industrial' }, { p: 0.9, alt: { kind: 'street' } })),
+  zeilen: five(...Array(3).fill(c({ kind: 'zeilen', share: 1, garageRow: true })) as [Cell, Cell, Cell], ...Array(2).fill(c({ kind: 'zeilen', share: 0.5, garageRow: false })) as [Cell, Cell]),
+  'tower-park': five(c({ kind: 'tower' }), c({ kind: 'tower' }), c({ kind: 'deck' }, { p: 0.5, alt: { kind: 'hidden' } }), HIDDEN, HIDDEN),
+  rows: five(rowsCell(0.4), rowsCell(0.4), rowsCell(0.2), STREET, HIDDEN),
+  courtyard: five(c({ kind: 'gap', court: false }, { courtP: 0.3 }), c({ kind: 'gap', court: false }, { courtP: 0.3 }), c({ kind: 'gap', court: false }), HIDDEN, HIDDEN),
+  houses: all(c({ kind: 'driveway' })),
+  podium: all(HIDDEN),
+  none: all(c({ kind: 'none' })),
+}
+
+/** draws: chance(p) if the cell has p; next() for a retail multiplier range; chance(courtP) if > 0. Nothing else. */
+export function strategyFor(b: { fabric: BlockStyle; zone: ZoneType }, landValue: number, rng: Rng): ParkForm {
+  const cell = STRATEGY[strategyRow(b.fabric, b.zone)][landValue]
+  let form = cell.p === undefined || rng.chance(cell.p) ? cell.form : cell.alt!
+  if (form.kind === 'retail' && cell.mult && cell.mult[0] < cell.mult[1]) form = { kind: 'retail', mult: cell.mult[0] + (cell.mult[1] - cell.mult[0]) * rng.next() }
+  if (form.kind === 'gap' && cell.courtP) form = { kind: 'gap', court: rng.chance(cell.courtP) }
+  return form
 }
 
 const SKIP: ReadonlySet<BlockStyle> = new Set<BlockStyle>(['plaza', 'megablock', 'compound', 'garage'])
@@ -69,18 +118,42 @@ export function parkingMode(zone: ZoneType, dc: DensityClass, fabric: BlockStyle
   return rng.weighted<ParkMode>([['surface', s], ['underground', u], ['none', n]])
 }
 
-/** `area` = lot area allowed, `capArea` = cap x open ground, `street` = shops prefer the street side */
-export interface ParkPlan { rng: Rng; area: number; capArea: number; street: boolean }
+/** `area` = lot area allowed, `capArea` = cap x open ground (v2: the open ground), `street` = shops prefer the street side */
+export interface ParkPlan { rng: Rng; area: number; capArea: number; street: boolean; form: ParkForm; demand: number; maxFp: number }
+
+/** v1 use factors, kept for `parkPlan` until fillLots goes v2 (Task 8) */
+const V1_HIGH = new Set(RETAIL), V1_MID = new Set(OFFICE), V1_IND = new Set(INDUSTRY)
+const v1K = (fabric: BlockStyle, zone: ZoneType): number => {
+  const t = USES[fabric], list = t[zone] ?? t._!
+  return list.reduce((a, n) => a + (V1_HIGH.has(n) ? 2.5 : V1_MID.has(n) || V1_IND.has(n) ? 1.5 : 0.5), 0) / list.length
+}
 
 export function parkPlan(footprintM2: number, openM2: number, fabric: BlockStyle, zone: ZoneType, rng: Rng): ParkPlan | null {
   const capArea = CAP_SHARE[zone] * openM2
-  const stalls = Math.round(footprintM2 / 100 * useK(fabric, zone))
+  const stalls = Math.round(footprintM2 / 100 * v1K(fabric, zone))
   let area = Math.min(stalls * PARK.perStall, capArea)
   // 3 stalls or more get at least one module (208 m2); a hall's front band carries the 7 m fire lane and two modules (user visual pass): 13 x (7 + 32) = 507 m2,
   // else one: 13 x (7 + 16) = 299 m2; each only when the cap allows
   if (stalls >= 3) for (const floor of fabric === 'bigbox' || fabric === 'sheds' ? [HALL2, 299, PARK.minArea] : [PARK.minArea]) if (capArea >= floor) { area = Math.max(area, floor); break }
   if (area < PARK.minArea && fabric !== 'villas' && fabric !== 'detached') return null
-  return { rng, area, capArea, street: zone === 'entertainment' }
+  return { rng, area, capArea, street: zone === 'entertainment', form: { kind: 'industrial' }, demand: stalls, maxFp: 0 }
+}
+
+/** v2 plan: lot area by form, capped by the open ground; null for forms without a lot and for demand under 3 (driveways aside) */
+export function planFor(form: ParkForm, demand: number, footprintM2: number, maxFp: number, openM2: number, rng: Rng): ParkPlan | null {
+  if (form.kind === 'hidden' || form.kind === 'street' || form.kind === 'none') return null
+  if (form.kind !== 'driveway' && demand < 3) return null
+  const area = {
+    retail: () => form.kind === 'retail' ? form.mult * footprintM2 : 0,
+    deck: () => footprintM2,
+    industrial: () => Math.max(25 * demand, 507),
+    zeilen: () => form.kind === 'zeilen' ? form.share * footprintM2 : 0,
+    tower: () => Math.min(25 * demand, 2 * maxFp),
+    garageRow: () => 36 * Math.max(6, Math.min(16, demand)),
+    gap: () => 25 * demand,
+    driveway: () => 0,
+  }[form.kind]()
+  return { rng, area: Math.min(area, openM2), capArea: openM2, street: false, form, demand, maxFp }
 }
 
 export type BoxEdge = 'front' | 'back' | 'start' | 'end'
