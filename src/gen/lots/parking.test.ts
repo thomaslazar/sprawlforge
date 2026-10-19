@@ -159,6 +159,21 @@ describe('parking strategy', () => {
     expect(kind('rows', 'residential', 2, 'garageRow')).toBeCloseTo(0.2, 1)
     expect(share((r) => (strategyFor({ fabric: 'perimeter', zone: 'residential' }, 0, r) as { court: boolean }).court)).toBeCloseTo(0.3, 1)
   })
+  it('expensive retail: deck or hidden in corp and entertainment districts, else deck or a 1 x front lot', () => {
+    for (const z of ['corp', 'entertainment'] as const) for (const f of ['strip', 'bigbox'] as const) for (const v of [3, 4]) {
+      const ks = Array.from({ length: 400 }, (_, s) => strategyFor({ fabric: f, zone: z }, v, mulberry32(s)).kind)
+      expect(new Set(ks), `${f} ${z} ${v}`).toEqual(new Set(['deck', 'hidden']))
+      expect(Math.abs(ks.filter((k) => k === 'deck').length / 400 - 0.3)).toBeLessThanOrEqual(0.08)
+    }
+    for (const z of ['residential', 'slum'] as const) for (const v of [3, 4]) {
+      const fs = Array.from({ length: 400 }, (_, s) => strategyFor({ fabric: 'strip', zone: z }, v, mulberry32(s)))
+      expect(new Set(fs.map((x) => x.kind)), `${z} ${v}`).toEqual(new Set(['deck', 'retail']))
+      for (const x of fs) if (x.kind === 'retail') expect(x.mult).toBe(1)
+    }
+    // the same one draw as the table cell: the stream stays aligned
+    const r = mulberry32(5); strategyFor({ fabric: 'strip', zone: 'corp' }, 4, r); const q = mulberry32(5); q.next(); expect(r.next()).toBe(q.next())
+    expect(strategyFor({ fabric: 'strip', zone: 'corp' }, 2, mulberry32(1)).kind).toBe('retail')
+  })
   it('retail multiplier ranges', () => {
     for (let s = 0; s < 200; s++) {
       const a = strategyFor({ fabric: 'bigbox', zone: 'entertainment' }, 1, mulberry32(s)) as { mult: number }, b = strategyFor({ fabric: 'strip', zone: 'residential' }, 2, mulberry32(s)) as { mult: number }
@@ -166,7 +181,7 @@ describe('parking strategy', () => {
     }
   })
   it('every cell of the table is reachable and well-formed', () => {
-    const rep: Record<string, [BlockStyle, ZoneType]> = { retail: ['strip', 'corp'], industrial: ['sheds', 'industrial'], zeilen: ['zeilen', 'residential'], 'tower-park': ['tower-park', 'corp'], rows: ['rows', 'residential'], courtyard: ['perimeter', 'residential'], houses: ['villas', 'residential'], podium: ['podium', 'corp'], none: ['plaza', 'corp'] }
+    const rep: Record<string, [BlockStyle, ZoneType]> = { retail: ['strip', 'residential'], industrial: ['sheds', 'industrial'], zeilen: ['zeilen', 'residential'], 'tower-park': ['tower-park', 'corp'], rows: ['rows', 'residential'], courtyard: ['perimeter', 'residential'], houses: ['villas', 'residential'], podium: ['podium', 'corp'], none: ['plaza', 'corp'] }
     for (const [row, cells] of Object.entries(STRATEGY)) for (let v = 0; v < 5; v++) {
       const cell = cells[v], [f, z] = rep[row]
       expect(strategyRow(f, z), row).toBe(row)

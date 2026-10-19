@@ -66,6 +66,8 @@ const c = (form: ParkForm, o: Omit<Cell, 'form'> = {}): Cell => ({ form, ...o })
 const five = (x: Cell, y: Cell, z: Cell, u: Cell, v: Cell) => [x, y, z, u, v] as const
 const all = (x: Cell) => five(x, x, x, x, x)
 const DECK_OR_1X = c({ kind: 'deck' }, { p: 0.3, alt: { kind: 'retail', mult: 1 }, mult: [1, 1] })
+/** retail at land value 3-4 in a corp or entertainment district (controller ruling, Task 8b): a deck or hidden, never a surface front lot (T2 corp) */
+export const DECK_OR_HIDDEN = c({ kind: 'deck' }, { p: 0.3, alt: { kind: 'hidden' } })
 const retail = (lo: number, hi: number) => c({ kind: 'retail', mult: lo }, { mult: [lo, hi] })
 const HIDDEN = c({ kind: 'hidden' }), STREET = c({ kind: 'street' })
 const rowsCell = (p: number) => c({ kind: 'garageRow' }, { p, alt: { kind: 'street' } })
@@ -84,7 +86,8 @@ export const STRATEGY: Record<StrategyRow, readonly [Cell, Cell, Cell, Cell, Cel
 
 /** draws: chance(p) if the cell has p; next() for a retail multiplier range; chance(courtP) if > 0. Nothing else. */
 export function strategyFor(b: { fabric: BlockStyle; zone: ZoneType }, landValue: number, rng: Rng): ParkForm {
-  const cell = STRATEGY[strategyRow(b.fabric, b.zone)][landValue]
+  const row = strategyRow(b.fabric, b.zone)
+  const cell = row === 'retail' && landValue >= 3 && (b.zone === 'corp' || b.zone === 'entertainment') ? DECK_OR_HIDDEN : STRATEGY[row][landValue]
   let form = cell.p === undefined || rng.chance(cell.p) ? cell.form : cell.alt!
   if (form.kind === 'retail' && cell.mult && cell.mult[0] < cell.mult[1]) form = { kind: 'retail', mult: cell.mult[0] + (cell.mult[1] - cell.mult[0]) * rng.next() }
   if (form.kind === 'gap' && cell.courtP) form = { kind: 'gap', court: rng.chance(cell.courtP) }

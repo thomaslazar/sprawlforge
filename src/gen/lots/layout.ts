@@ -24,7 +24,7 @@ import { insetOrLargest } from '../streets/lots'
  * - tower-park / plaza: lots: n, then per try size (w, d), x, y; shapes: chooseShape on a successful placement, fitShape.
  * - podium: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
  * - bigbox / sheds with `ctx.park`: park.rng: style, band side chance, g, offset, (industrial form only) the truck yard multiplier m = 1 + next() (once, before the attempts), then layoutBox's one next() per lot tried (an industrial side lot whose front entry misses the street tries its outer end: a second next()); lots/shapes/composites draw as above for each attempt's halls. Attempts: retail and deck front only, k0..1 modules deep; industrial the drawn style then the other, per depth the office end then the other end.
- * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot where the reservation works takes it (a failed try already drew its slab). Then layoutBox's one next().
+ * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot on the strip's longest street side (setback 7.5) where the reservation works takes it; retail form only, a deck form draws but parks nothing (a failed try already drew its slab). Then layoutBox's one next().
  * - tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next() (none for a deck form); rear -> side -> no lot, geometry checked before any building draw. podium draws nothing on park.rng.
  * - gap form (perimeter, shophouse, blockfill; after the whole layout): park.rng: layoutBox's one next() per lot tried (vacant lots by area, then the courtyard's drives); no other draw.
  * - villas / detached with `ctx.park` (after the strips and pools): park.rng: per built lot with a chord, stall count chance 0.5 (true = 2); a driveway that would take the total over capArea is skipped.
@@ -72,7 +72,7 @@ const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
  * 1 mm off it after clipper's 1 mm snap; cutting with the lot itself leaves that sliver, which clipper closes into a
  * self-touching ring that `emit` drops. Edges inside the outline stay flush, so the lot's neighbours keep their ground.
  */
-const cutter = (r0: Pt[], outline?: Pt[], g = 0.05): [number, number][] => {
+const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, wedge = true): [number, number][] => {
   const r = ccw(r0), n = r.length, rim = outline && [...outline, outline[0]]
   const off = r.map((a, i) => {
     const b = r[(i + 1) % n], l = dist(a, b) || 1, nx = (b.y - a.y) / l, ny = -(b.x - a.x) / l
@@ -80,7 +80,7 @@ const cutter = (r0: Pt[], outline?: Pt[], g = 0.05): [number, number][] => {
     // the edge moves out by its far end's gap too (up to 1.5 m; the wedge is lost ground)
     const da = rim ? distToPolyline(a, rim) : 0, db = rim ? distToPolyline(b, rim) : 0, dm = rim ? distToPolyline({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, rim) : 0
     // (an edge with both ends on the rim but its midpoint off it spans a narrow piece from rim to rim: it stays)
-    const d = !rim || dm <= 0.01 || outline!.some((v) => distToPolyline(v, [a, b]) <= 0.01) ? g : Math.min(da, db) <= 0.05 && Math.max(da, db) <= 1.5 && !(Math.max(da, db) <= 0.05 && dm > 0.05) ? Math.max(da, db) + g : 0
+    const d = !rim || dm <= 0.01 || outline!.some((v) => distToPolyline(v, [a, b]) <= 0.01) ? g : wedge && Math.min(da, db) <= 0.05 && Math.max(da, db) <= 1.5 && !(Math.max(da, db) <= 0.05 && dm > 0.05) ? Math.max(da, db) + g : 0
     return { x: a.x + nx * d, y: a.y + ny * d, ux: (b.x - a.x) / l, uy: (b.y - a.y) / l, nx: nx * d, ny: ny * d }
   })
   return ring(r.map((p, i) => {
@@ -342,7 +342,9 @@ function flushFront(fit: FitBox, piece: Pt[], x: number, w: number, d: number): 
 /** R30: the parks, then what is left of the piece, each part holding the buildings whose centroid it contains (the rest `filler`) */
 export function carve(piece: Pt[], parks: LotOut[], bs: Bld[], filler: LotKind): LotOut[] {
   const out = [...parks]
-  for (const poly of solids(difference([ring(piece)], ...parks.map((p) => [cutter(p.poly, piece)])))) {
+  // the wedge rule must not cut into a building standing beside the lot (a strip lot's slab, whose lot rim is near the lot's far end): then the edge stays flush
+  const cut = (p: LotOut) => { const c = cutter(p.poly, piece); return bs.some((b) => overlap(c.map(([x, y]) => ({ x, y })), b.footprint) > 0.01) ? cutter(p.poly, piece, 0.05, false) : c }
+  for (const poly of solids(difference([ring(piece)], ...parks.map((p) => [cut(p)])))) {
     if (Math.abs(ringArea(poly)) < 1) continue
     const mine = bs.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
     out.push({ poly, kind: mine.length ? lotKind(poly, mine.map((b) => b.footprint), filler) : filler, buildings: mine })
@@ -683,12 +685,15 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
     const pr = fabric === 'strip' ? ctx.park?.rng : undefined
     const draw = pr ? { front: pr.chance(0.6), at: pr.chance(0.5) ? 'start' as const : 'end' as const, g: 0.4 + 0.4 * pr.next(), off: pr.next() } : null
     let taken = false
-    const frontIdx = pr && (ctx.park!.form.kind === 'retail' || ctx.park!.form.kind === 'deck') ? sides.indexOf(frontSide(sides)) : -1 // retail parks on the main road's lots only
+    // retail parks on the side the strip fronts: its longest street side (strips build only there, never on the arterial; controller ruling, Task 8b).
+    // A deck form parks no surface lot: a deck (30 x 24) does not fit a strip's 16 m band, and a deck block must not fall back to a surface lot (T2 corp)
+    const own = sides.filter((s) => s.setback === 7.5)
+    const frontIdx = pr && ctx.park!.form.kind === 'retail' && own.length ? sides.indexOf(own.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b))) : -1
     return lots.flatMap((l) => {
       if (rear && l.filler && l.side < 0) return rearRings(l.poly, fabric, ctx)
       // user review: a strip lot stays vacant now and then (R29 filler)
       if (!l.filler && rng.chance(VACANT[ctx.density])) { prev = null; return [{ poly: l.poly, kind: fillerOf(fabric, ctx.zone, 'interior'), buildings: [], vacant: true as const, chord: l.chord }] }
-      const sp = draw && !taken && !l.filler && l.corner === undefined && (frontIdx < 0 || l.side === frontIdx) ? stripPark(l, fabric, ctx, sides, draw) : null
+      const sp = draw && ctx.park!.form.kind !== 'deck' && !taken && !l.filler && l.corner === undefined && (frontIdx < 0 || l.side === frontIdx) ? stripPark(l, fabric, ctx, sides, draw) : null
       if (sp) { taken = true; prev = { side: l.side, shape: sp.b.shape, w: frontWidth(sp.b.footprint, l.chord) }; return sp.out }
       const o = buildLot(l, fabric, ctx, undefined, prev && prev.side === l.side ? prev : undefined)
       const b = o.buildings[0]
