@@ -72,7 +72,7 @@ const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
  * 1 mm off it after clipper's 1 mm snap; cutting with the lot itself leaves that sliver, which clipper closes into a
  * self-touching ring that `emit` drops. Edges inside the outline stay flush, so the lot's neighbours keep their ground.
  */
-const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, wedge = true): [number, number][] => {
+const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, avoid: Pt[][] = []): [number, number][] => {
   const r = ccw(r0), n = r.length, rim = outline && [...outline, outline[0]]
   const off = r.map((a, i) => {
     const b = r[(i + 1) % n], l = dist(a, b) || 1, nx = (b.y - a.y) / l, ny = -(b.x - a.x) / l
@@ -80,7 +80,9 @@ const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, wedge = true): [number, numb
     // the edge moves out by its far end's gap too (up to 1.5 m; the wedge is lost ground)
     const da = rim ? distToPolyline(a, rim) : 0, db = rim ? distToPolyline(b, rim) : 0, dm = rim ? distToPolyline({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, rim) : 0
     // (an edge with both ends on the rim but its midpoint off it spans a narrow piece from rim to rim: it stays)
-    const d = !rim || dm <= 0.01 || outline!.some((v) => distToPolyline(v, [a, b]) <= 0.01) ? g : wedge && Math.min(da, db) <= 0.05 && Math.max(da, db) <= 1.5 && !(Math.max(da, db) <= 0.05 && dm > 0.05) ? Math.max(da, db) + g : 0
+    let d = !rim || dm <= 0.01 || outline!.some((v) => distToPolyline(v, [a, b]) <= 0.01) ? g : Math.min(da, db) <= 0.05 && Math.max(da, db) <= 1.5 && !(Math.max(da, db) <= 0.05 && dm > 0.05) ? Math.max(da, db) + g : 0
+    // the wedge must not cut into a building beside this edge (`avoid`, e.g. a strip lot's slab): then this edge alone stays flush
+    if (d > g && avoid.some((f) => overlap([a, b, { x: b.x + nx * d, y: b.y + ny * d }, { x: a.x + nx * d, y: a.y + ny * d }], f) > 0.01)) d = 0
     return { x: a.x + nx * d, y: a.y + ny * d, ux: (b.x - a.x) / l, uy: (b.y - a.y) / l, nx: nx * d, ny: ny * d }
   })
   return ring(r.map((p, i) => {
@@ -342,9 +344,7 @@ function flushFront(fit: FitBox, piece: Pt[], x: number, w: number, d: number): 
 /** R30: the parks, then what is left of the piece, each part holding the buildings whose centroid it contains (the rest `filler`) */
 export function carve(piece: Pt[], parks: LotOut[], bs: Bld[], filler: LotKind): LotOut[] {
   const out = [...parks]
-  // the wedge rule must not cut into a building standing beside the lot (a strip lot's slab, whose lot rim is near the lot's far end): then the edge stays flush
-  const cut = (p: LotOut) => { const c = cutter(p.poly, piece); return bs.some((b) => overlap(c.map(([x, y]) => ({ x, y })), b.footprint) > 0.01) ? cutter(p.poly, piece, 0.05, false) : c }
-  for (const poly of solids(difference([ring(piece)], ...parks.map((p) => [cut(p)])))) {
+  for (const poly of solids(difference([ring(piece)], ...parks.map((p) => [cutter(p.poly, piece, 0.05, bs.map((b) => b.footprint))])))) {
     if (Math.abs(ringArea(poly)) < 1) continue
     const mine = bs.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
     out.push({ poly, kind: mine.length ? lotKind(poly, mine.map((b) => b.footprint), filler) : filler, buildings: mine })

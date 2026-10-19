@@ -71,7 +71,7 @@ export const DECK_OR_HIDDEN = c({ kind: 'deck' }, { p: 0.3, alt: { kind: 'hidden
 const retail = (lo: number, hi: number) => c({ kind: 'retail', mult: lo }, { mult: [lo, hi] })
 const HIDDEN = c({ kind: 'hidden' }), STREET = c({ kind: 'street' })
 const rowsCell = (p: number) => c({ kind: 'garageRow' }, { p, alt: { kind: 'street' } })
-/** fabric row x land value 0-4 -> parking form: the one place to read every cell */
+/** fabric row x land value 0-4 -> parking form. `strategyFor` lays one override on top: retail at land value 3-4 in corp and entertainment districts takes DECK_OR_HIDDEN */
 export const STRATEGY: Record<StrategyRow, readonly [Cell, Cell, Cell, Cell, Cell]> = {
   retail: five(retail(1, 3), retail(1, 3), retail(1, 2), DECK_OR_1X, DECK_OR_1X),
   industrial: all(c({ kind: 'industrial' }, { p: 0.9, alt: { kind: 'street' } })),

@@ -463,7 +463,7 @@ describe('parking v2: retail and industrial', () => {
       if (!ps.length) none++
       for (const l of ps) { expect(l.parking!.layout.kind).toBe('deck'); decks++; expect(l.buildings.map((b) => b.shape)).toEqual(['F14']); expect(l.parking!.layout.stalls).toBeGreaterThan(0) }
     }
-    expect(decks).toBeGreaterThan(0)
+    expect(decks).toBeGreaterThan(0); expect(decks + none).toBe(30) // every seed: one deck, or nothing at all
     // a plan too small for two modules (a one-module band is 23 m deep, a deck needs 24): no deck fits, and no surface lot either
     const small = (s: number): BlockCtx => { const c = ctxF(s, 'corp', { kind: 'deck' }); return { ...c, park: { ...c.park!, area: 600 } } }
     for (let s = 0; s < 30; s++) expect(layoutPiece(piece, art, 'bigbox', small(s)).some((x) => x.parking), `${s}`).toBe(false)
@@ -619,5 +619,16 @@ describe('carve: the cutter wedge rule', () => {
     expect(h.buildings).toEqual([b])
     expect(insideRing(b.footprint, h.poly, 0.05)).toBe(true)
     expect(holder(out, { x: 16.1, y: 8 })).toBe(h)
+  })
+  it('the flush fallback is per edge: the edge beside a building stays, a pinching edge still moves', () => {
+    // the front rim bends down past x = 50, so the lot pushed out to it touches it at (60, -0.2) only: its front edge leaves a pinching wedge;
+    // the back rim slants from (0, 16) to (100, 17), so the lot's left edge (a building beside it) ends 0.6 m short of it
+    const pc: Pt[] = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: -1 }, { x: 100, y: 17 }, { x: 0, y: 16 }]
+    const lt: LotOut = { poly: [{ x: 60, y: -0.2 }, { x: 76, y: -0.2 }, { x: 76, y: 16 }, { x: 60, y: 16 }], kind: 'parking', buildings: [] }
+    const b = { shape: 'A1', footprint: rectPoly(44, 0, 16, 15), details: [] }
+    const out = carve(pc, [lt], [b], 'yard'), h = out.find((l) => l.buildings.length)!
+    expect(insideRing(b.footprint, h.poly, 0.05)).toBe(true)
+    for (const l of out.slice(1)) expect(simpleParts(ringArea(l.poly) < 0 ? [...l.poly].reverse() : l.poly)).toHaveLength(1)
+    expect(holder(out, { x: 70, y: -0.3 })).toBeUndefined() // the wedge under the front edge is lost ground
   })
 })
