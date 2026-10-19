@@ -212,7 +212,7 @@ export function App() {
               {pick.pick.block && <div>{t.inspect.fabric}: {pick.pick.block.style}</div>}
               {pick.pick.block && landValueLine(pick.pick.block) && <div>{landValueLine(pick.pick.block)}</div>}
               {pick.pick.building && buildingParkingLine(pick.pick.building) && <div>{buildingParkingLine(pick.pick.building)}</div>}
-              {pick.pick.lot && !pick.pick.building && !pick.pick.lot.layout && <div>{t.inspect.lot}: {pick.pick.lot.kind}</div>}
+              {pick.pick.lot && !pick.pick.building && !pick.pick.lot.layout && !pick.pick.lot.apron && <div>{t.inspect.lot}: {pick.pick.lot.kind}</div>}
             </>
           )}
           {pick.pick.district && <div>{t.inspect.district}: {pick.pick.district.name} ({pick.pick.district.zone})</div>}

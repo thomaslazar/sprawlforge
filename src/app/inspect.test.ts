@@ -55,6 +55,12 @@ describe('parking line', () => {
   it('driveway line', () => { const lot = model.lots.find((l) => l.layout?.kind === 'driveway'); if (lot) expect(parkingLine(lot, model)).toBe('Driveway') })
 })
 
+describe('truck yard and garage lines', () => {
+  it('truck yard', () => { const l = model.lots.find((x) => x.apron)!; expect(parkingLine(l, model)).toBe('Truck yard') })
+  it('garage row', () => { const l = model.lots.find((x) => x.layout?.kind === 'garages'); if (l) expect(parkingLine(l, model)).toMatch(/^Garage row · \d+ garages$/) })
+  it('deck', () => { const l = model.lots.find((x) => x.layout?.kind === 'deck'); if (l) expect(parkingLine(l, model)).toMatch(/^Parking deck · \d+ stalls$/) })
+})
+
 describe('building parking line', () => {
   const b = (parking?: 'surface' | 'underground' | 'street' | 'garage') => ({ ...model.buildings[0], parking })
   it('underground and street give their lines, surface and unset none', () => {

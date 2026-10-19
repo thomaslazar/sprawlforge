@@ -39,11 +39,13 @@ export function landValueLine(block: Block): string | null {
   return block.landValue === undefined ? null : `${t.inspect.landValue}: ${block.landValue} of 4`
 }
 
-/** popover line for a parking lot: stalls and the first served use, or Driveway; null without a layout */
+/** popover line for a parking lot: stalls and the first served use, Driveway, garage row, deck or truck yard; null without any */
 export function parkingLine(lot: Lot, model: SectorModel): string | null {
   const L = lot.layout
-  if (!L) return null
+  if (!L) return lot.apron ? t.inspect.truckYard : null
   if (L.kind === 'driveway') return t.inspect.driveway
+  if (L.kind === 'garages') return `${t.inspect.garageRow} · ${L.stalls} ${t.inspect.garages}`
+  if (L.kind === 'deck') return `${t.inspect.parkingDeck} · ${L.stalls} ${t.inspect.stalls}`
   const b = model.buildings.find((x) => L.servesIds.includes(x.id)), block = b && model.blocks.find((k) => k.id === b.blockId), d = b && model.districts.find((k) => k.id === b.districtId)
   const use = b && block && d ? useName(b, block, d) : ''
   return `${t.inspect.parkingLot} · ${L.stalls} ${t.inspect.stalls}${use ? ` · ${t.inspect.serves} ${use[0].toUpperCase()}${use.slice(1)}` : ''}`

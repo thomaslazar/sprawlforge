@@ -110,3 +110,62 @@ draw only where the table says "sometimes". "Hidden" means underground or inside
 Parked-car marks along kerbs; transit factor; era factor; cyberpunk hooks (gap-site night markets,
 fenced half-empty industrial lots, dead-mall lots, stacker garages as tall windowless towers);
 landmark grounds (phase B via `layoutParking`).
+
+## 8. As built
+
+Shipped with `GENERATOR_VERSION` 12 (pins moved by the re-roll are commented `// parking v2 re-roll (v12)`). The stream is `'parking-v2'` per block (replaces v1's `'parking'`); v1's never-dominate caps are gone.
+
+### Pinned decisions (the plan's readings)
+
+- V1: zone base from `district.zone`; density is the block's `densityClass`, not the sector tag; centre +1 within S / 4 of the middle, outer quarter -1 within S / 8 of the border (S = size in m).
+- V3 per building is a per-block mean, because building ids (and so uses) come after layout: `D = round(F0 / 100 · useK)`, terrace housing 0.7.
+- Strategy rows: `bigbox` in industrial/docks and every `sheds` block = industrial; other `bigbox` and `strip` = retail; `terrace`, `rows` = rows; `perimeter`, `shophouse`, `blockfill` = courtyard; `villas`, `detached` = houses; everything else and arcology homes = none. Rows at land value 3 = street, 4 = hidden.
+- Deck (F14): one `parking` lot with layout kind `'deck'`, stalls 3 · floor(w · d / 25), one 8 × 1 m entry, box at least 30 × 24 m. Tower-park deck that does not fit leaves the block hidden.
+- Retail (V8): front style only, on the side with the highest class (highway or sunken > arterial > street > ramp), area `mult · F0` capped by open ground.
+- Industrial (V7): employee lot at the end nearer a street corner, area `max(25 · D, 507)`; truck yard is a `yard` lot (1 to 2 × hall) with a 12 m apron (`Lot.apron`).
+- Reservation depth: `k` counts down from `clamp(floor(√A / 16), 1, 3)` to 1 per style (v1 jumped to a floor).
+- Zeilen (V9): gaps between consecutive slabs plus the margins; clearance of 18 m or more takes a double module (16 m), 13 m or more a single bay (11 m).
+- Tower-park lot area `min(25 · D, 2 · maxFp)`; podium is hidden at every land value.
+- Garage row (V6): `n = clamp(D, 6, 16)` boxes, `G1` building, layout kind `'garages'`; end lot first, then courtyard; never an end house.
+- Gap-site (V10): v1 `endLot` on vacant lots only; `blockfill` parks on the street.
+- Villas amenity rule: unreachable (`USES` gives villas only housing names, uses are drawn after layout); not built, on the ROADMAP.
+- V5 pooled garages run in `fillLots` between pass 0 and the first emit: per block (not per district) with land value 3 or more, in corp and entertainment districts, in fixed order; `n = min(3, floor(pool / 600))`. The popover stall count is computed (4 decks × footprint / 25 m², rounded to tens), not the fixed "~600".
+- `Building.parking`: served = surface; hidden (and the unserved rest of a zeilen block at share < 1) = underground; every other building of a block with a form = street; pooled garage = garage.
+- T2 terms: visible lot = layout kind `lot`, `garages` or `deck`; industrial parcels = industrial/docks `bigbox` or `sheds` blocks.
+
+### Rules changed in the build
+
+- Task 8b rulings: variety counts truck yards and the floor is 2 (the 4 × goal is on the ROADMAP); retail strips park on their own street (the side they build on); retail at land value 3 or more in corp and entertainment districts is deck 30 %, else hidden; a deck form never falls back to a surface lot (a deck or nothing, the buildings go underground).
+- Industrial fix wave: employee lots are pushed out to the piece rim, the entry (P7) is checked instead of the lot-edge midpoint, `front` and `side` styles are both tried, sheds' rest floor is 30 × 30, pass 1 counts paved ground (lots, decks, truck yards) toward the sparse floor for at most half of it.
+- Truck-yard finding: on seed 42 with arcology, 30 of the 112 industrial parcels get a yard; 43 of the 58 misses have no street-touching box behind or beside the hall (ROADMAP).
+- Popover: truck yard, garage row (`Garage row · N garages`) and deck (`Parking deck · N stalls`) lines; an apron lot shows no `Lot:` line.
+
+### Measurement (Task 8 fix wave, all five reference seeds)
+
+| | P1 | S42 | S782 | S426 | S2268 |
+|---|---|---|---|---|---|
+| blocks counted | 621 | 627 | 2377 | 264 | 913 |
+| visible share (8-35 %) | 0.274 | 0.270 | 0.235 | 0.171 | 0.211 |
+| lots | 151 | 148 | 519 | 42 | 180 |
+| garage rows | 28 | 29 | 122 | 5 | 19 |
+| decks | 2 | 1 | 18 | 0 | 3 |
+| pooled garages | 10 | 17 | 62 | 7 | 41 |
+| driveways | 0 | 15 | 2 | 0 | 0 |
+| industrial share (>= 0.70) | 0.741 | 0.773 | 0.797 | 0.708 | 0.790 |
+| residential rows/terrace share (<= 0.30) | 0.048 | 0.092 | 0.045 | 0 | 0.058 |
+| worst corp lv >= 3 surface share (<= 0.10) | 0 | 0 | 0 | 0 | 0 |
+| max garages per corp district (<= 3) | 2 | 3 | 3 | 3 | 3 |
+
+After Task 8b: p90/median (lots, decks, truck yards) 2.55 / 2.57 / 2.62 / 2.79 / 2.23; truck yards 30 / 27 / 78 / 4 / 56.
+
+### Moved pins (v12)
+
+- SPARSE: S42 11 -> 17, S782 29 -> 58 (significant rise, flagged: the paved-ground credit).
+- MIN_LOTS: P1 126 -> 181 -> 187 -> 186, S42 146 -> 193 -> 199 -> 198, S782 394 -> 661 -> 666, S426 34 -> 47, S2268 164 -> 202 -> 198 -> 197.
+- VISIBLE (Task 8b): P1 0.274 -> 0.284, S42 0.27 -> 0.28, S782 0.236 -> 0.238, S2268 0.212 -> 0.208.
+- P90_RATIO: new measure, pinned as measured (see above).
+- Not moved: OPEN_SHARE, COURT_FREE, FACE_LAP, SIMPLIFIED_NEAR, IND_SHARE, ROWRES_SHARE, CORP_SURF.
+
+### uicheck
+
+Scenes `parking-industrial`, `parking-zeilen`, `parking-pooled`, `parking-retail`; each scene's comment in `tools/uicheck/check.mjs` names its seed and block, and `tools/uicheck/probe.mts` re-derives the points.

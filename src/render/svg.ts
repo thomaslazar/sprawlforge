@@ -22,9 +22,10 @@ export function breakOf(r: Pt[]): Pt[] {
 /** parking lots with a layout (lot fill stays in data-lots): walkways, islands, stall ticks per block style, kerb, entries (the break) */
 function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
   const style = new Map(model.blocks.map((b) => [b.id, b.style]))
-  const walks: string[] = [], isl: string[] = [], kerb: string[] = [], ent: string[] = []
+  const aprons: string[] = [], walks: string[] = [], isl: string[] = [], kerb: string[] = [], ent: string[] = []
   const bays = new Map<string, string[]>()
   for (const l of model.lots) {
+    if (l.apron) aprons.push(ringD(l.apron))
     const L = l.layout
     if (!L) continue
     kerb.push(ringD(l.poly))
@@ -40,6 +41,7 @@ function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
     }
     bays.set(style.get(l.blockId) ?? '', g)
   }
+  if (aprons.length) out.push(`<path data-truck-aprons="1" d="${aprons.join(' ')}" fill="${theme.lot.parking}"/>`)
   if (walks.length) out.push(`<path data-parking-walks="1" d="${walks.join(' ')}" fill="${theme.lot.plaza}"/>`)
   if (isl.length) out.push(`<path data-parking-islands="1" d="${isl.join(' ')}" fill="${theme.lot.green}"/>`)
   for (const [st, g] of bays) if (g.length) out.push(`<path data-parking-bays="${st}" d="${g.join(' ')}" fill="none" stroke="${theme.lot.stripe}" stroke-width="0.15"/>`)

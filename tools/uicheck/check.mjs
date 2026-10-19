@@ -414,10 +414,10 @@ await zoomShot(S42Q, 3486, 3472, 300, 'perimeter') // S42 B5201
 await zoomShot(S42Q, 2707, 1916, 300, 'terrace') // S42 B1012
 await zoomShot(S42Q, 2857, 3244, 300, 'zeilen') // S42 B4601
 await zoomShot(S42Q, 2416, 2571, 300, 'podium') // S42 B2405 (podium blocks hold one building each)
-await zoomShot(S42Q, 2985, 1951, 300, 'bigbox') // S42 B0734 (bigbox blocks hold 1-3 buildings)
-// click-to-inspect: the view is still on S42 B0734 — click its middle building (BLD6698, an E6 at 2983,1990 m after the parking re-roll)
+await zoomShot(S42Q, 2985, 1951, 300, 'bigbox') // S42 B0734 (bigbox blocks hold 1-3 buildings; probe: tools/uicheck/probe.mts)
+// click-to-inspect: the view is still on S42 B0734 — click its factory hall (BLD6558, an A2 at 2955.5,1971.3 m after the parking v2 re-roll)
 {
-  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2983.2, 1990.3).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
+  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2955.5, 1971.3).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-building: no popover'))
   const txt = (await page.locator('[data-popover]').innerText().catch(() => '')) || ''
@@ -443,9 +443,33 @@ async function parkShot(url, x, y, bx, by, name, re) {
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
-await parkShot(S42Q, 463, 2893, 461.4, 2894.4, 'parking-bigbox', /^Parking lot · \d+ stalls/) // 42 B3506 (front lot with fire lane)
-await parkShot(S42Q, 647, 2372, 641.8, 2374.4, 'parking-courtyard', /^Parking lot · \d+ stalls/) // 42 B1703 (shophouse courtyard lot)
-await parkShot('seed=6&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 428, 1003, 399, 1022, 'parking-driveways', /^Driveway$/) // 6 B3401 (detached driveways; the app's seed 42 has none)
+await parkShot(S42Q, 445, 2919, 446.6, 2957.1, 'parking-bigbox', /^Parking lot · \d+ stalls/) // S42Q B3506 (front lot with fire lane)
+await parkShot(S42Q, 603, 2348, 647.0, 2372.4, 'parking-courtyard', /^Parking lot · \d+ stalls/) // S42Q B1703 (shophouse courtyard lot)
+await parkShot('seed=6&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 428, 1003, 395.3, 1020.9, 'parking-driveways', /^Driveway$/) // seed 6 (arcology) B3401 (detached driveways; the app's seed 42 has none)
+// parking v2 scenes on the user's URL (S42U, no arcology): zoom, then popShot per click point; popover line checks. Re-derive with tools/uicheck/probe.mts
+const S42U = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river&pack=generic&theme=print'
+async function popShot(bx, by, name, re, extra) {
+  const at = await page.evaluate(([px, py]) => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } }, [bx, by])
+  await page.mouse.click(at.x, at.y)
+  await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail(`${name}: no popover`))
+  const lines = ((await page.locator('[data-popover]').innerText().catch(() => '')) || '').split('\n')
+  if (!re.test(lines[0])) fail(`${name}: first line ${JSON.stringify(lines[0])}`)
+  if (extra && !lines.some((l) => extra.test(l))) fail(`${name}: no line ${extra} in ${JSON.stringify(lines)}`)
+  if (!lines.some((l) => /^Land value: [0-4] of 4$/.test(l))) fail(`${name}: no land value line in ${JSON.stringify(lines)}`)
+  await page.screenshot({ path: `${OUT}/${name}-popover.png` })
+  await page.keyboard.press('Escape')
+}
+await zoomShot(S42U, 1402, 2372, 300, 'parking-industrial') // S42U B2501 (docks hall: employee lot + truck yard)
+await popShot(1441.8, 2334.7, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /)
+await popShot(1381.8, 2337.9, 'parking-industrial-yard', /^Truck yard$/)
+await zoomShot(S42U, 154, 957, 300, 'parking-zeilen') // S42U B0202 (zeilen estate: lot between slabs + garage row)
+await popShot(205.9, 933.6, 'parking-zeilen-lot', /^Parking lot · \d+ stalls/)
+await popShot(196.1, 973.5, 'parking-zeilen-garages', /^Garage row/)
+await zoomShot(S42U, 1454, 3165, 300, 'parking-pooled') // S42U B4701 (pooled garage F14; hidden parking in B4702, same corp district)
+await popShot(1458.9, 3162.3, 'parking-pooled-garage', /^Parking garage · ~\d+ stalls on 4 decks$/)
+await popShot(1419.0, 3209.2, 'parking-pooled-hidden', /./, /^Underground parking$/)
+await zoomShot(S42U, 2029, 2231, 300, 'parking-retail') // S42U B2302 (roadside strip on an arterial: front lot)
+await popShot(2099.2, 2248.9, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707
 

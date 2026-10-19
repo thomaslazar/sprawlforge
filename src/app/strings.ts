@@ -77,6 +77,10 @@ export const strings = {
       onStreet: 'Parking: on street',
       pooledGarage: 'Parking garage',
       decks: 'decks',
+      truckYard: 'Truck yard',
+      garageRow: 'Garage row',
+      garages: 'garages',
+      parkingDeck: 'Parking deck',
     },
     crash: {
       title: 'SprawlForge hit an error and stopped.',

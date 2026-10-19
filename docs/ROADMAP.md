@@ -358,9 +358,10 @@ are one round of their own, after the building pass:
   (a row of workshops, not a random draw per building). Ties in with the POI
   rework and the flavor packs.
 
-- **Parking lot generator** (user, 2026-10-16) — *done* (docs/specs/2026-10-16-parking-design.md).
-  Follow-ups: zeilen and blockfill open ground gets no lot yet; terrace gets
-  end lots only; street parking is not drawn; lots for landmark grounds come
+- **Parking lot generator** (user, 2026-10-16) — *done* (docs/specs/2026-10-16-parking-design.md);
+  v2 *done*, docs/specs/2026-10-18-parking-v2-design.md (strategy by land value; zeilen and
+  blockfill lots, terrace end lots and lot volume are settled there).
+  Follow-ups: street parking is not drawn; lots for landmark grounds come
   in phase B via `layoutParking`; a lot on the map border (S782) is exempt
   from the street-entry test; `carve`/`solids` has no unit test; deferred
   minors from the task reviews (parkingMode landmark skip left to the caller,
@@ -373,13 +374,11 @@ are one round of their own, after the building pass:
   the worker's RPC heartbeat; it shows in a single long `it` too, so it is
   not parking-specific. Split the per-seed work into separate hooks or
   tests, or raise the worker RPC timeout, before CI reads it as a failure.
-  Lot volume stays at 21-34 % of surface blocks after the visual-pass
-  ruling; minimum modules and `k` wait for the next look. (I3, the
-  flush-cut rings, was fixed in the final fix wave, not parked.)
-  Parking v2 follow-ups (docs/specs/2026-10-18-parking-v2-design.md):
-  - Lot size variety: p90/median target 4 (measured 2–3). Levers: truck
-    yards on every industrial parcel, retail front lots actually reaching
-    3 ×, fewer one-module gap lots.
+  (I3, the flush-cut rings, was fixed in the final fix wave, not parked.)
+  Parking v2 follow-ups (spec §7 and the build):
+  - Lot size variety: p90/median target 4 (measured 2-3; T2 pins a floor of 2).
+    Levers: truck yards on every industrial parcel, retail front lots actually
+    reaching 3 ×, fewer one-module gap lots.
   - Truck yards on 30 of 83 industrial parcels with an employee lot (P1,
     2026-10-19): on 43 of the 58 misses neither the box behind the hall nor
     the one beside it touches a street at any size up to the piece rim (the
@@ -387,6 +386,12 @@ are one round of their own, after the building pass:
     about 12 but is where a side-style employee lot sits. Needs a yard
     beside the employee lot on the front street, or halls placed towards
     a second street.
+  - Parked-car marks along kerbs; a transit factor; an era factor.
+  - Cyberpunk hooks: gap-site night markets, fenced half-empty industrial lots,
+    dead-mall lots, stacker garages as tall windowless towers.
+  - The villas amenity lot (a lot at a block with 3 or more non-housing uses)
+    needs the uses known before layout; unreachable with today's `USES`.
+  - Landmark grounds (phase B via `layoutParking`).
 
 - **Template gate rejections (phase A)** (2026-10-15, updated 2026-10-16) —
   after the final fix wave (E4, A1 and E1 classes gone) the acceptance gate
