@@ -343,6 +343,16 @@ are one round of their own, after the building pass:
   the buildable block outline (setbacks applied) with 1-3 towers on top, as
   in the user's reference picture. Candidate for phase B.
 
+- **Apartment slabs (zeilen) look boring** — rethink the fabric in building
+  phase B (slab shapes, stepped ends, balconies/entrances as details, mixed
+  slab lengths, point blocks between slabs; user, 2026-10-19).
+
+- **City styles from real references** (later round) — the generator should
+  support a variety of real-world styles: German suburb (Stadtbergen: slabs +
+  garage courts + single houses + a clinic park), Hong Kong, Chicago,
+  Barcelona, as fabric mixes, block sizes, street grids and parking habits
+  per style; user, 2026-10-19.
+
 - **Highway strip rework** (user, 2026-10-16) — the strip fabric is one row
   of slabs 15-60 m wide, 14-30 m deep along the highway; the user calls it
   "very boring". Wanted: mixed depths, service roads, gaps and yards,

@@ -48,7 +48,7 @@ draw only where the table says "sometimes". "Hidden" means underground or inside
 |---|---|---|---|
 | bigbox, strip (retail/commerce) | front lot 1–3 × footprint, facing the arterial or highway | same, 1–2 × | front lot 1 ×; sometimes (30 %) a parking deck as F14 instead (in corp/entertainment districts: deck 30 %, else hidden) |
 | sheds, bigbox in industrial/docks | employee lot (D stalls) at the office end + truck yard and loading apron at the back or side, on nearly every parcel (90 %) | same | same |
-| zeilen (slab estates) | lots between and beside the slabs along the access side, area ≈ building footprint (one space per flat), plus a garage row | same | lots at 0.5 × footprint, rest hidden |
+| zeilen (slab estates) | lots beside the slabs, flush to them, area 0.5 × footprint, rest hidden; no garage row | same | lots at 0.35 × footprint, rest hidden |
 | tower-park | one lot beside the towers (D stalls, capped at 2 × the largest tower footprint) | parking deck (F14) sometimes (50 %), else hidden | hidden |
 | terrace, rows | garage row (Garagenhof) at a block end or in the interior lane, 40 % of blocks; else street | garage row 20 %; else street | street / hidden |
 | perimeter, shophouse, blockfill | gap-site lot where a vacant lot exists (v1 vacancy draw), else paved courtyard (≤ 40 % of the courtyard) 30 % | gap-site lot only | hidden (ramp only, not drawn) |
@@ -72,7 +72,7 @@ draw only where the table says "sometimes". "Hidden" means underground or inside
   open ground; rows aligned to the hall front, facing the street of highest class touching the
   block (highway > arterial > street).
 - V9. Zeilen lots lie in the gaps between slabs (the v1 `interior` pieces), rows parallel to the
-  slabs, one entry from the access side; a garage row fills one gap end.
+  slabs, one entry from the access side; each lot is flush to the slab below its gap (first margin: the slab above); no garage row.
 - V10. Gap-site lot: a v1 vacant lot (`LotOut.vacant`) in perimeter/shophouse/blockfill becomes a
   parking lot (single or double bay as fits) with entry on the street; at most one per block.
 - V11. Overflow (demand not met by the chosen form) is on-street and draws nothing; the popover
@@ -102,7 +102,7 @@ draw only where the table says "sometimes". "Hidden" means underground or inside
 - T5. v1 invariants stay: no lot overlaps a building/road/water/another lot; every lot has an entry;
   determinism; the nested-block test.
 - uicheck (once at the branch end): an industrial parcel (employee lot + truck yard), a zeilen
-  estate with lots between slabs and a garage row, a corp district with one pooled garage and
+  estate with a lot beside its slab, a corp district with one pooled garage and
   hidden parking, a retail front lot facing an arterial; popover on each; shots looked at.
 
 ## 7. Out of scope (ROADMAP)
@@ -126,6 +126,7 @@ Shipped with `GENERATOR_VERSION` 12 (pins moved by the re-roll are commented `//
 - Reservation depth: `k` counts down from `clamp(floor(√A / 16), 1, 3)` to 1 per style (v1 jumped to a floor).
 - Zeilen (V9): gaps between consecutive slabs plus the margins; clearance of 18 m or more takes a double module (16 m), 13 m or more a single bay (11 m).
 - Tower-park lot area `min(25 · D, 2 · maxFp)`; podium is hidden at every land value.
+- User visual pass 2026-10-19: zeilen no garage rows, share 0.5/0.5/0.35, lots hug the slabs (lot serves the one slab it touches).
 - Garage row (V6): `n = clamp(D, 6, 16)` boxes, `G1` building, layout kind `'garages'`; end lot first, then courtyard; never an end house.
 - Gap-site (V10): v1 `endLot` on vacant lots only; `blockfill` parks on the street.
 - Villas amenity rule: unreachable (`USES` gives villas only housing names, uses are drawn after layout); not built, on the ROADMAP.

@@ -135,7 +135,7 @@ describe('fillLots parking pass', () => {
     }
     // parked: served buildings are 'surface', the rest on the street; zeilen with share < 1: the rest underground
     let served = 0, zrest = 0
-    for (let seed = 1; seed <= 6; seed++) for (const [form, f, rest] of [[{ kind: 'retail', mult: 2 }, 'bigbox', 'street'], [{ kind: 'zeilen', share: 0.5, garageRow: false }, 'zeilen', 'underground']] as const) {
+    for (let seed = 1; seed <= 6; seed++) for (const [form, f, rest] of [[{ kind: 'retail', mult: 2 }, 'bigbox', 'street'], [{ kind: 'zeilen', share: 0.5 }, 'zeilen', 'underground']] as const) {
       const o = run(form, seed, f), ids = new Set(o.lots.flatMap((l) => l.layout?.servesIds ?? []))
       for (const b of o.buildings) expect(b.parking, `${f} ${seed} ${b.id}`).toBe(ids.has(b.id) ? 'surface' : rest)
       if (f === 'bigbox') served += ids.size; else zrest += o.buildings.length - ids.size

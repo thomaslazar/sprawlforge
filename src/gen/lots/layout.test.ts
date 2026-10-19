@@ -515,8 +515,8 @@ describe('parking v2: zeilen and tower-park', () => {
   const big = rectPoly(0, 0, 200, 140), bigSides = sidesOf(big, big.map(() => 7.5))
   it('zeilen lots lie between the slabs, rows parallel, entry on a street, area <= share x footprint', () => {
     let n = 0
-    for (const share of [1, 0.5]) for (let s = 0; s < 30; s++) {
-      const out = layoutPiece(big, bigSides, 'zeilen', ctxF(s, 'residential', { kind: 'zeilen', share, garageRow: false })), slabs = out.flatMap((l) => l.buildings), lots = out.filter((l) => l.parking)
+    for (const share of [0.5, 0.35]) for (let s = 0; s < 30; s++) {
+      const out = layoutPiece(big, bigSides, 'zeilen', ctxF(s, 'residential', { kind: 'zeilen', share })), slabs = out.flatMap((l) => l.buildings), lots = out.filter((l) => l.parking)
       const F = slabs.reduce((t, b) => t + Math.abs(ringArea(b.footprint)), 0)
       expect(lots.reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0)).toBeLessThanOrEqual(share * F + 1e-6)
       for (const l of lots) {
@@ -530,13 +530,13 @@ describe('parking v2: zeilen and tower-park', () => {
   })
   it('tight or landlocked gaps draw nothing', () => {
     const water = sidesOf(big, [7.5, 5, 7.5, 5]) // slab-end sides are water: no gap end on a street
-    for (let s = 0; s < 20; s++) { const out = layoutPiece(big, water, 'zeilen', ctxF(s, 'residential', { kind: 'zeilen', share: 1, garageRow: false })); expect(out.filter((l) => l.parking).every((l) => onStreet(l.poly, water))).toBe(true) }
+    for (let s = 0; s < 20; s++) { const out = layoutPiece(big, water, 'zeilen', ctxF(s, 'residential', { kind: 'zeilen', share: 1 })); expect(out.filter((l) => l.parking).every((l) => onStreet(l.poly, water))).toBe(true) }
     // slabs 24.9 m apart (12.9 m clear), margins 0: under the 13 m of a single bay, nothing fits
     const pc = rectPoly(0, 0, 100, 36.9), sd = sidesOf(pc, pc.map(() => 7.5)), slab = (y: number) => ({ shape: 'A3', footprint: rectPoly(10, y - 6, 80, 12), details: [] })
     const z = { bs: [slab(6), slab(30.9)], ang: 0, rows: [{ y: 6, a: 10, b: 90 }, { y: 30.9, a: 10, b: 90 }], ymin: 0, ymax: 36.9 }
-    expect(zeilenPark(pc, sd, z, ctxF(1, 'residential', { kind: 'zeilen', share: 1, garageRow: false }).park!, { share: 1, garageRow: false })).toEqual([])
+    expect(zeilenPark(pc, sd, z, ctxF(1, 'residential', { kind: 'zeilen', share: 1 }).park!, { share: 1 })).toEqual([])
     z.rows[1].y = 31; z.bs[1] = slab(31) // 13 m clear: one single bay
-    expect(zeilenPark(pc, sd, z, ctxF(1, 'residential', { kind: 'zeilen', share: 1, garageRow: false }).park!, { share: 1, garageRow: false }).length).toBeGreaterThan(0)
+    expect(zeilenPark(pc, sd, z, ctxF(1, 'residential', { kind: 'zeilen', share: 1 }).park!, { share: 1 }).length).toBeGreaterThan(0)
   })
   it('tower lot <= 2 x the largest tower; deck or nothing', () => {
     let lots = 0, decks = 0
@@ -552,7 +552,6 @@ describe('parking v2: zeilen and tower-park', () => {
 })
 
 describe('parking v2: garage rows', () => {
-  const big = rectPoly(0, 0, 200, 140), bigSides = sidesOf(big, big.map(() => 7.5))
   it('garageRow: 3 x 6 boxes, 6 m lane, 6-16 boxes', () => {
     const B = (w: number, d: number): FitBox => ({ origin: { x: 0, y: 0 }, angle: 0, w, d })
     const r = garageRow(B(30, 12), 'front', 'front', 16)!
@@ -573,16 +572,11 @@ describe('parking v2: garage rows', () => {
     }
     expect(n).toBeGreaterThan(5)
   })
-  it('zeilen: a garage row at a gap end', () => {
-    expect(Array.from({ length: 40 }, (_, s) => layoutPiece(big, bigSides, 'zeilen', ctxF(s, 'residential', { kind: 'zeilen', share: 1, garageRow: true })).some((l) => l.parking?.layout.kind === 'garages')).filter(Boolean).length).toBeGreaterThan(5)
-  })
-  it('zeilen: a share-1 lot leaves 18 m of the first gap for the row', () => {
+  it('zeilen: the lot hugs the slab below its gap', () => {
     const pc = rectPoly(0, 0, 100, 60), sd = sidesOf(pc, pc.map(() => 7.5)), slab = (y: number) => ({ shape: 'A3', footprint: rectPoly(10, y - 6, 80, 12), details: [] })
     const z = { bs: [slab(6), slab(54)], ang: 0, rows: [{ y: 6, a: 10, b: 90 }, { y: 54, a: 10, b: 90 }], ymin: 0, ymax: 60 }
-    const pl = ctxF(1, 'residential', { kind: 'zeilen', share: 1, garageRow: true }).park!, out = zeilenPark(pc, sd, z, pl, { share: 1, garageRow: true })
-    const rows = out.filter((l) => l.parking?.layout.kind === 'garages'), lots = out.filter((l) => l.parking?.layout.kind === 'lot')
-    expect(lots).toHaveLength(1); expect(rows).toHaveLength(1)
-    expect(pairOverlapMax([lots[0].poly, rows[0].poly])).toBeLessThanOrEqual(0.5); expect(rows[0].parking!.layout.stalls).toBeGreaterThanOrEqual(6)
+    const out = zeilenPark(pc, sd, z, ctxF(1, 'residential', { kind: 'zeilen', share: 1 }).park!, { share: 1 })
+    expect(out.length).toBeGreaterThan(0); expect(Math.min(...out[0].poly.map((p) => p.y))).toBeCloseTo(12, 6)
   })
 })
 

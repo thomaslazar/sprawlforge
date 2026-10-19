@@ -28,7 +28,7 @@ import { insetOrLargest } from '../streets/lots'
  * - tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next() (none for a deck form); rear -> side -> no lot, geometry checked before any building draw. podium draws nothing on park.rng.
  * - gap form (perimeter, shophouse, blockfill; after the whole layout): park.rng: layoutBox's one next() per lot tried (vacant lots by area, then the courtyard's drives); no other draw.
  * - villas / detached with `ctx.park` (after the strips and pools): park.rng: per built lot with a chord, stall count chance 0.5 (true = 2); a driveway that would take the total over capArea is skipped.
- * - garage rows (garageRow form; terrace, rows): after the whole layout, no park.rng draw (garageRow draws none; frontLot / courtyardLot make no layoutBox call). zeilen garage row: no draw.
+ * - garage rows (garageRow form; terrace, rows): after the whole layout, no park.rng draw (garageRow draws none; frontLot / courtyardLot make no layoutBox call).
  * - garage: lots: which short end.
  * `building` (halls, strip lots): shapes chooseShape + sizeShape, composites chance (+ composite), shapes fitShape.
  */
@@ -398,58 +398,31 @@ function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[])
 
 /**
  * V9: the gaps of a slab estate in the slab frame (first margin, between the slabs, last margin). A gap 18 m clear takes a double module 16 deep, one 13 m clear a
- * single bay 11 deep, centred across it, running along the slabs from the gap's end on a street (both ends tried, `start` first) and as long as the remaining
- * `share` of the slabs' footprint allows (>= 13 x 16 or 10 x 11 left). The lot serves the slabs next to the gap. ponytail: the box keeps its full length, so a gap
- * narrower than that at the piece's rim gets no lot; shrink it in steps if that shows. With `garageRow` the first lot keeps 18 m of its gap free, and the row (V6) takes the end opposite the first gap that still holds 18 m.
+ * single bay 11 deep, flush to the slab below it (the first margin: the slab above), running along the slabs from the gap's end on a street (both ends tried, `start` first) and as long as the remaining
+ * `share` of the slabs' footprint allows (>= 13 x 16 or 10 x 11 left). The lot serves the slab it touches. ponytail: the box keeps its full length, so a gap
+ * narrower than that at the piece's rim gets no lot; shrink it in steps if that shows.
  */
-export function zeilenPark(piece: Pt[], sides: Side[], z: ReturnType<typeof zeilen>, plan: ParkPlan, form: { share: number; garageRow: boolean }): LotOut[] {
+export function zeilenPark(piece: Pt[], sides: Side[], z: ReturnType<typeof zeilen>, plan: ParkPlan, form: { share: number }): LotOut[] {
   const c = Math.cos(z.ang), s = Math.sin(z.ang)
   const xs = piece.map((p) => p.x * c + p.y * s), x0 = Math.floor(Math.min(...xs)), x1 = Math.ceil(Math.max(...xs))
   const edge = [z.ymin, ...z.rows.flatMap((r) => [r.y - 6, r.y + 6]), z.ymax]
   const inside = (poly: Pt[]) => poly.every((p) => pointInRings(p, [piece]) || distToPolyline(p, [...piece, piece[0]]) <= 0.05) && difference([ring(poly)], [ring(piece)]).every((pg) => Math.abs(ringArea(unring(pg[0]))) < 1e-3)
-  // the x extent (slab frame) that a band of depth 2h centred on y shares with the piece: the thin line's extent at both band edges, innermost
-  const reach = (y: number, h: number): [number, number] => {
-    const line = (v: number): [number, number] => {
-      const xs = intersection([ring(piece)], [ring([{ x: x0 - 1, y: v }, { x: x1 + 1, y: v }, { x: x1 + 1, y: v + 0.01 }, { x: x0 - 1, y: v + 0.01 }].map((p) => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c })))]).flatMap((pg) => unring(pg[0]).map((p) => p.x * c + p.y * s))
-      return xs.length ? [Math.min(...xs), Math.max(...xs)] : [x1, x0]
-    }
-    const a = line(y - h), b = line(y + h)
-    return [Math.ceil(Math.max(a[0], b[0])), Math.floor(Math.min(a[1], b[1]))]
-  }
   let left = form.share * z.bs.reduce((t, b) => t + Math.abs(ringArea(b.footprint)), 0)
   const out: LotOut[] = [], at: Array<{ x: number; w: number; end: 'start' | 'end' } | undefined> = []
   for (let i = 0; i <= z.rows.length; i++) {
-    const lo = edge[2 * i], g = edge[2 * i + 1] - lo, serves = [z.bs[i - 1], z.bs[i]].filter((b): b is Bld => !!b)
+    const lo = edge[2 * i], g = edge[2 * i + 1] - lo
     gap: for (const [d, gMin, wMin] of [[PARK.module, 18, PARK.moduleW], [PARK.single, 13, PARK.singleW]] as const) {
-      // the first lot leaves 18 m (6 boxes) of its gap, measured from where the lot can start to where the row can end
-      const cap = form.garageRow && !out.length ? reach(lo + g / 2, 6)[1] - reach(lo + g / 2, d / 2)[0] - 18 : Infinity
-      const w = Math.min(x1 - x0, Math.floor(left / d), cap)
+      const w = Math.min(x1 - x0, Math.floor(left / d))
       if (g < gMin - 1e-9 || w < wMin) continue
       for (const end of ['start', 'end'] as const) {
         for (let k = 0; k <= x1 - x0 - w; k++) { // 1 m steps from the end over the finite width
-          const x = end === 'start' ? x0 + k : x1 - w - k, y = lo + (g - d) / 2
+          const x = end === 'start' ? x0 + k : x1 - w - k, y = i ? lo : lo + g - d // flush to the slab below the gap (the first margin: the slab above)
           const box: FitBox = { origin: { x: x * c - y * s, y: x * s + y * c }, angle: z.ang, w, d }
           if (!inside(boxRing(box))) continue
-          const lot = parkLot(box, 'front', end, 'none', serves, plan.rng, true)
+          const lot = parkLot(box, 'front', end, 'none', [z.bs[i ? i - 1 : 0]], plan.rng, true)
           if (lot && opensOnStreet(lot, sides) && z.bs.every((b) => overlap(lot.poly, b.footprint) < 0.01)) { out.push(lot); at[i] = { x, w, end }; left -= w * d; break gap }
           break // the first fit is the gap end; a lot further in has no entry on the street either
         }
-      }
-    }
-  }
-  if (form.garageRow) { // V6: the first gap with 18 m of run left; the row stands flush at the end opposite the lot, its lane mouth on the street
-    for (let i = 0; i <= z.rows.length; i++) {
-      const lo = edge[2 * i], g = edge[2 * i + 1] - lo, l = at[i]
-      if (g < 12) continue
-      for (const end of l ? [l.end === 'start' ? 'end' : 'start'] as const : ['start', 'end'] as const) {
-        const [r0, r1] = reach(lo + g / 2, 6), f0 = l && l.end === 'start' ? l.x + l.w : r0, f1 = l && l.end === 'end' ? l.x : r1
-        const n = Math.min(Math.max(6, Math.min(16, plan.demand)), Math.floor((f1 - f0) / 3))
-        if (n < 6) continue
-        const x = end === 'start' ? f0 : f1 - 3 * n, y = lo + Math.floor((g - 12) / 2)
-        const row = garageRow({ origin: { x: x * c - y * s, y: x * s + y * c }, angle: z.ang, w: 3 * n, d: 12 }, 'front', end, n)
-        if (!row || !inside(row.poly) || !opensOnStreet(row, sides) || z.bs.some((b) => overlap(row.poly, b.footprint) >= 0.01) || out.some((o) => overlap(row.poly, o.poly) >= 0.01)) continue
-        row.parking!.serves = [z.bs[i - 1], z.bs[i]].filter((b): b is Bld => !!b)
-        return [...out, row]
       }
     }
   }

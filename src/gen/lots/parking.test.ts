@@ -195,7 +195,7 @@ describe('parking strategy', () => {
           const [lo, hi] = cell.mult ?? [(cell.form as { mult: number }).mult, (cell.form as { mult: number }).mult]
           expect(d.mult, `${row} ${v} mult`).toBeGreaterThanOrEqual(lo); expect(d.mult, `${row} ${v} mult`).toBeLessThanOrEqual(hi)
         }
-        if (d.kind === 'zeilen') { const zf = cell.form as { share: number; garageRow: boolean }; expect(d.share).toBe(zf.share); expect(d.garageRow).toBe(zf.garageRow) }
+        if (d.kind === 'zeilen') { const zf = cell.form as { share: number }; expect(d.share).toBe(zf.share) }
       }
       if (cell.mult && cell.mult[0] < cell.mult[1]) { const m = draws.map((d) => (d as { mult: number }).mult); expect(Math.min(...m), `${row} ${v} lo`).toBeLessThan(cell.mult[0] + 0.2); expect(Math.max(...m), `${row} ${v} hi`).toBeGreaterThan(cell.mult[1] - 0.2) }
       const courts = draws.filter((d) => d.kind === 'gap' && d.court).length / N
@@ -206,7 +206,7 @@ describe('parking strategy', () => {
     const p = (f: ParkForm, d = 20, F = 1000, mx = 600, o = 1e5) => planFor(f, d, F, mx, o, mulberry32(1))
     expect(p({ kind: 'retail', mult: 2 })!.area).toBe(2000); expect(p({ kind: 'retail', mult: 2 }, 20, 1000, 600, 1500)!.area).toBe(1500)
     expect(p({ kind: 'industrial' }, 10)!.area).toBe(507); expect(p({ kind: 'industrial' }, 40)!.area).toBe(1000)
-    expect(p({ kind: 'zeilen', share: 0.5, garageRow: false })!.area).toBe(500); expect(p({ kind: 'tower' }, 100)!.area).toBe(1200)
+    expect(p({ kind: 'zeilen', share: 0.5 })!.area).toBe(500); expect(p({ kind: 'tower' }, 100)!.area).toBe(1200)
     expect(p({ kind: 'garageRow' }, 2)).toBeNull(); expect(p({ kind: 'garageRow' }, 20)!.area).toBe(576); expect(p({ kind: 'gap', court: false })!.area).toBe(500)
     expect(p({ kind: 'driveway' }, 0)!.area).toBe(0)
     for (const k of ['hidden', 'street', 'none'] as const) expect(p({ kind: k })).toBeNull()
