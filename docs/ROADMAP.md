@@ -347,6 +347,14 @@ are one round of their own, after the building pass:
   phase B (slab shapes, stepped ends, balconies/entrances as details, mixed
   slab lengths, point blocks between slabs; user, 2026-10-19).
 
+- **Supermarkets and discounters are missing** — seed 42 (with arcology) has
+  one mall and no supermarket; the only big-box retail uses are superstore /
+  wholesale market / mall, drawn by fabric odds (10 % of commerce blocks,
+  deep arterial strips). Building phase B: a small-box use (hall of roughly
+  1000–2500 m² with its own lot) placed by district demand in residential
+  and commerce districts, the way the Stadtbergen reference has discounters
+  next to the apartment slabs (user, 2026-10-19).
+
 - **City styles from real references** (later round) — the generator should
   support a variety of real-world styles: German suburb (Stadtbergen: slabs +
   garage courts + single houses + a clinic park), Hong Kong, Chicago,
