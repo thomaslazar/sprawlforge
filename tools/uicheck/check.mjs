@@ -468,7 +468,7 @@ await popShot(196.1, 973.5, 'parking-zeilen-garages', /^Garage row/)
 await zoomShot(S42U, 1454, 3165, 300, 'parking-pooled') // S42U B4701 (pooled garage F14; hidden parking in B4702, same corp district)
 await popShot(1458.9, 3162.3, 'parking-pooled-garage', /^Parking garage · ~\d+ stalls on 4 decks$/)
 await popShot(1419.0, 3209.2, 'parking-pooled-hidden', /./, /^Underground parking$/)
-await zoomShot(S42U, 2029, 2231, 300, 'parking-retail') // S42U B2302 (roadside strip on an arterial: front lot)
+await zoomShot(S42U, 2029, 2231, 300, 'parking-retail') // S42U B2302 (retail strip lot on the strip's own street, ruling R3, not on the arterial)
 await popShot(2099.2, 2248.9, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707

@@ -5,7 +5,7 @@ import { getTheme } from '../render/theme'
 import type { GenRequest, GenResponse } from './genWorker'
 import { KnobPanel } from './KnobPanel'
 import { SHAPE_NAMES } from '../gen/lots/shapes'
-import { buildingParkingLine, buildingTitle, copyText, describeAt, idLine, landValueLine, parkingLine, type Pick } from './inspect'
+import { buildingParkingLine, buildingTitle, copyText, describeAt, idLine, landValueLine, ownLotLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
 import { MapView } from './MapView'
 import { stateFromSearch, stateToSearch, type AppState } from './params'
@@ -212,6 +212,7 @@ export function App() {
               {pick.pick.block && <div>{t.inspect.fabric}: {pick.pick.block.style}</div>}
               {pick.pick.block && landValueLine(pick.pick.block) && <div>{landValueLine(pick.pick.block)}</div>}
               {pick.pick.building && buildingParkingLine(pick.pick.building) && <div>{buildingParkingLine(pick.pick.building)}</div>}
+              {pick.pick.building && model && ownLotLine(pick.pick.building, pick.pick.lot, model) && <div>{ownLotLine(pick.pick.building, pick.pick.lot, model)}</div>}
               {pick.pick.lot && !pick.pick.building && !pick.pick.lot.layout && !pick.pick.lot.apron && <div>{t.inspect.lot}: {pick.pick.lot.kind}</div>}
             </>
           )}

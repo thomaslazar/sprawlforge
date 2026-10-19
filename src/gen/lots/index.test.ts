@@ -141,6 +141,13 @@ describe('fillLots parking pass', () => {
       if (f === 'bigbox') served += ids.size; else zrest += o.buildings.length - ids.size
     }
     expect(served).toBeGreaterThan(0); expect(zrest).toBeGreaterThan(0) // the 160 m block lays no zeilen lot: the zeilen case checks the unserved rest
+    // an F14 deck and a G1 garage row stand on their own lot: `parking` stays unset (the lot says how they park), never 'street'
+    const own = new Set<string>()
+    for (let seed = 1; seed <= 12; seed++) for (const [form, f] of [[{ kind: 'deck' }, 'bigbox'], [{ kind: 'garageRow' }, 'rows'], [{ kind: 'garageRow' }, 'terrace']] as const) {
+      const o = run(form, seed, f), mine = new Map(o.lots.filter((l) => l.layout?.kind === 'deck' || l.layout?.kind === 'garages').map((l) => [l.id, l.layout!.kind]))
+      for (const b of o.buildings.filter((x) => mine.has(x.lotId))) { own.add(mine.get(b.lotId)!); expect(b.parking, `${f} ${seed} ${b.id}`).toBeUndefined() }
+    }
+    expect([...own].sort()).toEqual(['deck', 'garages'])
   })
   it('a deck form that fits no deck parks nothing on the surface; its buildings go underground', () => {
     let bare = 0, decked = 0

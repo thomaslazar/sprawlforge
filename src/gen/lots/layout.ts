@@ -880,7 +880,7 @@ export function driveways(out: LotOut[], plan: ParkPlan): LotOut[] {
     const T = PARK.driveway, sw = PARK.bay, B = L - PARK.stall * s
     const [a0, a1] = left ? [hx0 - T, hx0] : [hx1, hx1 + T], [s0, s1] = left ? [a0 - sw, a0] : [a1, a1 + sw]
     const poly = ccw(left ? f([s0, B], [s1, B], [s1, 0], [a1, 0], [a1, L], [s0, L]) : f([a0, 0], [a1, 0], [a1, B], [s1, B], [s1, L], [a0, L]))
-    if (total + Math.abs(ringArea(poly)) > plan.capArea) return [l] // the cap holds per driveway, so the block's hard cap never reverts them all
+    if (total + Math.abs(ringArea(poly)) > plan.capArea) return [l] // the cap holds per driveway
     if (difference([ring(poly)], [ring(l.poly)]).some((pg) => Math.abs(ringArea(unring(pg[0]))) > 1e-3) || pools.some((p) => overlap(poly, p) >= 0.01)) return [l]
     const layout: ParkingLayout = { stalls: s, angle: fit.angle, bays: [left ? f([a0, B], [a0, L], [s0, L], [s0, B]) : f([a1, B], [a1, L], [s1, L], [s1, B])], aisles: [f([a0, 0], [a1, 0], [a1, L], [a0, L])], lanes: [], walkways: [], islands: [], entries: [f([a0, 0], [a1, 0], [a1, 1], [a0, 1])], servesIds: [], kind: 'driveway' }
     const drive: LotOut = { poly, kind: 'parking', buildings: [], parking: { layout, serves: l.buildings } }

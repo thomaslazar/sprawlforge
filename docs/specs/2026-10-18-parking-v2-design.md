@@ -1,6 +1,6 @@
 # Parking v2 — strategy by demand and land value
 
-Status: draft for the user's review (2026-10-18). Branch `spec/parking-v2`, built on parking v1
+Status: as built (v12), see §8 (2026-10-18). Branch `spec/parking-v2`, built on parking v1
 (docs/specs/2026-10-16-parking-design.md, merged a16cdf1). Replaces v1 §2 (budget) and §3
 (placement); keeps v1 §4 (layout inside a lot), §5 (model, rendering, popover) and the block-stage
 nested-block cut.
@@ -137,7 +137,7 @@ Shipped with `GENERATOR_VERSION` 12 (pins moved by the re-roll are commented `//
 
 - Task 8b rulings: variety counts truck yards and the floor is 2 (the 4 × goal is on the ROADMAP); retail strips park on their own street (the side they build on); retail at land value 3 or more in corp and entertainment districts is deck 30 %, else hidden; a deck form never falls back to a surface lot (a deck or nothing, the buildings go underground).
 - Industrial fix wave: employee lots are pushed out to the piece rim, the entry (P7) is checked instead of the lot-edge midpoint, `front` and `side` styles are both tried, sheds' rest floor is 30 × 30, pass 1 counts paved ground (lots, decks, truck yards) toward the sparse floor for at most half of it.
-- Truck-yard finding: on seed 42 with arcology, 30 of the 112 industrial parcels get a yard; 43 of the 58 misses have no street-touching box behind or beside the hall (ROADMAP).
+- Truck-yard finding (re-measured 2026-10-19 on P1, seed 42 with the arcology tag set of the sector tests): of 112 industrial parcels (industrial/docks `bigbox` or `sheds` blocks), 83 get an employee lot and 30 of those a yard; the 53 misses mostly have no street-touching box behind or beside the hall (reason found in Task 9, count not re-measured; ROADMAP).
 - Popover: truck yard, garage row (`Garage row · N garages`) and deck (`Parking deck · N stalls`) lines; an apron lot shows no `Lot:` line.
 
 ### Measurement (Task 8 fix wave, all five reference seeds)

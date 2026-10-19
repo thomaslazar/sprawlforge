@@ -51,6 +51,11 @@ export function parkingLine(lot: Lot, model: SectorModel): string | null {
   return `${t.inspect.parkingLot} · ${L.stalls} ${t.inspect.stalls}${use ? ` · ${t.inspect.serves} ${use[0].toUpperCase()}${use.slice(1)}` : ''}`
 }
 
+/** popover line for a building standing on its own deck or garage-row lot: that lot's parking line; null otherwise */
+export function ownLotLine(b: Building, lot: Lot | undefined, model: SectorModel): string | null {
+  return lot && lot.id === b.lotId && (lot.layout?.kind === 'deck' || lot.layout?.kind === 'garages') ? parkingLine(lot, model) : null
+}
+
 /** popover line for a building's parking when no lot draws it: underground or on the street; null otherwise */
 export function buildingParkingLine(b: Building): string | null {
   return b.parking === 'underground' ? t.inspect.underground : b.parking === 'street' ? t.inspect.onStreet : null

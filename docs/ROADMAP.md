@@ -379,8 +379,9 @@ are one round of their own, after the building pass:
   - Lot size variety: p90/median target 4 (measured 2-3; T2 pins a floor of 2).
     Levers: truck yards on every industrial parcel, retail front lots actually
     reaching 3 ×, fewer one-module gap lots.
-  - Truck yards on 30 of 83 industrial parcels with an employee lot (P1,
-    2026-10-19): on 43 of the 58 misses neither the box behind the hall nor
+  - Truck yards on 30 of 83 industrial parcels with an employee lot, of 112
+    industrial parcels in all (P1 = seed 42 with arcology, 2026-10-19): on
+    most of the 53 misses neither the box behind the hall nor
     the one beside it touches a street at any size up to the piece rim (the
     hall stands off the back and side streets); the other side would add
     about 12 but is where a side-style employee lot sits. Needs a yard

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { generateSector } from '../gen/sector/generate'
 import { ringCentroid } from '../gen/geometry'
 import type { SectorModel } from '../gen/types'
-import { describeAt, idLine, buildingTitle, landValueLine, parkingLine, buildingParkingLine } from './inspect'
+import { describeAt, idLine, buildingTitle, landValueLine, parkingLine, buildingParkingLine, ownLotLine } from './inspect'
 import { stateFromSearch } from './params'
 import { materializeTags, resolveTags } from './tags'
 
@@ -57,8 +57,17 @@ describe('parking line', () => {
 
 describe('truck yard and garage lines', () => {
   it('truck yard', () => { const l = model.lots.find((x) => x.apron)!; expect(parkingLine(l, model)).toBe('Truck yard') })
-  it('garage row', () => { const l = model.lots.find((x) => x.layout?.kind === 'garages'); if (l) expect(parkingLine(l, model)).toMatch(/^Garage row · \d+ garages$/) })
-  it('deck', () => { const l = model.lots.find((x) => x.layout?.kind === 'deck'); if (l) expect(parkingLine(l, model)).toMatch(/^Parking deck · \d+ stalls$/) })
+  it('garage row', () => { const l = model.lots.find((x) => x.layout?.kind === 'garages')!; expect(parkingLine(l, model)).toMatch(/^Garage row · \d+ garages$/) })
+  it('deck', () => { const l = model.lots.find((x) => x.layout?.kind === 'deck')!; expect(parkingLine(l, model)).toMatch(/^Parking deck · \d+ stalls$/) })
+  it('a building on a deck or garage-row lot shows the lot line, not "on street"', () => {
+    for (const [kind, re] of [['garages', /^Garage row · \d+ garages$/], ['deck', /^Parking deck · \d+ stalls$/]] as const) {
+      const l = model.lots.find((x) => x.layout?.kind === kind)!, b = model.buildings.find((x) => x.lotId === l.id)!
+      expect(b.parking).toBeUndefined()
+      expect(ownLotLine(b, l, model)).toMatch(re)
+    }
+    const plain = model.lots.find((x) => x.layout?.kind === 'lot')!
+    expect(ownLotLine(model.buildings[0], plain, model)).toBeNull()
+  })
 })
 
 describe('building parking line', () => {

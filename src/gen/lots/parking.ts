@@ -100,8 +100,8 @@ export function frontSide(sides: Side[]): Side {
   return sides.reduce((b, s) => { const [a, l] = key(s), [ba, bl] = key(b); return a > ba || (a === ba && l > bl) ? s : b })
 }
 
-/** `area` = lot area allowed, `capArea` = cap x open ground (v2: the open ground), `street` = shops prefer the street side */
-export interface ParkPlan { rng: Rng; area: number; capArea: number; street: boolean; form: ParkForm; demand: number; maxFp: number }
+/** `area` = lot area allowed, `capArea` = the open ground */
+export interface ParkPlan { rng: Rng; area: number; capArea: number; form: ParkForm; demand: number; maxFp: number }
 
 /** v2 plan: lot area by form, capped by the open ground; null for forms without a lot and for demand under 3 (driveways aside) */
 export function planFor(form: ParkForm, demand: number, footprintM2: number, maxFp: number, openM2: number, rng: Rng): ParkPlan | null {
@@ -117,7 +117,7 @@ export function planFor(form: ParkForm, demand: number, footprintM2: number, max
     gap: () => 25 * demand,
     driveway: () => 0,
   }[form.kind]()
-  return { rng, area: Math.min(area, openM2), capArea: openM2, street: false, form, demand, maxFp }
+  return { rng, area: Math.min(area, openM2), capArea: openM2, form, demand, maxFp }
 }
 
 export type BoxEdge = 'front' | 'back' | 'start' | 'end'

@@ -125,7 +125,7 @@ export function fillLots(
   const arterials = roads.filter((r) => r.class === 'arterial')
   for (const block of blocks) {
     const district = districtById.get(block.districtId)
-    if (!district) { finish.push(() => { outBlocks.push(block) }); continue }
+    if (!district) { finish.push(() => { outBlocks.push({ ...block, landValue: 0 }) }); continue }
     const cc = ringCentroid(block.footprint)
     const d = clamp01(0.6 * params.density + 0.6 * neighbourhood(cc.x / 500, cc.y / 500) - 0.1)
     const dc = densityClass(d)
@@ -279,8 +279,8 @@ export function fillLots(
         const again = plan ? layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan }) : null
         // discarded when it leaves no building where pass 0 had one, or takes a 0.5 ha block under 10 % built (the sparse-block guard's floor)
         const after = laid.area - kept(laid.res[main][1]) + (again ? kept(again) : 0)
-        // ground the re-lay paves (lots, decks, truck yards) is in use, not a hole: it counts toward the guard's floor, for at most half of it
-        const paved = again ? again.reduce((t, l) => t + (l.parking || l.apron ? Math.abs(ringArea(l.poly)) : 0), 0) : 0
+        // ground the re-lay paves (lots, truck yards; decks and garage rows count as their buildings) is in use, not a hole: it counts toward the guard's floor, for at most half of it
+        const paved = again ? again.reduce((t, l) => t + (!l.buildings.length && (l.parking || l.apron) ? Math.abs(ringArea(l.poly)) : 0), 0) : 0
         const gone = !!again && kept(again) === 0 // no dry, accepted building left: no lot without a building
         // a re-lay whose lots overlap, or whose ring `emit` would drop (a hole bridged shut), is not kept;
         // a villas pool lies inside its house lot by design (the only lot drawn on top of another), so pool pairs are skipped
@@ -295,7 +295,10 @@ export function fillLots(
       const b0 = buildings.length
       for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
       // what no lot serves: hidden and thin-zeilen blocks park underground, any other form but none on the street
+      // a deck's F14 and a garage row's G1 stand on their own lot: that lot says how they park
+      const own = new Set(lots.filter((l) => l.blockId === block.id && (l.layout?.kind === 'deck' || l.layout?.kind === 'garages')).map((l) => l.id))
       if (main >= 0) for (const b of buildings.slice(b0)) {
+        if (own.has(b.lotId)) continue
         // a deck form whose deck fits nowhere parks nothing on the surface: its buildings park hidden (lv 3-4 branch)
         if (form.kind === 'hidden' || (form.kind === 'deck' && !laid.res[main][1].some((l) => l.parking))) b.parking = 'underground'
         else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'zeilen' && form.share < 1 ? 'underground' : 'street'
