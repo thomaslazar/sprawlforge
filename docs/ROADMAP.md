@@ -376,6 +376,17 @@ are one round of their own, after the building pass:
   Lot volume stays at 21-34 % of surface blocks after the visual-pass
   ruling; minimum modules and `k` wait for the next look. (I3, the
   flush-cut rings, was fixed in the final fix wave, not parked.)
+  Parking v2 follow-ups (docs/specs/2026-10-18-parking-v2-design.md):
+  - Lot size variety: p90/median target 4 (measured 2–3). Levers: truck
+    yards on every industrial parcel, retail front lots actually reaching
+    3 ×, fewer one-module gap lots.
+  - Truck yards on 30 of 83 industrial parcels with an employee lot (P1,
+    2026-10-19): on 43 of the 58 misses neither the box behind the hall nor
+    the one beside it touches a street at any size up to the piece rim (the
+    hall stands off the back and side streets); the other side would add
+    about 12 but is where a side-style employee lot sits. Needs a yard
+    beside the employee lot on the front street, or halls placed towards
+    a second street.
 
 - **Template gate rejections (phase A)** (2026-10-15, updated 2026-10-16) —
   after the final fix wave (E4, A1 and E1 classes gone) the acceptance gate

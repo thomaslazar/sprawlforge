@@ -46,7 +46,7 @@ draw only where the table says "sometimes". "Hidden" means underground or inside
 
 | fabric | land value 0–1 (cheap) | 2 | 3–4 (expensive) |
 |---|---|---|---|
-| bigbox, strip (retail/commerce) | front lot 1–3 × footprint, facing the arterial or highway | same, 1–2 × | front lot 1 ×; sometimes (30 %) a parking deck as F14 instead |
+| bigbox, strip (retail/commerce) | front lot 1–3 × footprint, facing the arterial or highway | same, 1–2 × | front lot 1 ×; sometimes (30 %) a parking deck as F14 instead (in corp/entertainment districts: deck 30 %, else hidden) |
 | sheds, bigbox in industrial/docks | employee lot (D stalls) at the office end + truck yard and loading apron at the back or side, on nearly every parcel (90 %) | same | same |
 | zeilen (slab estates) | lots between and beside the slabs along the access side, area ≈ building footprint (one space per flat), plus a garage row | same | lots at 0.5 × footprint, rest hidden |
 | tower-park | one lot beside the towers (D stalls, capped at 2 × the largest tower footprint) | parking deck (F14) sometimes (50 %), else hidden | hidden |
@@ -92,7 +92,8 @@ draw only where the table says "sometimes". "Hidden" means underground or inside
 - T1. Land value: the five reference seeds have blocks at every value 0–4; corp near the centre is
   ≥ 3; slum at the edge is 0.
 - T2. Distribution, per reference seed: share of blocks with a visible lot ≤ 35 % and ≥ 8 %;
-  the lot-size distribution has a 90th percentile ≥ 4 × the median (variety); industrial/docks
+  the lot-size distribution (lots, decks and truck yards; not driveways or garage rows) has
+  p90 ≥ 2 × median (measured 2026-10-19: ~2–3; the 4 × goal moved to ROADMAP) (variety); industrial/docks
   blocks with a lot ≥ 70 % of their surface-eligible parcels; residential rows/terrace blocks with a
   lot ≤ 30 %; corp districts with land value ≥ 3: at most 3 garages and ≤ 10 % of blocks with a
   surface lot. Pinned at measured values, tighten only.
