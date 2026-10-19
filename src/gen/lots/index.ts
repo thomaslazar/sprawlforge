@@ -296,7 +296,8 @@ export function fillLots(
       for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
       // what no lot serves: hidden and thin-zeilen blocks park underground, any other form but none on the street
       if (main >= 0) for (const b of buildings.slice(b0)) {
-        if (form.kind === 'hidden') b.parking = 'underground'
+        // a deck form whose deck fits nowhere parks nothing on the surface: its buildings park hidden (lv 3-4 branch)
+        if (form.kind === 'hidden' || (form.kind === 'deck' && !laid.res[main][1].some((l) => l.parking))) b.parking = 'underground'
         else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'zeilen' && form.share < 1 ? 'underground' : 'street'
       }
       outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })

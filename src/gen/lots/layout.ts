@@ -23,7 +23,7 @@ import { insetOrLargest } from '../streets/lots'
  * - zeilen: lots: twist sign, twist size, first offset, one spacing per further line; shapes: fitShape per slab. With `ctx.park` (zeilen form): park.rng: layoutBox's one next() per lot tried, in gap order (first margin, gaps, last margin; per gap depth 16 then 11, ends start then end).
  * - tower-park / plaza: lots: n, then per try size (w, d), x, y; shapes: chooseShape on a successful placement, fitShape.
  * - podium: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
- * - bigbox / sheds with `ctx.park`: park.rng: style, band side chance, g, offset, (industrial form only) the truck yard multiplier m = 1 + next() (once, before the attempts), then layoutBox's one next() per lot tried (an industrial side lot whose front entry misses the street tries its outer end: a second next()); lots/shapes/composites draw as above for each attempt's halls. Attempts: retail and deck front only, k0..1 modules deep; industrial the drawn style then the other, per depth the office end then the other end.
+ * - bigbox / sheds with `ctx.park`: park.rng: style, band side chance, g, offset, (industrial form only) the truck yard multiplier m = 1 + next() (once, before the attempts), then layoutBox's one next() per lot tried (an industrial side lot whose front entry misses the street tries its outer end: a second next()); lots/shapes/composites draw as above for each attempt's halls. Attempts: retail and deck front only, k0..1 modules deep (a deck attempt draws no layoutBox and never falls back to a surface lot); industrial the drawn style then the other, per depth the office end then the other end.
  * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot on the strip's longest street side (setback 7.5) where the reservation works takes it; retail form only, a deck form draws but parks nothing (a failed try already drew its slab). Then layoutBox's one next().
  * - tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next() (none for a deck form); rear -> side -> no lot, geometry checked before any building draw. podium draws nothing on park.rng.
  * - gap form (perimeter, shophouse, blockfill; after the whole layout): park.rng: layoutBox's one next() per lot tried (vacant lots by area, then the courtyard's drives); no other draw.
@@ -496,7 +496,7 @@ function reserve(piece: Pt[], fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, si
       lotEnd = ind ? nearer(cd(xl + w / 2, D / 2), cd(xr + w / 2, D / 2), 'start') : 'start'
       if (flip) lotEnd = lotEnd === 'start' ? 'end' : 'start'
       const box = flushFront(fit, piece, ind ? (lotEnd === 'start' ? xl : xr) : Math.round(x0 + off * (F - w)), w, D)
-      const lot = (kind === 'deck' ? deckLot(box, 'front', [big.b]) : null) ?? parkLot(box, 'back', 'front', 'fire', [big.b], r)
+      const lot = kind === 'deck' ? deckLot(box, 'front', [big.b]) : parkLot(box, 'back', 'front', 'fire', [big.b], r) // a deck form never falls back to a surface lot (controller ruling, Task 8b fix round)
       if (!lot) return null
       parks.push(lot); served = big
     } else {

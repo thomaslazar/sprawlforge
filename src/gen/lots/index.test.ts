@@ -116,14 +116,42 @@ describe('fillLots', () => {
 
 describe('fillLots parking pass', () => {
   const ring4 = (x: number, y: number, w: number) => [street(x, y, x + w, y), street(x + w, y, x + w, y + w), street(x + w, y + w, x, y + w), street(x, y + w, x, y)]
-  const run = (form: ParkForm, seed: number, fabric: BlockStyle) => {
+  const run = (form: ParkForm, seed: number, fabric: BlockStyle, w = 160) => {
     force.form = form
-    try { return fillLots([resDistrict], [{ ...bigBlock('B0', 100, 100), poly: rectPoly(100, 100, 160, 160), footprint: rectPoly(100, 100, 160, 160) }], { ...base, seed }, dryTerrain, ring4(100, 100, 160), undefined, undefined, [], [], fabric) }
+    try { return fillLots([resDistrict], [{ ...bigBlock('B0', 100, 100), poly: rectPoly(100, 100, w, w), footprint: rectPoly(100, 100, w, w) }], { ...base, seed }, dryTerrain, ring4(100, 100, w), undefined, undefined, [], [], fabric) }
     finally { delete force.form }
   }
   const shape = (o: ReturnType<typeof fillLots>) => ({ lots: o.lots.map((l) => [l.kind, l.poly]), blds: o.buildings.map((b) => [b.shape, b.footprint]) })
   it('a hidden or street block is laid out as without the pass (M7)', () => {
-    for (const f of ['perimeter', 'bigbox', 'villas'] as const) for (let seed = 1; seed <= 4; seed++) expect(shape(run({ kind: 'hidden' }, seed, f)), `${f} ${seed}`).toEqual(shape(run({ kind: 'none' }, seed, f)))
+    for (const k of ['hidden', 'street'] as const) for (const f of ['perimeter', 'bigbox', 'villas'] as const) for (let seed = 1; seed <= 4; seed++) expect(shape(run({ kind: k }, seed, f)), `${k} ${f} ${seed}`).toEqual(shape(run({ kind: 'none' }, seed, f)))
+  })
+  it('Building.parking follows the form (V11)', () => {
+    for (const f of ['perimeter', 'bigbox'] as const) for (let seed = 1; seed <= 3; seed++) {
+      const st = run({ kind: 'street' }, seed, f), hi = run({ kind: 'hidden' }, seed, f), no = run({ kind: 'none' }, seed, f)
+      expect(st.buildings.length).toBeGreaterThan(0)
+      expect(st.buildings.every((b) => b.parking === 'street'), `${f} ${seed}`).toBe(true)
+      expect(hi.buildings.every((b) => b.parking === 'underground'), `${f} ${seed}`).toBe(true)
+      expect(no.buildings.every((b) => b.parking === undefined), `${f} ${seed}`).toBe(true)
+    }
+    // parked: served buildings are 'surface', the rest on the street; zeilen with share < 1: the rest underground
+    let served = 0, zrest = 0
+    for (let seed = 1; seed <= 6; seed++) for (const [form, f, rest] of [[{ kind: 'retail', mult: 2 }, 'bigbox', 'street'], [{ kind: 'zeilen', share: 0.5, garageRow: false }, 'zeilen', 'underground']] as const) {
+      const o = run(form, seed, f), ids = new Set(o.lots.flatMap((l) => l.layout?.servesIds ?? []))
+      for (const b of o.buildings) expect(b.parking, `${f} ${seed} ${b.id}`).toBe(ids.has(b.id) ? 'surface' : rest)
+      if (f === 'bigbox') served += ids.size; else zrest += o.buildings.length - ids.size
+    }
+    expect(served).toBeGreaterThan(0); expect(zrest).toBeGreaterThan(0) // the 160 m block lays no zeilen lot: the zeilen case checks the unserved rest
+  })
+  it('a deck form that fits no deck parks nothing on the surface; its buildings go underground', () => {
+    let bare = 0, decked = 0
+    for (const w of [80, 160]) for (let seed = 1; seed <= 4; seed++) { // 80 m fits no deck beside the hall, 160 m does
+      const o = run({ kind: 'deck' }, seed, 'bigbox', w), parked = o.lots.filter((l) => l.layout)
+      for (const l of parked) expect(l.layout!.kind).toBe('deck')
+      if (parked.length) { decked++; continue }
+      bare++
+      expect(o.buildings.every((b) => b.parking === 'underground'), `${seed}`).toBe(true)
+    }
+    expect(bare).toBeGreaterThan(0); expect(decked).toBeGreaterThan(0)
   })
   it('a planned block whose pass 1 draws no lot keeps the buildings of pass 0 (I1)', () => {
     let same = 0, parked = 0

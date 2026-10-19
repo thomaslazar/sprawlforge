@@ -3,7 +3,7 @@ import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
 import { distToRing, insideRing, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
-import { VACANT, buildLot, courtyardLot, driveways, garageRow, layoutPiece, lotKind, zeilenPark, type BlockCtx, type LotOut } from './layout'
+import { VACANT, buildLot, carve, courtyardLot, driveways, garageRow, layoutPiece, lotKind, zeilenPark, type BlockCtx, type LotOut } from './layout'
 import type { FitBox } from './fitbox'
 import { planFor, type ParkForm } from './parking'
 import { sidesOf } from './setback'
@@ -456,12 +456,17 @@ describe('parking v2: retail and industrial', () => {
     const pc = rectPoly(0, 0, 60, 160), sb = sidesOf(pc, [12, 7.5, 7.5, 7.5]) // the arterial side is 60 m: too short for the front band and the hall
     for (let s = 0; s < 20; s++) for (const l of layoutPiece(pc, sb, 'bigbox', ctxF(s, 'commerce', { kind: 'retail', mult: 3 })).filter((x) => x.parking)) expect(onStreet(l.poly, sb.filter((x) => x.setback >= 12))).toBe(true)
   })
-  it('a deck is one F14 on a parking lot, else the front lot', () => {
-    let decks = 0
-    for (let s = 0; s < 30; s++) for (const l of layoutPiece(piece, art, 'bigbox', ctxF(s, 'corp', { kind: 'deck' })).filter((x) => x.kind === 'parking')) {
-      if (l.parking!.layout.kind === 'deck') { decks++; expect(l.buildings.map((b) => b.shape)).toEqual(['F14']); expect(l.parking!.layout.stalls).toBeGreaterThan(0) } else expect(l.parking!.layout.kind).toBe('lot')
+  it('a deck is one F14 on a parking lot, never a surface lot (controller ruling, Task 8b fix round)', () => {
+    let decks = 0, none = 0
+    for (let s = 0; s < 30; s++) {
+      const ps = layoutPiece(piece, art, 'bigbox', ctxF(s, 'corp', { kind: 'deck' })).filter((x) => x.parking)
+      if (!ps.length) none++
+      for (const l of ps) { expect(l.parking!.layout.kind).toBe('deck'); decks++; expect(l.buildings.map((b) => b.shape)).toEqual(['F14']); expect(l.parking!.layout.stalls).toBeGreaterThan(0) }
     }
     expect(decks).toBeGreaterThan(0)
+    // a plan too small for two modules (a one-module band is 23 m deep, a deck needs 24): no deck fits, and no surface lot either
+    const small = (s: number): BlockCtx => { const c = ctxF(s, 'corp', { kind: 'deck' }); return { ...c, park: { ...c.park!, area: 600 } } }
+    for (let s = 0; s < 30; s++) expect(layoutPiece(piece, art, 'bigbox', small(s)).some((x) => x.parking), `${s}`).toBe(false)
   })
   it('industrial: employee lot at the corner end, truck yard with a 12 m apron', () => {
     let yards = 0
@@ -594,5 +599,25 @@ describe('parking v2: gap sites and courtyards', () => {
   })
   it('villas and detached keep their driveways', () => {
     expect(Array.from({ length: 20 }, (_, s) => layoutPiece(piece, sides, 'detached', ctxF(s, 'residential', { kind: 'driveway' })).some((l) => l.parking?.layout.kind === 'driveway')).filter(Boolean).length).toBeGreaterThan(5)
+  })
+})
+
+describe('carve: the cutter wedge rule', () => {
+  // the back rim slants from (0, 16) to (100, 17): the lot's inner edge x = 16 touches the front rim at one end and ends 0.16 m short of the back rim
+  const piece: Pt[] = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 17 }, { x: 0, y: 16 }]
+  const lot: LotOut = { poly: rectPoly(0, 0, 16, 16), kind: 'parking', buildings: [] }
+  const holder = (out: LotOut[], p: Pt) => out.slice(1).find((l) => pointInRing(p, l.poly))
+  const pointInRing = (p: Pt, r: Pt[]) => r.reduce((c, a, i) => { const b = r[(i + 1) % r.length]; return (a.y > p.y) !== (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) ? !c : c }, false)
+  it('an edge touching the rim at one end within 1.5 m moves out by its far gap: the wedge is lost ground', () => {
+    const out = carve(piece, [lot], [], 'yard')
+    expect(holder(out, { x: 16.1, y: 8 })).toBeUndefined()
+    expect(holder(out, { x: 16.3, y: 8 })).toBeDefined()
+  })
+  it('the edge stays flush when the wedge would cut a building beside the lot', () => {
+    const b = { shape: 'A1', footprint: rectPoly(16, 0, 24, 15), details: [] }
+    const out = carve(piece, [lot], [b], 'yard'), h = holder(out, { x: 28, y: 8 })!
+    expect(h.buildings).toEqual([b])
+    expect(insideRing(b.footprint, h.poly, 0.05)).toBe(true)
+    expect(holder(out, { x: 16.1, y: 8 })).toBe(h)
   })
 })
