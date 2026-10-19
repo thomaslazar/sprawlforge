@@ -1,4 +1,4 @@
-import { bboxOf, pointInRings, type Pt } from '../gen/geometry'
+import { bboxOf, pointInRings, ringArea, type Pt } from '../gen/geometry'
 import { t } from './strings'
 import { useName } from '../gen/lots/uses'
 import type { Arcology, Block, Building, District, Lot, Megablock, SectorModel } from '../gen/types'
@@ -24,14 +24,41 @@ export function describeAt(model: SectorModel, p: Pt): Pick | null {
   return { building, lot, block, district, arcology, megablock }
 }
 
-/** popover line for a parking lot: stalls and the first served use, or Driveway; null without a layout */
+/** garage decks: the stall count shown is decks x footprint / 25 m2 */
+const GARAGE_DECKS = 4
+
+/** bold first line: the pooled garage with its computed stalls, else the capitalised use */
+export function buildingTitle(b: Building, block: Block, district: District): string {
+  if (b.parking === 'garage') return `${t.inspect.pooledGarage} · ~${Math.round(GARAGE_DECKS * Math.abs(ringArea(b.footprint)) / 25 / 10) * 10} ${t.inspect.stalls} on ${GARAGE_DECKS} ${t.inspect.decks}`
+  const u = useName(b, block, district)
+  return u[0].toUpperCase() + u.slice(1)
+}
+
+/** popover line for a block's land value; null without one */
+export function landValueLine(block: Block): string | null {
+  return block.landValue === undefined ? null : `${t.inspect.landValue}: ${block.landValue} of 4`
+}
+
+/** popover line for a parking lot: stalls and the first served use, Driveway, garage row, deck or truck yard; null without any */
 export function parkingLine(lot: Lot, model: SectorModel): string | null {
   const L = lot.layout
-  if (!L) return null
+  if (!L) return lot.apron ? t.inspect.truckYard : null
   if (L.kind === 'driveway') return t.inspect.driveway
+  if (L.kind === 'garages') return `${t.inspect.garageRow} · ${L.stalls} ${t.inspect.garages}`
+  if (L.kind === 'deck') return `${t.inspect.parkingDeck} · ${L.stalls} ${t.inspect.stalls}`
   const b = model.buildings.find((x) => L.servesIds.includes(x.id)), block = b && model.blocks.find((k) => k.id === b.blockId), d = b && model.districts.find((k) => k.id === b.districtId)
   const use = b && block && d ? useName(b, block, d) : ''
   return `${t.inspect.parkingLot} · ${L.stalls} ${t.inspect.stalls}${use ? ` · ${t.inspect.serves} ${use[0].toUpperCase()}${use.slice(1)}` : ''}`
+}
+
+/** popover line for a building standing on its own deck or garage-row lot: that lot's parking line; null otherwise */
+export function ownLotLine(b: Building, lot: Lot | undefined, model: SectorModel): string | null {
+  return lot && lot.id === b.lotId && (lot.layout?.kind === 'deck' || lot.layout?.kind === 'garages') ? parkingLine(lot, model) : null
+}
+
+/** popover line for a building's parking when no lot draws it: underground or on the street; null otherwise */
+export function buildingParkingLine(b: Building): string | null {
+  return b.parking === 'underground' ? t.inspect.underground : b.parking === 'street' ? t.inspect.onStreet : null
 }
 
 /** copyable ids line: block, building or landmark, lot, then the picked map position in whole metres */

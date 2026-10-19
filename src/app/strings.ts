@@ -60,6 +60,7 @@ export const strings = {
     },
     inspect: {
       fabric: 'Fabric',
+      landValue: 'Land value',
       lot: 'Lot',
       district: 'District',
       noBuilding: 'no building',
@@ -73,6 +74,13 @@ export const strings = {
       serves: 'serves',
       driveway: 'Driveway',
       underground: 'Underground parking',
+      onStreet: 'Parking: on street',
+      pooledGarage: 'Parking garage',
+      decks: 'decks',
+      truckYard: 'Truck yard',
+      garageRow: 'Garage row',
+      garages: 'garages',
+      parkingDeck: 'Parking deck',
     },
     crash: {
       title: 'SprawlForge hit an error and stopped.',

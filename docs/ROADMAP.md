@@ -343,6 +343,24 @@ are one round of their own, after the building pass:
   the buildable block outline (setbacks applied) with 1-3 towers on top, as
   in the user's reference picture. Candidate for phase B.
 
+- **Apartment slabs (zeilen) look boring** — rethink the fabric in building
+  phase B (slab shapes, stepped ends, balconies/entrances as details, mixed
+  slab lengths, point blocks between slabs; user, 2026-10-19).
+
+- **Supermarkets and discounters are missing** — seed 42 (with arcology) has
+  one mall and no supermarket; the only big-box retail uses are superstore /
+  wholesale market / mall, drawn by fabric odds (10 % of commerce blocks,
+  deep arterial strips). Building phase B: a small-box use (hall of roughly
+  1000–2500 m² with its own lot) placed by district demand in residential
+  and commerce districts, the way the Stadtbergen reference has discounters
+  next to the apartment slabs (user, 2026-10-19).
+
+- **City styles from real references** (later round) — the generator should
+  support a variety of real-world styles: German suburb (Stadtbergen: slabs +
+  garage courts + single houses + a clinic park), Hong Kong, Chicago,
+  Barcelona, as fabric mixes, block sizes, street grids and parking habits
+  per style; user, 2026-10-19.
+
 - **Highway strip rework** (user, 2026-10-16) — the strip fabric is one row
   of slabs 15-60 m wide, 14-30 m deep along the highway; the user calls it
   "very boring". Wanted: mixed depths, service roads, gaps and yards,
@@ -358,9 +376,10 @@ are one round of their own, after the building pass:
   (a row of workshops, not a random draw per building). Ties in with the POI
   rework and the flavor packs.
 
-- **Parking lot generator** (user, 2026-10-16) — *done* (docs/specs/2026-10-16-parking-design.md).
-  Follow-ups: zeilen and blockfill open ground gets no lot yet; terrace gets
-  end lots only; street parking is not drawn; lots for landmark grounds come
+- **Parking lot generator** (user, 2026-10-16) — *done* (docs/specs/2026-10-16-parking-design.md);
+  v2 *done*, docs/specs/2026-10-18-parking-v2-design.md (strategy by land value; zeilen and
+  blockfill lots, terrace end lots and lot volume are settled there).
+  Follow-ups: street parking is not drawn; lots for landmark grounds come
   in phase B via `layoutParking`; a lot on the map border (S782) is exempt
   from the street-entry test; `carve`/`solids` has no unit test; deferred
   minors from the task reviews (parkingMode landmark skip left to the caller,
@@ -373,9 +392,25 @@ are one round of their own, after the building pass:
   the worker's RPC heartbeat; it shows in a single long `it` too, so it is
   not parking-specific. Split the per-seed work into separate hooks or
   tests, or raise the worker RPC timeout, before CI reads it as a failure.
-  Lot volume stays at 21-34 % of surface blocks after the visual-pass
-  ruling; minimum modules and `k` wait for the next look. (I3, the
-  flush-cut rings, was fixed in the final fix wave, not parked.)
+  (I3, the flush-cut rings, was fixed in the final fix wave, not parked.)
+  Parking v2 follow-ups (spec §7 and the build):
+  - Lot size variety: p90/median target 4 (measured 2-3; T2 pins a floor of 2).
+    Levers: truck yards on every industrial parcel, retail front lots actually
+    reaching 3 ×, fewer one-module gap lots.
+  - Truck yards on 30 of 83 industrial parcels with an employee lot, of 112
+    industrial parcels in all (P1 = seed 42 with arcology, 2026-10-19): on
+    most of the 53 misses neither the box behind the hall nor
+    the one beside it touches a street at any size up to the piece rim (the
+    hall stands off the back and side streets); the other side would add
+    about 12 but is where a side-style employee lot sits. Needs a yard
+    beside the employee lot on the front street, or halls placed towards
+    a second street.
+  - Parked-car marks along kerbs; a transit factor; an era factor.
+  - Cyberpunk hooks: gap-site night markets, fenced half-empty industrial lots,
+    dead-mall lots, stacker garages as tall windowless towers.
+  - The villas amenity lot (a lot at a block with 3 or more non-housing uses)
+    needs the uses known before layout; unreachable with today's `USES`.
+  - Landmark grounds (phase B via `layoutParking`).
 
 - **Template gate rejections (phase A)** (2026-10-15, updated 2026-10-16) —
   after the final fix wave (E4, A1 and E1 classes gone) the acceptance gate

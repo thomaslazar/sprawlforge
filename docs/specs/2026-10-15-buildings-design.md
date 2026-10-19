@@ -333,7 +333,7 @@ Known:
 
 ## 4. Phase B rules
 
-Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 stadium, F17 arena, F21 datafort, F23 droneport) and arcology grounds call `layoutParking` from `src/gen/lots/parking.ts` instead of drawing parking rectangles.
+Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 stadium, F17 arena, F21 datafort, F23 droneport) and arcology grounds call `layoutParking` from `src/gen/lots/parking.ts` instead of drawing parking rectangles. Parking v2: they size their lots by v2 demand (`demandOf`, the landmark's use) and the block's `landValue`, laid out with `layoutParking`. The mall (F15) takes the retail front-lot rule, and a land value of 3 or more hides it.
 
 ### 4.1 Arcology grounds (C1–C3)
 

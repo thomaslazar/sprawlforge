@@ -32,6 +32,8 @@ User rulings (verbatim where given, 2026-10-16):
 
 ## 2. Parking budget (per block)
 
+Replaced by parking v2 (docs/specs/2026-10-18-parking-v2-design.md).
+
 - P1. Mode draw on `stream('parking', block)`: `surface` | `underground` | `none`, odds by the
   district zone and the density tag:
 
@@ -71,6 +73,8 @@ User rulings (verbatim where given, 2026-10-16):
   the popover can say so. `none`: nothing.
 
 ## 3. Placement (reserve before buildings)
+
+Replaced by parking v2 (docs/specs/2026-10-18-parking-v2-design.md).
 
 - P5. Whole-block fabrics reserve the lot rectangle inside the buildable piece first, then lay
   their buildings in the rest (the fit box of the remainder):

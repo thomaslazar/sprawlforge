@@ -5,7 +5,7 @@ import type { BlockStyle, LotKind } from '../types'
 import { compositeChance, makeComposite } from './composites'
 import { accepted, boxRing, fitBox, holds, subBox, widthOk, type FitBox } from './fitbox'
 import { MIN_FIT } from './fabrics'
-import { PARK, ROW_FABRICS, band, layoutBox, nearestEdge, onStreet, opposite, ringGap, type BoxEdge, type Lane, type ParkPlan } from './parking'
+import { PARK, band, frontSide, layoutBox, nearestEdge, onStreet, opposite, ringGap, type BoxEdge, type Lane, type ParkPlan } from './parking'
 import type { ParkingLayout } from '../types'
 import type { Side } from './setback'
 import { distToPolyline } from '../terrain/rivers'
@@ -20,20 +20,21 @@ import { insetOrLargest } from '../streets/lots'
  *   (villas only) the pool chance and up to 12 pool tries; a lot repeating its side neighbour's shape and width draws its shape once more; in dense/packed perimeter, terrace, shophouse and rows the interior leftover then draws per
  *   rear ring gap, depth and stripLots' draws (rearRings), its lots' shapes as `building`. Per lot, shapes: chooseShape, sizeShape, (fitShape mirror); composites: chance, then
  *   makeComposite's draws. A composite wins over the drawn shape.
- * - zeilen: lots: twist sign, twist size, first offset, one spacing per further line; shapes: fitShape per slab.
+ * - zeilen: lots: twist sign, twist size, first offset, one spacing per further line; shapes: fitShape per slab. With `ctx.park` (zeilen form): park.rng: layoutBox's one next() per lot tried, in gap order (first margin, gaps, last margin; per gap depth 16 then 11, ends start then end).
  * - tower-park / plaza: lots: n, then per try size (w, d), x, y; shapes: chooseShape on a successful placement, fitShape.
  * - podium: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
- * - bigbox / sheds with `ctx.park` (per attempt, at most two): park.rng: style, band side chance, g, offset (once, before the attempts), then layoutBox's one next() per lot; lots/shapes/composites draw as above for each attempt's halls (at most four: the style, then front, each two modules deep, then one).
- * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot where the reservation works takes it (a failed try already drew its slab). Then layoutBox's one next().
- * - podium / tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next(); rear -> side -> no lot, geometry checked before any building draw.
- * - row fabrics with `ctx.park` (after the whole layout): park.rng: none chance 0.25 (true = no lot; user visual pass 2026-10-16, was 0.5), side chance 0.7 (preferred side: street shops end, else courtyard), then layoutBox's one next() per lot tried; when neither fits, terrace/rows/zeilen/perimeter draw the end-house chance 0.5, then layoutBox's next() per lot tried.
+ * - bigbox / sheds with `ctx.park`: park.rng: style, band side chance, g, offset, (industrial form only) the truck yard multiplier m = 1 + next() (once, before the attempts), then layoutBox's one next() per lot tried (an industrial side lot whose front entry misses the street tries its outer end: a second next()); lots/shapes/composites draw as above for each attempt's halls. Attempts: retail and deck front only, k0..1 modules deep (a deck attempt draws no layoutBox and never falls back to a surface lot); industrial the drawn style then the other, per depth the office end then the other end.
+ * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot on the strip's longest street side (setback 7.5) where the reservation works takes it; retail form only, a deck form draws but parks nothing (a failed try already drew its slab). Then layoutBox's one next().
+ * - tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next() (none for a deck form); rear -> side -> no lot, geometry checked before any building draw. podium draws nothing on park.rng.
+ * - gap form (perimeter, shophouse, blockfill; after the whole layout): park.rng: layoutBox's one next() per lot tried (vacant lots by area, then the courtyard's drives); no other draw.
  * - villas / detached with `ctx.park` (after the strips and pools): park.rng: per built lot with a chord, stall count chance 0.5 (true = 2); a driveway that would take the total over capArea is skipped.
+ * - garage rows (garageRow form; terrace, rows): after the whole layout, no park.rng draw (garageRow draws none; frontLot / courtyardLot make no layoutBox call).
  * - garage: lots: which short end.
  * `building` (halls, strip lots): shapes chooseShape + sizeShape, composites chance (+ composite), shapes fitShape.
  */
 
 export type Bld = { shape: string; footprint: Pt[]; details: Pt[][] }
-export interface LotOut { poly: Pt[]; kind: LotKind; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt] }
+export interface LotOut { poly: Pt[]; kind: LotKind; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
 export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng }; park?: ParkPlan }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
@@ -71,11 +72,17 @@ const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
  * 1 mm off it after clipper's 1 mm snap; cutting with the lot itself leaves that sliver, which clipper closes into a
  * self-touching ring that `emit` drops. Edges inside the outline stay flush, so the lot's neighbours keep their ground.
  */
-const cutter = (r0: Pt[], outline?: Pt[], g = 0.05): [number, number][] => {
+const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, avoid: Pt[][] = []): [number, number][] => {
   const r = ccw(r0), n = r.length, rim = outline && [...outline, outline[0]]
   const off = r.map((a, i) => {
     const b = r[(i + 1) % n], l = dist(a, b) || 1, nx = (b.y - a.y) / l, ny = -(b.x - a.x) / l
-    const d = !rim || distToPolyline({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, rim) <= 0.01 || outline!.some((v) => distToPolyline(v, [a, b]) <= 0.01) ? g : 0
+    // an edge touching a slanted rim at one end (a lot pushed out to the rim, `flushFront`) leaves a wedge that pinches its neighbour's ring at the touch:
+    // the edge moves out by its far end's gap too (up to 1.5 m; the wedge is lost ground)
+    const da = rim ? distToPolyline(a, rim) : 0, db = rim ? distToPolyline(b, rim) : 0, dm = rim ? distToPolyline({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, rim) : 0
+    // (an edge with both ends on the rim but its midpoint off it spans a narrow piece from rim to rim: it stays)
+    let d = !rim || dm <= 0.01 || outline!.some((v) => distToPolyline(v, [a, b]) <= 0.01) ? g : Math.min(da, db) <= 0.05 && Math.max(da, db) <= 1.5 && !(Math.max(da, db) <= 0.05 && dm > 0.05) ? Math.max(da, db) + g : 0
+    // the wedge must not cut into a building beside this edge (`avoid`, e.g. a strip lot's slab): then this edge alone stays flush
+    if (d > g && avoid.some((f) => overlap([a, b, { x: b.x + nx * d, y: b.y + ny * d }, { x: a.x + nx * d, y: a.y + ny * d }], f) > 0.01)) d = 0
     return { x: a.x + nx * d, y: a.y + ny * d, ux: (b.x - a.x) / l, uy: (b.y - a.y) / l, nx: nx * d, ny: ny * d }
   })
   return ring(r.map((p, i) => {
@@ -210,14 +217,14 @@ function scatter(fit: FitBox, n: number, size: () => [number, number] | null, al
 }
 
 /** R14 */
-function zeilen(piece: Pt[], chord: [Pt, Pt], ctx: BlockCtx): Bld[] {
+function zeilen(piece: Pt[], chord: [Pt, Pt], ctx: BlockCtx): { bs: Bld[]; ang: number; rows: Array<{ y: number; a: number; b: number }>; ymin: number; ymax: number } {
   const r = ctx.rng.lots
   const ang = Math.atan2(chord[1].y - chord[0].y, chord[1].x - chord[0].x) + (r.chance(0.5) ? 1 : -1) * r.next() * (15 * Math.PI) / 180
   const c = Math.cos(ang), s = Math.sin(ang)
   const toF = (p: Pt): Pt => ({ x: p.x * c + p.y * s, y: -p.x * s + p.y * c })
   const fromF = (x: number, y: number): Pt => ({ x: x * c - y * s, y: x * s + y * c })
   const F = piece.map(toF), ymin = Math.min(...F.map((p) => p.y)), ymax = Math.max(...F.map((p) => p.y))
-  const out: Bld[] = []
+  const out: Bld[] = [], rows: Array<{ y: number; a: number; b: number }> = []
   let y = ymin + 6 + r.next() * 10
   for (; y + 6 <= ymax; y += r.int(25, 35)) {
     const band = intersection([ring(piece)], [ring([fromF(-1e5, y - 6), fromF(1e5, y - 6), fromF(1e5, y + 6), fromF(-1e5, y + 6)])])
@@ -247,8 +254,9 @@ function zeilen(piece: Pt[], chord: [Pt, Pt], ctx: BlockCtx): Bld[] {
     if (L < 40) continue
     const x0 = a + (b - a - L) / 2
     out.push({ shape: 'A3', ...fitShape('A3', { origin: fromF(x0, y - 6), angle: ang, w: L, d: 12 }, ctx.rng.shapes) })
+    rows.push({ y, a: x0, b: x0 + L })
   }
-  return out
+  return { bs: out, ang, rows, ymin, ymax }
 }
 
 /** a hall (or shed) with its box in the fit frame of the piece */
@@ -264,10 +272,79 @@ export function parkLot(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane
   return layout.stalls > 0 ? { poly: boxRing(box), kind: 'parking', buildings: [], parking: { layout, serves } } : null
 }
 
+/** a parking deck (F14) filling `box`, entered from `street`; null unless the box holds 30 x 24 m. The layout has no bays: stalls 3 per 25 m2 of floor, 3 decks */
+export function deckLot(box: FitBox, street: BoxEdge, serves: Bld[]): LotOut | null {
+  if (!holds(box, 30, 24)) return null
+  const { w, d } = box
+  const e = { front: [(w - 8) / 2, 0, 8, 1], back: [(w - 8) / 2, d - 1, 8, 1], start: [0, (d - 8) / 2, 1, 8], end: [w - 1, (d - 8) / 2, 1, 8] }[street]
+  const r = Math.min(10, Math.min(w, d) / 2 - 2), at = subBox(box, 16, d / 2, 0, 0).origin
+  const layout: ParkingLayout = { stalls: 3 * Math.floor(w * d / 25), angle: box.angle, bays: [], aisles: [], lanes: [], walkways: [], islands: [], entries: [boxRing(subBox(box, e[0], e[1], e[2], e[3]))], servesIds: [], kind: 'deck' }
+  return { poly: boxRing(box), kind: 'parking', buildings: [{ shape: 'F14', footprint: boxRing(box), details: [circle(at, r), circle(at, 2)] }], parking: { layout, serves } }
+}
+
+export type MakeLot = (box: FitBox, front: BoxEdge, street: BoxEdge) => LotOut | null
+
+/**
+ * V6: a Garagenhof in `box`: n' = min(n, 16, floor(len / 3)) boxes of 3 x 6 m behind a 6 m lane on the `lane` edge, the row 3n' x 12 centred
+ * (whole metres) along that edge. The entry is 8 m centred on the lane edge when `street` is it, else the 6 m lane mouth at the `street` end.
+ * null: under 6 boxes, under 12 m across the lane, or the street opposite the lane.
+ */
+export function garageRow(box: FitBox, lane: BoxEdge, street: BoxEdge, n: number): LotOut | null {
+  const alongX = lane === 'front' || lane === 'back', len = alongX ? box.w : box.d, dep = alongX ? box.d : box.w, m = Math.min(n, 16, Math.floor(len / 3))
+  if (m < 6 || dep < 12 || street === opposite(lane)) return null
+  const L = 3 * m, off = Math.floor((len - L) / 2)
+  // (a along the lane edge, b across it, wa, wb) -> the box frame
+  const rect = (a: number, b: number, wa: number, wb: number): Pt[] => boxRing(
+    lane === 'front' ? subBox(box, a, b, wa, wb) : lane === 'back' ? subBox(box, a, box.d - b - wb, wa, wb) : lane === 'start' ? subBox(box, b, a, wb, wa) : subBox(box, box.w - b - wb, a, wb, wa))
+  // the low end of the lane (a = 0) is the box's front or start edge
+  const mouth = street === lane ? null : street === 'front' || street === 'start' ? off : off + L - 1
+  const entry = mouth === null ? rect(off + (L - 8) / 2, 0, 8, 1) : rect(mouth, 0, 1, 6)
+  const details = Array.from({ length: m }, (_, i) => rect(off + 3 * i, 6, 3, 6))
+  const layout: ParkingLayout = { stalls: m, angle: box.angle, bays: [], aisles: [rect(off, 0, L, 6)], lanes: [], walkways: [], islands: [], entries: [entry], servesIds: [], kind: 'garages' }
+  return { poly: rect(off, 0, L, 12), kind: 'parking', buildings: [{ shape: 'G1', footprint: rect(off, 6, L, 6), details }], parking: { layout, serves: [] } }
+}
+
+/**
+ * V7: the truck yard of `hall` (boxes in the fit frame), `m` times its footprint: behind it (the hall's width) first, else beside it on the side away
+ * from the employee lot (`at` = that lot's end, the hall's depth). At least 12 m deep, inside the piece, on a street, clear of the other halls.
+ * `apron` = the 12 m next to the hall. null = no yard.
+ */
+function truckYard(fit: FitBox, hall: Placed, at: HallAt, m: number, sides: Side[], piece: Pt[], others: Placed[] = []): LotOut | null {
+  // the hall's footprint extent in the fit frame (a shape can stand inside its box): the yard and its apron touch the building, not the box
+  const cs = Math.cos(fit.angle), sn = Math.sin(fit.angle), loc = hall.b.footprint.map((p) => ({ x: (p.x - fit.origin.x) * cs + (p.y - fit.origin.y) * sn, y: -(p.x - fit.origin.x) * sn + (p.y - fit.origin.y) * cs }))
+  const x0 = Math.min(...loc.map((p) => p.x)), x1 = Math.max(...loc.map((p) => p.x)), y0 = Math.min(...loc.map((p) => p.y)), y1 = Math.max(...loc.map((p) => p.y))
+  const left = at === 'end', A = Math.abs(ringArea(hall.b.footprint)) // floor below: m < 2 stays under twice the footprint
+  const behind = { x: x0, y: y1, w: x1 - x0, d: Math.min(fit.d - y1, Math.floor(m * A / (x1 - x0))) }
+  const dS = Math.min(left ? x0 : fit.w - x1, Math.floor(m * A / (y1 - y0)))
+  const beside = { x: left ? x0 - dS : x1, y: y0, w: dS, d: y1 - y0 }
+  for (const [c, vertical] of [[behind, true], [beside, false]] as const) {
+    const depth = vertical ? c.d : c.w
+    if (depth < 12) continue
+    const box = subBox(fit, c.x, c.y, c.w, c.d), poly = boxRing(box)
+    if (!poly.every((p) => pointInRings(p, [piece]) || distToPolyline(p, [...piece, piece[0]]) <= 0.05) || !onStreet(poly, sides)) continue
+    if (others.some((o) => o !== hall && c.x < o.x + o.w && o.x < c.x + c.w && c.y < o.y + o.d && o.y < c.y + c.d)) continue
+    const apron = vertical ? subBox(fit, c.x, c.y, c.w, 12) : subBox(fit, left ? c.x + c.w - 12 : c.x, c.y, 12, c.d)
+    return { poly, kind: 'yard', buildings: [], apron: boxRing(apron) }
+  }
+  return null
+}
+
+/**
+ * the box x..x+w along the fit box front, `d` deep, pushed out over the fit front to the piece rim within its own width: the fit box front sits at
+ * the innermost point of the whole chord side, so a lot on a street that bends away from the chord would stand off it (one point of contact stays)
+ */
+function flushFront(fit: FitBox, piece: Pt[], x: number, w: number, d: number): FitBox {
+  const cs = Math.cos(fit.angle), sn = Math.sin(fit.angle), q = piece.map((p) => ({ x: (p.x - fit.origin.x) * cs + (p.y - fit.origin.y) * sn, y: -(p.x - fit.origin.x) * sn + (p.y - fit.origin.y) * cs }))
+  // the rim below the box front at a: the highest crossing at or below y = 0
+  const rim = (a: number) => Math.max(-Infinity, ...q.flatMap((p, i) => { const o = q[(i + 1) % q.length]; if ((p.x <= a) === (o.x <= a)) return []; const y = p.y + (a - p.x) / (o.x - p.x) * (o.y - p.y); return y <= 1e-6 ? [y] : [] }))
+  const y0 = Math.min(0, Math.max(...[x + 1e-6, x + w - 1e-6, ...q.map((p) => p.x).filter((v) => v > x && v < x + w)].map(rim)))
+  return Number.isFinite(y0) ? subBox(fit, x, y0, w, d - y0) : subBox(fit, x, 0, w, d)
+}
+
 /** R30: the parks, then what is left of the piece, each part holding the buildings whose centroid it contains (the rest `filler`) */
 export function carve(piece: Pt[], parks: LotOut[], bs: Bld[], filler: LotKind): LotOut[] {
   const out = [...parks]
-  for (const poly of solids(difference([ring(piece)], ...parks.map((p) => [cutter(p.poly, piece)])))) {
+  for (const poly of solids(difference([ring(piece)], ...parks.map((p) => [cutter(p.poly, piece, 0.05, bs.map((b) => b.footprint))])))) {
     if (Math.abs(ringArea(poly)) < 1) continue
     const mine = bs.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
     out.push({ poly, kind: mine.length ? lotKind(poly, mine.map((b) => b.footprint), filler) : filler, buildings: mine })
@@ -297,7 +374,7 @@ function stripPark(l: StripLot, fabric: BlockStyle, ctx: BlockCtx, sides: Side[]
   return { out: carve(l.poly, [lot], [b], fillerOf(fabric, ctx.zone, 'interior')), b }
 }
 
-/** P5 for podium and tower-park: a 16k deep lot at the rear, else at a street end, else none; the rest is where the buildings go */
+/** P5 for tower-park: a 16k deep lot at the rear, else at a street end, else none (a deck form puts a deck in that box, or nothing); the rest is where the buildings go */
 function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[]): { park: LotOut | null; rest: FitBox } {
   const plan = ctx.park
   if (!plan) return { park: null, rest: fit }
@@ -305,7 +382,7 @@ function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[])
   const k = Math.min(3, Math.max(1, Math.floor(Math.sqrt(plan.area) / 16))), D = PARK.module * k, [mw, md] = MIN_FIT[fabric]!
   const lotAt = (box: FitBox, rest: FitBox, front: BoxEdge, street: BoxEdge) => {
     if (!holds(rest, mw, md)) return null
-    const lot = parkLot(box, front, street, 'none', [], r)
+    const lot = plan.form.kind === 'deck' ? deckLot(box, street, []) : parkLot(box, front, street, 'none', [], r)
     return lot && onStreet(lot.poly, sides) && opensOnStreet(lot, sides) ? { park: lot, rest } : null
   }
   const tryRear = () => {
@@ -320,23 +397,61 @@ function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[])
 }
 
 /**
- * P5 for bigbox and sheds: draw style, band side, g and offset on park.rng once, then try the style and (when it was not)
- * `front`, each two modules deep and then one, at most four attempts. An attempt cuts its bands off the fit box, lays the halls in the rest (`halls` returns them in
+ * V9: the gaps of a slab estate in the slab frame (first margin, between the slabs, last margin). A gap 18 m clear takes a double module 16 deep, one 13 m clear a
+ * single bay 11 deep, flush to the slab below it (the first margin: the slab above), running along the slabs from the gap's end on a street (both ends tried, `start` first) and as long as the remaining
+ * `share` of the slabs' footprint allows (>= 13 x 16 or 10 x 11 left). The lot serves the slab it touches. ponytail: the box keeps its full length, so a gap
+ * narrower than that at the piece's rim gets no lot; shrink it in steps if that shows.
+ */
+export function zeilenPark(piece: Pt[], sides: Side[], z: ReturnType<typeof zeilen>, plan: ParkPlan, form: { share: number }): LotOut[] {
+  const c = Math.cos(z.ang), s = Math.sin(z.ang)
+  const xs = piece.map((p) => p.x * c + p.y * s), x0 = Math.floor(Math.min(...xs)), x1 = Math.ceil(Math.max(...xs))
+  const edge = [z.ymin, ...z.rows.flatMap((r) => [r.y - 6, r.y + 6]), z.ymax]
+  const inside = (poly: Pt[]) => poly.every((p) => pointInRings(p, [piece]) || distToPolyline(p, [...piece, piece[0]]) <= 0.05) && difference([ring(poly)], [ring(piece)]).every((pg) => Math.abs(ringArea(unring(pg[0]))) < 1e-3)
+  let left = form.share * z.bs.reduce((t, b) => t + Math.abs(ringArea(b.footprint)), 0)
+  const out: LotOut[] = [], at: Array<{ x: number; w: number; end: 'start' | 'end' } | undefined> = []
+  for (let i = 0; i <= z.rows.length; i++) {
+    const lo = edge[2 * i], g = edge[2 * i + 1] - lo
+    gap: for (const [d, gMin, wMin] of [[PARK.module, 18, PARK.moduleW], [PARK.single, 13, PARK.singleW]] as const) {
+      const w = Math.min(x1 - x0, Math.floor(left / d))
+      if (g < gMin - 1e-9 || w < wMin) continue
+      for (const end of ['start', 'end'] as const) {
+        for (let k = 0; k <= x1 - x0 - w; k++) { // 1 m steps from the end over the finite width
+          const x = end === 'start' ? x0 + k : x1 - w - k, y = i ? lo : lo + g - d // flush to the slab below the gap (the first margin: the slab above)
+          const box: FitBox = { origin: { x: x * c - y * s, y: x * s + y * c }, angle: z.ang, w, d }
+          if (!inside(boxRing(box))) continue
+          const lot = parkLot(box, 'front', end, 'none', [z.bs[i ? i - 1 : 0]], plan.rng, true)
+          if (lot && opensOnStreet(lot, sides) && z.bs.every((b) => overlap(lot.poly, b.footprint) < 0.01)) { out.push(lot); at[i] = { x, w, end }; left -= w * d; break gap }
+          break // the first fit is the gap end; a lot further in has no entry on the street either
+        }
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * P5 for bigbox and sheds: draw style, band side, g and offset on park.rng once, then try retail front only, industrial the drawn style
+ * then the other (per depth the office end, then the other end), k0 modules deep down to one. An attempt cuts its bands off the fit box, lays the halls in the rest (`halls` returns them in
  * the rest frame) and the lots against the served hall; any failed step ends the attempt. null = lay the block without a plan.
  */
-function reserve(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], halls: (rest: FitBox, at: HallAt) => Placed[]): { parks: LotOut[]; placed: Placed[] } | null {
+function reserve(piece: Pt[], fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], halls: (rest: FitBox, at: HallAt) => Placed[]): { parks: LotOut[]; placed: Placed[] } | null {
   const park = ctx.park
   if (!park) return null
-  const r = park.rng
+  const r = park.rng, kind = park.form.kind, retail = kind === 'retail' || kind === 'deck', ind = kind === 'industrial'
   // user ruling 2026-10-17: no `wrap` (its two lots read as slapped on); one lot per hall block, front 65 / side 35
   const style = r.weighted<'front' | 'side'>([['front', 65], ['side', 35]])
-  const at = r.chance(0.5) ? 'start' as const : 'end' as const, g = 0.4 + 0.4 * r.next(), off = r.next()
-  const attempt = (st: 'front' | 'side', kMin: number) => {
+  const at0 = r.chance(0.5) ? 'start' as const : 'end' as const, g = 0.4 + 0.4 * r.next(), off = r.next()
+  const m = ind ? 1 + r.next() : 0
+  // industrial: the employee lot sits at the end nearer a street corner (the drawn end breaks a tie)
+  const corners = sides.filter((s) => s.setback >= 7).flatMap((s) => s.chord)
+  const cd = (x: number, y: number) => { const p = subBox(fit, x, y, 0, 0).origin; return Math.min(...corners.map((c) => Math.hypot(c.x - p.x, c.y - p.y))) }
+  const nearer = (a: number, b: number, dflt: 'start' | 'end') => (a < b - 1e-9 ? 'start' as const : a > b + 1e-9 ? 'end' as const : dflt)
+  const attempt = (st: 'front' | 'side', k: number, flip: boolean) => {
     const A = park.area
-    const k = Math.min(3, Math.max(kMin, Math.floor(Math.sqrt(A) / 16)))
     const D = 7 + 16 * k
+    const at0f = ind && st === 'side' ? nearer(cd(D / 2, fit.d / 2), cd(fit.w - D / 2, fit.d / 2), at0) : at0, at = flip ? (at0f === 'start' ? 'end' : 'start') : at0f
     const rest = st === 'front' ? band(fit, 'front', D).rest : band(fit, at, D).rest
-    const [mw, md] = MIN_FIT[fabric]!
+    const [mw, md] = fabric === 'sheds' ? [30, 30] : MIN_FIT[fabric]! // the rest holds the halls: one 30 m shed (`shedRow`'s floor) or a bigbox's fit
     if (!holds(rest, mw, md)) return null
     const rx = st === 'side' && at === 'start' ? D : 0, ry = st === 'side' ? 0 : D
     const placed = halls(rest, st === 'front' ? 'centre' : at).map((h) => ({ ...h, x: h.x + rx, y: h.y + ry }))
@@ -344,25 +459,39 @@ function reserve(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[], 
     const big = placed.reduce((a, h) => (h.w * h.d > a.w * a.d ? h : a)), adj = at === 'start' ? placed[0] : placed[placed.length - 1]
     if (!accepted(ccw(big.b.footprint)) || !accepted(ccw(adj.b.footprint))) return null
     const parks: LotOut[] = []
+    let served = adj, lotEnd: 'start' | 'end' = at
     if (st === 'front') {
       const c = Math.cos(fit.angle), sn = Math.sin(fit.angle), xs = big.b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
       const x0 = Math.min(...xs), F = Math.max(...xs) - x0 // the served frontage is the footprint's, which can be narrower than its box
       const w = Math.max(Math.ceil(0.4 * F), Math.min(Math.round(g * F), Math.floor(A / D))) // the 0.4 F frontage wins over a small plan area; the cap stays the limit
       if (w < 13 || w * D > park.capArea) return null
-      const lot = parkLot(subBox(fit, Math.round(x0 + off * (F - w)), 0, w, D), 'back', 'front', 'fire', [big.b], r)
+      const xl = Math.round(x0), xr = Math.round(x0 + F - w)
+      lotEnd = ind ? nearer(cd(xl + w / 2, D / 2), cd(xr + w / 2, D / 2), 'start') : 'start'
+      if (flip) lotEnd = lotEnd === 'start' ? 'end' : 'start'
+      const box = flushFront(fit, piece, ind ? (lotEnd === 'start' ? xl : xr) : Math.round(x0 + off * (F - w)), w, D)
+      const lot = kind === 'deck' ? deckLot(box, 'front', [big.b]) : parkLot(box, 'back', 'front', 'fire', [big.b], r) // a deck form never falls back to a surface lot (controller ruling, Task 8b fix round)
       if (!lot) return null
-      parks.push(lot)
+      parks.push(lot); served = big
     } else {
       const l = Math.min(adj.d, Math.floor(A / D))
       if (l < 13) return null
-      const lot = parkLot(subBox(fit, at === 'start' ? 0 : fit.w - D, 0, D, l), at === 'start' ? 'end' : 'start', 'front', 'fire', [adj.b], r)
+      // the entry on the front street, else (industrial) on the outer end, which often lies on the corner's cross street
+      const box = flushFront(fit, piece, at === 'start' ? 0 : fit.w - D, D, l), toHall = at === 'start' ? 'end' as const : 'start' as const
+      let lot = parkLot(box, toHall, 'front', 'fire', [adj.b], r)
+      if (ind && lot && !opensOnStreet(lot, sides)) lot = parkLot(box, toHall, at, 'fire', [adj.b], r)
       if (!lot) return null
       parks.push(lot)
     }
-    return parks.every((p) => onStreet(p.poly, sides) && opensOnStreet(p, sides)) ? { parks, placed } : null
+    // P7 pins the entry (1.25 m off a street), which lies on the lot's street edge; no 0.5 m test on that edge's midpoint, which a street bending under the lot fails
+    if (!parks.every((p) => opensOnStreet(p, sides))) return null
+    const yard = ind ? truckYard(fit, served, lotEnd, m, sides, piece, placed) : null
+    if (yard) parks.push(yard)
+    return { parks, placed }
   }
-  // user visual pass 2026-10-16: two modules deep when the cap allows, else one (at most four attempts)
-  for (const st of style === 'front' ? [style] : [style, 'front' as const]) for (const kMin of [2, 1]) { const o = attempt(st, kMin); if (o) return o }
+  // user visual pass 2026-10-16: two modules deep when the cap allows, else one; v2: k counts down from sqrt(A) / 16 (1-3) to 1 per style
+  const k0 = Math.min(3, Math.max(1, Math.floor(Math.sqrt(park.area) / 16)))
+  // industrial (V7, 90 % of parcels): the drawn style first, then the other one; per depth the office end, then the other end
+  for (const st of retail ? ['front' as const] : style === 'front' ? ['front' as const, 'side' as const] : ['side' as const, 'front' as const]) for (let k = k0; k >= 1; k--) for (const flip of ind ? [false, true] : [false]) { const o = attempt(st, k, flip); if (o) return o }
   return null
 }
 
@@ -374,11 +503,11 @@ function bigbox(piece: Pt[], chord: [Pt, Pt], sides: Side[], fabric: BlockStyle,
     const b = building(HALLS, subBox(rest, x, y, hw, hd), 'whole', fabric, ctx)
     return b ? [{ b, x, y, w: hw, d: hd }] : []
   }
-  const res = reserve(fit, fabric, ctx, sides, place), parks = res?.parks ?? []
+  const res = reserve(piece, fit, fabric, ctx, sides, place), parks = res?.parks ?? []
   const h = (res?.placed ?? place(fit, 'centre', true))[0], hall = h?.b
   // the hall half starts 0.05 m before the hall line, so a front lot ending flush on that line overlaps it (no 1 mm sliver between them)
   const half = ring(boxRing(subBox(fit, -1e4, (h ? h.y : fit.d - Math.floor(fit.d * f)) - 0.05, 2e4, 1e4)))
-  const out: LotOut[] = [...parks], cuts = parks.map((p) => [cutter(p.poly, piece)])
+  const out: LotOut[] = [...parks], cuts = parks.map((p) => [cutter(p.poly, piece, 0.05, hall ? [hall.footprint] : [])])
   const hc = hall ? ringCentroid(hall.footprint) : null
   for (const poly of solids(difference([ring(piece)], [half], ...cuts))) if (Math.abs(ringArea(poly)) >= 1) out.push({ poly, kind: fillerOf(fabric, ctx.zone, 'apron'), buildings: [] })
   for (const poly of solids(difference(intersection([ring(piece)], [half]), ...cuts))) {
@@ -410,7 +539,7 @@ function shedRow(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, at: HallAt): Pl
 }
 
 function sheds(piece: Pt[], chord: [Pt, Pt], sides: Side[], fabric: BlockStyle, ctx: BlockCtx): LotOut[] {
-  const fit = fitBox(piece, chord), res = reserve(fit, fabric, ctx, sides, (rest, at) => shedRow(rest, fabric, ctx, at))
+  const fit = fitBox(piece, chord), res = reserve(piece, fit, fabric, ctx, sides, (rest, at) => shedRow(rest, fabric, ctx, at))
   if (res) return carve(piece, res.parks, res.placed.map((p) => p.b), fillerOf(fabric, ctx.zone, 'interior'))
   return whole(piece, fabric, ctx, shedRow(fit, fabric, ctx, 'centre').map((p) => p.b))
 }
@@ -529,11 +658,15 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
     const pr = fabric === 'strip' ? ctx.park?.rng : undefined
     const draw = pr ? { front: pr.chance(0.6), at: pr.chance(0.5) ? 'start' as const : 'end' as const, g: 0.4 + 0.4 * pr.next(), off: pr.next() } : null
     let taken = false
+    // retail parks on the side the strip fronts: its longest street side (strips build only there, never on the arterial; controller ruling, Task 8b).
+    // A deck form parks no surface lot: a deck (30 x 24) does not fit a strip's 16 m band, and a deck block must not fall back to a surface lot (T2 corp)
+    const own = sides.filter((s) => s.setback === 7.5)
+    const frontIdx = pr && ctx.park!.form.kind === 'retail' && own.length ? sides.indexOf(own.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b))) : -1
     return lots.flatMap((l) => {
       if (rear && l.filler && l.side < 0) return rearRings(l.poly, fabric, ctx)
       // user review: a strip lot stays vacant now and then (R29 filler)
       if (!l.filler && rng.chance(VACANT[ctx.density])) { prev = null; return [{ poly: l.poly, kind: fillerOf(fabric, ctx.zone, 'interior'), buildings: [], vacant: true as const, chord: l.chord }] }
-      const sp = draw && !taken && !l.filler && l.corner === undefined ? stripPark(l, fabric, ctx, sides, draw) : null
+      const sp = draw && ctx.park!.form.kind !== 'deck' && !taken && !l.filler && l.corner === undefined && (frontIdx < 0 || l.side === frontIdx) ? stripPark(l, fabric, ctx, sides, draw) : null
       if (sp) { taken = true; prev = { side: l.side, shape: sp.b.shape, w: frontWidth(sp.b.footprint, l.chord) }; return sp.out }
       const o = buildLot(l, fabric, ctx, undefined, prev && prev.side === l.side ? prev : undefined)
       const b = o.buildings[0]
@@ -541,10 +674,13 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
       return [o, ...(fabric === 'villas' ? pool(o, l.chord, rng) : [])]
     })
   }
-  const chord = sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b)).chord
+  const chord = (ctx.park && ['retail', 'deck', 'industrial'].includes(ctx.park.form.kind) && (fabric === 'bigbox' || fabric === 'sheds') ? frontSide(sides) : sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b))).chord
   const fit = () => fitBox(piece, chord), r = ctx.rng.lots
   switch (fabric) {
-    case 'zeilen': return whole(piece, fabric, ctx, zeilen(piece, chord, ctx))
+    case 'zeilen': {
+      const z = zeilen(piece, chord, ctx), f = ctx.park?.form
+      return f?.kind === 'zeilen' ? carve(piece, zeilenPark(piece, sides, z, ctx.park!, f), z.bs, fillerOf(fabric, ctx.zone, 'interior')) : whole(piece, fabric, ctx, z.bs)
+    }
     case 'tower-park': {
       const run = (f: FitBox) => { const cap = Math.floor(Math.min(f.w, f.d)); return scatter(f, Math.min(8, Math.max(2, Math.round(f.w * f.d / 3000))), () => { const s = Math.min(r.int(24, 36), cap); return [s, s] }, ['A2', 'A11', 'A12', 'A13', 'A14'], ctx, 12) }
       let { park, rest } = parkRest(fit(), fabric, ctx, sides), bs = run(rest)
@@ -559,12 +695,10 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
       return whole(piece, fabric, ctx, scatter(f, r.int(1, 2), () => (hw < 16 || hd < 16 ? null : [r.int(16, hw), r.int(16, hd)]), ['A11', 'A12', 'A14', 'A17', 'A21', 'A22', 'A23'], ctx))
     }
     case 'podium': { // user review: 0.45-0.65 of the fit box a side (40 m floor, 90 m cap), anywhere in it on the 2 m grid; the rest plaza, green in residential
-      const { park, rest: f } = parkRest(fit(), fabric, ctx, sides), side = (v: number) => Math.min(v, Math.max(40, Math.min(90, Math.floor(v * (0.45 + 0.2 * r.next())))))
+      const f = fit(), side = (v: number) => Math.min(v, Math.max(40, Math.min(90, Math.floor(v * (0.45 + 0.2 * r.next())))))
       const w = side(f.w), d = side(f.d), x = 2 * r.int(0, Math.floor((f.w - w) / 2)), y = 2 * r.int(0, Math.floor((f.d - d) / 2))
       const bs = [{ shape: 'A19', ...fitShape('A19', subBox(f, x, y, w, d), ctx.rng.shapes) }], where = ctx.zone === 'residential' ? 'interior' : 'margin'
-      if (!park) return whole(piece, fabric, ctx, bs, where)
-      park.parking!.serves = bs
-      return carve(piece, [park], bs, fillerOf(fabric, ctx.zone, where))
+      return whole(piece, fabric, ctx, bs, where) // podium parks hidden at every land value
     }
     case 'blockfill': return blockfill(piece, chord, ctx)
     case 'bigbox': { // a hall is 0.5-0.7 of the fit box a side: past 171 m it could top 120 m, so that box takes sheds (halls of 30-80 m)
@@ -574,7 +708,7 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
     case 'sheds': return sheds(piece, chord, sides, fabric, ctx)
     case 'garage': {
       const f = fit()
-      if (!holds(f, 60, 40) || f.w < 60) return [{ poly: piece, kind: 'parking', buildings: [] }]
+      if (!garageFits(piece, sides)) return [{ poly: piece, kind: 'parking', buildings: [] }]
       const box = subBox(f, Math.floor((f.w - 60) / 2), 0, 60, 40), cx = r.chance(0.5) ? 16 : 44, at = (x: number, y: number) => subBox(box, x, y, 0, 0).origin
       const ringAt = (rad: number) => circle(at(cx, 20), rad)
       return [{ poly: piece, kind: 'parking', buildings: [{ shape: 'F14', footprint: boxRing(box), details: [ringAt(10), ringAt(2)] }] }]
@@ -593,14 +727,14 @@ function streetEdge(poly: Pt[], sides: Side[]): [Pt, Pt] | null {
 }
 
 /** P6: the courtyard lot, reached by a 4 m drive cut from a street lot; null = no room */
-export function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan): { res: LotOut[]; lot: LotOut } | null {
+export function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan, opts: LotOpts = {}): { res: LotOut[]; lot: LotOut } | null {
   const empty = out.filter((l) => l.interior && !l.buildings.length)
   if (!empty.length) return null
   const court = empty.reduce((b, l) => (Math.abs(ringArea(l.poly)) > Math.abs(ringArea(b.poly)) ? l : b))
-  const cf = fitBox(court.poly, longestEdge(court.poly)), M = PARK.module
+  const cf = fitBox(court.poly, longestEdge(court.poly))
   const Ac = Math.min(plan.area, 0.4 * Math.abs(ringArea(court.poly)) - 1) // 1 m2 slack: a lot of exactly 40 % fell under it once clipper snapped the rest to 1 mm
   // 16 deep (>= 13 wide), or a 16-wide courtyard only 13 deep: a 13 m deep lot, laid across; else one single bay 11 deep, >= 10 wide (user ruling 2026-10-17)
-  const size = ([[M, PARK.moduleW], [PARK.moduleW, M], [PARK.single, PARK.singleW]] as const).map(([d, mw]) => ({ d, mw, w: Math.min(Math.floor(cf.w), Math.floor(Ac / d)) })).find((o) => cf.d >= o.d && o.w >= o.mw)
+  const size = (opts.sizes ?? SIZES).map(([d, mw]) => ({ d, mw, w: Math.min(Math.floor(cf.w), Math.floor(Ac / d)) })).find((o) => cf.d >= o.d && o.w >= o.mw)
   if (!size) return null
   const LD = size.d, w = size.w, D = PARK.drive
   const hosts = out.filter((l) => !l.interior && l.kind !== 'pool' && !l.parking && onStreet(l.poly, sides) && ringGap(l.poly, court.poly) <= 0.5)
@@ -633,7 +767,7 @@ export function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan): { re
         const box = subBox(cf, x0, y, w, LD)
         if (ringGap(boxRing(box), c.strip) > 0.5) return null
         const st = nearestEdge(box, cen)
-        return parkLot(box, opposite(st), st, 'none', [], plan.rng, true)
+        return (opts.make ?? defaultMake(plan))(box, opposite(st), st)
       }
       // an entry must open onto the drive (its outer edge midpoint on the strip): else slide the box once so the entry meets the strip's centre
       const opens = (lt: LotOut) => lt.parking!.layout.entries.some((e) => e.some((p, i) => distToPolyline({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }, [...c.strip, c.strip[0]]) <= 0.5))
@@ -652,67 +786,54 @@ export function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan): { re
   return null
 }
 
+/** `sizes` = (depth, min width) tried in order, `make` replaces `parkLot`, `pick` filters `endLot`'s lots */
+export interface LotOpts { sizes?: ReadonlyArray<readonly [number, number]>; make?: MakeLot; pick?: (l: LotOut) => boolean }
+const SIZES: ReadonlyArray<readonly [number, number]> = [[PARK.module, PARK.moduleW], [PARK.moduleW, PARK.module], [PARK.single, PARK.singleW]]
+const FRONT_SIZES: ReadonlyArray<readonly [number, number]> = [[PARK.module, PARK.moduleW], [PARK.single, PARK.singleW]]
+const defaultMake = (plan: ParkPlan): MakeLot => (box, front, street) => parkLot(box, front, street, 'none', [], plan.rng, true)
+
 /**
  * a lot at the street front of `l`: a double module 16 deep (>= 13 wide), else one single bay 11 deep (>= 10 wide, user ruling 2026-10-17);
  * centred, or centred on `near` along the front; it must open on a street and stay off the `keep` buildings
  */
-function frontLot(l: LotOut, sides: Side[], plan: ParkPlan, keep: Bld[] = [], near?: Pt): LotOut | null {
+function frontLot(l: LotOut, sides: Side[], plan: ParkPlan, keep: Bld[] = [], near?: Pt, opts: LotOpts = {}): LotOut | null {
   const ef = fitBox(l.poly, l.chord ?? streetEdge(l.poly, sides)!)
-  for (const [D, mw] of [[PARK.module, PARK.moduleW], [PARK.single, PARK.singleW]] as const) {
+  for (const [D, mw] of opts.sizes ?? FRONT_SIZES) {
     const w = Math.min(Math.floor(ef.w), Math.floor(plan.area / D))
     if (ef.d < D || w < mw) continue
     const px = near ? (near.x - ef.origin.x) * Math.cos(ef.angle) + (near.y - ef.origin.y) * Math.sin(ef.angle) : ef.w / 2
-    const lot = parkLot(subBox(ef, Math.min(Math.floor(ef.w - w), Math.max(0, Math.round(px - w / 2))), 0, w, D), 'back', 'front', 'none', [], plan.rng, true)
+    const box = subBox(ef, Math.min(Math.floor(ef.w - w), Math.max(0, Math.round(px - w / 2))), 0, w, D), lot = (opts.make ?? defaultMake(plan))(box, 'back', 'front')
     if (lot && opensOnStreet(lot, sides) && keep.every((b) => overlap(lot.poly, b.footprint) < 0.01)) return lot
   }
   return null
 }
 
 /** P6: the lot at a block end, in the largest building-less street lot that holds one */
-function endLot(out: LotOut[], sides: Side[], plan: ParkPlan): { res: LotOut[]; lot: LotOut } | null {
-  const cands = out.filter((l) => !l.buildings.length && !l.interior && l.kind !== 'pool' && !l.parking && onStreet(l.poly, sides))
+function endLot(out: LotOut[], sides: Side[], plan: ParkPlan, opts: LotOpts = {}): { res: LotOut[]; lot: LotOut } | null {
+  const cands = out.filter((l) => (opts.pick?.(l) ?? true) && !l.buildings.length && !l.interior && l.kind !== 'pool' && !l.parking && onStreet(l.poly, sides))
     .map((l) => ({ l, a: Math.abs(ringArea(l.poly)) })).sort((a, b) => b.a - a.a)
   for (const { l } of cands) {
-    const lot = frontLot(l, sides, plan)
+    const lot = frontLot(l, sides, plan, [], undefined, opts)
     if (lot) return { res: [...out.filter((x) => x !== l), ...carve(l.poly, [lot], [], l.kind)], lot }
   }
   return null
 }
 
-/** fabrics whose row may give up its end house for the lot (user ruling 2026-10-17) */
-const END_HOUSE = new Set<BlockStyle>(['terrace', 'rows', 'zeilen', 'perimeter'])
-
-/**
- * P6 fallback (user ruling 2026-10-17): the building nearest a street corner (the end house of its row) goes and its lot
- * takes the parking lot; the four nearest are tried. The pass-1 guards in `fillLots` still drop a re-lay the sparse guard needs.
- */
-function endHouse(out: LotOut[], sides: Side[], plan: ParkPlan, filler: LotKind): { res: LotOut[]; lot: LotOut } | null {
-  const corners = sides.filter((s) => s.setback >= 7).flatMap((s) => [s.pts[0], s.pts[s.pts.length - 1]])
-  if (!corners.length) return null
-  const cands = out.filter((l) => l.buildings.length && !l.interior && !l.parking && l.kind !== 'pool' && onStreet(l.poly, sides))
-    .flatMap((l) => l.buildings.map((b) => ({ l, b, d: Math.min(...corners.map((c) => dist(c, ringCentroid(b.footprint)))) })))
-    .sort((a, b) => a.d - b.d).slice(0, 4)
-  for (const { l, b } of cands) {
-    const keep = l.buildings.filter((x) => x !== b), lot = frontLot(l, sides, plan, keep, ringCentroid(b.footprint))
-    if (lot) return { res: [...out.filter((x) => x !== l), ...carve(l.poly, [lot], keep, filler)], lot }
-  }
-  return null
+/** V6: one Garagenhof at a block end, else on the courtyard drive; served = the buildings of the lots within 0.5 m. `out` unchanged when neither fits */
+export function garageRowLot(out: LotOut[], sides: Side[], plan: ParkPlan): LotOut[] {
+  const n = Math.max(6, Math.min(16, plan.demand)), opts: LotOpts = { sizes: [[12, 18]], make: (box, _f, st) => garageRow(box, st, st, n) }
+  const o = endLot(out, sides, plan, opts) ?? courtyardLot(out, sides, plan, opts)
+  if (!o) return out
+  o.lot.parking!.serves = o.res.filter((l) => l !== o.lot && ringGap(o.lot.poly, l.poly) <= 0.5).flatMap((l) => l.buildings)
+  return o.res
 }
 
-/**
- * P3/P6: at most one shared lot; one block in four gets none (user visual pass 2026-10-16, was one in two); courtyard or end lot,
- * else (terrace, rows, zeilen, perimeter) one in two gives up its end house. Served = the buildings of the lots within 0.5 m
- */
-export function rowLot(out: LotOut[], sides: Side[], plan: ParkPlan, fabric: BlockStyle, zone: SheetZone): LotOut[] {
-  const r = plan.rng
-  if (r.chance(0.25)) return out
-  const courtFirst = r.chance(0.7) !== plan.street
-  const house = () => (END_HOUSE.has(fabric) && r.chance(0.5) ? endHouse(out, sides, plan, fillerOf(fabric, zone, 'interior')) : null)
-  for (const f of [...(courtFirst ? [courtyardLot, endLot] : [endLot, courtyardLot]), house]) {
-    const o = f(out, sides, plan)
-    if (o) { o.lot.parking!.serves = o.res.filter((l) => l !== o.lot && ringGap(o.lot.poly, l.poly) <= 0.5).flatMap((l) => l.buildings); return o.res }
-  }
-  return out
+/** V10: a gap-site lot on a vacant lot (street entry), else when `court` the paved courtyard (<= 40 %); at most one, served = the lots within 0.5 m */
+export function gapLot(out: LotOut[], sides: Side[], plan: ParkPlan, court: boolean): LotOut[] {
+  const o = endLot(out, sides, plan, { pick: (l) => !!l.vacant }) ?? (court ? courtyardLot(out, sides, plan) : null)
+  if (!o) return out
+  o.lot.parking!.serves = o.res.filter((l) => l !== o.lot && ringGap(o.lot.poly, l.poly) <= 0.5).flatMap((l) => l.buildings)
+  return o.res
 }
 
 /** P12: per house, a 3 m strip beside it from the street to its front plus 1-2 stalls on the strip's outer side */
@@ -732,7 +853,7 @@ export function driveways(out: LotOut[], plan: ParkPlan): LotOut[] {
     const T = PARK.driveway, sw = PARK.bay, B = L - PARK.stall * s
     const [a0, a1] = left ? [hx0 - T, hx0] : [hx1, hx1 + T], [s0, s1] = left ? [a0 - sw, a0] : [a1, a1 + sw]
     const poly = ccw(left ? f([s0, B], [s1, B], [s1, 0], [a1, 0], [a1, L], [s0, L]) : f([a0, 0], [a1, 0], [a1, B], [s1, B], [s1, L], [a0, L]))
-    if (total + Math.abs(ringArea(poly)) > plan.capArea) return [l] // the cap holds per driveway, so the block's hard cap never reverts them all
+    if (total + Math.abs(ringArea(poly)) > plan.capArea) return [l] // the cap holds per driveway
     if (difference([ring(poly)], [ring(l.poly)]).some((pg) => Math.abs(ringArea(unring(pg[0]))) > 1e-3) || pools.some((p) => overlap(poly, p) >= 0.01)) return [l]
     const layout: ParkingLayout = { stalls: s, angle: fit.angle, bays: [left ? f([a0, B], [a0, L], [s0, L], [s0, B]) : f([a1, B], [a1, L], [s1, L], [s1, B])], aisles: [f([a0, 0], [a1, 0], [a1, L], [a0, L])], lanes: [], walkways: [], islands: [], entries: [f([a0, 0], [a1, 0], [a1, 1], [a0, 1])], servesIds: [], kind: 'driveway' }
     const drive: LotOut = { poly, kind: 'parking', buildings: [], parking: { layout, serves: l.buildings } }
@@ -741,10 +862,19 @@ export function driveways(out: LotOut[], plan: ParkPlan): LotOut[] {
   })
 }
 
+/** the F14 garage's test: the longest-chord fit box holds 60 x 40 m, at least 60 m along */
+export function garageFits(piece: Pt[], sides: Side[]): boolean {
+  const f = fitBox(piece, sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b)).chord)
+  return holds(f, 60, 40) && f.w >= 60
+}
+
 /** §3.4 / R13-R15, R23-R30 for every fabric but megablock and compound; the parking plan adds the row lot or the driveways */
 export function layoutPiece(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCtx): LotOut[] {
   const out = layoutBase(piece, sides, fabric, ctx)
   if (!ctx.park) return out
-  if (ROW_FABRICS.has(fabric)) return rowLot(out, sides, ctx.park, fabric, ctx.zone)
-  return fabric === 'villas' || fabric === 'detached' ? driveways(out, ctx.park) : out
+  if (fabric === 'zeilen' && ctx.park.form.kind === 'zeilen') return out
+  if (ctx.park.form.kind === 'garageRow') return garageRowLot(out, sides, ctx.park)
+  if (ctx.park.form.kind === 'gap') return gapLot(out, sides, ctx.park, ctx.park.form.court)
+  if (ctx.park.form.kind === 'driveway') return driveways(out, ctx.park)
+  return out
 }

@@ -359,9 +359,10 @@ describe('lots and details', () => {
         if (n) expect(svg).toContain(`<path data-lots="${k}" data-count="${n}"`)
       }
       expect(svg.indexOf('data-lots')).toBeLessThan(svg.indexOf('data-buildings') === -1 ? svg.indexOf('data-id="BLD') : svg.indexOf('data-buildings'))
+      if (m.lots.some((l) => l.apron)) expect(svg).toContain('<path data-truck-aprons="1"')
       expect(svg).toMatch(/<path data-details="1"[^>]*vector-effect="non-scaling-stroke"/)
       expect(svg).not.toContain('<pattern id="parking-')
-      const styles = new Set(m.lots.filter((l) => l.layout).map((l) => m.blocks.find((b) => b.id === l.blockId)!.style))
+      const styles = new Set(m.lots.filter((l) => l.layout?.bays.length).map((l) => m.blocks.find((b) => b.id === l.blockId)!.style))
       for (const st of styles) expect(svg).toContain(`<path data-parking-bays="${st}"`)
       const bays = m.lots.flatMap((l) => l.layout?.bays ?? []), d = [...svg.matchAll(/<path data-parking-bays="[^"]*" d="([^"]*)"/g)].map((x) => x[1]).join(' ')
       expect(d.split('M').length - 1).toBe(bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 2, 0))

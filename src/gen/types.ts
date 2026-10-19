@@ -1,6 +1,6 @@
 import type { Pt, Rect } from './geometry'
 
-export const GENERATOR_VERSION = 11
+export const GENERATOR_VERSION = 12
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -142,8 +142,8 @@ export type BlockStyle = 'perimeter' | 'terrace' | 'shophouse' | 'rows' | 'zeile
 
 export type LotKind = 'building' | 'parking' | 'plaza' | 'yard' | 'green' | 'pool'
 /** a parking lot's drawn parts, meters (bay ring convention: see lots/parking.ts) */
-export interface ParkingLayout { stalls: number; angle: number; bays: Pt[][]; aisles: Pt[][]; lanes: Pt[][]; walkways: Pt[][]; islands: Pt[][]; entries: Pt[][]; servesIds: string[]; kind: 'lot' | 'driveway' }
-export interface Lot { id: string; blockId: string; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout }
+export interface ParkingLayout { stalls: number; angle: number; bays: Pt[][]; aisles: Pt[][]; lanes: Pt[][]; walkways: Pt[][]; islands: Pt[][]; entries: Pt[][]; servesIds: string[]; kind: 'lot' | 'driveway' | 'garages' | 'deck' }
+export interface Lot { id: string; blockId: string; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout; apron?: Pt[] }
 
 export interface Block {
   id: string
@@ -157,6 +157,8 @@ export interface Block {
   /** hive alley centrelines, meters; megablocks only */
   alleys: Array<[Pt, Pt]>
   flags: LandmarkFlags
+  /** 0-4, from zone, distance to the sector centre and density class (set by fillLots) */
+  landValue?: number
 }
 
 export interface Building {
@@ -171,7 +173,7 @@ export interface Building {
   /** extra rings drawn on the roof (courtyards, pools, parking rings) */
   details?: Pt[][]
   /** how the building parks its cars, when it is told (popover) */
-  parking?: 'surface' | 'underground'
+  parking?: 'surface' | 'underground' | 'street' | 'garage'
 }
 
 export interface Pier {

@@ -1,47 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
-import { ZONE_TYPES, type ZoneType } from '../types'
-import { CAP_SHARE, K_OF_USE, PARK_ODDS, edgeOf, layoutBox, layoutParking, opposite, parkPlan, parkingMode, useK } from './parking'
+import type { ZoneType } from '../types'
+import { K_OF_USE, STRATEGY, demandOf, landValue, planFor, strategyFor, strategyRow, type ParkForm, useK, edgeOf, layoutBox, layoutParking, opposite, poolGarages, type PoolBlock } from './parking'
 import { ringArea, type Pt } from '../geometry'
 import type { ParkingLayout } from '../types'
-import type { DensityClass } from './shapes'
-import { USES } from './uses'
+import type { Rng } from '../rng'
+import type { BlockStyle } from '../types'
 import { insideRing, rectPoly } from './fixtures'
-
-describe('parking budget', () => {
-  it('budget table rows sum to 100', () => { for (const z of ZONE_TYPES) for (const d of ['sparse', 'dense', 'packed'] as const) expect(PARK_ODDS[z][d].reduce((a, b) => a + b, 0), `${z} ${d}`).toBe(100) }) // T1
-  it('skipped styles draw nothing', () => {
-    for (const f of ['plaza', 'megablock', 'compound', 'garage'] as const) { const r = mulberry32(5); expect(parkingMode('industrial', 'dense', f, false, r)).toBe('none'); expect(r.next()).toBe(mulberry32(5).next()) }
-    expect(parkingMode('industrial', 'dense', 'bigbox', true, mulberry32(5))).toBe('none')
-  })
-  it('residential sparse never parks underground, slum mostly not at all', () => {
-    const draw = (z: ZoneType, d: DensityClass) => Array.from({ length: 1000 }, (_, s) => parkingMode(z, d, 'rows', false, mulberry32(s)))
-    expect(draw('residential', 'sparse')).not.toContain('underground')
-    expect(draw('slum', 'dense').filter((m) => m === 'none').length).toBeGreaterThan(800)
-  })
-  it('use factor by the fabric use list', () => {
-    expect(useK('bigbox', 'industrial')).toBe(1.5); expect(useK('sheds', 'docks')).toBe(1.5); expect(useK('shophouse', 'corp')).toBe(2.5); expect(useK('podium', 'corp')).toBeCloseTo(2, 9); expect(useK('rows', 'residential')).toBe(0.5)
-    for (const t of Object.values(USES)) for (const names of Object.values(t)) for (const n of names!) expect(K_OF_USE[n], n).toBeDefined()
-    expect(CAP_SHARE.slum).toBe(0.15)
-  })
-  it('a small hall gets two modules behind its lane (507 m2), one (299 m2) when the cap allows only that; a 5-stall block one module; the cap still wins', () => {
-    expect(parkPlan(500, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(507) // 8 stalls = 200 m2
-    expect(parkPlan(500, 10000, 'sheds', 'industrial', mulberry32(1))!.area).toBe(507)
-    expect(parkPlan(500, 800, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(299) // cap 400 m2
-    expect(parkPlan(2000, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(750) // k 1.5: 30 stalls
-    expect(parkPlan(1000, 10000, 'rows', 'residential', mulberry32(1))!.area).toBe(208) // 5 stalls = 125 m2, lifted to a module
-    expect(parkPlan(1000, 1000, 'rows', 'residential', mulberry32(1))).toBeNull() // cap 200 m2 < one module
-    expect(parkPlan(2000, 500, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(250) // cap 250 m2 < 299: the cap wins, no lane floor
-  })
-  it('demand, cap and minimum', () => {
-    expect(parkPlan(4000, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(1500)
-    const p = parkPlan(20000, 2000, 'shophouse', 'residential', mulberry32(1))!
-    expect(p.area).toBe(400); expect(p.capArea).toBe(400); expect(p.street).toBe(false)
-    expect(parkPlan(400, 10000, 'rows', 'residential', mulberry32(1))).toBeNull() // 2 stalls
-    expect(parkPlan(1000, 1000, 'villas', 'residential', mulberry32(1))).not.toBeNull()
-    expect(parkPlan(4000, 10000, 'shophouse', 'entertainment', mulberry32(1))!.street).toBe(true)
-  })
-})
 
 describe('parking layout box', () => {
   const B = (w: number, d: number) => ({ origin: { x: 0, y: 0 }, angle: 0, w, d })
@@ -150,5 +115,120 @@ describe('parking layout polygon', () => {
   it('street edge from opts', () => {
     const area = rectPoly(0, 0, 40, 30), l = layoutParking(area, [{ x: 0, y: 0 }, { x: 0, y: 30 }], mulberry32(2), { street: [{ x: 0, y: 30 }, { x: 40, y: 30 }] })!
     for (const e of l.entries) for (const p of e) expect(p.y).toBeGreaterThanOrEqual(29 - 1e-6)
+  })
+})
+
+describe('land value', () => {
+  it('zone base, centre and edge, density', () => {
+    const S = 4000, C = { x: 2000, y: 2000 }, mid = { x: 2000, y: 700 }, edge = { x: 2000, y: 300 }
+    expect(landValue('corp', C, S, 'dense')).toBe(4); expect(landValue('corp', mid, S, 'dense')).toBe(3); expect(landValue('corp', edge, S, 'dense')).toBe(2)
+    expect(landValue('residential', mid, S, 'packed')).toBe(3); expect(landValue('residential', mid, S, 'sparse')).toBe(1)
+    expect(landValue('industrial', mid, S, 'dense')).toBe(1); expect(landValue('docks', edge, S, 'dense')).toBe(0)
+  })
+  it('land value clamps to 0-4', () => {
+    expect(landValue('corp', { x: 2000, y: 2000 }, 4000, 'packed')).toBe(4)
+    expect(landValue('slum', { x: 100, y: 100 }, 4000, 'sparse')).toBe(0)
+  })
+})
+
+describe('parking strategy', () => {
+  const share = (f: (r: Rng) => boolean) => Array.from({ length: 2000 }, (_, s) => f(mulberry32(s))).filter(Boolean).length / 2000
+  it('k table', () => {
+    expect(K_OF_USE['mall']).toBe(2.5); expect(K_OF_USE['office tower']).toBe(1.5); expect(K_OF_USE['factory hall']).toBe(1); expect(K_OF_USE['apartment slabs']).toBe(1)
+    expect(K_OF_USE['hive cell']).toBe(0); expect(K_OF_USE['parking garage']).toBe(0)
+    expect(useK('terrace', 'residential')).toBeCloseTo(0.7, 9); expect(useK('rows', 'residential')).toBe(1); expect(useK('podium', 'corp')).toBeCloseTo(2, 9)
+  })
+  it('demand per block', () => {
+    expect(demandOf(1000, 1, 'bigbox', 'entertainment')).toBe(25); expect(demandOf(1000, 1, 'bigbox', 'industrial')).toBe(10)
+    expect(demandOf(1000, 4, 'terrace', 'residential')).toBe(7); expect(demandOf(900, 3, 'villas', 'residential')).toBe(6)
+  })
+  it('rows of the table', () => {
+    expect(strategyRow('bigbox', 'docks')).toBe('industrial'); expect(strategyRow('bigbox', 'corp')).toBe('retail'); expect(strategyRow('sheds', 'slum')).toBe('industrial')
+    expect(strategyRow('strip', 'residential')).toBe('retail'); expect(strategyRow('blockfill', 'corp')).toBe('courtyard'); expect(strategyRow('garage', 'corp')).toBe('none')
+    for (const r of Object.values(STRATEGY)) expect(r).toHaveLength(5)
+  })
+  it('fixed cells draw nothing', () => {
+    for (const [f, z, v, k] of [['podium', 'corp', 2, 'hidden'], ['villas', 'residential', 0, 'driveway'], ['plaza', 'corp', 4, 'none'], ['rows', 'residential', 3, 'street'], ['rows', 'residential', 4, 'hidden'], ['tower-park', 'corp', 3, 'hidden'], ['shophouse', 'corp', 4, 'hidden']] as const) {
+      const r = mulberry32(9); expect(strategyFor({ fabric: f, zone: z }, v, r).kind, `${f} ${v}`).toBe(k); expect(r.next()).toBe(mulberry32(9).next())
+    }
+  })
+  it('sometimes odds', () => {
+    const kind = (f: BlockStyle, z: ZoneType, v: number, k: string) => share((r) => strategyFor({ fabric: f, zone: z }, v, r).kind === k)
+    expect(kind('sheds', 'industrial', 2, 'industrial')).toBeCloseTo(0.9, 1); expect(kind('bigbox', 'corp', 4, 'deck')).toBeCloseTo(0.3, 1)
+    expect(kind('tower-park', 'residential', 2, 'deck')).toBeCloseTo(0.5, 1); expect(kind('terrace', 'residential', 1, 'garageRow')).toBeCloseTo(0.4, 1)
+    expect(kind('rows', 'residential', 2, 'garageRow')).toBeCloseTo(0.2, 1)
+    expect(share((r) => (strategyFor({ fabric: 'perimeter', zone: 'residential' }, 0, r) as { court: boolean }).court)).toBeCloseTo(0.3, 1)
+  })
+  it('expensive retail: deck or hidden in corp and entertainment districts, else deck or a 1 x front lot', () => {
+    for (const z of ['corp', 'entertainment'] as const) for (const f of ['strip', 'bigbox'] as const) for (const v of [3, 4]) {
+      const ks = Array.from({ length: 400 }, (_, s) => strategyFor({ fabric: f, zone: z }, v, mulberry32(s)).kind)
+      expect(new Set(ks), `${f} ${z} ${v}`).toEqual(new Set(['deck', 'hidden']))
+      expect(Math.abs(ks.filter((k) => k === 'deck').length / 400 - 0.3)).toBeLessThanOrEqual(0.08)
+    }
+    for (const z of ['residential', 'slum'] as const) for (const v of [3, 4]) {
+      const fs = Array.from({ length: 400 }, (_, s) => strategyFor({ fabric: 'strip', zone: z }, v, mulberry32(s)))
+      expect(new Set(fs.map((x) => x.kind)), `${z} ${v}`).toEqual(new Set(['deck', 'retail']))
+      for (const x of fs) if (x.kind === 'retail') expect(x.mult).toBe(1)
+    }
+    // the same one draw as the table cell: the stream stays aligned
+    const r = mulberry32(5); strategyFor({ fabric: 'strip', zone: 'corp' }, 4, r); const q = mulberry32(5); q.next(); expect(r.next()).toBe(q.next())
+    expect(strategyFor({ fabric: 'strip', zone: 'corp' }, 2, mulberry32(1)).kind).toBe('retail')
+  })
+  it('retail multiplier ranges', () => {
+    for (let s = 0; s < 200; s++) {
+      const a = strategyFor({ fabric: 'bigbox', zone: 'entertainment' }, 1, mulberry32(s)) as { mult: number }, b = strategyFor({ fabric: 'strip', zone: 'residential' }, 2, mulberry32(s)) as { mult: number }
+      expect(a.mult).toBeGreaterThanOrEqual(1); expect(a.mult).toBeLessThanOrEqual(3); expect(b.mult).toBeLessThanOrEqual(2)
+    }
+  })
+  it('every cell of the table is reachable and well-formed', () => {
+    const rep: Record<string, [BlockStyle, ZoneType]> = { retail: ['strip', 'residential'], industrial: ['sheds', 'industrial'], zeilen: ['zeilen', 'residential'], 'tower-park': ['tower-park', 'corp'], rows: ['rows', 'residential'], courtyard: ['perimeter', 'residential'], houses: ['villas', 'residential'], podium: ['podium', 'corp'], none: ['plaza', 'corp'] }
+    for (const [row, cells] of Object.entries(STRATEGY)) for (let v = 0; v < 5; v++) {
+      const cell = cells[v], [f, z] = rep[row]
+      expect(strategyRow(f, z), row).toBe(row)
+      const N = 400, draws = Array.from({ length: N }, (_, i) => strategyFor({ fabric: f, zone: z }, v, mulberry32(i)))
+      const freq = (k: string) => draws.filter((d) => d.kind === k).length / N
+      const want = cell.p !== undefined ? new Set([cell.form.kind, cell.alt!.kind]) : new Set([cell.form.kind])
+      expect(new Set(draws.map((d) => d.kind)), `${row} ${v}`).toEqual(want)
+      if (cell.p !== undefined) expect(Math.abs(freq(cell.form.kind) - cell.p), `${row} ${v} odds`).toBeLessThanOrEqual(0.08)
+      for (const d of draws) {
+        if (d.kind === 'retail') {
+          const [lo, hi] = cell.mult ?? [(cell.form as { mult: number }).mult, (cell.form as { mult: number }).mult]
+          expect(d.mult, `${row} ${v} mult`).toBeGreaterThanOrEqual(lo); expect(d.mult, `${row} ${v} mult`).toBeLessThanOrEqual(hi)
+        }
+        if (d.kind === 'zeilen') { const zf = cell.form as { share: number }; expect(d.share).toBe(zf.share) }
+      }
+      if (cell.mult && cell.mult[0] < cell.mult[1]) { const m = draws.map((d) => (d as { mult: number }).mult); expect(Math.min(...m), `${row} ${v} lo`).toBeLessThan(cell.mult[0] + 0.2); expect(Math.max(...m), `${row} ${v} hi`).toBeGreaterThan(cell.mult[1] - 0.2) }
+      const courts = draws.filter((d) => d.kind === 'gap' && d.court).length / N
+      expect(Math.abs(courts - (cell.courtP ?? 0)), `${row} ${v} court`).toBeLessThanOrEqual(0.08)
+    }
+  })
+  it('plan area by form', () => {
+    const p = (f: ParkForm, d = 20, F = 1000, mx = 600, o = 1e5) => planFor(f, d, F, mx, o, mulberry32(1))
+    expect(p({ kind: 'retail', mult: 2 })!.area).toBe(2000); expect(p({ kind: 'retail', mult: 2 }, 20, 1000, 600, 1500)!.area).toBe(1500)
+    expect(p({ kind: 'industrial' }, 10)!.area).toBe(507); expect(p({ kind: 'industrial' }, 40)!.area).toBe(1000)
+    expect(p({ kind: 'zeilen', share: 0.5 })!.area).toBe(500); expect(p({ kind: 'tower' }, 100)!.area).toBe(1200)
+    expect(p({ kind: 'garageRow' }, 2)).toBeNull(); expect(p({ kind: 'garageRow' }, 20)!.area).toBe(576); expect(p({ kind: 'gap', court: false })!.area).toBe(500)
+    expect(p({ kind: 'driveway' }, 0)!.area).toBe(0)
+    for (const k of ['hidden', 'street', 'none'] as const) expect(p({ kind: k })).toBeNull()
+  })
+})
+
+describe('pooled garages', () => {
+  const pb = (id: string, o: Partial<PoolBlock> = {}): PoolBlock => ({ id, districtId: 'D1', zone: 'corp', landValue: 3, hidden: true, demand: 300, arterialDist: 50, fits: true, ...o })
+  it('one garage per 600 hidden stalls, at most 3, nearest the arterial first', () => {
+    expect(poolGarages([pb('a'), pb('b', { arterialDist: 20 })])).toEqual(new Set(['b']))
+    expect(poolGarages(Array.from({ length: 12 }, (_, i) => pb(`k${i}`, { arterialDist: i })))).toEqual(new Set(['k0', 'k1', 'k2']))
+    expect(poolGarages([pb('a', { demand: 599 })]).size).toBe(0)
+  })
+  it('districts pool independently; a distance tie goes to array order', () => {
+    expect(poolGarages([pb('a'), pb('b', { districtId: 'D2' })]).size).toBe(0)
+    expect(poolGarages([pb('a', { demand: 600, arterialDist: 10 }), pb('b', { demand: 600, arterialDist: 10 })])).toEqual(new Set(['a', 'b']))
+    expect(poolGarages([pb('x', { demand: 300, arterialDist: 10 }), pb('y', { demand: 300, arterialDist: 10 })])).toEqual(new Set(['x']))
+  })
+  it('no candidate, no garage', () => {
+    expect(poolGarages([pb('a', { arterialDist: 151 }), pb('b', { fits: false })]).size).toBe(0)
+    expect(poolGarages([pb('a', { zone: 'residential', demand: 2000 })]).size).toBe(0)
+    expect(poolGarages([pb('a', { landValue: 2, demand: 2000 })]).size).toBe(0)
+    expect(poolGarages([pb('a', { hidden: false, demand: 2000 })]).size).toBe(0)
   })
 })
