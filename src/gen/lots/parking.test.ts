@@ -1,44 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
-import { ZONE_TYPES, type ZoneType } from '../types'
-import { CAP_SHARE, K_OF_USE, STRATEGY, demandOf, landValue, planFor, strategyFor, strategyRow, type ParkForm, useK, PARK_ODDS, edgeOf, layoutBox, layoutParking, opposite, parkPlan, parkingMode, poolGarages, type PoolBlock } from './parking'
+import type { ZoneType } from '../types'
+import { K_OF_USE, STRATEGY, demandOf, landValue, planFor, strategyFor, strategyRow, type ParkForm, useK, edgeOf, layoutBox, layoutParking, opposite, poolGarages, type PoolBlock } from './parking'
 import { ringArea, type Pt } from '../geometry'
 import type { ParkingLayout } from '../types'
-import type { DensityClass } from './shapes'
 import type { Rng } from '../rng'
 import type { BlockStyle } from '../types'
 import { insideRing, rectPoly } from './fixtures'
-
-describe('parking budget', () => {
-  it('budget table rows sum to 100', () => { for (const z of ZONE_TYPES) for (const d of ['sparse', 'dense', 'packed'] as const) expect(PARK_ODDS[z][d].reduce((a, b) => a + b, 0), `${z} ${d}`).toBe(100) }) // T1
-  it('skipped styles draw nothing', () => {
-    for (const f of ['plaza', 'megablock', 'compound', 'garage'] as const) { const r = mulberry32(5); expect(parkingMode('industrial', 'dense', f, false, r)).toBe('none'); expect(r.next()).toBe(mulberry32(5).next()) }
-    expect(parkingMode('industrial', 'dense', 'bigbox', true, mulberry32(5))).toBe('none')
-  })
-  it('residential sparse never parks underground, slum mostly not at all', () => {
-    const draw = (z: ZoneType, d: DensityClass) => Array.from({ length: 1000 }, (_, s) => parkingMode(z, d, 'rows', false, mulberry32(s)))
-    expect(draw('residential', 'sparse')).not.toContain('underground')
-    expect(draw('slum', 'dense').filter((m) => m === 'none').length).toBeGreaterThan(800)
-  })
-  it('cap share', () => { expect(CAP_SHARE.slum).toBe(0.15) })
-  it('a small hall gets two modules behind its lane (507 m2), one (299 m2) when the cap allows only that; a 5-stall block one module; the cap still wins', () => {
-    expect(parkPlan(500, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(507) // 8 stalls = 200 m2
-    expect(parkPlan(500, 10000, 'sheds', 'industrial', mulberry32(1))!.area).toBe(507)
-    expect(parkPlan(500, 800, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(299) // cap 400 m2
-    expect(parkPlan(2000, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(750) // k 1.5: 30 stalls
-    expect(parkPlan(1000, 10000, 'rows', 'residential', mulberry32(1))!.area).toBe(208) // 5 stalls = 125 m2, lifted to a module
-    expect(parkPlan(1000, 1000, 'rows', 'residential', mulberry32(1))).toBeNull() // cap 200 m2 < one module
-    expect(parkPlan(2000, 500, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(250) // cap 250 m2 < 299: the cap wins, no lane floor
-  })
-  it('demand, cap and minimum', () => {
-    expect(parkPlan(4000, 10000, 'bigbox', 'industrial', mulberry32(1))!.area).toBe(1500)
-    const p = parkPlan(20000, 2000, 'shophouse', 'residential', mulberry32(1))!
-    expect(p.area).toBe(400); expect(p.capArea).toBe(400); expect(p.street).toBe(false)
-    expect(parkPlan(400, 10000, 'rows', 'residential', mulberry32(1))).toBeNull() // 2 stalls
-    expect(parkPlan(1000, 1000, 'villas', 'residential', mulberry32(1))).not.toBeNull()
-    expect(parkPlan(4000, 10000, 'shophouse', 'entertainment', mulberry32(1))!.street).toBe(true)
-  })
-})
 
 describe('parking layout box', () => {
   const B = (w: number, d: number) => ({ origin: { x: 0, y: 0 }, angle: 0, w, d })

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { generateSector } from '../gen/sector/generate'
 import { ringCentroid } from '../gen/geometry'
 import type { SectorModel } from '../gen/types'
-import { describeAt, idLine, buildingTitle, landValueLine, parkingLine } from './inspect'
+import { describeAt, idLine, buildingTitle, landValueLine, parkingLine, buildingParkingLine } from './inspect'
 import { stateFromSearch } from './params'
 import { materializeTags, resolveTags } from './tags'
 
@@ -53,6 +53,16 @@ describe('parking line', () => {
   it('parking line names stalls and the served use', () => { const lot = model.lots.find((l) => l.layout?.kind === 'lot' && l.layout.servesIds.length)!; expect(parkingLine(lot, model)).toMatch(/^Parking lot · \d+ stalls · serves [A-Z]/) })
   it('parking line without a served building', () => { const lot = model.lots.find((l) => l.layout?.kind === 'lot')!; expect(parkingLine({ ...lot, layout: { ...lot.layout!, servesIds: [] } }, model)).toMatch(/^Parking lot · \d+ stalls$/) })
   it('driveway line', () => { const lot = model.lots.find((l) => l.layout?.kind === 'driveway'); if (lot) expect(parkingLine(lot, model)).toBe('Driveway') })
+})
+
+describe('building parking line', () => {
+  const b = (parking?: 'surface' | 'underground' | 'street' | 'garage') => ({ ...model.buildings[0], parking })
+  it('underground and street give their lines, surface and unset none', () => {
+    expect(buildingParkingLine(b('underground'))).toBe('Underground parking')
+    expect(buildingParkingLine(b('street'))).toBe('Parking: on street')
+    expect(buildingParkingLine(b('surface'))).toBeNull()
+    expect(buildingParkingLine(b())).toBeNull()
+  })
 })
 
 describe('idLine', () => {

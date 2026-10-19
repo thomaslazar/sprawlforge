@@ -8,10 +8,8 @@ import type { Side } from './setback'
 import { distToPolyline } from '../terrain/rivers'
 
 /**
- * Parking budget: mode draw, demand, caps. Draw order on `stream('parking', block)`:
- * mode; row fabrics: the none chance (one in four); then the placement draws of the fabric;
- * then `layoutBox`'s one `next()` per lot.
- * 'parking-v2': strategyFor (sometimes chance, retail multiplier, courtyard chance), then the plan's placement draws.
+ * Parking: strategy by land value and demand, one plan per block. Draw order on `stream('parking-v2', block)`:
+ * strategyFor (sometimes chance, retail multiplier, courtyard chance), then the plan's placement draws.
  * Bay ring convention: [p0, p1, p2, p3], p0->p1 along the aisle (2.5 m per stall),
  * p1->p2 5 m away from the aisle.
  */
@@ -24,25 +22,7 @@ export function landValue(zone: ZoneType, at: Pt, sizeM: number, dc: DensityClas
   return Math.max(0, Math.min(4, LAND_BASE[zone] + centre - edge + (dc === 'packed' ? 1 : dc === 'sparse' ? -1 : 0)))
 }
 
-export type ParkMode = 'surface' | 'underground' | 'none'
-/** a hall lot two modules deep behind its fire lane, 13 m wide: 13 x (7 + 32) */
-const HALL2 = 13 * (7 + 32)
-
 export const PARK = { stall: 2.5, bay: 5, aisle: 6, module: 16, moduleW: 13, single: 11, singleW: 10, lane: 7, walk: 3, island: 2, islandMin: 14.5, entry: 8, cut: 10, drive: 4, driveway: 3, perStall: 25, twoEntries: 40, minArea: 208 } as const
-
-const row = (s: number, u: number, n: number) => [s, u, n] as const
-const IND = { sparse: row(90, 0, 10), dense: row(90, 0, 10), packed: row(90, 0, 10) }
-const ENT = { sparse: row(80, 10, 10), dense: row(80, 10, 10), packed: row(50, 40, 10) }
-const CORP = { sparse: row(60, 30, 10), dense: row(60, 30, 10), packed: row(30, 60, 10) } // user visual pass 2026-10-16: surface 50 -> 60
-/** (surface, underground, none) per zone and density class, each row sums to 100 */
-export const PARK_ODDS: Record<ZoneType, Record<DensityClass, readonly [number, number, number]>> = {
-  industrial: IND, docks: IND, entertainment: ENT, corp: CORP,
-  residential: { sparse: row(70, 0, 30), dense: row(50, 20, 30), packed: row(25, 40, 35) }, // user visual pass 2026-10-16: dense 35 -> 50, packed 15 -> 25
-  slum: { sparse: row(10, 0, 90), dense: row(10, 0, 90), packed: row(10, 0, 90) },
-}
-
-/** share of the open ground a zone may give to parking */
-export const CAP_SHARE: Record<ZoneType, number> = { industrial: 0.5, docks: 0.5, entertainment: 0.4, corp: 0.3, residential: 0.2, slum: 0.15 }
 
 export const ROW_FABRICS: ReadonlySet<BlockStyle> = new Set<BlockStyle>(['perimeter', 'terrace', 'rows', 'shophouse', 'zeilen', 'blockfill'])
 
@@ -117,34 +97,8 @@ export function frontSide(sides: Side[]): Side {
   return sides.reduce((b, s) => { const [a, l] = key(s), [ba, bl] = key(b); return a > ba || (a === ba && l > bl) ? s : b })
 }
 
-const SKIP: ReadonlySet<BlockStyle> = new Set<BlockStyle>(['plaza', 'megablock', 'compound', 'garage'])
-
-export function parkingMode(zone: ZoneType, dc: DensityClass, fabric: BlockStyle, home: boolean, rng: Rng): ParkMode {
-  if (home || SKIP.has(fabric)) return 'none'
-  const [s, u, n] = PARK_ODDS[zone][dc]
-  return rng.weighted<ParkMode>([['surface', s], ['underground', u], ['none', n]])
-}
-
 /** `area` = lot area allowed, `capArea` = cap x open ground (v2: the open ground), `street` = shops prefer the street side */
 export interface ParkPlan { rng: Rng; area: number; capArea: number; street: boolean; form: ParkForm; demand: number; maxFp: number }
-
-/** v1 use factors, kept for `parkPlan` (delete in Task 8, when fillLots goes v2) */
-const V1_HIGH = new Set(RETAIL), V1_MID = new Set(OFFICE), V1_IND = new Set(INDUSTRY)
-const v1K = (fabric: BlockStyle, zone: ZoneType): number => {
-  const t = USES[fabric], list = t[zone] ?? t._!
-  return list.reduce((a, n) => a + (V1_HIGH.has(n) ? 2.5 : V1_MID.has(n) || V1_IND.has(n) ? 1.5 : 0.5), 0) / list.length
-}
-
-export function parkPlan(footprintM2: number, openM2: number, fabric: BlockStyle, zone: ZoneType, rng: Rng): ParkPlan | null {
-  const capArea = CAP_SHARE[zone] * openM2
-  const stalls = Math.round(footprintM2 / 100 * v1K(fabric, zone))
-  let area = Math.min(stalls * PARK.perStall, capArea)
-  // 3 stalls or more get at least one module (208 m2); a hall's front band carries the 7 m fire lane and two modules (user visual pass): 13 x (7 + 32) = 507 m2,
-  // else one: 13 x (7 + 16) = 299 m2; each only when the cap allows
-  if (stalls >= 3) for (const floor of fabric === 'bigbox' || fabric === 'sheds' ? [HALL2, 299, PARK.minArea] : [PARK.minArea]) if (capArea >= floor) { area = Math.max(area, floor); break }
-  if (area < PARK.minArea && fabric !== 'villas' && fabric !== 'detached') return null
-  return { rng, area, capArea, street: zone === 'entertainment', form: { kind: 'industrial' }, demand: stalls, maxFp: 0 }
-}
 
 /** v2 plan: lot area by form, capped by the open ground; null for forms without a lot and for demand under 3 (driveways aside) */
 export function planFor(form: ParkForm, demand: number, footprintM2: number, maxFp: number, openM2: number, rng: Rng): ParkPlan | null {

@@ -49,6 +49,11 @@ export function parkingLine(lot: Lot, model: SectorModel): string | null {
   return `${t.inspect.parkingLot} · ${L.stalls} ${t.inspect.stalls}${use ? ` · ${t.inspect.serves} ${use[0].toUpperCase()}${use.slice(1)}` : ''}`
 }
 
+/** popover line for a building's parking when no lot draws it: underground or on the street; null otherwise */
+export function buildingParkingLine(b: Building): string | null {
+  return b.parking === 'underground' ? t.inspect.underground : b.parking === 'street' ? t.inspect.onStreet : null
+}
+
 /** copyable ids line: block, building or landmark, lot, then the picked map position in whole metres */
 export function idLine(pick: Pick, p: Pt): string {
   const ids = [pick.block?.id, pick.building?.id ?? pick.arcology?.id ?? pick.megablock?.id, pick.lot?.id].filter(Boolean)

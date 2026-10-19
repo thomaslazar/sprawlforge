@@ -143,7 +143,7 @@ export type BlockStyle = 'perimeter' | 'terrace' | 'shophouse' | 'rows' | 'zeile
 export type LotKind = 'building' | 'parking' | 'plaza' | 'yard' | 'green' | 'pool'
 /** a parking lot's drawn parts, meters (bay ring convention: see lots/parking.ts) */
 export interface ParkingLayout { stalls: number; angle: number; bays: Pt[][]; aisles: Pt[][]; lanes: Pt[][]; walkways: Pt[][]; islands: Pt[][]; entries: Pt[][]; servesIds: string[]; kind: 'lot' | 'driveway' | 'garages' | 'deck' }
-export interface Lot { id: string; blockId: string; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout }
+export interface Lot { id: string; blockId: string; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout; apron?: Pt[] }
 
 export interface Block {
   id: string

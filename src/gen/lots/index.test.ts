@@ -7,13 +7,13 @@ import { ringArea, pointInRings } from '../geometry'
 import { difference, intersection } from '../clip'
 import { fillLots } from './index'
 import { hashSeed, mulberry32 } from '../rng'
-import type { ParkMode } from './parking'
+import type { ParkForm } from './parking'
 
-// the parking mode can be forced per test (undefined = the real draw), so a block is laid out with and without the pass
-const force: { mode?: ParkMode } = {}
+// the parking form can be forced per test (undefined = the real draw), so a block is laid out with and without the pass
+const force: { form?: ParkForm } = {}
 vi.mock('./parking', async (orig) => {
   const m = await orig<typeof import('./parking')>()
-  return { ...m, parkingMode: (...a: Parameters<typeof m.parkingMode>) => force.mode ?? m.parkingMode(...a) }
+  return { ...m, strategyFor: (...a: Parameters<typeof m.strategyFor>) => { const f = m.strategyFor(...a); return force.form ?? f } }
 })
 
 const base: SectorParams = {
@@ -116,28 +116,28 @@ describe('fillLots', () => {
 
 describe('fillLots parking pass', () => {
   const ring4 = (x: number, y: number, w: number) => [street(x, y, x + w, y), street(x + w, y, x + w, y + w), street(x + w, y + w, x, y + w), street(x, y + w, x, y)]
-  const run = (mode: ParkMode, seed: number, fabric: BlockStyle) => {
-    force.mode = mode
+  const run = (form: ParkForm, seed: number, fabric: BlockStyle) => {
+    force.form = form
     try { return fillLots([resDistrict], [{ ...bigBlock('B0', 100, 100), poly: rectPoly(100, 100, 160, 160), footprint: rectPoly(100, 100, 160, 160) }], { ...base, seed }, dryTerrain, ring4(100, 100, 160), undefined, undefined, [], [], fabric) }
-    finally { delete force.mode }
+    finally { delete force.form }
   }
   const shape = (o: ReturnType<typeof fillLots>) => ({ lots: o.lots.map((l) => [l.kind, l.poly]), blds: o.buildings.map((b) => [b.shape, b.footprint]) })
-  it('a none or underground block is laid out as without the pass (M7)', () => {
-    for (const f of ['perimeter', 'bigbox', 'villas'] as const) for (let seed = 1; seed <= 4; seed++) expect(shape(run('underground', seed, f)), `${f} ${seed}`).toEqual(shape(run('none', seed, f)))
+  it('a hidden or street block is laid out as without the pass (M7)', () => {
+    for (const f of ['perimeter', 'bigbox', 'villas'] as const) for (let seed = 1; seed <= 4; seed++) expect(shape(run({ kind: 'hidden' }, seed, f)), `${f} ${seed}`).toEqual(shape(run({ kind: 'none' }, seed, f)))
   })
   it('a planned block whose pass 1 draws no lot keeps the buildings of pass 0 (I1)', () => {
     let same = 0, parked = 0
     for (const f of ['perimeter', 'terrace', 'rows'] as const) for (let seed = 1; seed <= 12; seed++) {
-      const s = run('surface', seed, f)
+      const s = run(f === 'perimeter' ? { kind: 'gap', court: true } : { kind: 'garageRow' }, seed, f)
       if (s.lots.some((l) => l.layout)) { parked++; continue }
-      expect(shape(s), `${f} ${seed}`).toEqual(shape(run('none', seed, f))); same++
+      expect(shape(s), `${f} ${seed}`).toEqual(shape(run({ kind: 'none' }, seed, f))); same++
     }
     expect(same).toBeGreaterThan(3); expect(parked).toBeGreaterThan(3)
   })
   it('a villas block with a pool keeps its driveways (I2)', () => {
     let n = 0
     for (let seed = 1; seed <= 12; seed++) {
-      const o = run('surface', seed, 'villas')
+      const o = run({ kind: 'driveway' }, seed, 'villas')
       if (o.lots.some((l) => l.kind === 'pool') && o.lots.some((l) => l.layout?.kind === 'driveway')) n++
     }
     expect(n).toBeGreaterThan(2)

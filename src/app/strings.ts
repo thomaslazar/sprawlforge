@@ -74,6 +74,7 @@ export const strings = {
       serves: 'serves',
       driveway: 'Driveway',
       underground: 'Underground parking',
+      onStreet: 'Parking: on street',
       pooledGarage: 'Parking garage',
       decks: 'decks',
     },
