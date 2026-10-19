@@ -534,7 +534,7 @@ function bigbox(piece: Pt[], chord: [Pt, Pt], sides: Side[], fabric: BlockStyle,
   const h = (res?.placed ?? place(fit, 'centre', true))[0], hall = h?.b
   // the hall half starts 0.05 m before the hall line, so a front lot ending flush on that line overlaps it (no 1 mm sliver between them)
   const half = ring(boxRing(subBox(fit, -1e4, (h ? h.y : fit.d - Math.floor(fit.d * f)) - 0.05, 2e4, 1e4)))
-  const out: LotOut[] = [...parks], cuts = parks.map((p) => [cutter(p.poly, piece)])
+  const out: LotOut[] = [...parks], cuts = parks.map((p) => [cutter(p.poly, piece, 0.05, hall ? [hall.footprint] : [])])
   const hc = hall ? ringCentroid(hall.footprint) : null
   for (const poly of solids(difference([ring(piece)], [half], ...cuts))) if (Math.abs(ringArea(poly)) >= 1) out.push({ poly, kind: fillerOf(fabric, ctx.zone, 'apron'), buildings: [] })
   for (const poly of solids(difference(intersection([ring(piece)], [half]), ...cuts))) {
