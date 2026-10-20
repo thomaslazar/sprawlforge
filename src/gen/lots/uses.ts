@@ -19,6 +19,7 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
   blockfill: { _: ['courtyard block'], industrial: ['factory block'] },
   garage: { _: ['parking garage'] },
   plaza: { _: ['pavilion', 'kiosk'] },
+  arcology: { _: ['arcology annex'] },
   megablock: { _: ['hive cell'] },
   compound: { _: ['compound building', 'barracks', 'depot'] },
 }

@@ -1,5 +1,6 @@
-import { difference, intersection, type Geom } from '../clip'
-import { ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
+import { difference, intersection, union, type Geom } from '../clip'
+import { boxOf, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
+import { longestEdgeAngle } from '../streets/lots'
 import type { Rng } from '../rng'
 import type { Arcology, Road } from '../types'
 import { boxRing, type FitBox } from './fitbox'
@@ -123,4 +124,42 @@ export function squareGroundLots(a: Arcology, footprint: Pt[], rng: Rng, visitor
   const lots: LotOut[] = annex.map((b) => ({ poly: b.footprint, kind: 'building' as const, buildings: [b] }))
   if (visitor) lots.push(visitor)
   return [...lots, ...groundRest(footprint, lots.map((l) => l.poly))]
+}
+
+/** a rectangle `w` wide around the segment a-b */
+const strip = (a: Pt, b: Pt, w: number): Pt[] => {
+  const l = dist(a, b) || 1, nx = (-(b.y - a.y) / l) * (w / 2), ny = ((b.x - a.x) / l) * (w / 2)
+  return [{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }]
+}
+
+/**
+ * R38/R48 C3: the main piece of a district ground. 3-6 annexes (the visitor lot is placed first and kept clear), plaza within r + 60 of the centre,
+ * green beyond, 4 m walkways from the tower to each annex cut out of the green; every lot is cut from the piece, so the lots add up to it.
+ * `ground` is the block outline (the annexes' frame), `pieces[0]` the main piece, `sides` its sides.
+ */
+export function districtGroundLots(a: Arcology, ground: Pt[], pieces: Pt[][], sides: Side[], rng: Rng, lotRng: Rng): LotOut[] {
+  const piece = pieces[0], vis = visitorLot(piece, sides, null, a.towerAt, lotRng)
+  const n = rng.int(3, 6), t = towerCircle(a)
+  const annex = placeAnnexes(piece, longestEdgeAngle(ground), t, n, [['A11', 1], ['A3', 0.35], ['A21', 0.08], ['A22', 0.08]], { margin: 6, apart: 20, towerGap: 20, avoid: vis?.poly }, rng)
+  const fixed: LotOut[] = annex.map((b) => ({ poly: b.footprint, kind: 'building' as const, buildings: [b] }))
+  if (vis) fixed.push(vis)
+  const fx = fixed.map((l) => [ring(ccw(l.poly))] as Geom)
+  const near: Geom = [ring(Array.from({ length: 32 }, (_, k) => ({ x: a.center.x + (a.radius + 60) * Math.cos((k * Math.PI) / 16), y: a.center.y + (a.radius + 60) * Math.sin((k * Math.PI) / 16) })))]
+  const walks: Geom = annex.length ? union([ring(ccw(strip(a.towerAt, ringCentroid(annex[0].footprint), 4)))], ...annex.slice(1).map((b) => [ring(ccw(strip(a.towerAt, ringCentroid(b.footprint), 4)))] as Geom)) : []
+  const base: Geom = [ring(ccw(piece))]
+  const green = difference(base, near)
+  // a hole (an annex standing in the green) would need a bridge that eats area: cut the rest in bands along the fixed lots' centres instead, so no ring has a hole
+  const ys = fixed.map((l) => ringCentroid(l.poly).y).sort((p, q) => p - q), bb = boxOf(piece)
+  const edges = [bb.y0 - 1, ...ys, bb.y1 + 1]
+  const lots = (g: Geom[], kind: LotOut['kind']): LotOut[] => edges.slice(1).flatMap((y1, k) => {
+    const band: Geom = [ring([{ x: bb.x0 - 1, y: edges[k] }, { x: bb.x1 + 1, y: edges[k] }, { x: bb.x1 + 1, y: y1 }, { x: bb.x0 - 1, y: y1 }])]
+    return solids(g.flatMap((pg) => intersection(pg, band))).filter((p) => Math.abs(ringArea(p)) >= 0.5).map((poly) => ({ poly, kind, buildings: [] }))
+  })
+  const minus = (pgs: Array<[number, number][][]>, extra: Geom[] = []): Geom[] => pgs.flatMap((pg) => difference(pg, ...fx, ...extra))
+  return [
+    ...fixed,
+    ...lots(minus(intersection(base, near)), 'plaza'),
+    ...lots(minus(green, annex.length ? [walks] : []), 'green'),
+    ...lots(annex.length ? minus(green.flatMap((pg) => intersection(pg, walks))) : [], 'plaza'),
+  ]
 }

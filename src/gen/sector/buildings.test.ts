@@ -31,6 +31,8 @@ const S782: SectorParams = { ...base, seed: 782008753, size: 6, landform: 'inlan
 const S426 = tagged(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river'], 426750495, 2)
 const S2268 = tagged(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned'], 2268324149, 4)
 const P1: SectorParams = { ...resolveTags(materializeTags(42, stateFromSearch('?seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 42).tags)), seed: 42, pack: 'generic', theme: 'print' }
+// C3: the first 4 km seed with the S42 tags whose arcology has a district ground (seed 1: crescent, 3 annexes)
+const C3 = tagged(['coastal', 'river', 'arcology'], 1, 4)
 const SEEDS: Array<[string, SectorParams]> = [['S42', S42], ['S782', S782], ['S426', S426], ['S2268', S2268]]
 
 // bound on the share of plain buildings with an angle > 1 degree off 90/180/270, start 0.02, lowered to the measured value
@@ -492,4 +494,20 @@ describe('buildings phase B', () => {
       none('3-vertex footprints within 50 m of a ground', tri); none('buildings within 5.5 m of a ground', near)
     })
   })
+  it('district ground', () => { // T19
+    const m = gen(C3), a = m.arcologies.find((x) => x.ground === 'district' && !x.groundFallback)!, bl = m.blocks.find((b) => b.style === 'arcology')!
+    expect(a).toBeDefined(); expect(bl.footprint).toEqual(a.plaza)
+    const edge = [...bl.footprint, bl.footprint[0]], far: string[] = [], out: string[] = []
+    for (const r of m.roads.filter((x) => x.class === 'street')) for (const p of r.points) if (pointInRings(p, [bl.footprint]) && distToPolyline(p, edge) > 1) far.push(r.id)
+    const bs = m.buildings.filter((b) => b.blockId === bl.id)
+    for (const b of bs) for (const p of b.footprint) if (!pointInRings(p, [bl.footprint]) && distToPolyline(p, edge) > 0.05) out.push(b.id)
+    none('street points inside the ground', far); none('building vertices outside the ground', out)
+    expect(bs.length).toBeGreaterThanOrEqual(3)
+  }, 300000)
+  it('no repeated (design, ground)', () => { // T18 on the model
+    for (const [, params] of SEEDS) {
+      const pairs = gen(params).arcologies.filter((a) => !a.groundFallback).map((a) => `${a.design}/${a.ground}`)
+      expect(new Set(pairs).size).toBe(pairs.length)
+    }
+  }, 300000)
 })

@@ -10,10 +10,10 @@ import { fractalNoise2D } from '../terrain/noise'
 import type { Arcology, Block, BlockStyle, Compound, District, Lot, Building, Megablock, Road, SectorParams, Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
 import { accepted, fitBox } from './fitbox'
-import { groundRest, nearestRoadPt, squareGroundLots, visitorLot } from './arcology'
+import { districtGroundLots, groundRest, nearestRoadPt, squareGroundLots, visitorLot } from './arcology'
 import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
-import { buildLot, fillerOf, garageFits, layoutPiece, type BlockCtx, type Bld, type LotOut } from './layout'
+import { buildLot, fillerOf, garageFits, layoutPiece, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, type SetbackCtx } from './setback'
@@ -56,7 +56,7 @@ export function fillLots(
   const sizeM = params.size * 1000
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))
-  const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring').map((a) => a.plaza)
+  const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring' && a.ground !== 'district').map((a) => a.plaza)
   const index = new RoadIndex(100)
   for (const r of roads) if (r.class !== 'highway') index.add(r.id, r.points, r.class)
   const sctx: SetbackCtx = { index, highway, terrain, sizeM, grounds: plazas }
@@ -161,6 +161,28 @@ export function fillLots(
     const ctx: BlockCtx = {
       zone: sheetZone(district.zone, dc), density: dc,
       rng: { lots: stream('lots', block), shapes: stream('shapes', block), composites: stream('composites', block) },
+    }
+    const dArc = block.style === 'arcology' ? landmarks?.arcologies.find((a) => a.ground === 'district' && a.id === block.flags.arcology) : undefined
+    if (dArc) {
+      // R38 / R48 C3: the claimed ground: annexes, plaza, green and the visitor lot on the main piece; the estate drive joins the lot to the street
+      const fp = ccw(simplified(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
+      const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+      let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'plaza', buildings: [] }]
+      if (ps.length) {
+        const sides = sidesOf(ps[0].poly, ps[0].setbacks)
+        const out = districtGroundLots(dArc, block.footprint, ps.map((p) => p.poly), sides, mulberry32(hashSeed(params.seed, 'arcology-annex', dArc.id)), stream('landmark-contents', block))
+        const vis = out.find((l) => l.parking && l.parking.layout.stalls > 0)
+        const est = vis ? estateDrives(ps[0].poly, sides, [vis], out.filter((l) => l.buildings.length).map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint, keep: [vis] }) : null
+        const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
+        const rest = out.filter((l) => l !== vis).flatMap((l): LotOut[] => l.buildings.length || !drives.length ? [l] : solids(difference([toRing(ccw(l.poly))], ...drives)).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly) => ({ ...l, poly })))
+        const fixed = [...rest, ...(est ? [...est.lots, ...est.drives] : vis ? [vis] : [])]
+        groundLots = [...fixed, ...groundRest(block.footprint, fixed.map((l) => l.poly))]
+      }
+      finish.push(() => {
+        emit(block, district, 'arcology', ctx, groundLots)
+        outBlocks.push({ ...block, style: 'arcology', alleys: [], flags: { ...block.flags, arcology: dArc.id }, landValue: lv })
+      })
+      continue
     }
     const arc = ringArcologyOf(block, landmarks)
     if (arc) {

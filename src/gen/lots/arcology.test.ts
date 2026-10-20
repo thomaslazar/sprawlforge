@@ -6,7 +6,9 @@ import type { Arcology } from '../types'
 import { circleRing, distToRing, insideOrOn, pairOverlapMax, rectPoly } from './fixtures'
 import { sidesOf } from './setback'
 import { placeBoxes } from './shapes'
-import { squareGroundLots, towerCircle, visitorLot } from './arcology'
+import { insetRing } from '../streets/lots'
+import { ringArea } from '../geometry'
+import { districtGroundLots, squareGroundLots, towerCircle, visitorLot } from './arcology'
 
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 // synthetic square arcology: radius 120, angle 0.3, centre (500, 500), tower shifted +30 along the angle
@@ -43,5 +45,23 @@ describe('arcology ground contents', () => {
     expect(l.parking!.layout.stalls).toBeGreaterThan(0)
     expect(boxOf(l.poly)).toMatchObject({ x0: expect.closeTo(120, 3), x1: expect.closeTo(180, 3), y0: expect.closeTo(0, 3), y1: expect.closeTo(27, 3) })
     expect(visitorLot(rectPoly(0, 0, 50, 20), sidesOf(rectPoly(0, 0, 50, 20), [7.5, 7.5, 7.5, 7.5]), null, { x: 25, y: 10 }, mulberry32(1))).toBeNull()
+  })
+  it('district ground holds 3-6 annexes, plaza within r + 60, green beyond, one visitor lot', () => {
+    const c = { x: 400, y: 350 }, dArc = { ...arc, ground: 'district', center: c, towerAt: c, radius: 120, angle: 0, footprint: circleRing(c, 60, 16) } as unknown as Arcology
+    const ground = rectPoly(0, 0, 800, 700), pieces = [insetRing(ground, 7.5)!], sd = sidesOf(pieces[0], pieces[0].map(() => 7.5))
+    const polyDist = (a: Pt[], b: Pt[]) => Math.min(...a.map((p) => distToRing(p, b)), ...b.map((p) => distToRing(p, a)))
+    for (let s = 0; s < 30; s++) {
+      const out = districtGroundLots(dArc, ground, pieces, sd, mulberry32(s), mulberry32(s + 99)), annex = out.flatMap((l) => l.buildings), t = towerCircle(dArc)
+      expect(annex.length).toBeGreaterThanOrEqual(3); expect(annex.length).toBeLessThanOrEqual(6)
+      for (const b of annex) {
+        expect(['A3', 'A11', 'A21', 'A22']).toContain(b.shape)
+        for (const p of b.footprint) { expect(distToRing(p, pieces[0])).toBeGreaterThanOrEqual(6 - 0.05); expect(insideOrOn(p, pieces[0], 0)).toBe(true); expect(dist(p, t.c)).toBeGreaterThanOrEqual(t.r + 20 - 0.05) }
+      }
+      for (let i = 0; i < annex.length; i++) for (let j = i + 1; j < annex.length; j++) expect(polyDist(annex[i].footprint, annex[j].footprint)).toBeGreaterThanOrEqual(20 - 0.05)
+      expect(pairOverlapMax(out.map((l) => l.poly))).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(out.reduce((a, l) => a + Math.abs(ringArea(l.poly)), 0) - Math.abs(ringArea(pieces[0])))).toBeLessThan(1)
+      expect(out.some((l) => l.kind === 'green')).toBe(true)
+      expect(out.filter((l) => l.parking && l.parking.layout.stalls > 0)).toHaveLength(1)
+    }
   })
 })
