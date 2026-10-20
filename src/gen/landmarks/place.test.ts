@@ -177,14 +177,14 @@ describe('placeLandmarks', () => {
 
 describe('arcology grounds', () => {
   it('ground types', () => {                                        // T18
-    const n = { round: 0, square: 0, district: 0 }                   // runs on placeLandmarks (before any claim), so no fallback arcology appears here
+    const n = { round: 0, square: 0, district: 0, park: 0 }                 // runs on placeLandmarks (before any claim), so no fallback arcology appears here
     for (let seed = 1; seed <= 200; seed++) {
       const as = run(mk({ seed, arcology: true })).out.arcologies
       const pairs = as.map((a) => `${a.design}/${a.ground}`); expect(new Set(pairs).size, `seed ${seed}`).toBe(pairs.length)
       for (const a of as) n[a.ground]++
     }
-    const t = n.round + n.square + n.district
-    for (const [g, w] of [['round', 0.40], ['square', 1 / 3], ['district', 4 / 15]] as const) expect(Math.abs(n[g] / t - w), g).toBeLessThanOrEqual(0.06)   // R35 renormalised until Task 6
+    const t = n.round + n.square + n.district + n.park
+    for (const [g, w] of [['round', 0.30], ['square', 0.25], ['district', 0.20], ['park', 0.25]] as const) expect(Math.abs(n[g] / t - w), g).toBeLessThanOrEqual(0.06)   // R35
   }, 1_800_000)
   it('access follows the ground', () => {
     for (let seed = 1; seed <= 60; seed++) for (const a of run(mk({ seed, arcology: true })).out.arcologies) {
@@ -194,7 +194,7 @@ describe('arcology grounds', () => {
         expect(Math.abs(Math.abs(dx * Math.cos(a.angle) + dy * Math.sin(a.angle)) - sh)).toBeLessThan(0.01); expect(Math.abs(-dx * Math.sin(a.angle) + dy * Math.cos(a.angle))).toBeLessThan(0.01)
         expect(a.plaza).toHaveLength(4); for (const p of a.plaza) expect(Math.abs(d(p, a.center) - (a.radius + 40) * Math.SQRT2)).toBeLessThan(0.01)
       } else expect(a.towerAt).toEqual(a.center)
-      if (a.ground === 'district') { expect(a.access).toBe('embedded'); expect(a.ringShape).toBeUndefined() }
+      if (a.ground === 'district' || a.ground === 'park') { expect(a.access).toBe('embedded'); expect(a.ringShape).toBeUndefined() }
       if (a.ground === 'round' && a.access === 'ring') expect(['circle', 'octagon']).toContain(a.ringShape)
     }
   }, 1_800_000)

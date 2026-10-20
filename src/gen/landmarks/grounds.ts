@@ -4,21 +4,32 @@ import { clipSegmentToRing } from '../streets/lots'
 import { distToPolyline } from '../terrain/rivers'
 import type { Arcology, Block, District, Road } from '../types'
 
-/** R38: district grounds claim their blocks and clear their streets (between `toBlocks` and `markWetSpans`) */
+/** R38/R47: district and park grounds claim their blocks and clear their streets (between `toBlocks` and `markWetSpans`) */
 
-const REACH = 200, HALF = 0.5, MIN_RUN = 30
+const REACH = 200, HALF = 0.5, MIN_RUN = 30, SNAP = 2
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 
-/** the pieces of a street outside `ground` (cut exactly at its edge) and the length inside; a run on the edge itself counts as outside */
+/** the point of `ring` nearest `p` */
+function nearestOnRing(p: Pt, ring: Pt[]): Pt {
+  let best = ring[0], bd = Infinity
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy
+    const t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0, q = lerp(a, b, t)
+    if (dist(p, q) < bd) { best = q; bd = dist(p, q) }
+  }
+  return best
+}
+
+/** the pieces of a street outside `ground` (cut exactly at its edge) and the length inside; a run lying along the edge (both ends and middle within 0.5 m) counts as outside */
 function outsideRuns(pts: Pt[], ground: Pt[]): { runs: Pt[][]; inside: number } {
   const edge = [...ground, ground[0]], runs: Pt[][] = []
   let inside = 0
   for (let i = 0; i + 1 < pts.length; i++) {
     const a = pts[i], b = pts[i + 1], l = dist(a, b)
     if (!l) continue
-    const ins = clipSegmentToRing(a, b, ground).filter(([p, q]) => distToPolyline(lerp(p, q, 0.5), edge) > HALF)
+    const ins = clipSegmentToRing(a, b, ground).filter(([p, q]) => Math.max(distToPolyline(p, edge), distToPolyline(lerp(p, q, 0.5), edge), distToPolyline(q, edge)) > HALF)
     const ts = ins.map(([p, q]) => [dist(a, p) / l, dist(a, q) / l]).sort((x, y) => x[0] - y[0])
     inside += ts.reduce((t, [t0, t1]) => t + (t1 - t0) * l, 0)
     let at = 0
@@ -40,7 +51,7 @@ function outsideRuns(pts: Pt[], ground: Pt[]): { runs: Pt[][]; inside: number } 
  */
 export function claimGround(a: Arcology, blocks: Block[], districts: District[], streets: Road[]): { arcology: Arcology; blocks: Block[]; streets: Road[] } {
   const fallback = { arcology: { ...a, ground: 'round' as const, groundFallback: true as const }, blocks, streets }
-  if (a.ground !== 'district') return { arcology: a, blocks, streets }
+  if (a.ground !== 'district' && a.ground !== 'park') return { arcology: a, blocks, streets }
   const home = districts.find((d) => pointInRings(a.center, [d.poly]))
   if (!home) return fallback
   const own = blocks.filter((b) => b.districtId === home.id)
@@ -58,7 +69,10 @@ export function claimGround(a: Arcology, blocks: Block[], districts: District[],
     if (b.id === first) out.push({ ...b, poly: ground, footprint: ground, style: 'arcology', alleys: [], flags: { ...b.flags, arcology: a.id } })
     else if (!gone.has(b.id)) out.push(b)
   }
-  const rest = streets.flatMap((s): Road[] => {
+  // a boundary street's end can lie up to the 2 m R1 budget inside the simplified footprint: it ends on the edge instead (T19/T31: no street point deeper than 1 m)
+  const snap = (r: Road): Road => (r.points.some((p) => pointInRings(p, [ground]) && distToPolyline(p, [...ground, ground[0]]) <= SNAP)
+    ? { ...r, points: r.points.map((p) => (pointInRings(p, [ground]) && distToPolyline(p, [...ground, ground[0]]) <= SNAP ? nearestOnRing(p, ground) : p)) } : r)
+  const rest = streets.map(snap).flatMap((s): Road[] => {
     const { runs, inside } = outsideRuns(s.points, ground)
     if (!inside && runs.length === 1 && runs[0].length === s.points.length) return [s]
     const len = inside + runs.reduce((t, r) => t + r.slice(1).reduce((u, p, i) => u + dist(r[i], p), 0), 0)

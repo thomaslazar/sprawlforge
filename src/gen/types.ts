@@ -106,8 +106,8 @@ export interface Road {
 export type ArcologyDesign = 'rings' | 'ziggurat' | 'cluster' | 'satellites' | 'twins' | 'crescent' | 'stack'
 /** how the street network meets an arcology: full K ring, open half ring, a boulevard passing by, or none (plaza sits in ordinary fabric) */
 export type ArcologyAccess = 'ring' | 'half' | 'boulevard' | 'embedded'
-/** R35: round, square (ring road, shifted tower) or district (embedded; Task 5 lays it out) */
-export type ArcologyGround = 'round' | 'square' | 'district'
+/** R35: round, square (ring road, shifted tower) district or park (embedded; claimed blocks) */
+export type ArcologyGround = 'round' | 'square' | 'district' | 'park'
 export type RingShape = 'circle' | 'square' | 'octagon'
 export interface Arcology {
   id: string; name: string; design: ArcologyDesign; angle: number; center: Pt; radius: number

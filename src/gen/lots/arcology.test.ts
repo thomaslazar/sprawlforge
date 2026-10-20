@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { boxOf, type Pt } from '../geometry'
+import { boxOf, ringCentroid, type Pt } from '../geometry'
+import { distToPolyline } from '../terrain/rivers'
 import { mulberry32 } from '../rng'
 import { ringRoad } from '../landmarks/place'
-import type { Arcology } from '../types'
+import type { Arcology, Road } from '../types'
 import { circleRing, distToRing, insideOrOn, pairOverlapMax, rectPoly } from './fixtures'
 import { sidesOf } from './setback'
 import { placeBoxes } from './shapes'
 import { insetRing } from '../streets/lots'
 import { ringArea } from '../geometry'
-import { districtGroundLots, squareGroundLots, towerCircle, visitorLot } from './arcology'
+import { districtGroundLots, nearestRoadPt, parkGroundLots, squareGroundLots, towerCircle, visitorLot } from './arcology'
 
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 // synthetic square arcology: radius 120, angle 0.3, centre (500, 500), tower shifted +30 along the angle
@@ -63,5 +64,27 @@ describe('arcology ground contents', () => {
       expect(out.some((l) => l.kind === 'green')).toBe(true)
       expect(out.filter((l) => l.parking && l.parking.layout.stalls > 0)).toHaveLength(1)
     }
+  })
+})
+
+describe('park ground contents', () => {
+  const ground = rectPoly(0, 0, 800, 700), pieces = [insetRing(ground, 7.5)!]
+  const park = { ...arc, ground: 'park', access: 'embedded', center: { x: 400, y: 350 }, towerAt: { x: 400, y: 350 }, radius: 120, footprint: circleRing({ x: 400, y: 350 }, 50, 16), plaza: ground } as unknown as Arcology
+  it('a park ground has one drive to the road, annexes in the green and a visitor lot', () => {
+    for (let s = 0; s < 30; s++) {
+      const r = parkGroundLots(park, ground, pieces, { x: 400, y: 0 }, mulberry32(s), mulberry32(s + 99)), annex = r.lots.flatMap((l) => l.buildings)
+      expect(annex.length).toBeGreaterThanOrEqual(2); expect(annex.length).toBeLessThanOrEqual(4)
+      const plaza = r.lots.filter((l) => l.kind === 'plaza')
+      const walk = annex.map((b) => { const c = ringCentroid(b.footprint); return [c, { x: 400, y: Math.min(c.y, 350) }] })   // the drive runs along x = 400
+      for (const l of plaza) for (const p of l.poly) expect(dist(p, park.center) <= park.radius + 30 + 0.05 || Math.abs(p.x - 400) <= 3 + 0.05 || walk.some((w) => distToPolyline(p, w) <= 2 + 0.05)).toBe(true)   // T31: r + 30 plaza, drive or walkway
+      expect(Math.min(...r.drive.map((p) => p.y))).toBeLessThanOrEqual(1)                       // T31: ends within 1 m of the road centreline (the footprint edge)
+      expect(r.lots.filter((l) => l.parking && l.parking.layout.stalls > 0)).toHaveLength(1)
+      expect(pairOverlapMax(r.lots.map((l) => l.poly))).toBeLessThanOrEqual(0.5)
+      expect(r.green.length).toBeGreaterThan(0)
+    }
+  })
+  it('no arterial within 600 m: the drive goes to the nearest street', () => {
+    const art = { class: 'arterial', points: [{ x: 0, y: 2000 }, { x: 800, y: 2000 }] }, st = { class: 'street', points: [{ x: 900, y: 0 }, { x: 900, y: 700 }] }
+    expect(nearestRoadPt({ x: 400, y: 350 }, [art, st] as Road[], 600)).toEqual({ x: 900, y: 350 })
   })
 })

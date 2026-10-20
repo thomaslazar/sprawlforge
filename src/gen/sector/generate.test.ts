@@ -851,7 +851,8 @@ describe('landmarks in road tracing', () => {
   for (const [label, params] of seeds) {
     describe(label, () => {
       const m = generateSector(params)
-      const plazas = m.arcologies.map((a) => a.plaza)
+      // a district or park ground is a claimed block: its edge runs on the arterials, and T19 / T31 own its street rule
+      const plazas = m.arcologies.filter((a) => a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
       const cores = m.megablocks.map((k) => k.core)
       const inside = (r: { points: Pt[] }, rings: Pt[][]) => r.points.some((p) => rings.some((ring) => pointInRings(p, [ring])))
       it('places landmarks', () => {

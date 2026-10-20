@@ -127,14 +127,14 @@ export function placeLandmarks(
   for (let i = order.length - 1; i > 0; i--) { const j = designRng.int(0, i); [order[i], order[j]] = [order[j], order[i]] }
   // access: own stream; weights 40/20/20/20
   const ACCESS: ArcologyAccess[] = ['ring', 'half', 'boulevard', 'embedded']
-  const GROUNDS: ArcologyGround[] = ['round', 'square', 'district']
+  const GROUNDS: ArcologyGround[] = ['round', 'square', 'district', 'park']
   const used = new Set<string>(), usedGround = new Set<string>()
   const groundOf = arcCentres.map((_, i) => {
-    // R35 weights without park (Task 6 adds it): 40 / 33.3 / 26.7; a (design, ground) pair already in the sector walks on
+    // R35 weights 30 / 25 / 20 / 25; a (design, ground) pair already in the sector walks on
     const u = groundRng.next()
-    let k = u < 0.4 ? 0 : u < 0.4 + 1 / 3 ? 1 : 2
+    let k = u < 0.3 ? 0 : u < 0.55 ? 1 : u < 0.75 ? 2 : 3
     const design = order[i % order.length]
-    for (let n = 0; n < 3 && usedGround.has(`${design}/${GROUNDS[k]}`); n++) k = (k + 1) % 3
+    for (let n = 0; n < 4 && usedGround.has(`${design}/${GROUNDS[k]}`); n++) k = (k + 1) % 4
     usedGround.add(`${design}/${GROUNDS[k]}`)
     const ground = GROUNDS[k]
     return { ground, shift: ground === 'square' ? (groundRng.chance(0.5) ? 1 : -1) : 0 }
@@ -167,7 +167,7 @@ export function placeLandmarks(
     }
     const g = groundOf[i].ground
     if (g === 'square') return { access: 'ring' as const, ringShape: 'square' as const, side: undefined }
-    if (g === 'district') return { access: 'embedded' as const, ringShape: undefined, side: undefined }
+    if (g === 'district' || g === 'park') return { access: 'embedded' as const, ringShape: undefined, side: undefined }
     return { access, ringShape: access === 'ring' ? (shapeDraw < 0.5 ? 'circle' as const : 'octagon' as const) : undefined, side }
   })
   // details: own stream, two per arcology whatever the design

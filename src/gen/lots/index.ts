@@ -10,7 +10,7 @@ import { fractalNoise2D } from '../terrain/noise'
 import type { Arcology, Block, BlockStyle, Compound, District, Lot, Building, Megablock, Road, SectorParams, Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
 import { accepted, fitBox } from './fitbox'
-import { districtGroundLots, groundRest, nearestRoadPt, squareGroundLots, visitorLot } from './arcology'
+import { districtGroundLots, groundRest, nearestRoadPt, parkGroundLots, squareGroundLots, visitorLot } from './arcology'
 import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
 import { buildLot, fillerOf, garageFits, layoutPiece, solids, type BlockCtx, type Bld, type LotOut } from './layout'
@@ -56,7 +56,7 @@ export function fillLots(
   const sizeM = params.size * 1000
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))
-  const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring' && a.ground !== 'district').map((a) => a.plaza)
+  const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
   const index = new RoadIndex(100)
   for (const r of roads) if (r.class !== 'highway') index.add(r.id, r.points, r.class)
   const sctx: SetbackCtx = { index, highway, terrain, sizeM, grounds: plazas }
@@ -181,6 +181,22 @@ export function fillLots(
       finish.push(() => {
         emit(block, district, 'arcology', ctx, groundLots)
         outBlocks.push({ ...block, style: 'arcology', alleys: [], flags: { ...block.flags, arcology: dArc.id }, landValue: lv })
+      })
+      continue
+    }
+    const pArc = block.style === 'arcology' ? landmarks?.arcologies.find((a) => a.ground === 'park' && a.id === block.flags.arcology) : undefined
+    if (pArc) {
+      // R47 / R48 C4: the claimed ground: plaza within r + 30, annexes in the green, one drive to the road, the visitor lot beside it; the setback margin is green too
+      const fp = ccw(simplified(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
+      const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+      let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'green', buildings: [] }]
+      if (ps.length) {
+        const out = parkGroundLots(pArc, block.footprint, ps.map((p) => p.poly), nearestRoadPt(pArc.center, roads, 600), mulberry32(hashSeed(params.seed, 'arcology-annex', pArc.id)), stream('landmark-contents', block), (fp) => !inWater(terrain, ringCentroid(fp)) && accepted(ccw(fp))).lots
+        groundLots = [...out, ...groundRest(block.footprint, out.map((l) => l.poly)).map((l) => ({ ...l, kind: 'green' as const }))]
+      }
+      finish.push(() => {
+        emit(block, district, 'arcology', ctx, groundLots)
+        outBlocks.push({ ...block, style: 'arcology', alleys: [], flags: { ...block.flags, arcology: pArc.id }, landValue: lv })
       })
       continue
     }

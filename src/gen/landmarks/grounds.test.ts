@@ -37,6 +37,14 @@ describe('district ground claim', () => {
     expect(r.streets.length).toBe(2)
     for (const s of r.streets) { expect(s.id).toMatch(/^X-g\d$/); expect(s.points.some((p) => distToRing(p, g.footprint) < 1e-6)).toBe(true) }
   })
+  it('a park ground claims like a district ground', () => {
+    const r = claimGround({ ...arc, ground: 'park' }, blocks, [district], streets)
+    expect(r.arcology.ground).toBe('park'); expect(r.blocks.filter((b) => b.style === 'arcology')).toHaveLength(1)
+  })
+  it('a park ground with no block in reach falls back to round', () => {
+    const r = claimGround({ ...arc, ground: 'park', center: { x: 5000, y: 5000 } }, blocks, [district], streets).arcology
+    expect(r.ground).toBe('round'); expect(r.groundFallback).toBe(true)
+  })
   it('a district ground with no block in reach falls back to round', () => {
     const r = claimGround({ ...arc, center: { x: 5000, y: 5000 } }, blocks, [district], streets)
     expect(r.arcology.ground).toBe('round'); expect(r.arcology.groundFallback).toBe(true); expect(r.blocks).toBe(blocks); expect(r.streets).toBe(streets)

@@ -1,6 +1,6 @@
 import { difference, intersection, union, type Geom } from '../clip'
 import { boxOf, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
-import { longestEdgeAngle } from '../streets/lots'
+import { clipSegmentToRing, longestEdgeAngle } from '../streets/lots'
 import type { Rng } from '../rng'
 import type { Arcology, Road } from '../types'
 import { boxRing, type FitBox } from './fitbox'
@@ -33,21 +33,22 @@ export function towerCircle(a: Arcology): { c: Pt; r: number } {
 
 /**
  * up to n annexes inside `area` (turned by -angle into its frame, then `placeBoxes`): the box at least `margin` inside the area, `apart` from the others,
- * `towerGap` from the tower circle, and with `far` (unit vector toward the shift) every corner on the far side of the area's centre; `avoid` is a ring
- * (the visitor lot) the box keeps 4 m off. The shape id is drawn per try by weight.
+ * `towerGap` from the tower circle, and with `far` (unit vector toward the shift) every corner on the far side of the area's centre; `avoid` are rings
+ * (the visitor lot, the drive) the box keeps 4 m off. The shape id is drawn per try by weight.
  */
 export function placeAnnexes(area: Pt[], angle: number, tower: { c: Pt; r: number }, n: number, ids: ReadonlyArray<readonly [string, number]>,
-  o: { margin: number; apart: number; towerGap: number; far?: Pt; avoid?: Pt[] }, rng: Rng): Bld[] {
+  o: { margin: number; apart: number; towerGap: number; far?: Pt; avoid?: Pt[][] }, rng: Rng): Bld[] {
   const c = ringCentroid(area), rot = (p: Pt, th: number) => rotatePt(p, th, c)
   const base = area.map((p) => rot(p, -angle)), tc = rot(tower.c, -angle), cs = Math.cos(-angle), sn = Math.sin(-angle)
   const far = o.far && { x: o.far.x * cs - o.far.y * sn, y: o.far.x * sn + o.far.y * cs }
-  const avoid = o.avoid && [ring(o.avoid.map((p) => rot(p, -angle)))]
+  const avoid = o.avoid?.map((r) => ring(r.map((p) => rot(p, -angle))))
   const kinds: string[] = []
   const size = (): [number, number] => { const id = rng.weighted(ids); kinds.push(id); return ANNEX_SIZE[id as keyof typeof ANNEX_SIZE](rng) }
   const ok = (x: number, y: number, w: number, d: number): boolean => {
     if (Math.hypot(Math.max(x - tc.x, 0, tc.x - x - w), Math.max(y - tc.y, 0, tc.y - y - d)) < tower.r + o.towerGap) return false
     if (far && ![[x, y], [x + w, y], [x + w, y + d], [x, y + d]].every(([px, py]) => (px - c.x) * far.x + (py - c.y) * far.y <= 1e-6)) return false
-    return !avoid || areaOf(intersection(avoid, [ring([{ x: x - 4, y: y - 4 }, { x: x + w + 4, y: y - 4 }, { x: x + w + 4, y: y + d + 4 }, { x: x - 4, y: y + d + 4 }])])) < 0.01
+    const grown = [ring([{ x: x - 4, y: y - 4 }, { x: x + w + 4, y: y - 4 }, { x: x + w + 4, y: y + d + 4 }, { x: x - 4, y: y + d + 4 }])]
+    return !avoid || avoid.every((r) => areaOf(intersection([r], grown)) < 0.01)
   }
   return placeBoxes(base, n, size, o.margin, o.apart, rng, ok).map(([x, y, w, d, k]) => {
     const fit = fitShape(kinds[k], { origin: rot({ x, y }, angle), angle, w, d }, rng)
@@ -120,7 +121,7 @@ export function groundRest(footprint: Pt[], cut: Pt[][]): LotOut[] {
 export function squareGroundLots(a: Arcology, footprint: Pt[], rng: Rng, visitor?: LotOut | null): LotOut[] {
   const area = biggest(intersection([ring(ccw(a.plaza))], [ring(ccw(footprint))]))
   const u = { x: Math.cos(a.angle), y: Math.sin(a.angle) }, s = (a.towerAt.x - a.center.x) * u.x + (a.towerAt.y - a.center.y) * u.y >= 0 ? 1 : -1
-  const annex = area ? placeAnnexes(area, a.angle, towerCircle(a), rng.int(1, 2), [['A11', 1], ['A3', 0.35]], { margin: 6, apart: 10, towerGap: 10, far: { x: s * u.x, y: s * u.y }, avoid: visitor?.poly }, rng) : []
+  const annex = area ? placeAnnexes(area, a.angle, towerCircle(a), rng.int(1, 2), [['A11', 1], ['A3', 0.35]], { margin: 6, apart: 10, towerGap: 10, far: { x: s * u.x, y: s * u.y }, avoid: visitor ? [visitor.poly] : undefined }, rng) : []
   const lots: LotOut[] = annex.map((b) => ({ poly: b.footprint, kind: 'building' as const, buildings: [b] }))
   if (visitor) lots.push(visitor)
   return [...lots, ...groundRest(footprint, lots.map((l) => l.poly))]
@@ -140,7 +141,7 @@ const strip = (a: Pt, b: Pt, w: number): Pt[] => {
 export function districtGroundLots(a: Arcology, ground: Pt[], pieces: Pt[][], sides: Side[], rng: Rng, lotRng: Rng): LotOut[] {
   const piece = pieces[0], vis = visitorLot(piece, sides, null, a.towerAt, lotRng)
   const n = rng.int(3, 6), t = towerCircle(a)
-  const annex = placeAnnexes(piece, longestEdgeAngle(ground), t, n, [['A11', 1], ['A3', 0.35], ['A21', 0.08], ['A22', 0.08]], { margin: 6, apart: 20, towerGap: 20, avoid: vis?.poly }, rng)
+  const annex = placeAnnexes(piece, longestEdgeAngle(ground), t, n, [['A11', 1], ['A3', 0.35], ['A21', 0.08], ['A22', 0.08]], { margin: 6, apart: 20, towerGap: 20, avoid: vis ? [vis.poly] : undefined }, rng)
   const fixed: LotOut[] = annex.map((b) => ({ poly: b.footprint, kind: 'building' as const, buildings: [b] }))
   if (vis) fixed.push(vis)
   const fx = fixed.map((l) => [ring(ccw(l.poly))] as Geom)
@@ -162,4 +163,66 @@ export function districtGroundLots(a: Arcology, ground: Pt[], pieces: Pt[][], si
     ...lots(minus(green, annex.length ? [walks] : []), 'green'),
     ...lots(annex.length ? minus(green.flatMap((pg) => intersection(pg, walks))) : [], 'plaza'),
   ]
+}
+
+/** the point on the segment a-b nearest `q` */
+const footOn = (a: Pt, b: Pt, q: Pt): Pt => {
+  const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l)) : 0
+  return { x: a.x + t * dx, y: a.y + t * dy }
+}
+
+/**
+ * R48 C4: a 60 x 27 box against the piece edge where the segment centre -> `toward` leaves the piece, 4 m beside the drive on the drawn side (the other
+ * side when that leaves the piece or meets the drive); `parkLot(box, the edge along the drive, the edge on the piece side, 'none', [], rng)`.
+ */
+function driveVisitor(piece: Pt[], from: Pt, toward: Pt, driveStrip: Pt[], rng: Rng): LotOut | null {
+  const p = ccw(piece), seg = clipSegmentToRing(from, toward, p).sort((x, y) => dist(from, x[0]) - dist(from, y[0]))[0]
+  if (!seg) return null
+  const q = seg[1]
+  let e: { a: Pt; b: Pt; d: number } = { a: p[0], b: p[1], d: Infinity }
+  for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], d = dist(q, footOn(a, b, q)); if (d < e.d) e = { a, b, d } }
+  const l = dist(e.a, e.b) || 1, u = { x: (e.b.x - e.a.x) / l, y: (e.b.y - e.a.y) / l }, n = { x: -u.y, y: u.x }, first = rng.chance(0.5) ? 1 : -1
+  for (const sg of [first, -first]) for (let push = 0; push <= PUSH; push++) {
+    // the box's x axis runs away from the drive; for sg = -1 its y axis points out of the piece, so the origin sits at the far side
+    const o = { x: q.x + sg * u.x * 4 + n.x * (push + (sg < 0 ? VISITOR_D : 0)), y: q.y + sg * u.y * 4 + n.y * (push + (sg < 0 ? VISITOR_D : 0)) }
+    const box: FitBox = { origin: o, angle: Math.atan2(sg * u.y, sg * u.x), w: VISITOR_W, d: VISITOR_D }, poly = boxRing(box)
+    if (areaOf(difference([ring(poly)], [ring(p)])) > 1 || areaOf(intersection([ring(poly)], [ring(ccw(driveStrip))])) > 0.5) continue
+    const lot = parkLot(box, 'start', sg > 0 ? 'front' : 'back', 'none', [], rng)
+    if (lot) return lot
+  }
+  return null
+}
+
+/**
+ * R47/R48 C4: the main piece of a park ground. Plaza = main piece within the 24-gon r + 30 round the centre; 2-4 annexes outside it (R38's list and rules);
+ * `drive`: a 6 m strip centre -> `toward`, within the ground, minus the tower, one plaza lot; 4 m walkways from each annex centroid to the drive's centreline;
+ * the visitor lot beside the drive where it leaves the piece; `annexOk` is the build gate; `green` is the rest of every piece (Task 13 fills it), also returned as `green` lots.
+ */
+export function parkGroundLots(a: Arcology, ground: Pt[], pieces: Pt[][], toward: Pt, rng: Rng, lotRng: Rng, annexOk: (footprint: Pt[]) => boolean = () => true): { lots: LotOut[]; green: Pt[][]; drive: Pt[] } {
+  const piece = pieces[0], t = towerCircle(a), c = a.center
+  // the strip runs 4 m past `toward` (the ground edge cuts it) so both its corners reach a slanted or curved edge
+  const l = dist(c, toward) || 1, past = { x: toward.x + (4 * (toward.x - c.x)) / l, y: toward.y + (4 * (toward.y - c.y)) / l }
+  const driveRing = biggest(difference(intersection([ring(ccw(strip(c, past, 6)))], [ring(ccw(ground))]), [ring(ccw(a.footprint))])) ?? []
+  const vis = driveVisitor(piece, c, toward, strip(c, toward, 6), lotRng)
+  const n = rng.int(2, 4)
+  // outside the plaza, so they stand in the green (and a tower circle larger than the plaza still keeps them 20 m off)
+  const annex = placeAnnexes(piece, longestEdgeAngle(ground), { c, r: Math.max(a.radius + 30, t.r + 20) }, n, [['A11', 1], ['A3', 0.35], ['A21', 0.08], ['A22', 0.08]],
+    { margin: 6, apart: 20, towerGap: 0, avoid: [strip(c, toward, 6), ...(vis ? [vis.poly] : [])] }, rng)
+  const kept = annex.filter((b) => annexOk(b.footprint)) // the gate (water, shape) drops the rest here, so no walkway leads to nothing
+  const fixed: LotOut[] = [...kept.map((b) => ({ poly: b.footprint, kind: 'building' as const, buildings: [b] })), ...(vis ? [vis] : [])]
+  const g = (r: Pt[]): Geom => [ring(ccw(r))]
+  const cut = [...fixed.map((l) => g(l.poly)), ...(driveRing.length ? [g(driveRing)] : [])]
+  const disc: Geom = [ring(Array.from({ length: 24 }, (_, k) => ({ x: c.x + (a.radius + 30) * Math.cos((k * Math.PI) / 12), y: c.y + (a.radius + 30) * Math.sin((k * Math.PI) / 12) })))]
+  const lotsOf = (pgs: Array<[number, number][][]>, kind: LotOut['kind']): LotOut[] => solids(pgs).filter((q) => Math.abs(ringArea(q)) >= 0.5).map((poly) => ({ poly, kind, buildings: [] }))
+  const minus = (pgs: Array<[number, number][][]>, ...extra: Geom[]) => pgs.flatMap((pg) => difference(pg, ...cut, ...extra))
+  // the drive's centreline ends where the drive does (the ground edge cuts it); a walkway never leaves the ground
+  const tEnd = Math.max(0, ...driveRing.map((v) => ((v.x - c.x) * (toward.x - c.x) + (v.y - c.y) * (toward.y - c.y)) / l)), end = { x: c.x + ((toward.x - c.x) * tEnd) / l, y: c.y + ((toward.y - c.y) * tEnd) / l }
+  const walkG: Geom[] = kept.map((b) => { const m = ringCentroid(b.footprint); return g(strip(m, footOn(c, end, m), 4)) })
+  const drive: LotOut[] = driveRing.length ? [{ poly: ccw(driveRing), kind: 'plaza', buildings: [] }] : []
+  const walkLots = walkG.length ? lotsOf(minus(union(walkG[0], ...walkG.slice(1)).flatMap((pg) => intersection(pg, g(ground))), disc), 'plaza') : []
+  const green = pieces.flatMap((pc) => lotsOf(minus(difference(g(pc), disc), ...walkG), 'green'))
+  return {
+    lots: [...fixed, ...drive, ...lotsOf(minus(intersection(g(piece), disc)), 'plaza'), ...walkLots, ...green],
+    green: green.map((l) => l.poly), drive: driveRing,
+  }
 }
