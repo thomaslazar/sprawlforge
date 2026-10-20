@@ -428,7 +428,7 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   | C4 park | the same box beside the drive where it meets the ground edge (drive side drawn) | the box edge along the drive | the ground edge |
   | F24, F25 | see R55, R56 | | |
 
-  Each box sits per R61: in front of the served building's entrance side (the side toward the ground's street
+  Each box sits per R61: full front, in front of the served building's entrance side (the side toward the ground's street
   edge or, for C4, the drive), so the table's "street side" boxes are where R61 puts them when that side faces
   the street; a box that does not reach the street gets an R61 driveway.
   The lot area is not demand-sized (v2 `demandOf` gives landmark uses 0): the box is the cap, `layoutParking`
@@ -466,21 +466,20 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
 ### 4.5 Zeilen rethink (amended 2026-10-20)
 
 User: "the apartment slabs look boring" (ROADMAP). Catalogue sheet `temp/sheet/zeilen.html` (dev server
-`/temp/sheet/zeilen.html`), panels A–I at 2 px/m on a 160 × 110 m block; A is R14 as built. **The user's pick on
-the sheet sets the final variant set**: unpicked variants drop and their weight spreads over the picked ones in
-proportion. The rules below cover every panel so the pick needs no new maths.
+`/temp/sheet/zeilen.html`), panels A–I at 2 px/m on a 160 × 110 m block; A is R14 as built. **User pick (2026-10-20)**: A, B, D, F, G,
+H, I kept; C (mixed lengths + point blocks) dropped; E (entrances + balcony strips) goes on every slab of every
+variant; parking is full-front (R61). The sheet is redrawn to match.
 
 - R49. **Variant draw**: after R19 picks `zeilen`, the block draws a variant on its existing `'fabric'` stream
-  (as R45): `plain` (A) 10, `staggered` (B) 15, `mixed` (C) 20, `offset` (D) 15, `lpair` (F) 10, `angled` (G)
-  10, `parkTower` (H) 10, `across` (I) 10. E is not a variant: its details (R52) go on every slab of every
+  (as R45): `plain` (A) 15, `staggered` (B) 20, `offset` (D) 15, `lpair` (F) 15, `angled` (G) 15, `parkTower`
+  (H) 10, `across` (I) 10 (sum 100). E is not a variant: its details (R52) go on every slab of every
   variant. A variant whose own fit test fails (stated per rule) is laid as `plain`; `plain` failing is R21's
   fall as today.
 - R50. **Shared parameters**: slab depth t drawn once per block from {11, 12, 13} m (`'fabric'` stream, after
   the variant); line spacing 25–35 m and twist 0–15° as R14; "line run" = R14's longest x-run on a line where a
-  band of depth t (D: t + 3, C point lines: 14) fits in the piece; slab lengths on the 2 m grid, 30–80 m, a slab
+  band of depth t (D: t + 3) fits in the piece; slab lengths on the 2 m grid, 30–80 m, a slab
   under 30 m is dropped. New shapes, both rectilinear, outside the R25 set: **A24 offset slab** (2–3 segments,
-  every second shifted 3 m across) and **A25 slab L** (bar + wing, arm = t). Point blocks are A2 14 × 14,
-  park towers A11 20 × 20. Every placement is a fixed loop over the finite lines or ≤ 40 tries; no new maths
+  every second shifted 3 m across) and **A25 slab L** (bar + wing, arm = t). Park towers are A11 20 × 20. Every placement is a fixed loop over the finite lines or ≤ 40 tries; no new maths
   beyond R14's band test.
 - R51. **Variant rules** (slab frame: x along the line, y across, as R14):
 
@@ -488,24 +487,22 @@ proportion. The rules below cover every panel so the pick needs no new maths.
   |---|---|---|
   | `plain` (A) | R14 (L = min(80, run), centred) | — |
   | `staggered` (B) | every line L = clamp(round(0.6 run), 40, 80); even lines start at the run's start + 0, odd lines end at the run's end | — |
-  | `mixed` (C) | even lines `plain`; odd lines a short slab of 30–40 m at the run's start (next odd line: at its end), then point blocks 14 × 14 at 10 m gaps along the rest of the run, at most 3, each only where a 14 m band fits | — |
-  | `offset` (D) | `plain` lengths on a t + 3 band; a slab of L < 60 m has 2 segments, else 3, each floor(L / n) m (2 m grid); odd segments shifted 3 m across (sign drawn per block); one A24 footprint | — |
+  | `offset` (D) | `plain` lengths on a t + 3 band; a slab of L < 60 m has 2 segments, else 3, each floor(L / n) m (2 m grid); odd segments shifted 3 m across; one A24 footprint. The two slabs of an R61 pair take mirrored shifts (line 1 +3, line 2 −3 toward each other, or both away: sign drawn per block), so the shared lot between them is symmetrical | — |
   | `lpair` (F) | two A25 in opposite fit-box corners 6 m in: bar b = min(90, 0.6 w) along x, wing l = min(50, 0.6 d) along y; the second turned 180° (with w ≥ 100 and d ≥ 80 they never touch: 6 + l ≤ d − 18 and 6 + b ≤ w − 18) | fit box ≥ 100 × 80 |
   | `angled` (G) | twist exactly 15° (sign drawn); a head slab A3 t × min(80, d − 12) along y, 6 m in from the fit box end (end drawn); rows as R14 with L capped 60 in the piece minus the band from that end to 20 m past the head slab | fit box ≥ 120 × 60 |
   | `parkTower` (H) | only the first and last R14 line: L = clamp(round(0.5 run), 40, 80), the first start-aligned, the last end-aligned; one A11 20 × 20 by `placeBoxes` in the fit box (margin 6, 40 tries) ≥ 20 m from both slabs | fit box ≥ 100 × 80 and the tower placed |
   | `across` (I) | R14 with slab axis = chord angle + 90° (twist still 0–15°), L capped 80 | — |
 
 - R52. **Details** (sheet E, `Building.details`, drawn in the R32 layer): on every A3/A24/A25 slab of a zeilen
-  block, stairwell entrances = 3 × 2 m rings inside the long side facing the block's frontage chord (the
-  line's lower y), n = floor(L / 20), centred at L / n spacing; on the other long side a balcony strip of 4 ×
-  1.5 m bay rings inside the footprint, one per whole 4 m of length (A25: on both arms; A24: per segment).
-  Point blocks and park towers get none. The rings are details, so T4–T7 do not see them.
-- R53. **Parking and uses**: lot sizes stay parking v2 — 0.5 / 0.5 / 0.35 × footprint by land value (the
-  footprint sum now counts point blocks and towers), rest underground, no garage rows (v2 §4, §8). **Where** the
-  lots go is R61 (parking at the entrance, amended 2026-10-20): it replaces v2 V9's "lots in the gaps, flush to
-  the slab, from the gap's end on a street" and the street-end box loop of `zeilenPark` for every variant.
-  `useName`: zeilen A2 → "point block", A11 → "residential tower", every other zeilen shape "apartment slabs"
-  as today.
+  block (every variant, user pick), stairwell entrances = 3 × 2 m rings inside the R61 entrance side, n =
+  floor(L / 20), centred at L / n spacing; on the opposite long side a balcony strip of 4 × 1.5 m bay rings
+  inside the footprint, one per whole 4 m of length (A25: on both arms, entrances on the inner sides; A24: per
+  segment). Park towers get none. The rings are details, so T4–T7 do not see them.
+- R53. **Parking and uses**: R61 (parking at the entrance, full front, user rulings 2026-10-20) decides where
+  the lots go and how big they are; it replaces parking v2's 0.5 / 0.5 / 0.35 × footprint sizing and V9's
+  "lots in the gaps, flush to the slab, from the gap's end on a street" for zeilen. Every served building parks
+  `surface`; no garage rows (v2 §8); no underground rest. `useName`: zeilen A11 → "residential tower", every
+  other zeilen shape "apartment slabs" as today.
 
 ### 4.6 Local landmarks and parks (amended 2026-10-20)
 
@@ -569,7 +566,7 @@ User: "corp buildings" standing in a park.
   rarity (A3 1, A11 0.35), placed by `placeBoxes` in the fit box (margin 10, 15 m apart, 40 tries each); fewer
   than 2 placed → R21 fall. **Drive**: a 6 m `plaza` strip from the frontage side's chord midpoint (the side of
   highest class, `frontSide`) straight inward to the nearest building, stopping at it. **Lots**: per R61 (entrance side toward the drive),
-  total area 0.6 × footprint sum, facing pairs share; the drive is the street R61's driveways may join; drawn at
+  full front, facing pairs share; the drive is the street R61's driveways may join; drawn at
   every land value (spec choice: an office park is
   suburban, its lot is the look). Rest `green` (R29 green list gains `officepark`). `useName`: A3
   "office block", A11 "office tower". Parking v2 strategy row: `officepark` = this rule, no `Building.parking` hidden
@@ -586,24 +583,38 @@ each side of the building) and the third gets a lot with single parking places f
   faces the street), `rows`, `terrace`, `perimeter`, `blockfill`, `villas`, `detached`, `tower-park`, `podium`.
   1. **Entrance side**: every building in scope gets one footprint edge as its entrance, stored as
      `Building.entrance?: number` (edge index). Slabs (A3, A24's longest outer edge per side, A25's bar): one
-     long side, chosen by the pairing in 2. Office blocks, towers, point blocks, halls and landmark main
+     long side, chosen by the pairing in 2. Office blocks, towers, halls and landmark main
      buildings: the edge whose outward unit normal has the largest dot product with the unit vector from the
      edge midpoint to the access point (the drive's start for `officepark` and C4, else the midpoint of the
      nearest street-side chord); ties go to the longer edge.
-  2. **Pairs**: on one shared frame (zeilen lines), lines 1+2, 3+4, … pair up; a pair faces each other (line 1
-     enters on its +y side, line 2 on its −y side). A pair is kept when the clear distance between the two
-     facades is 16–35 m and they overlap along x by ≥ 10 m; otherwise both are lone. Off-frame buildings
-     (F's Ls, G's head slab, H's tower, office blocks, landmark buildings) pair when their entrance edges are
-     parallel within 5°, their outward normals point at each other (dot product ≤ −0.99), clear distance 16–35
-     m, overlap ≥ 10 m. Each building is in at most one pair, nearest pairs first.
-  3. **Shared lot** (pair): one double-row box (16 m: bay 5, aisle 6, bay 5) centred in the gap, so a stall row
-     faces each entrance; area = the sum of both buildings' v2 shares; width = ceil(area / 16) on the 2.5 m
-     stall grid, capped at the overlap + 10 m and at the piece; laid with `layoutParking(box, front = the box
-     edge facing the first building, stream, { street })`.
-  4. **Single lot** (lone building): an 11 m box (bay 5 on the building side, aisle 6 on the far side) flush
-     to the entrance side, centred along it, width = ceil(area / 11), capped at the facade length + 10 m;
-     `layoutParking` with `front` = the edge along the building.
-  5. **Driveway**: a lot with no edge midpoint within 1.25 m of a street side (v1 P7) gets one 6 m driveway:
+  2. **Pairs**: on one shared frame (zeilen lines) the lines pair up as 1+2, 3+4, … or as 2+3, 4+5, … (the
+     option with more kept pairs; ties: the first); a pair faces each other (the lower line enters on its +y
+     side, the upper on its −y side). A pair is kept when the clear distance between the two facades is 16–22 m
+     (spec choice: a 16 m lot then sits ≤ 3 m from each facade) and they overlap along x by ≥ 10 m; otherwise
+     both are lone. Off-frame buildings (F's Ls, G's head slab, office blocks, landmark buildings) pair when
+     their entrance edges are parallel within 5°, their outward normals point at each other (dot product ≤
+     −0.99), clear distance 16–22 m, overlap ≥ 10 m. Each building is in at most one pair, nearest pairs first.
+     A lone slab's entrance is the long side with more clear room in front of it (≥ 11 m), else no lot.
+  3. **Full front** (user ruling 2026-10-20, replaces every share-of-footprint sizing for R61 lots, including
+     zeilen 0.5 / 0.35 and `officepark` 0.6): a lot runs the whole entrance side, from ≤ 2 m inside one end to
+     ≤ 2 m inside the other (trimmed to the 2.5 m stall grid), and sits snug, ≤ 2 m from the facade (shared
+     lots ≤ 3 m, see 2). Demand does not size it.
+  4. **Shared lot** (pair): a double row, 16 m (bay 5, aisle 6, bay 5), one stall row facing each entrance,
+     only over the x-overlap of the two fronts; the rest of each front (staggered rows, B) gets its own single
+     row (4) joined to the shared aisle, so the lot steps like the buildings. Laid with `layoutParking(box, front
+     = the box edge facing the first building, stream, { street })`, one call per rectangle.
+  5. **Single lot** (lone building): 11 m (bay 5 on the building side, aisle 6 on the far side) along the full
+     entrance side; `layoutParking` with `front` = the edge along the building. Exception: a lone A11 tower or
+     other building whose entrance side is ≤ 24 m long gets a 16 m double row (stalls both sides of one aisle;
+     user ruling for the H tower: its ground is small).
+  6. **Stepped facades** (A24): the lot's building edge follows the facade steps snug (≤ 2 m from each
+     segment), its outer edge is straight, 11 or 16 m from the most forward segment; the strip in front of a
+     set-back segment (3 m) is part of the lot, paved, without stalls. Mirrored pairs (R51 `offset`) make the
+     shared lot symmetrical.
+  7. **L slabs** (A25): the lot runs along the inside of both legs (single rows, full front each); the inner
+     corner square (side = the lot depth) stays free of stalls, paved, and joins the two aisles, so one
+     driveway serves the L.
+  8. **Driveway**: a lot with no edge midpoint within 1.25 m of a street side (v1 P7) gets one 6 m driveway:
      a `plaza` lot with layout kind `'driveway'` (the type parking v2 already has for villas). Candidates, in
      this order: the aisle's centreline extended straight out of each end of the lot to the first street side
      it meets; the straight line from each end edge's midpoint to the nearest point of each street side. The
@@ -611,10 +622,12 @@ each side of the building) and the third gets a lot with single parking places f
      is dropped and its demand is underground (zeilen) or street (others), as v2 V11. At most 2 × (1 + number
      of street sides) candidates per lot, so the search ends. The street-entry invariant (parking v2 §5) holds
      through the driveway: its far end is within 1.25 m of a street side.
-  6. **Order and overlaps**: pairs first (nearest first), then lone buildings in footprint-area order; a box
-     or driveway that overlaps a building, an earlier lot or driveway (> 0.5 m²) is moved along the facade in
-     1 m steps over the finite cap, then dropped. Lots and driveways are cut out of the green before R30.
-  7. **Sheet**: `temp/sheet/zeilen.html` draws every panel A–I by this rule.
+  9. **Order and overlaps**: pairs first (nearest first), then lone buildings in footprint-area order; a lot
+     rectangle or driveway that overlaps a building, an earlier lot or driveway (> 0.5 m²) is shortened from its
+     ends in 2.5 m steps down to 10 m, then dropped. Lots and driveways are cut out of the green before R30.
+     R48 grounds whose table box is deeper than 16 m (F15 mall, 40 m) stack floor(depth / 16) double rows
+     along the full front (spec choice: a mall keeps its big lot).
+  10. **Sheet**: `temp/sheet/zeilen.html` draws panels A, B, D–I by this rule ("sizes: full front").
 
 ## 5. Tests
 
@@ -663,15 +676,15 @@ Phase B:
 - T22: `non-ring arcology blocks keep lots outside the plaza` holds for `round` grounds.
 - T23 `zeilen variant draw` (unit): 2000 draws of R49 give each weight ± 2 points; with a picked subset the
   shares follow the spread weights.
-- T24 `zeilen variants` (unit, `layout.test.ts`): a 200 × 150 m piece, seeds 0–39 per forced variant: ≥ 1
-  building; slab depth t ∈ {11, 12, 13}, slab lengths 30–80 (point blocks 14 × 14, tower 20 × 20); every
+- T24 `zeilen variants` (unit, `layout.test.ts`): a 200 × 150 m piece, seeds 0–39 per forced variant (A, B,
+  D, F, G, H, I): ≥ 1 building; slab depth t ∈ {11, 12, 13}, slab lengths 30–80 (tower 20 × 20); every
   building inside the piece (0.05 m); T4, T5 and T7 hold; `offset` footprints are A24 with all angles 90/270
   (± 1°); `lpair` Ls never touch; a piece under a variant's own fit test gives `plain`.
 - T25 `zeilen details`: every slab of a zeilen block has floor(L / 20) entrance rings and its balcony bays, all
-  inside the footprint (0.05 m); point blocks and towers have none.
+  inside the footprint (0.05 m), stairwells on the R61 entrance side; towers have none.
 - T26 `zeilen parking` (S42, S782, P1): every parking lot of a zeilen block is placed per R61 (T34) and opens
-  on a street directly or through its driveway; lot area per block ≤ share × footprint sum + one module (16 ×
-  13 m); garage rows in zeilen blocks = 0.
+  on a street directly or through its driveway; each served slab's lots cover its entrance side to within
+  2 m of each end plus the 2.5 m grid rest; garage rows in zeilen blocks = 0.
 - T27 `F24 supermarkets` (all reference seeds and P1): count = the R55 district count minus districts with no
   eligible block (measured per seed in the comment; S42 ≥ 1, the user's complaint); every F24 has exactly one
   parking lot with stalls > 0 opening on its street side; hall inside the ground; F24s ≥ 400 m apart; a sector
@@ -693,15 +706,17 @@ Phase B:
   the fabric-mix test T12 gains the officepark weight in its corp rows.
 - T34 `parking at the entrance` (R61; all reference seeds, P1 and seeds 1–40 with the arcology tag): every
   lot of a building in R61's scope has an edge parallel (≤ 5°) to its served building's entrance edge within
-  0.05 m (single lot) or within (35 − 16) / 2 + 0.05 m of both entrance edges of its pair (shared lot, depth 16
-  m); every such lot with no edge midpoint within 1.25 m of a street side touches (≤ 0.05 m) exactly one
+  2.05 m (single lot, 11 m deep; stepped facades: of the most forward segment) or within 3.05 m of both entrance
+  edges of its pair (shared lot, 16 m deep, only over the fronts' overlap); the lots of a building cover its
+  entrance side to within 2 m of each end (+ the 2.5 m grid rest; L inner corners excepted); every such lot with no edge midpoint within 1.25 m of a street side touches (≤ 0.05 m) exactly one
   `'driveway'` lot whose far end is within 1.25 m of a street side; no driveway overlaps a building (≤ 0.5 m²).
-  Unit (`layout.test.ts`): two 60 × 12 slabs 30 m apart with entrances facing give one shared 16 m lot; a lone
-  slab gives one 11 m lot flush to its entrance side; a lot boxed in by buildings gets a driveway or is dropped.
+  Unit (`layout.test.ts`): two 60 × 12 slabs 30 m apart (18 m clear) with entrances facing give one shared 16
+  m lot over the full front; the same pair staggered by 30 m gives a 30 m double row plus two 30 m single rows;
+  a lone slab gives one 11 m lot along its entrance side; a lone 20 × 20 tower gets a 16 m double row; a lot boxed in by buildings gets a driveway or is dropped.
 - T33 `ground lots via layoutParking`: every F15, F16, F17, F21, F23 and arcology ground lot carries a
   `ParkingLayout` (stalls > 0) or is absent; none is a bare rectangle without a layout.
 - uicheck B: `arcology-round`, `arcology-square`, `arcology-district`, `arcology-park`, `landmark` (stadium or
-  cemetery), `zeilen` (one block of a picked variant), `supermarket`, `clinic`, pinned as above; screenshots
+  cemetery), `zeilen` (one block of a picked variant, A/B/D/F/G/H/I), `supermarket`, `clinic`, pinned as above; screenshots
   looked at.
 
 ## 6. Measurement
