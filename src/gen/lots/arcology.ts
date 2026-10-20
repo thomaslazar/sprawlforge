@@ -1,8 +1,7 @@
 import { difference, intersection, type Geom } from '../clip'
-import { ringArea, ringCentroid, rotatePt, segHit, type Pt } from '../geometry'
+import { ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { Arcology, Road } from '../types'
-import { driveLot } from './entrance'
 import { boxRing, type FitBox } from './fitbox'
 import { solids, parkLot, type Bld, type LotOut } from './layout'
 import type { BoxEdge } from './parking'
@@ -108,20 +107,6 @@ export function visitorLot(piece: Pt[], sides: Side[], toward: Pt | null, tower:
     }
   }
   return null
-}
-
-/** a straight drive from the street end of `footprint` (the block outline) to the first entry of a visitor lot (`boxRing`: edge 0-1 is the front), 6 m wide; null when no street edge lies that way */
-export function visitorDrive(lot: LotOut, footprint: Pt[]): LotOut | null {
-  const [a, b, , d] = lot.poly, e = lot.parking?.layout.entries[0], l = dist(a, d) || 1, n = { x: (d.x - a.x) / l, y: (d.y - a.y) / l }
-  const fl = dist(a, b) || 1, off = (p: Pt) => Math.abs(((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / fl) // distance from the front line
-  const mids = (e ?? [a, b]).map((p, i, r) => ({ x: (p.x + r[(i + 1) % r.length].x) / 2, y: (p.y + r[(i + 1) % r.length].y) / 2 }))
-  const m = mids.reduce((best, p) => (off(p) < off(best) ? p : best))
-  const far = { x: m.x - n.x * 200, y: m.y - n.y * 200 }
-  let t = Infinity
-  footprint.forEach((p, i) => { const h = segHit(m, far, p, footprint[(i + 1) % footprint.length]); if (h !== null) t = Math.min(t, h) })
-  if (!Number.isFinite(t)) return null
-  // the drive's 3 m cap ends on the lot's front edge
-  return driveLot([{ x: m.x - n.x * 200 * t, y: m.y - n.y * 200 * t }, { x: m.x - n.x * 3, y: m.y - n.y * 3 }], footprint, true)
 }
 
 /** the ground `footprint` minus `cut`, as `plaza` lots (a hole is opened by a bridge, so each lot is one ring) */

@@ -376,10 +376,11 @@ export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout 
 
 /**
  * R61.8: the drives of one block as one small road network. `piece` is the buildable piece, `footprint` (default `piece`) the block outline the entries reach and the drives are clipped to;
- * `seed` is a drive already on the ground (officepark): the first access, so only the further ones are drawn. Draws on `rng` only in a: accesses (chances, sides, points).
+ * `seed` is a drive already on the ground (officepark): the first access, so only the further ones are drawn;
+ * `keep` lots are never dropped: one the network cannot reach gets a stub from its entry's outward normal (the stub rule), and stays even when none fits. Draws on `rng` only in a: accesses (chances, sides, points).
  */
-export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildings: Pt[][], rng: Rng, o: { seed?: Pt[]; footprint?: Pt[] } = {}): Estate {
-  const footprint = o.footprint ?? piece, out: Estate = { lots: [], drives: [], accesses: [], stubs: 0, dropped: [] }
+export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildings: Pt[][], rng: Rng, o: { seed?: Pt[]; footprint?: Pt[]; keep?: LotOut[] } = {}): Estate {
+  const keep = new Set(o.keep ?? []), footprint = o.footprint ?? piece, out: Estate = { lots: [], drives: [], accesses: [], stubs: 0, dropped: [] }
   if (!lots.length) return out
   const streets = sides.filter((s) => s.setback >= 7), chords = streets.map((s) => s.chord), lotPolys = lots.map((l) => l.poly), sign = ringArea(piece) >= 0 ? 1 : -1
   const onStreetPt = (p: Pt) => streets.some((s) => distToPolyline(p, s.pts) <= STREET_TOL)
@@ -549,6 +550,13 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
         const hp = rayHit(e.p, e.dir, piece), S = hp && streets.some((s) => distToPolyline(hp, s.pts) <= 0.05) ? rayHit(e.p, e.dir, footprint) : null
         if (S) cands.push({ len: dist(S, e.p), S, at: e.p })
       }
+      if (keep.has(lots[i])) for (const en of lay(lots[i])?.entries ?? []) {   // a kept lot: out of its entry edge, along the outward normal
+        const cen = ringCentroid(en), ring = lots[i].poly
+        const mids = en.map((p, j) => ({ x: (p.x + en[(j + 1) % en.length].x) / 2, y: (p.y + en[(j + 1) % en.length].y) / 2 }))
+        const m = mids.reduce((b, q) => (distToPolyline(q, [...ring, ring[0]]) < distToPolyline(b, [...ring, ring[0]]) ? q : b))
+        const S = dist(m, cen) > 1e-6 ? rayHit(m, unit(cen, m), footprint) : null
+        if (S) cands.push({ len: dist(S, m), S, at: m })
+      }
       const poly = lots[i].poly
       if (poly.length === 4) {                                      // an end-edge midpoint to a street side
         const edges = [0, 1, 2, 3].sort((x, y) => dist(poly[x], poly[(x + 1) % 4]) - dist(poly[y], poly[(y + 1) % 4])).slice(0, 2)
@@ -567,7 +575,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
         return
       }
     }
-    c.forEach((i) => dropped.add(lots[i]))
+    c.forEach((i) => { if (!keep.has(lots[i])) dropped.add(lots[i]) })
   })
   out.dropped = lots.filter((l) => dropped.has(l)); out.lots = lots.filter((l) => !dropped.has(l))
 

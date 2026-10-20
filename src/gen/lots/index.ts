@@ -10,7 +10,7 @@ import { fractalNoise2D } from '../terrain/noise'
 import type { Arcology, Block, BlockStyle, Compound, District, Lot, Building, Megablock, Road, SectorParams, Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
 import { accepted, fitBox } from './fitbox'
-import { groundRest, nearestRoadPt, squareGroundLots, visitorDrive, visitorLot } from './arcology'
+import { groundRest, nearestRoadPt, squareGroundLots, visitorLot } from './arcology'
 import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
 import { buildLot, fillerOf, garageFits, layoutPiece, type BlockCtx, type Bld, type LotOut } from './layout'
@@ -172,10 +172,9 @@ export function fillLots(
         const vis = visitorLot(main.poly, sides, nearestRoadPt(arc.center, roads), arc.towerAt, stream('landmark-contents', block))
         // the annexes are drawn first so the drive keeps clear of them
         const annex = arc.ground === 'square' ? squareGroundLots(arc, block.footprint, mulberry32(hashSeed(params.seed, 'arcology-annex', arc.id)), vis).filter((l) => l.buildings.length) : []
-        const est = vis ? estateDrives(main.poly, sides, [vis], annex.map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint }) : null
-        // a lot flush on the piece edge seldom joins an estate entry drawn elsewhere (the estate drops it): then a straight drive from its front to the street
-        const direct = vis && est && !est.lots.length ? visitorDrive(vis, block.footprint) : null
-        const fixed = [...annex, ...(est && est.lots.length ? [...est.lots, ...est.drives] : vis ? [vis, ...(direct ? [direct] : [])] : [])]
+        // the visitor lot is kept: an unreachable one gets the estate's own stub
+        const est = vis ? estateDrives(main.poly, sides, [vis], annex.map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint, keep: [vis] }) : null
+        const fixed = [...annex, ...(est ? [...est.lots, ...est.drives] : [])]
         if (fixed.length) groundLots = [...fixed, ...groundRest(block.footprint, fixed.map((l) => l.poly))]
       }
       finish.push(() => {

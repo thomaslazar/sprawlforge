@@ -7,6 +7,7 @@ import { connected, distToRing, insideRing, pairOverlapMax, rectPoly, ringGap } 
 import { onStreet } from './parking'
 import { distToPolyline } from '../terrain/rivers'
 import { sidesOf } from './setback'
+import { parkLot } from './layout'
 
 const A3 = (x: number, y: number, w: number, d: number): Bld => ({ shape: 'A3', footprint: rectPoly(x, y, w, d), details: [] })
 const piece = rectPoly(-30, -30, 160, 110), sides = sidesOf(piece, piece.map(() => 7.5))
@@ -127,5 +128,15 @@ describe('estate drives', () => {
     const e = estateDrives(pc, sd, frontLots([entranceFacades(b)], [], pc, sd, mulberry32(1), walls), [b.footprint, ...walls], mulberry32(5))
     expect(e.lots).toHaveLength(1); expect(e.stubs + e.drives.length).toBeGreaterThanOrEqual(1); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
     for (const d of e.drives) for (const w of walls) expect(ringGap(d.poly, w)).toBeGreaterThanOrEqual(1 - 0.05)
+  })
+  it('a kept lot the network cannot reach gets a stub and stays', () => {
+    const pc = rectPoly(0, 0, 300, 300), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 315, 315)
+    const walls = [rectPoly(0, 0, 117, 12), rectPoly(183, 0, 117, 12), rectPoly(0, 288, 300, 12), rectPoly(0, 14, 12, 272), rectPoly(288, 14, 12, 272)] // every street side walled but the lot's own gap
+    for (let seed = 1; seed <= 5; seed++) {
+      const lot = () => parkLot({ origin: { x: 120, y: 0 }, angle: 0, w: 60, d: 27 }, 'back', 'front', 'none', [], mulberry32(seed))!
+      const l = lot(), e = estateDrives(pc, sd, [l], walls, mulberry32(seed), { footprint: fp, keep: [l] })
+      expect(e.lots).toEqual([l]); expect(e.stubs).toBe(1); expect(connected([l.poly, ...e.drives.map((d) => d.poly)])).toBe(true)
+      expect(estateDrives(pc, sd, [lot()], walls, mulberry32(seed), { footprint: fp }).lots).toEqual([]) // without keep it is dropped
+    }
   })
 })
