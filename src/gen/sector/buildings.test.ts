@@ -313,7 +313,10 @@ describe('buildings phase A', () => {
           // a lot at the sector border: no road beyond (ROADMAP: lots facing the sector border count it as a street)
           const N = params.size * 1000
           if ([(p: Pt) => p.x, (p: Pt) => p.y, (p: Pt) => N - p.x, (p: Pt) => N - p.y].some((f) => e.filter((p) => f(p) <= 1e-6).length >= 2)) return true
-          return (byBlock.get(l.blockId) ?? []).some((y) => y.kind === 'yard' && touch(y.poly, l.blockId) && e.some((p, i) => distToPolyline({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }, [...y.poly, y.poly[0]]) <= 0.5))
+          const mid = (p: Pt, i: number) => ({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 })
+          // the R61 network: an entry on a drive lot (a `plaza` lot with a 'driveway' layout) of its block, whose street reach T34 checks
+          if ((byBlock.get(l.blockId) ?? []).some((y) => y.kind === 'plaza' && y.layout?.kind === 'driveway' && e.some((p, i) => distToPolyline(mid(p, i), [...y.poly, y.poly[0]]) <= 0.5))) return true
+          return (byBlock.get(l.blockId) ?? []).some((y) => y.kind === 'yard' && touch(y.poly, l.blockId) && e.some((p, i) => distToPolyline(mid(p, i), [...y.poly, y.poly[0]]) <= 0.5))
         }
         const open = (id: string) => (pieces.get(id) ?? []).reduce((t, p) => t + area(p), 0) - (bldBy.get(id) ?? []).reduce((t, b) => t + area(b.footprint), 0)
         const park = (id: string) => (byBlock.get(id) ?? []).reduce((t, l) => t + (l.layout ? area(l.poly) : 0), 0)
@@ -351,7 +354,8 @@ describe('buildings phase A', () => {
           return bad
         })
         none('parking on a building', parked().filter(onBuilding).map((l) => l.id))
-        none('parking on a road strip', parked().filter(onRoadStrip).map((l) => l.id))
+        // a drive reaches the street edge, the road centreline, by design (R61.8; T31/T34 check its ends): only lots proper keep off the strip
+        none('parking on a road strip', parked().filter((l) => l.layout!.kind !== 'driveway').filter(onRoadStrip).map((l) => l.id))
       })
       it('every lot has an entry on a street edge or its drive', () => {
         none('no entry', parked().filter((l) => !l.layout!.entries.some((e) => G.entryOk(e, l))).map((l) => l.id))
@@ -369,7 +373,7 @@ describe('buildings phase A', () => {
       it('residential rows and terraces mostly park on the street (T2)', () => { const rb = m.blocks.filter((b) => zoneOf(b) === 'residential' && ['rows', 'terrace'].includes(b.style)), s = rb.filter((b) => visible(b.id)).length / Math.max(1, rb.length); expect(s).toBeLessThanOrEqual(0.3); expect(s).toBeLessThanOrEqual(ROWRES_SHARE[name]) })
       it('expensive corp districts hide their parking (T2)', () => {
         for (const d of m.districts.filter((x) => x.zone === 'corp')) {
-          const bs = m.blocks.filter((b) => b.districtId === d.id && (b.landValue ?? 0) >= 3)
+          const bs = m.blocks.filter((b) => b.districtId === d.id && (b.landValue ?? 0) >= 3 && !(b.style === 'plaza' && b.flags.arcology)) // an arcology ground's visitor lot is its R48 lot, not block parking
           if (!bs.length) continue
           expect(m.buildings.filter((b) => b.districtId === d.id && b.parking === 'garage').length).toBeLessThanOrEqual(3)
           expect(bs.filter((b) => (G.byBlock.get(b.id) ?? []).some((l) => l.layout?.kind === 'lot')).length / bs.length, d.id).toBeLessThanOrEqual(Math.min(0.1, CORP_SURF[name]))
@@ -472,3 +476,20 @@ it('pooled garages occur on the reference seeds', () => {
   for (const [, params] of [['P1', P1] as [string, SectorParams], ...SEEDS]) n += gen(params).buildings.filter((b) => b.parking === 'garage').length
   expect(n).toBeGreaterThan(0)
 }, 600000)
+
+describe('buildings phase B', () => {
+  describe.each(SEEDS)('%s', (_, params) => {
+    let m: SectorModel
+    beforeAll(() => { m = gen(params) }, 300000)
+    it('ground edge', () => { // T20
+      const near: string[] = [], tri: string[] = []
+      for (const a of m.arcologies.filter((x) => x.ground === 'round' || x.ground === 'square')) for (const b of m.buildings) {
+        if (b.footprint.some((p) => pointInRings(p, [a.plaza]))) continue
+        const dmin = Math.min(...b.footprint.map((p) => distToPolyline(p, [...a.plaza, a.plaza[0]])))
+        if (dmin < 5.5) near.push(`${b.id}/${a.id} ${dmin.toFixed(1)} m`)
+        if (b.footprint.length === 3 && dmin < 50) tri.push(b.id)
+      }
+      none('3-vertex footprints within 50 m of a ground', tri); none('buildings within 5.5 m of a ground', near)
+    })
+  })
+})

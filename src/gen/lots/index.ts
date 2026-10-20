@@ -10,7 +10,8 @@ import { fractalNoise2D } from '../terrain/noise'
 import type { Arcology, Block, BlockStyle, Compound, District, Lot, Building, Megablock, Road, SectorParams, Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
 import { accepted, fitBox } from './fitbox'
-import { ccwEntrance } from './entrance'
+import { groundRest, nearestRoadPt, squareGroundLots, visitorDrive, visitorLot } from './arcology'
+import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
 import { buildLot, fillerOf, garageFits, layoutPiece, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
@@ -121,6 +122,32 @@ export function fillLots(
     }
   }
 
+  /** R22 cut, R1 simplify, R2 setbacks, R3 buildable: the pieces of a block (memoised: the ring branch and the fabric branch ask alike) */
+  type Piece = { poly: Pt[]; setbacks: number[]; holes: Pt[][] }
+  const pieceMemo = new Map<string, Piece[]>()
+  const piecesOf = (block: Block): Piece[] => {
+    const memo = pieceMemo.get(block.id)
+    if (memo) return memo
+    const pieces: Piece[] = []
+    for (const cut of cutPlazas(ccw(simplified(block.footprint)), plazas)) {
+      const fp = ccw(cut), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
+      for (const poly0 of buildable(fp, sb)) {
+        // a plaza clear of the piece edge stays a hole the lots face, 6 m (the ground setback) out, less where the piece is too tight; one reaching the edge is cut out
+        const covered = (pl: Pt[], d: number) => difference([toRing(ccw(outset(ccw(pl), d + 1.5)))], [toRing(poly0)]).length === 0 // 1.5 m to spare: the clipper misreads a hole that nearly touches its piece
+        const grounds = plazas.map((pl) => ccw(outset(ccw(pl), [SETBACK.ground, 4, 2, 0].find((d) => covered(pl, d)) ?? SETBACK.ground)))
+          .filter((h) => h.some((p) => pointInRings(p, [poly0])) || poly0.some((p) => pointInRings(p, [h])))
+        const clear = roadClearance(poly0, sctx)
+        const polys = grounds.length || clear.length ? difference([toRing(poly0)], ...[...grounds, ...clear].map((h) => [toRing(h)] as Geom)) : [[[...toRing(poly0), toRing(poly0)[0]]]]
+        for (const pg of polys) for (const poly of simpleParts(ccw(fromRing(pg[0])))) { // a road strip's disc can pinch a piece
+          const holes = pg.slice(1).map((r) => ccw(fromRing(r))).filter((h) => pointInRings(h[0], [poly]))
+          if (ringArea(poly) >= 200) pieces.push({ poly, setbacks: pieceSetbacks(poly, fp, sb), holes })
+        }
+      }
+    }
+    pieceMemo.set(block.id, pieces)
+    return pieces
+  }
+
   // every block collects (pass 0 and the sparse guard), then V5 pools garages, then the closures finish and emit in block order
   const finish: Array<() => void> = [], pool: PoolBlock[] = []
   const arterials = roads.filter((r) => r.class === 'arterial')
@@ -137,8 +164,22 @@ export function fillLots(
     }
     const arc = ringArcologyOf(block, landmarks)
     if (arc) {
+      // R48 C1/C2: the main piece holds the visitor lot (and, on a square ground, the annexes); the estate drive joins the lot to the street; the rest is plaza
+      let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'plaza', buildings: [] }]
+      const main = piecesOf(block).filter((p) => !p.holes.length).reduce<Piece | null>((b, p) => (!b || ringArea(p.poly) > ringArea(b.poly) ? p : b), null)
+      if (main) {
+        const sides = sidesOf(main.poly, main.setbacks)
+        const vis = visitorLot(main.poly, sides, nearestRoadPt(arc.center, roads), arc.towerAt, stream('landmark-contents', block))
+        // the annexes are drawn first so the drive keeps clear of them
+        const annex = arc.ground === 'square' ? squareGroundLots(arc, block.footprint, mulberry32(hashSeed(params.seed, 'arcology-annex', arc.id)), vis).filter((l) => l.buildings.length) : []
+        const est = vis ? estateDrives(main.poly, sides, [vis], annex.map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint }) : null
+        // a lot flush on the piece edge seldom joins an estate entry drawn elsewhere (the estate drops it): then a straight drive from its front to the street
+        const direct = vis && est && !est.lots.length ? visitorDrive(vis, block.footprint) : null
+        const fixed = [...annex, ...(est && est.lots.length ? [...est.lots, ...est.drives] : vis ? [vis, ...(direct ? [direct] : [])] : [])]
+        if (fixed.length) groundLots = [...fixed, ...groundRest(block.footprint, fixed.map((l) => l.poly))]
+      }
       finish.push(() => {
-        emit(block, district, 'plaza', ctx, [{ poly: block.footprint, kind: 'plaza', buildings: [] }])
+        emit(block, district, 'plaza', ctx, groundLots)
         outBlocks.push({ ...block, style: 'plaza', alleys: [], flags: { ...block.flags, arcology: arc.id }, landValue: lv })
       })
       continue
@@ -165,26 +206,10 @@ export function fillLots(
       }
     }
 
-    // R22 cut, R1 simplify, R2 setbacks, R3 buildable
     const home = landmarks?.arcologies.find((a) => a.access !== 'ring' && pointInRings(a.center, [block.footprint]))
     // an arcology without a ring road keeps a built ring round its grounds in 8 % of cases (once per arcology), else the grounds stay open
     const rim = !home || mulberry32(hashSeed(params.seed, 'arcology-rim', home.id)).next() < 0.08
-    const pieces: Array<{ poly: Pt[]; setbacks: number[]; holes: Pt[][] }> = []
-    for (const cut of cutPlazas(ccw(simplified(block.footprint)), plazas)) {
-      const fp = ccw(cut), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
-      for (const poly0 of buildable(fp, sb)) {
-        // a plaza clear of the piece edge stays a hole the lots face, 6 m (the ground setback) out, less where the piece is too tight; one reaching the edge is cut out
-        const covered = (pl: Pt[], d: number) => difference([toRing(ccw(outset(ccw(pl), d + 1.5)))], [toRing(poly0)]).length === 0 // 1.5 m to spare: the clipper misreads a hole that nearly touches its piece
-        const grounds = plazas.map((pl) => ccw(outset(ccw(pl), [SETBACK.ground, 4, 2, 0].find((d) => covered(pl, d)) ?? SETBACK.ground)))
-          .filter((h) => h.some((p) => pointInRings(p, [poly0])) || poly0.some((p) => pointInRings(p, [h])))
-        const clear = roadClearance(poly0, sctx)
-        const polys = grounds.length || clear.length ? difference([toRing(poly0)], ...[...grounds, ...clear].map((h) => [toRing(h)] as Geom)) : [[[...toRing(poly0), toRing(poly0)[0]]]]
-        for (const pg of polys) for (const poly of simpleParts(ccw(fromRing(pg[0])))) { // a road strip's disc can pinch a piece
-          const holes = pg.slice(1).map((r) => ccw(fromRing(r))).filter((h) => pointInRings(h[0], [poly]))
-          if (ringArea(poly) >= 200) pieces.push({ poly, setbacks: pieceSetbacks(poly, fp, sb), holes })
-        }
-      }
-    }
+    const pieces = piecesOf(block)
     const strip = !mega && isStripBlock(block, highway, frontage)
 
     if (mega) {
@@ -221,8 +246,8 @@ export function fillLots(
           const deep = !fb && strip && Math.min(box.w, box.d) >= 80
           const pick = deep ? fabricRng.pick(['sheds', 'bigbox', 'strip'] as const) : 'strip'
           let fabric: BlockStyle = fb ?? (strip ? (fits(pick) ? pick : 'strip') : forceStyle ?? chooseFabric(ctx.zone, dc, fabricCell(params.seed, cc), fabricRng, fits))
-          // R39: a ground-side block gets a built front; a piece around a plaza hole needs a fabric that builds every side (terrace keeps two)
-          if (home && rim && !strip && !forceStyle && (WHOLE.has(fabric) || fabric === 'terrace')) fabric = 'perimeter'
+          // R39: a piece with an edge on a ground gets a built front; a piece around a plaza hole needs a fabric that builds every side (terrace keeps two)
+          if (!strip && !forceStyle && p.setbacks.some((v) => v === SETBACK.ground) && (WHOLE.has(fabric) || fabric === 'terrace')) fabric = 'perimeter'
           if (p.holes.length && (!STRIP_PARAMS[fabric] || fabric === 'terrace')) fabric = 'perimeter'
           let out = p.holes.length
             ? stripLots(p.poly, sides, STRIP_PARAMS[fabric]!(ctx.rng.lots), ctx.rng.lots, p.holes).map((l) => buildLot(l, fabric, ctx))

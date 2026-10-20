@@ -137,9 +137,9 @@ function build(id: string, w: number, d: number, rng: Rng): Built {
 
 /**
  * Up to n boxes (w x d from `size`, drawn per try) inside `base` (its own axis-aligned frame), at least `margin` inside it
- * and `apart` from each other, at independent random positions on the 2 m grid; 40 tries per box. Returns [x, y, w, d, try index of the size draw].
+ * and `apart` from each other, at independent random positions on the 2 m grid (and passing `ok`, when given); 40 tries per box. Returns [x, y, w, d, try index of the size draw].
  */
-export function placeBoxes(base: Pt[], n: number, size: () => [number, number], margin: number, apart: number, rng: Rng): Array<[number, number, number, number, number]> {
+export function placeBoxes(base: Pt[], n: number, size: () => [number, number], margin: number, apart: number, rng: Rng, ok?: (x: number, y: number, w: number, d: number) => boolean): Array<[number, number, number, number, number]> {
   const xs = base.map((p) => p.x), ys = base.map((p) => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
   const closed = [...base, base[0]], out: Array<[number, number, number, number, number]> = []
   let draws = 0
@@ -154,7 +154,7 @@ export function placeBoxes(base: Pt[], n: number, size: () => [number, number], 
     if (w > x1 - x0 - 2 * margin || d > y1 - y0 - 2 * margin) continue
     const x = x0 + margin + 2 * rng.int(0, Math.floor((x1 - x0 - 2 * margin - w) / 2)), y = y0 + margin + 2 * rng.int(0, Math.floor((y1 - y0 - 2 * margin - d) / 2))
     if (out.some(([bx, by, bw, bd]) => Math.max(bx - x - w, x - bx - bw, by - y - d, y - by - bd) < apart)) continue
-    if (!inside(x, y, w, d)) continue
+    if (!inside(x, y, w, d) || (ok && !ok(x, y, w, d))) continue
     out.push([x, y, w, d, k])
     break
   }

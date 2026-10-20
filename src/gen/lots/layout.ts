@@ -46,7 +46,7 @@ const unring = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => (
  * the outer rings of a clipper result. A part with a hole (a lot a fit-box rounding left 0-0.5 m off the piece edge) is opened by a 0.3 m bridge
  * from the hole's edge nearest the outline to the outline, so no ring swallows the lot; at most 8 nested bridges
  */
-function solids(pgs: Array<[number, number][][]>, depth = 0): Pt[][] {
+export function solids(pgs: Array<[number, number][][]>, depth = 0): Pt[][] {
   return pgs.flatMap((pg) => {
     if (pg.length === 1 || depth > 8) return [ccw(unring(pg[0]))]
     const h = unring(pg[1]), o = unring(pg[0])

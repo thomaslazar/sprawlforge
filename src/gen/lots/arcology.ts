@@ -1,0 +1,141 @@
+import { difference, intersection, type Geom } from '../clip'
+import { ringArea, ringCentroid, rotatePt, segHit, type Pt } from '../geometry'
+import type { Rng } from '../rng'
+import type { Arcology, Road } from '../types'
+import { driveLot } from './entrance'
+import { boxRing, type FitBox } from './fitbox'
+import { solids, parkLot, type Bld, type LotOut } from './layout'
+import type { BoxEdge } from './parking'
+import type { Side } from './setback'
+import { fitShape, placeBoxes } from './shapes'
+
+/** arcology grounds (R37, R48 C1/C2): the lots a ring block's ground is laid out in */
+
+const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
+const unring = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
+const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
+const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const areaOf = (g: Array<[number, number][][]>) => g.reduce((t, pg) => t + Math.abs(ringArea(unring(pg[0]))), 0)
+const biggest = (g: Array<[number, number][][]>): Pt[] | null => g.map((pg) => unring(pg[0])).sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)))[0] ?? null
+
+/** annex sizes on the 2 m grid (spec table R38, long side along x) */
+export const ANNEX_SIZE: Record<'A3' | 'A11' | 'A21' | 'A22', (rng: Rng) => [number, number]> = {
+  A11: (rng) => { const s = 2 * rng.int(9, 15); return [s, s] },
+  A3: (rng) => { const w = 2 * rng.int(15, 30); return [w, Math.max(10, 2 * Math.round((w * (0.15 + 0.25 * rng.next())) / 2))] },
+  A21: (rng) => { const w = 2 * rng.int(15, 25); return [w, Math.max(18, 2 * Math.round((w * (0.45 + 0.3 * rng.next())) / 2))] },
+  A22: (rng) => { const w = 2 * rng.int(25, 40); return [w, Math.max(18, 2 * Math.round((w * (0.25 + 0.2 * rng.next())) / 2))] },
+}
+
+/** the bounding circle of the design: centre `towerAt`, radius the farthest footprint vertex */
+export function towerCircle(a: Arcology): { c: Pt; r: number } {
+  return { c: a.towerAt, r: Math.max(0, ...a.footprint.map((p) => dist(a.towerAt, p))) }
+}
+
+/**
+ * up to n annexes inside `area` (turned by -angle into its frame, then `placeBoxes`): the box at least `margin` inside the area, `apart` from the others,
+ * `towerGap` from the tower circle, and with `far` (unit vector toward the shift) every corner on the far side of the area's centre; `avoid` is a ring
+ * (the visitor lot) the box keeps 4 m off. The shape id is drawn per try by weight.
+ */
+export function placeAnnexes(area: Pt[], angle: number, tower: { c: Pt; r: number }, n: number, ids: ReadonlyArray<readonly [string, number]>,
+  o: { margin: number; apart: number; towerGap: number; far?: Pt; avoid?: Pt[] }, rng: Rng): Bld[] {
+  const c = ringCentroid(area), rot = (p: Pt, th: number) => rotatePt(p, th, c)
+  const base = area.map((p) => rot(p, -angle)), tc = rot(tower.c, -angle), cs = Math.cos(-angle), sn = Math.sin(-angle)
+  const far = o.far && { x: o.far.x * cs - o.far.y * sn, y: o.far.x * sn + o.far.y * cs }
+  const avoid = o.avoid && [ring(o.avoid.map((p) => rot(p, -angle)))]
+  const kinds: string[] = []
+  const size = (): [number, number] => { const id = rng.weighted(ids); kinds.push(id); return ANNEX_SIZE[id as keyof typeof ANNEX_SIZE](rng) }
+  const ok = (x: number, y: number, w: number, d: number): boolean => {
+    if (Math.hypot(Math.max(x - tc.x, 0, tc.x - x - w), Math.max(y - tc.y, 0, tc.y - y - d)) < tower.r + o.towerGap) return false
+    if (far && ![[x, y], [x + w, y], [x + w, y + d], [x, y + d]].every(([px, py]) => (px - c.x) * far.x + (py - c.y) * far.y <= 1e-6)) return false
+    return !avoid || areaOf(intersection(avoid, [ring([{ x: x - 4, y: y - 4 }, { x: x + w + 4, y: y - 4 }, { x: x + w + 4, y: y + d + 4 }, { x: x - 4, y: y + d + 4 }])])) < 0.01
+  }
+  return placeBoxes(base, n, size, o.margin, o.apart, rng, ok).map(([x, y, w, d, k]) => {
+    const fit = fitShape(kinds[k], { origin: rot({ x, y }, angle), angle, w, d }, rng)
+    return { shape: kinds[k], footprint: fit.footprint, details: fit.details }
+  })
+}
+
+/** the nearest point of an arterial centreline within `maxArterial` of `c`, else of any road */
+export function nearestRoadPt(c: Pt, roads: Road[], maxArterial = Infinity): Pt {
+  const near = (rs: Road[]): { p: Pt; d: number } => {
+    let best = { p: c, d: Infinity }
+    for (const r of rs) for (let i = 0; i + 1 < r.points.length; i++) {
+      const a = r.points[i], b = r.points[i + 1], dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy
+      const t = l ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / l)) : 0, p = { x: a.x + t * dx, y: a.y + t * dy }
+      if (dist(c, p) < best.d) best = { p, d: dist(c, p) }
+    }
+    return best
+  }
+  const art = near(roads.filter((r) => r.class === 'arterial'))
+  return art.d <= maxArterial ? art.p : near(roads).p
+}
+
+const VISITOR_W = 60, VISITOR_D = 27
+const SLIDES = [0, 4, -4, 8, -8, 12, -12, 16, -16, 20, -20, 24, -24, 28, -28, 32, -32, 36, -36, 40, -40] // along the side, m
+const PUSH = 8 // inward, m: a smooth ring piece curves away from its tangent box
+
+/**
+ * R48 C1/C2/C3: the pinned 60 x 27 box on the side nearest `toward` (with null, on the sides longest first; only sides with setback >= 7 when one exists),
+ * long side along the edge nearest the point, `parkLot(box, the edge facing the tower, the side's edge, 'none', [], rng)`. The box slides along the edge
+ * and moves inward in whole metres until it leaves the piece by <= 1 m2; null when none fits or no stall does.
+ */
+export function visitorLot(piece: Pt[], sides: Side[], toward: Pt | null, tower: Pt, rng: Rng): LotOut | null {
+  const sign = ringArea(piece) >= 0 ? 1 : -1, streets = sides.filter((s) => s.setback >= 7), cand = streets.length ? streets : sides
+  const len = (s: Side) => dist(s.chord[0], s.chord[1])
+  const edgeAt = (s: Side, q: Pt) => {
+    let best = { a: s.pts[0], b: s.pts[1], p: s.pts[0], d: Infinity }
+    for (let i = 0; i + 1 < s.pts.length; i++) {
+      const a = s.pts[i], b = s.pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy
+      const t = l ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l)) : 0, p = { x: a.x + t * dx, y: a.y + t * dy }
+      if (dist(q, p) < best.d) best = { a, b, p, d: dist(q, p) }
+    }
+    return best
+  }
+  const order = toward ? [...cand].sort((p, q) => edgeAt(p, toward).d - edgeAt(q, toward).d) : [...cand].sort((p, q) => len(q) - len(p))
+  for (const s of order) {
+    const e = edgeAt(s, toward ?? { x: (s.chord[0].x + s.chord[1].x) / 2, y: (s.chord[0].y + s.chord[1].y) / 2 }), l = dist(e.a, e.b) || 1
+    const u = { x: (sign * (e.b.x - e.a.x)) / l, y: (sign * (e.b.y - e.a.y)) / l }, n = { x: -u.y, y: u.x }
+    for (let push = 0; push <= PUSH; push++) for (const slide of SLIDES) {
+      const o = { x: e.p.x + u.x * (slide - VISITOR_W / 2) + n.x * push, y: e.p.y + u.y * (slide - VISITOR_W / 2) + n.y * push }
+      const box: FitBox = { origin: o, angle: Math.atan2(u.y, u.x), w: VISITOR_W, d: VISITOR_D }, poly = boxRing(box)
+      if (areaOf(difference([ring(poly)], [ring(ccw(piece))])) > 1) continue
+      const mid = { x: o.x + u.x * VISITOR_W / 2 + n.x * VISITOR_D / 2, y: o.y + u.y * VISITOR_W / 2 + n.y * VISITOR_D / 2 }
+      const t = { x: tower.x - mid.x, y: tower.y - mid.y }
+      const dirs: Array<[BoxEdge, Pt]> = [['back', n], ['start', { x: -u.x, y: -u.y }], ['end', u]]
+      const front = dirs.reduce((b, d) => (d[1].x * t.x + d[1].y * t.y > b[1].x * t.x + b[1].y * t.y ? d : b))[0]
+      const lot = parkLot(box, front, 'front', 'none', [], rng)
+      if (lot) return lot
+    }
+  }
+  return null
+}
+
+/** a straight drive from the street end of `footprint` (the block outline) to the first entry of a visitor lot (`boxRing`: edge 0-1 is the front), 6 m wide; null when no street edge lies that way */
+export function visitorDrive(lot: LotOut, footprint: Pt[]): LotOut | null {
+  const [a, b, , d] = lot.poly, e = lot.parking?.layout.entries[0], l = dist(a, d) || 1, n = { x: (d.x - a.x) / l, y: (d.y - a.y) / l }
+  const fl = dist(a, b) || 1, off = (p: Pt) => Math.abs(((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / fl) // distance from the front line
+  const mids = (e ?? [a, b]).map((p, i, r) => ({ x: (p.x + r[(i + 1) % r.length].x) / 2, y: (p.y + r[(i + 1) % r.length].y) / 2 }))
+  const m = mids.reduce((best, p) => (off(p) < off(best) ? p : best))
+  const far = { x: m.x - n.x * 200, y: m.y - n.y * 200 }
+  let t = Infinity
+  footprint.forEach((p, i) => { const h = segHit(m, far, p, footprint[(i + 1) % footprint.length]); if (h !== null) t = Math.min(t, h) })
+  if (!Number.isFinite(t)) return null
+  // the drive's 3 m cap ends on the lot's front edge
+  return driveLot([{ x: m.x - n.x * 200 * t, y: m.y - n.y * 200 * t }, { x: m.x - n.x * 3, y: m.y - n.y * 3 }], footprint, true)
+}
+
+/** the ground `footprint` minus `cut`, as `plaza` lots (a hole is opened by a bridge, so each lot is one ring) */
+export function groundRest(footprint: Pt[], cut: Pt[][]): LotOut[] {
+  const pgs = difference([ring(ccw(footprint))], ...cut.map((c) => [ring(ccw(c))] as Geom))
+  return solids(pgs).filter((p) => Math.abs(ringArea(p)) >= 0.5).map((poly) => ({ poly, kind: 'plaza' as const, buildings: [] }))
+}
+
+/** C2: 1-2 annexes (A11 / A3) in the half opposite the shift, the visitor lot, and the rest of `footprint` as one plaza */
+export function squareGroundLots(a: Arcology, footprint: Pt[], rng: Rng, visitor?: LotOut | null): LotOut[] {
+  const area = biggest(intersection([ring(ccw(a.plaza))], [ring(ccw(footprint))]))
+  const u = { x: Math.cos(a.angle), y: Math.sin(a.angle) }, s = (a.towerAt.x - a.center.x) * u.x + (a.towerAt.y - a.center.y) * u.y >= 0 ? 1 : -1
+  const annex = area ? placeAnnexes(area, a.angle, towerCircle(a), rng.int(1, 2), [['A11', 1], ['A3', 0.35]], { margin: 6, apart: 10, towerGap: 10, far: { x: s * u.x, y: s * u.y }, avoid: visitor?.poly }, rng) : []
+  const lots: LotOut[] = annex.map((b) => ({ poly: b.footprint, kind: 'building' as const, buildings: [b] }))
+  if (visitor) lots.push(visitor)
+  return [...lots, ...groundRest(footprint, lots.map((l) => l.poly))]
+}

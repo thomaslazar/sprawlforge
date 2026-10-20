@@ -114,6 +114,20 @@ describe('fillLots', () => {
   })
 })
 
+describe('fillLots arcology ground edge', () => {
+  it('a block cut by an arcology ground takes perimeter, not a whole-block fabric', () => {
+    // corp district, a 300 x 200 block whose east part an embedded round plaza (octagon r 160) covers
+    const corpDistrict: District = { ...resDistrict, id: 'D05', zone: 'corp' }
+    const blockBeside: Block = { ...bigBlock('B0', 100, 100), districtId: 'D05', poly: rectPoly(100, 100, 300, 200), footprint: rectPoly(100, 100, 300, 200) }
+    const plaza = circleRing({ x: 460, y: 200 }, 160, 8)
+    const embeddedRound = { id: 'A01', name: '', design: 'rings', angle: 0, center: { x: 460, y: 200 }, radius: 120, footprint: [], plaza, ringRoadId: '', access: 'embedded', ground: 'round', detail: { count: 0, twist: 0 } } as never
+    for (let seed = 1; seed <= 20; seed++) {
+      const st = fillLots([corpDistrict], [blockBeside], { ...base, seed }, dryTerrain, [], { arcologies: [embeddedRound], megablocks: [] }).blocks[0].style
+      expect(['zeilen', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'blockfill', 'terrace', 'officepark']).not.toContain(st) // officepark joins WHOLE in Task 16
+    }
+  })
+})
+
 describe('fillLots parking pass', () => {
   const ring4 = (x: number, y: number, w: number) => [street(x, y, x + w, y), street(x + w, y, x + w, y + w), street(x + w, y + w, x, y + w), street(x, y + w, x, y)]
   const run = (form: ParkForm, seed: number, fabric: BlockStyle, w = 160) => {
