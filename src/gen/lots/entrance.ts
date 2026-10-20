@@ -210,6 +210,9 @@ const ccw = (r: Pt[]): Pt[] => (ringArea(r) < 0 ? [...r].reverse() : r)
 const outerOf = (g: MultiPolygon): Pt[] => ccw(g.reduce<Pt[]>((best, pg) => { const r = fromRing(pg[0]); return Math.abs(ringArea(r)) > Math.abs(ringArea(best)) ? r : best }, []))
 const areaOf = (g: MultiPolygon): number => g.reduce((s, pg) => s + pg.reduce((t, r, k) => t + (k ? -1 : 1) * Math.abs(ringArea(fromRing(r))), 0), 0)
 const nearBox = (a: Box, b: Box, m: number): boolean => a.x0 < b.x1 + m && b.x0 < a.x1 + m && a.y0 < b.y1 + m && b.y0 < a.y1 + m
+/** points every `step` m along a closed ring, and a polyline's length */
+const ringPts = (ring: Pt[], step: number): Pt[] => ring.flatMap((a, i) => { const b = ring[(i + 1) % ring.length], n = Math.max(1, Math.ceil(dist(a, b) / step)); return Array.from({ length: n }, (_, k) => ({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n })) })
+const pathLen = (path: Pt[]): number => path.slice(1).reduce((t, p, i) => t + dist(path[i], p), 0)
 const onSeg = (a: Pt, b: Pt, p: Pt): { q: Pt; t: number; d: number } => {
   const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1))), q = { x: a.x + t * dx, y: a.y + t * dy }
   return { q, t, d: dist(p, q) }
@@ -458,6 +461,51 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     return true
   }
   const addPath = (l: LotOut) => addLines([l.parking!.layout.path!])
+  const order: LotOut[] = []
+
+  /** a stub for component `ci`: the shortest candidate drive (6 m wide, 2 m off the buildings) from the lot to the footprint edge; `onlyKept`: from a kept lot's entries only */
+  const stubComp = (ci: number, onlyKept: boolean): boolean => {
+    const c = comps[ci]
+    if (onlyKept && !c.some((i) => keep.has(lots[i]))) return false
+    const cands: Array<{ len: number; S: Pt; at: Pt; path?: Pt[] }> = []
+    for (const i of c) {
+      if (onlyKept && !keep.has(lots[i])) continue
+      if (!onlyKept) for (const e of endsOf([i])) {                // the straight aisle extension
+        const hp = rayHit(e.p, e.dir, piece), S = hp && streets.some((s) => distToPolyline(hp, s.pts) <= 0.05) ? rayHit(e.p, e.dir, footprint) : null
+        if (S) cands.push({ len: dist(S, e.p), S, at: e.p })
+      }
+      if (keep.has(lots[i])) for (const en of lay(lots[i])?.entries ?? []) {   // a kept lot: out of its entry edge, along the outward normal
+        const cen = ringCentroid(en), ring = lots[i].poly
+        const mids = en.map((p, j) => ({ x: (p.x + en[(j + 1) % en.length].x) / 2, y: (p.y + en[(j + 1) % en.length].y) / 2 }))
+        const m = mids.reduce((b, q) => (distToPolyline(q, [...ring, ring[0]]) < distToPolyline(b, [...ring, ring[0]]) ? q : b))
+        const S = dist(m, cen) > 1e-6 ? rayHit(m, unit(cen, m), footprint) : null
+        if (S) cands.push({ len: dist(S, m), S, at: m })
+        // the lot's own nearest edge: straight, or round the lot by one bend (an entry facing inward has no straight way)
+        for (const T of ringPts(footprint, 3).sort((x, y) => dist(x, m) - dist(y, m)).slice(0, 120)) for (const path of shapes(m, T, lay(lots[i])?.angle ?? 0)) cands.push({ len: pathLen(path), S: T, at: m, path: [...path].reverse() })
+      }
+      const poly = lots[i].poly
+      if (!onlyKept && poly.length === 4) {                                      // an end-edge midpoint to a street side
+        const edges = [0, 1, 2, 3].sort((x, y) => dist(poly[x], poly[(x + 1) % 4]) - dist(poly[y], poly[(y + 1) % 4])).slice(0, 2)
+        for (const k of edges) {
+          const m = { x: (poly[k].x + poly[(k + 1) % 4].x) / 2, y: (poly[k].y + poly[(k + 1) % 4].y) / 2 }
+          for (const [c0, c1] of chords) { const r = onSeg(c0, c1, m), S = r.t > 0 && r.t < 1 && r.d > 0.1 ? rayHit(m, unit(m, r.q), footprint) : null; if (S) cands.push({ len: dist(S, m), S, at: m }) }
+        }
+      }
+    }
+    cands.sort((x, y) => x.len - y.len)
+    for (const k of cands.slice(0, TRIES)) {
+      const path = k.path ?? [k.S, k.at], l = driveLot(path, footprint, true)
+      const clear = path.slice(1).every((q, n) => buildings.every((b) => b.every((v, j) => segDist(path[n], q, v, b[(j + 1) % b.length]) >= 2 - 0.05)))
+      if (clear && driveOk(l.poly, footprint, footprint, buildings, lotPolys, [k.S, k.at]) && commit(l)) {
+        out.stubs++; served[ci] = true; addPath(l); c.forEach((i) => { addLines(aisleLines(lots[i])); order.push(lots[i]) })
+        return true
+      }
+    }
+    return false
+  }
+
+  // kept lots first: a stub of their own, then the network may join it
+  comps.forEach((_, ci) => { if (!served[ci]) stubComp(ci, true) })
 
   // b: an entry: perpendicular to the piece edge at the point (<= 15 degrees off the chord's normal), 6 m inside the buildable edge, out to the street edge
   const entryAt = (s: Side, f: number, want: (e: { l: LotOut; S: Pt; pin: Pt; ang: number }) => boolean): { l: LotOut; S: Pt; pin: Pt; ang: number } | null => {
@@ -508,7 +556,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   const firstOk = first ? addEntry(first) : false
 
   // c: spine and branches
-  const order: LotOut[] = [], failed = new Set<number>()
+  const failed = new Set<number>()
   let joins = 0
   for (let r = 0; r < comps.length && segs.length; r++) {
     let pick: { ci: number; es: Array<ReturnType<typeof endsOf>[number]> } | null = null, bd = Infinity
@@ -542,41 +590,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
 
   // e: stubs, else dropped
   const dropped = new Set<LotOut>()
-  comps.forEach((c, ci) => {
-    if (served[ci]) return
-    const cands: Array<{ len: number; S: Pt; at: Pt }> = []
-    for (const i of c) {
-      for (const e of endsOf([i])) {                                // the straight aisle extension
-        const hp = rayHit(e.p, e.dir, piece), S = hp && streets.some((s) => distToPolyline(hp, s.pts) <= 0.05) ? rayHit(e.p, e.dir, footprint) : null
-        if (S) cands.push({ len: dist(S, e.p), S, at: e.p })
-      }
-      if (keep.has(lots[i])) for (const en of lay(lots[i])?.entries ?? []) {   // a kept lot: out of its entry edge, along the outward normal
-        const cen = ringCentroid(en), ring = lots[i].poly
-        const mids = en.map((p, j) => ({ x: (p.x + en[(j + 1) % en.length].x) / 2, y: (p.y + en[(j + 1) % en.length].y) / 2 }))
-        const m = mids.reduce((b, q) => (distToPolyline(q, [...ring, ring[0]]) < distToPolyline(b, [...ring, ring[0]]) ? q : b))
-        const S = dist(m, cen) > 1e-6 ? rayHit(m, unit(cen, m), footprint) : null
-        if (S) cands.push({ len: dist(S, m), S, at: m })
-      }
-      const poly = lots[i].poly
-      if (poly.length === 4) {                                      // an end-edge midpoint to a street side
-        const edges = [0, 1, 2, 3].sort((x, y) => dist(poly[x], poly[(x + 1) % 4]) - dist(poly[y], poly[(y + 1) % 4])).slice(0, 2)
-        for (const k of edges) {
-          const m = { x: (poly[k].x + poly[(k + 1) % 4].x) / 2, y: (poly[k].y + poly[(k + 1) % 4].y) / 2 }
-          for (const [c0, c1] of chords) { const r = onSeg(c0, c1, m), S = r.t > 0 && r.t < 1 && r.d > 0.1 ? rayHit(m, unit(m, r.q), footprint) : null; if (S) cands.push({ len: dist(S, m), S, at: m }) }
-        }
-      }
-    }
-    cands.sort((x, y) => x.len - y.len)
-    for (const k of cands.slice(0, TRIES)) {
-      const l = driveLot([k.S, k.at], footprint, true)
-      const clear = buildings.every((b) => b.every((v, j) => segDist(k.S, k.at, v, b[(j + 1) % b.length]) >= 2 - 0.05))
-      if (clear && driveOk(l.poly, footprint, footprint, buildings, lotPolys, [k.S, k.at]) && commit(l)) {
-        out.stubs++; served[ci] = true; addPath(l); c.forEach((i) => { addLines(aisleLines(lots[i])); order.push(lots[i]) })
-        return
-      }
-    }
-    c.forEach((i) => { if (!keep.has(lots[i])) dropped.add(lots[i]) })
-  })
+  comps.forEach((c, ci) => { if (!served[ci] && !stubComp(ci, false)) c.forEach((i) => { if (!keep.has(lots[i])) dropped.add(lots[i]) }) })
   out.dropped = lots.filter((l) => dropped.has(l)); out.lots = lots.filter((l) => !dropped.has(l))
 
   // further accesses join at the nearest aisle (a loop or a second dead end)
