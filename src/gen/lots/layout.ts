@@ -11,7 +11,7 @@ import type { Side } from './setback'
 import { distToPolyline } from '../terrain/rivers'
 import { chooseShape, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
 import { STRIP_PARAMS, simpleParts, stripLots, type StripLot } from './strips'
-import { sidesOf } from './setback'
+import { sidesOf, simplifyR1 } from './setback'
 import { insetOrLargest } from '../streets/lots'
 
 /*
@@ -36,7 +36,7 @@ import { insetOrLargest } from '../streets/lots'
 /** `entrance`: the footprint edge (i -> i + 1) the building is entered and parked from (R61) */
 export type Bld = { shape: string; footprint: Pt[]; details: Pt[][]; entrance?: number }
 export interface LotOut { poly: Pt[]; kind: LotKind; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
-export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng }; park?: ParkPlan }
+export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng; fabric?: Rng }; park?: ParkPlan }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
@@ -696,7 +696,9 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
       return whole(piece, fabric, ctx, scatter(f, r.int(1, 2), () => (hw < 16 || hd < 16 ? null : [r.int(16, hw), r.int(16, hd)]), ['A11', 'A12', 'A14', 'A17', 'A21', 'A22', 'A23'], ctx))
     }
     case 'podium': { // user review: 0.45-0.65 of the fit box a side (40 m floor, 90 m cap), anywhere in it on the 2 m grid; the rest plaza, green in residential
-      const f = fit(), side = (v: number) => Math.min(v, Math.max(40, Math.min(90, Math.floor(v * (0.45 + 0.2 * r.next())))))
+      const f = fit()
+      if (ctx.rng.fabric?.chance(0.8)) { const bf = blockFormPodium(piece, f, ctx); if (bf) return whole(piece, fabric, ctx, [bf], ctx.zone === 'residential' ? 'interior' : 'margin') } // R45
+      const side = (v: number) => Math.min(v, Math.max(40, Math.min(90, Math.floor(v * (0.45 + 0.2 * r.next())))))
       const w = side(f.w), d = side(f.d), x = 2 * r.int(0, Math.floor((f.w - w) / 2)), y = 2 * r.int(0, Math.floor((f.d - d) / 2))
       const bs = [{ shape: 'A19', ...fitShape('A19', subBox(f, x, y, w, d), ctx.rng.shapes) }], where = ctx.zone === 'residential' ? 'interior' : 'margin'
       return whole(piece, fabric, ctx, bs, where) // podium parks hidden at every land value
@@ -867,6 +869,25 @@ export function driveways(out: LotOut[], plan: ParkPlan): LotOut[] {
 export function garageFits(piece: Pt[], sides: Side[]): boolean {
   const f = fitBox(piece, sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b)).chord)
   return holds(f, 60, 40) && f.w >= 60
+}
+
+/** R45: the podium fills the block (piece inset 2 m, simplified), 1-3 towers of 20-30 m inside it; null when the fit box tops 120 m or the footprint 2 ha, fails accepted(), or no tower fits */
+function blockFormPodium(piece: Pt[], f: FitBox, ctx: BlockCtx): Bld | null {
+  if (f.w > 120 || f.d > 120) return null
+  const inner = insetOrLargest(piece, 2)
+  if (!inner) return null
+  const fp = ccw(simplifyR1(ccw(inner))), area = Math.abs(ringArea(fp))
+  if (area > 20000 || !accepted(fp)) return null
+  const r = ctx.rng.shapes, c = Math.cos(f.angle), s = Math.sin(f.angle)
+  const local = fp.map((p) => ({ x: c * (p.x - f.origin.x) + s * (p.y - f.origin.y), y: -s * (p.x - f.origin.x) + c * (p.y - f.origin.y) })) // the fit-box frame
+  const kinds: string[] = []
+  const boxes = placeBoxes(local, Math.max(1, Math.min(3, Math.round(area / 4000))), () => {
+    const k = (['A11', 'A12', 'A13'] as const)[r.int(0, 2)], side = r.int(20, 30)
+    kinds.push(k)
+    return [side, k === 'A13' ? Math.round(0.65 * side) : side]
+  }, 4, 6, r)
+  if (!boxes.length) return null
+  return { shape: 'A19', footprint: fp, details: boxes.map(([x, y, w, d, k]) => fitShape(kinds[k], subBox(f, x, y, w, d), r).footprint) }
 }
 
 /** §3.4 / R13-R15, R23-R30 for every fabric but megablock and compound; the parking plan adds the row lot or the driveways */

@@ -1,5 +1,5 @@
 import { difference, intersection, type Geom } from '../clip'
-import { boxOf, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Box, type Pt } from '../geometry'
+import { boxOf, pointInRings, ringArea, ringCentroid, type Box, type Pt } from '../geometry'
 import { distToPolyline } from '../terrain/rivers'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
@@ -16,7 +16,7 @@ import { compoundLots, megablockLots, outset } from './landmarks'
 import { buildLot, fillerOf, garageFits, layoutPiece, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
-import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, type SetbackCtx } from './setback'
+import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const toRing = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
@@ -26,13 +26,6 @@ const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 const WHOLE = new Set<BlockStyle>(Object.keys(MIN_FIT) as BlockStyle[])
 const MIN_LOT_AREA = 0.5
 const boxesMeet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
-
-/** R1: simplifyFace, then Douglas-Peucker at 2 m on the closed ring */
-function simplified(fp: Pt[]): Pt[] {
-  const f = simplifyFace(fp)
-  const s = simplifyPolyline([...f, f[0]], 2).slice(0, -1)
-  return s.length >= 3 ? s : f
-}
 
 /** R22: the face minus the plazas that touch or cross its boundary (a plaza wholly inside stays a hole of the piece, see `holesIn`); outer rings only */
 function cutPlazas(fp: Pt[], plazas: Pt[][]): Pt[][] {
@@ -129,7 +122,7 @@ export function fillLots(
     const memo = pieceMemo.get(block.id)
     if (memo) return memo
     const pieces: Piece[] = []
-    for (const cut of cutPlazas(ccw(simplified(block.footprint)), plazas)) {
+    for (const cut of cutPlazas(ccw(simplifyR1(block.footprint)), plazas)) {
       const fp = ccw(cut), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
       for (const poly0 of buildable(fp, sb)) {
         // a plaza clear of the piece edge stays a hole the lots face, 6 m (the ground setback) out, less where the piece is too tight; one reaching the edge is cut out
@@ -165,7 +158,7 @@ export function fillLots(
     const dArc = block.style === 'arcology' ? landmarks?.arcologies.find((a) => a.ground === 'district' && a.id === block.flags.arcology) : undefined
     if (dArc) {
       // R38 / R48 C3: the claimed ground: annexes, plaza, green and the visitor lot on the main piece; the estate drive joins the lot to the street
-      const fp = ccw(simplified(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
+      const fp = ccw(simplifyR1(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
       const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
       let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'plaza', buildings: [] }]
       if (ps.length) {
@@ -187,7 +180,7 @@ export function fillLots(
     const pArc = block.style === 'arcology' ? landmarks?.arcologies.find((a) => a.ground === 'park' && a.id === block.flags.arcology) : undefined
     if (pArc) {
       // R47 / R48 C4: the claimed ground: plaza within r + 30, annexes in the green, one drive to the road, the visitor lot beside it; the setback margin is green too
-      const fp = ccw(simplified(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
+      const fp = ccw(simplifyR1(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
       const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
       let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'green', buildings: [] }]
       if (ps.length) {
@@ -224,7 +217,7 @@ export function fillLots(
     const mega = megablockOf(block, landmarks)
     const comp = mega ? undefined : compoundsIn.find((k) => k.blockId === block.id)
     if (comp) {
-      const fp = ccw(simplified(block.footprint))
+      const fp = ccw(simplifyR1(block.footprint))
       const within = buildable(fp, edgeSetbacks(fp, sctx, simplifyFace(block.footprint))).flatMap((b) => {
         const clear = roadClearance(b, sctx)
         return clear.length ? difference([toRing(b)], ...clear.map((h) => [toRing(h)] as Geom)).map((pg) => ccw(fromRing(pg[0]))) : [b]
@@ -265,6 +258,7 @@ export function fillLots(
       })
     } else {
       const fabricRng = stream('fabric', block)
+      ctx.rng.fabric = fabricRng
       /** the footprint area emit will keep (dry, accepted) */
       const kept = (out: LotOut[]) => out.reduce((u, l) => u + l.buildings.reduce((v, b) => {
         const fp = ccw(b.footprint)

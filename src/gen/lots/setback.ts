@@ -1,6 +1,7 @@
-import { boxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
+import { boxOf, pointInRings, ringArea, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import { unionPositive } from '../clip'
 import { inWater } from '../sector/bridges'
+import { simplifyFace } from '../streets/graph'
 import { STRIP_HALF, levelAt, nearestT } from '../streets/highway'
 import type { RoadIndex } from '../streets/trace'
 import { distToPolyline } from '../terrain/rivers'
@@ -197,4 +198,11 @@ export function roadClearance(piece: Pt[], ctx: SetbackCtx): Pt[][] {
     }
   }
   return out
+}
+
+/** R1: simplifyFace, then Douglas-Peucker at 2 m on the closed ring */
+export function simplifyR1(fp: Pt[]): Pt[] {
+  const f = simplifyFace(fp)
+  const s = simplifyPolyline([...f, f[0]], 2).slice(0, -1)
+  return s.length >= 3 ? s : f
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
-import { distToRing, insideRing, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
+import { distToRing, insideRing, lShape, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
 import { VACANT, buildLot, carve, courtyardLot, driveways, garageRow, layoutPiece, lotKind, zeilenPark, type BlockCtx, type LotOut } from './layout'
 import type { FitBox } from './fitbox'
 import { planFor, type ParkForm } from './parking'
@@ -58,6 +58,31 @@ describe('layoutPiece', () => {
       if (pc === piece) { expect(share, `seed ${s}`).toBeGreaterThanOrEqual(0.2); expect(share).toBeLessThanOrEqual(0.45) }
       for (const t of b.details) expect(insideRing(t, b.footprint, 0.05), `seed ${s}`).toBe(true)
       expect(out[0].kind).toBe(rest)
+    }
+  })
+  it('podium follows the block form', () => {
+    const withFabric = (s: number, zone: SheetZone): BlockCtx => ({ ...ctx(s, zone), rng: { ...ctx(s, zone).rng, fabric: mulberry32(s + 5000) } })
+    const pc = rectPoly(0, 0, 100, 80), area = 96 * 76 // inset 2 m: 2 towers
+    let form = 0
+    for (let s = 0; s < 200; s++) {
+      const b = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'podium', withFabric(s, 'corp'))[0].buildings[0]
+      expect(b.shape).toBe('A19')
+      if (Math.abs(ringArea(b.footprint)) < 0.95 * area) continue
+      form++; expect(insideRing(b.footprint, pc, 0.05)).toBe(true)
+      expect(b.details.length).toBeGreaterThanOrEqual(1); expect(b.details.length).toBeLessThanOrEqual(2)
+      for (const t of b.details) for (const p of t) expect(distToRing(p, b.footprint)).toBeGreaterThanOrEqual(4 - 0.05)
+    }
+    expect(Math.abs(form / 200 - 0.8)).toBeLessThanOrEqual(0.06)
+  })
+  it('a piece over 120 m or 2 ha takes the box podium', () => {
+    const pc = rectPoly(0, 0, 200, 150)
+    for (let s = 0; s < 50; s++) { const x = boxOf(layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'podium', { ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, fabric: mulberry32(s + 5000) } })[0].buildings[0].footprint); expect(Math.max(x.x1 - x.x0, x.y1 - x.y0)).toBeLessThanOrEqual(90 + 0.05) }
+  })
+  it('an L-shaped piece gives one podium with towers inside', () => {
+    const L = lShape(110, 110, 50)
+    for (let s = 0; s < 50; s++) {
+      const out = layoutPiece(L, sidesOf(L, L.map(() => 7.5)), 'podium', { ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, fabric: mulberry32(s + 5000) } }), bs = out.flatMap((l) => l.buildings)
+      expect(bs).toHaveLength(1); expect(insideRing(bs[0].footprint, L, 0.05)).toBe(true); for (const t of bs[0].details) expect(insideRing(t, bs[0].footprint, 0.05)).toBe(true)
     }
   })
   it('dense frontage blocks lot their interior in rear rings; sparse ones keep one ring (user review)', () => {
