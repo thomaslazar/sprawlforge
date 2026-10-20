@@ -25,7 +25,7 @@ export function renderLandmarks(model: SectorModel, theme: Theme, out: string[],
     // ponytail: plaza uses arcology.fill at low opacity rather than a lightened districtFill.corp
     out.push(`<polygon points="${pts(a.plaza)}" fill="${theme.arcology.fill}" fill-opacity="0.35"/>`)
     const { fill, stroke, ring } = theme.arcology
-    const s = designShape(a.design, a.center, a.radius, a.angle, a.detail, openingOf(a.angle, a.side, a.detail.twist))
+    const s = designShape(a.design, a.towerAt, a.radius, a.angle, a.detail, openingOf(a.angle, a.side, a.detail.twist))
     const poly = (p: Pt[], f: string, st: string, w: number) => out.push(`<polygon points="${pts(p)}" fill="${f}" stroke="${st}" stroke-width="${w}"/>`)
     const line = ([p, q]: [Pt, Pt]) => out.push(`<line x1="${n(p.x)}" y1="${n(p.y)}" x2="${n(q.x)}" y2="${n(q.y)}" stroke="${ring}" stroke-width="1"/>`)
     const rings = a.design === 'rings'

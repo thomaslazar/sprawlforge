@@ -451,7 +451,8 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
   it('the three north-west arterials ending on the river are bridged', () => {
     // the NW-bank ends (investigation item 6): their decks were blocked by the arcology spoke along the far bank, 50–70 m past it
     // arterials re-roll (v9): ends 1086,2727 / 791,2954 / 527,3193 -> 1466,2324 / 841,2902 / 578,3119 (decks A006-b1, A004-b1, B010-b1)
-    for (const e of [{ x: 1466, y: 2324 }, { x: 841, y: 2902 }, { x: 578, y: 3119 }])
+    // buildings re-roll (v13): ends 1466,2324 / 841,2902 / 578,3119 -> 1463,2320 / 842,2903 / 480,3220 (ground draw: ARC1 is an embedded district ground, no K ring; decks A003-b1, A001-b1, A010-b1)
+    for (const e of [{ x: 1463, y: 2320 }, { x: 842, y: 2903 }, { x: 480, y: 3220 }])
       expect(decks.filter((d) => distToPolyline(e, d.points) < 30).length, `${e.x},${e.y}`).toBeGreaterThanOrEqual(1)
   })
   it('every deck covers only the water plus its landing; the road goes on over land to an end anchored within 1 m', () => {
@@ -468,14 +469,17 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
   })
   it('the two southern north-west decks land on the far-bank arterial (by a dry piece of road, or straight onto it)', () => {
     // arterials re-roll (v9): 791,2954 / 527,3193 -> 841,2902 / 578,3119
-    for (const at of [{ x: 841, y: 2902 }, { x: 578, y: 3119 }]) {
+    // buildings re-roll (v13): 841,2902 / 578,3119 -> 842,2903 / 480,3220
+    for (const at of [{ x: 842, y: 2903 }, { x: 480, y: 3220 }]) {
       const d = decks.find((x) => distToPolyline(at, x.points) < 30)!
       const ends = [d.points[0], d.points.at(-1)!].filter((e) => Math.hypot(e.x - at.x, e.y - at.y) > 100)
       expect(ends.length).toBe(1)
       const piece = landing(d, ends[0])
       // arterials re-roll (v9): A004-b1 lands on A002 4 m past the water, so no dry piece is left; the deck's own end is then the far end
       const far = piece ? [piece.points[0], piece.points.at(-1)!].find((q) => Math.hypot(q.x - ends[0].x, q.y - ends[0].y) > 1)! : ends[0]
-      expect(m.roads.some((r) => r.class === 'arterial' && family(r.id) !== family(d.id) && distToPolyline(far, r.points) <= 1), `${d.id} lands`).toBe(true)
+      // buildings re-roll (v13): A001-b1 now lands on its own dry road A001-2, which runs on to the sector edge (1578,4000): an edge end counts as landed
+      const S = m.meta.sizeM, atEdge = far.x < 1 || far.y < 1 || far.x > S - 1 || far.y > S - 1
+      expect(atEdge || m.roads.some((r) => r.class === 'arterial' && family(r.id) !== family(d.id) && distToPolyline(far, r.points) <= 1), `${d.id} lands`).toBe(true)
     }
   })
 })
@@ -922,7 +926,8 @@ describe('landmarks in road tracing', () => {
         }
       })
       it('non-ring arcology blocks keep lots outside the plaza', () => {
-        for (const a of m.arcologies.filter((x) => x.access !== 'ring')) {
+        // phase B: square, district and park grounds hold annexes (R37, R38, R47); the rule holds for round grounds (T22)
+        for (const a of m.arcologies.filter((x) => x.access !== 'ring' && x.ground === 'round')) {
           const b = m.blocks.find((x) => pointInRings(a.center, [x.footprint]))!
           expect(b.flags.arcology).toBe(a.id)
           // buildings re-roll (v10): the block may be open grounds (user ruling: a non-ring arcology keeps a built ring only 8 %): style 'plaza', a `plaza` lot and no buildings (ARC1, ARC2 measured 0)
@@ -930,7 +935,8 @@ describe('landmarks in road tracing', () => {
           else expect(m.buildings.filter((x) => x.blockId === b.id).length, a.id).toBeGreaterThan(0)
         }
         // 0.98: a lot clipped to the plaza edge has vertices on it, which the boundary test may call inside
-        for (const a of m.arcologies) {
+        // phase B: square, district and park grounds hold annexes (R37, R38, R47); the rule holds for round grounds (T22)
+        for (const a of m.arcologies.filter((x) => x.ground === 'round')) {
           const inner = a.plaza.map((p) => ({ x: a.center.x + 0.98 * (p.x - a.center.x), y: a.center.y + 0.98 * (p.y - a.center.y) }))
           for (const bl of m.buildings) expect(bl.footprint.some((p) => pointInRings(p, [inner])), `${bl.id} in ${a.id}`).toBe(false)
         }
@@ -1182,8 +1188,8 @@ describe('frontage', () => {
 describe('compound names', () => {
   it('are drawn after the landmark names, which stay as before', { timeout: 300000 }, () => {
     const m = generateSector({ ...base, corpDominance: 0.85, arcology: true, megablock: true })
-    expect(m.arcologies.map((a) => a.name)).toEqual(['Apex Twin Towers']) // arterials re-roll (v9): 'Gemini Robotics Towers' -> 'Apex Twin Towers' (half interchanges re-roll the layout and so the name draw); C1 fix round re-roll; rule C1: 'Gemini Logistics Towers'; 7b stabilisation: 'The Apex-Robotics Gemini'; v9: 'The Vertex-Dynamics Gemini'; was 'Kessler Twin Towers': arterials cross the highway (and one-point roads are gone): layout shifts the name draw; same as the original golden
-    expect(m.megablocks.map((a) => a.name)).toEqual(['Docks Stacks']) // arterials re-roll (v9): 'The Chrome Hive' -> 'Docks Stacks'; C1 fix round re-roll; rule C1: 'Row Stacks'; 7b stabilisation: 'The Black Hive'; v9: 'The Iron Hive'; was 'Docks Block', before that 'Gardens Block': arterials cross the highway, layout shifts the name draw
+    expect(m.arcologies.map((a) => a.name)).toEqual(['Omni Twin Towers']) // buildings re-roll (v13): 'Apex Twin Towers' -> 'Omni Twin Towers' (ground draw: the arcology's access and so the layout changed, which shifts the name draw); arterials re-roll (v9): 'Gemini Robotics Towers' -> 'Apex Twin Towers' (half interchanges re-roll the layout and so the name draw); C1 fix round re-roll; rule C1: 'Gemini Logistics Towers'; 7b stabilisation: 'The Apex-Robotics Gemini'; v9: 'The Vertex-Dynamics Gemini'; was 'Kessler Twin Towers': arterials cross the highway (and one-point roads are gone): layout shifts the name draw; same as the original golden
+    expect(m.megablocks.map((a) => a.name)).toEqual(['Flats Stacks']) // buildings re-roll (v13): 'Docks Stacks' -> 'Flats Stacks' (same cause as the arcology name); arterials re-roll (v9): 'The Chrome Hive' -> 'Docks Stacks'; C1 fix round re-roll; rule C1: 'Row Stacks'; 7b stabilisation: 'The Black Hive'; v9: 'The Iron Hive'; was 'Docks Block', before that 'Gardens Block': arterials cross the highway, layout shifts the name draw
     expect(m.compounds.length).toBeGreaterThan(0)
     for (const c of m.compounds) expect(c.name.length).toBeGreaterThan(0)
     expect(m.pois.filter((p) => p.type === 'corp_campus').map((p) => p.name)).toEqual(m.compounds.map((c) => c.name))

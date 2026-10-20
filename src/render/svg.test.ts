@@ -410,7 +410,7 @@ describe('landmarks', () => {
       const center = { x: 150 + i * 150, y: 500 }
       const detail = { count: counts[i], twist: 0.2 }
       const s = designShape(design, center, 60, 0.3, detail)
-      return { id: `ARC${i + 1}`, name: design, design, angle: 0.3, center, radius: 60, footprint: s.outline, plaza: s.outline, ringRoadId: `K${i + 1}`, access: 'ring' as const, detail }
+      return { id: `ARC${i + 1}`, name: design, design, angle: 0.3, center, radius: 60, footprint: s.outline, plaza: s.outline, ringRoadId: `K${i + 1}`, access: 'ring' as const, ground: 'round' as const, towerAt: center, detail }
     })
     const withArc = { ...model, arcologies, megablocks: [] }
     const svg = renderSector(withArc, getTheme('neon'))

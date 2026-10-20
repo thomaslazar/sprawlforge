@@ -431,10 +431,12 @@ describe('buildings phase A', () => {
   it('arcologies without a ring road mostly get open grounds', () => {
     const open: boolean[] = []
     let holeBuilt = 0
-    for (let seed = 1; seed <= 30; seed++) {
+    // buildings re-roll (v13): seeds 1..30 -> 1..60: only round grounds count now (square and district grounds are not round), 1..30 holds no open round ground, 1..60 holds 4 round non-ring arcologies, 1 open (seed 49)
+    for (let seed = 1; seed <= 60; seed++) {
       const p = tagged(['inland', 'small', 'arcology'], seed, 1)
       const m = generateSector(p)
-      for (const a of m.arcologies.filter((x) => x.access !== 'ring')) {
+      // district grounds get their layout in Task 5
+      for (const a of m.arcologies.filter((x) => x.access !== 'ring' && x.ground === 'round')) {
         const bl = m.blocks.find((b) => b.flags?.arcology === a.id)
         if (!bl) continue
         const inside = m.buildings.filter((b) => b.blockId === bl.id && pointInRings(ringCentroid(b.footprint), [a.plaza])).length
