@@ -2,7 +2,8 @@ import { expect } from 'vitest'
 import { COMPOSITES, makeComposite } from './composites'
 import { mulberry32 } from '../rng'
 import { arcEdges, fitBox } from './fitbox'
-export { ringGap } from './parking'
+import { ringGap } from './parking'
+export { ringGap }
 // test helpers for the lot pass (not production code)
 import { boxOf, pointInRings, ringArea, type Pt } from '../geometry'
 import { intersection } from '../clip'
@@ -138,4 +139,11 @@ export const minWidth = (r: Pt[]): number => {
   const e = r.map((p, i): [Pt, Pt] => [p, r[(i + 1) % r.length]]).reduce((b, x) => (Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) > Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) ? x : b))
   const f = fitBox(r, e)
   return Math.min(f.w, f.d)
+}
+
+/** the polygons form one component under "touching <= 0.05 m" */
+export const connected = (polys: Pt[][]): boolean => {
+  const seen = new Set([0]), todo = [0]
+  for (let i = todo.pop(); i !== undefined; i = todo.pop()) polys.forEach((p, j) => { if (!seen.has(j) && ringGap(polys[i], p) <= 0.05) { seen.add(j); todo.push(j) } })
+  return seen.size === polys.length
 }

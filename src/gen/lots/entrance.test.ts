@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ringArea, type Pt } from '../geometry'
-import { ccwEntrance, entranceEdge, entranceFacades, frontLots, pairFacing, type Facade } from './entrance'
+import { ccwEntrance, detourViolations, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, type Facade } from './entrance'
 import type { Bld, LotOut } from './layout'
-import { pairOverlapMax, rectPoly } from './fixtures'
+import { connected, distToRing, insideRing, pairOverlapMax, rectPoly, ringGap } from './fixtures'
+import { onStreet } from './parking'
+import { distToPolyline } from '../terrain/rivers'
 import { sidesOf } from './setback'
 
 const A3 = (x: number, y: number, w: number, d: number): Bld => ({ shape: 'A3', footprint: rectPoly(x, y, w, d), details: [] })
 const piece = rectPoly(-30, -30, 160, 110), sides = sidesOf(piece, piece.map(() => 7.5))
+const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const angleDeg = (a: Pt, b: Pt, c: Pt, d: Pt): number => { const u = { x: b.x - a.x, y: b.y - a.y }, v = { x: d.x - c.x, y: d.y - c.y }; return (Math.acos(Math.max(-1, Math.min(1, (u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y))))) * 180) / Math.PI }
 const xs = (l: LotOut): [number, number] => [Math.min(...l.poly.map((p) => p.x)), Math.max(...l.poly.map((p) => p.x))]
 const off = (l: LotOut, f: Facade): [number, number] => {
   const len = Math.hypot(f.b.x - f.a.x, f.b.y - f.a.y), d = l.poly.map((p) => Math.abs(((p.x - f.a.x) * (f.b.y - f.a.y) - (p.y - f.a.y) * (f.b.x - f.a.x)) / len))
@@ -64,5 +68,64 @@ describe('entrance and full-front lots', () => {
     const s = entranceFacades({ ...A3(0, 0, 60, 12), entrance: 2 })
     expect(xs(frontLots([s], [], piece, sides, mulberry32(1), [rectPoly(55, 13, 20, 20)])[0])).toEqual([0, 55])
     expect(frontLots([s], [], piece, sides, mulberry32(1), [rectPoly(5, 13, 50, 20)])).toEqual([])
+  })
+})
+
+describe('estate drives', () => {
+  it('three lots in an H layout get one access and one connected drive network', () => {   // T34 unit
+    const pc = rectPoly(0, 0, 95, 100), sd = sidesOf(pc, pc.map(() => 7.5))                 // 0.95 ha: one access only
+    const bs = [{ ...A3(10, 10, 12, 80), entrance: 1 }, { ...A3(73, 10, 12, 80), entrance: 3 }, { ...A3(38, 44, 20, 12), entrance: 2 }]
+    for (let s = 0; s < 20; s++) { const fs = bs.map(entranceFacades), lots = frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s))
+      const fp = rectPoly(-7.5, -7.5, 110, 115), e = estateDrives(pc, sd, lots, bs.map((b) => b.footprint), mulberry32(s), { footprint: fp })
+      expect(e.accesses).toHaveLength(1); expect(e.lots).toHaveLength(lots.length); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
+      expect(e.drives.some((d) => d.poly.some((p) => distToRing(p, fp) <= 0.05))).toBe(true)                    // the entry reaches the street edge
+      for (const d of e.drives) { expect(insideRing(d.poly, fp, 0.05)).toBe(true); for (const b of bs) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5) } }
+  })
+  it('every access leaves its street at 90 +- 15 degrees', () => {
+    const pc = rectPoly(0, 0, 200, 150), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 215, 165)
+    const bs = [{ ...A3(30, 20, 12, 110), entrance: 1 }, { ...A3(158, 20, 12, 110), entrance: 3 }, { ...A3(80, 60, 40, 12), entrance: 2 }]
+    for (let s = 0; s < 40; s++) { const fs = bs.map(entranceFacades), e = estateDrives(pc, sd, frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s)), bs.map((b) => b.footprint), mulberry32(s), { footprint: fp })
+      expect(e.accesses.length).toBeGreaterThanOrEqual(1); expect(e.accesses.length).toBeLessThanOrEqual(4)
+      for (const a of e.accesses) { const d = e.drives.find((x) => dist(x.parking!.layout.path![0], a.at) <= 0.05)!, [p0, p1] = d.parking!.layout.path!
+        const side = sd.reduce((b, x) => (distToPolyline(a.at, x.chord) < distToPolyline(a.at, b.chord) ? x : b)), ang = angleDeg(p0, p1, side.chord[0], side.chord[1])   // 0-180
+        expect(ang, `seed ${s}`).toBeGreaterThanOrEqual(75); expect(ang, `seed ${s}`).toBeLessThanOrEqual(105) } }
+  })
+  it('access counts follow 0.3 and 0.1', () => {
+    const pc = rectPoly(0, 0, 250, 100), sd = sidesOf(pc, pc.map(() => 7.5)), b = { ...A3(95, 44, 60, 12), entrance: 2 }   // 2.5 ha, one lot near the middle
+    const n = [0, 0, 0, 0]                                                                   // drawn accesses: 1-3
+    for (let s = 0; s < 1000; s++) { const lots = frontLots([entranceFacades(b)], [], pc, sd, mulberry32(s)); n[estateDrives(pc, sd, lots, [b.footprint], mulberry32(s)).accesses.filter((a) => a.kind === 'drawn').length]++ }
+    expect(n[0]).toBe(0)
+    expect(Math.abs((n[2] + n[3]) / 1000 - (0.3 + 0.1 - 0.03))).toBeLessThanOrEqual(0.05); expect(Math.abs(n[3] / 1000 - 0.03)).toBeLessThanOrEqual(0.02)
+  })
+  it('a lot on a street side needs no drive', () => {                     // R61.8d: its aisle end lies on the west side
+    const pc = rectPoly(0, 0, 120, 80), sd = sidesOf(pc, pc.map(() => 7.5)), b = { ...A3(0, 20, 60, 12), entrance: 2 }
+    const lots = frontLots([entranceFacades(b)], [], pc, sd, mulberry32(1)), e = estateDrives(pc, sd, lots, [b.footprint], mulberry32(1))
+    expect(e.lots).toHaveLength(1); expect(e.stubs).toBe(0); expect(e.dropped).toEqual([])
+    expect(e.lots[0].parking!.layout.entries.some((en) => onStreet(en, sd, 1.25))).toBe(true)
+  })
+  it('a detour access is added when the drive way is long', () => {   // R61.8f
+    const pc = rectPoly(0, 0, 300, 30), sd = sidesOf(pc, pc.map(() => 7.5)), b = { ...A3(270, 2, 24, 12), entrance: 2 }   // 0.9 ha: no drawn extras
+    const lots = frontLots([entranceFacades(b)], [], pc, sd, mulberry32(1))
+    const e = estateDrives(pc, sd, lots, [b.footprint], mulberry32(1), { seed: [{ x: 3, y: 0 }, { x: 3, y: 15 }] })
+    expect(e.accesses.map((a) => a.kind)).toEqual(['drawn', 'detour']); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
+    expect(detourViolations([...e.lots, ...e.drives].map((l) => ({ poly: l.poly, layout: l.parking!.layout })), sd.map((x) => x.chord), [b.footprint])).toEqual([])
+  })
+  it('a piece without a street side drops or stubs its lots', () => {
+    const pc = rectPoly(0, 0, 120, 80), sd = sidesOf(pc, pc.map(() => 5)), b = { ...A3(30, 30, 60, 12), entrance: 2 }   // water on every side
+    const e = estateDrives(pc, sd, frontLots([entranceFacades(b)], [], pc, sd, mulberry32(1)), [b.footprint], mulberry32(1))
+    expect(e.accesses).toEqual([]); expect(e.drives).toEqual([]); expect(e.lots.length + e.dropped.length).toBe(1)
+  })
+  it('a lot the network cannot reach gets a stub or is dropped', () => {
+    const pc = rectPoly(0, 0, 120, 80), sd = sidesOf(pc, pc.map(() => 7.5)), b = { ...A3(30, 30, 60, 12), entrance: 2 }            // lot x 30-90, y 43-54
+    const walls = [rectPoly(20, 40, 9.5, 20), rectPoly(90.5, 40, 10, 20), rectPoly(25, 54.5, 70, 10)]                          // west, east, north, 0.5 m off the lot
+    const e = estateDrives(pc, sd, frontLots([entranceFacades(b)], [], pc, sd, mulberry32(1), walls), [b.footprint, ...walls], mulberry32(1))
+    expect(e.lots).toEqual([]); expect(e.dropped).toHaveLength(1); expect(e.stubs).toBe(0)
+  })
+  it('a lot with only an aisle extension to the street gets a stub', () => {
+    const pc = rectPoly(0, 0, 120, 80), sd = sidesOf(pc, pc.map(() => 7.5)), b = { ...A3(30, 30, 60, 12), entrance: 2 }
+    const walls = [rectPoly(20, 40, 9.5, 40), rectPoly(25, 55.5, 64, 24.5)]                                                       // west closed, north 1.5 m off (no 6 m drive fits); east open to the east side
+    const e = estateDrives(pc, sd, frontLots([entranceFacades(b)], [], pc, sd, mulberry32(1), walls), [b.footprint, ...walls], mulberry32(5))
+    expect(e.lots).toHaveLength(1); expect(e.stubs + e.drives.length).toBeGreaterThanOrEqual(1); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
+    for (const d of e.drives) for (const w of walls) expect(ringGap(d.poly, w)).toBeGreaterThanOrEqual(1 - 0.05)
   })
 })

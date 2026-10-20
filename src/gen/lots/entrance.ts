@@ -1,10 +1,11 @@
-import { difference, intersection, type MultiPolygon } from '../clip'
-import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
+import { difference, intersection, union, type MultiPolygon } from '../clip'
+import { boxOf, pointInRings, ringArea, ringCentroid, segHit, segmentsIntersect, type Box, type Pt } from '../geometry'
+import { distToPolyline } from '../terrain/rivers'
 import type { Rng } from '../rng'
 import type { ParkingLayout } from '../types'
 import { boxRing, type FitBox } from './fitbox'
 import { parkLot, type Bld, type LotOut } from './layout'
-import { PARK, nearestEdge, type BoxEdge } from './parking'
+import { PARK, nearestEdge, ringGap, type BoxEdge } from './parking'
 import type { Side } from './setback'
 
 /** R61: parking at the entrance. Each building has an entrance edge; its lot lies in front of it over the full front. */
@@ -131,7 +132,7 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
     return abut === 'lo' ? [lo, lo + l] : abut === 'hi' ? [hi - l, hi] : [lo + (hi - lo - l) / 2, lo + (hi - lo + l) / 2]
   }
   /** one lot rectangle over [lo, hi] of the facade, `gap` m off it, `depth` deep (11: a single bay at the front, 16: a double row) */
-  const place = (f: Facade, lo: number, hi: number, abut: 'lo' | 'hi' | undefined, gap: number, depth: number, serves: Bld[]): void => {
+  const place = (f: Facade, lo: number, hi: number, abut: 'lo' | 'hi' | undefined, gap: number, depth: number, serves: Bld[]): boolean => {
     let [t0, t1] = fit(lo, hi, abut)
     const u = axis(f), angle = Math.atan2(u.y, u.x)
     for (let k = 0; k < 100 && t1 - t0 >= MIN_LEN - 1e-9; k++) { // each pass cuts 2.5 m, the lot is at most a few hundred metres
@@ -139,8 +140,9 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
       if (h) { if ((t0 + t1) / 2 > tOf(f, h)) t0 += STEP; else t1 -= STEP; continue }
       const l = parkLot(box, 'front', streetFor(box), 'none', serves, rng, depth === SINGLE ? 'front' : false)
       if (l) out.push(l)
-      return
+      return !!l
     }
+    return false
   }
   /** the facade's extent after the A25 corner trim: the first leg ends at the square, the second 1 m further so the two lots do not overlap */
   const extent = (fr: Fronted, k: number): { lo: number; hi: number; abut?: 'lo' | 'hi' } => {
@@ -187,8 +189,411 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
     corner(fr)
     fr.facades.forEach((f, k) => { // R61.5: a short entrance side gets the double row
       const e = extent(fr, k), double = lenOf(f) <= NARROW
-      place(f, e.lo, e.hi, e.abut, GAP, double ? DOUBLE : SINGLE, [fr.b])
+      if (!place(f, e.lo, e.hi, e.abut, GAP, double ? DOUBLE : SINGLE, [fr.b]) && double) place(f, e.lo, e.hi, e.abut, GAP, SINGLE, [fr.b]) // no room for 16 m: a single row
     })
+  }
+  return out
+}
+
+// ---------- R61.8 estate drives ----------
+
+const WIDTH = 6                     // a drive is 6 m wide with 3 m square caps
+const CAP = WIDTH / 2
+const TRIES = 40                    // per drive segment
+const STREET_TOL = 1.25             // v1 P7
+const MAX_BEND = (14.9 * Math.PI) / 180
+
+const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
+const unit = (a: Pt, b: Pt): Pt => { const l = dist(a, b) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
+const along = (p: Pt, u: Pt, s: number): Pt => ({ x: p.x + u.x * s, y: p.y + u.y * s })
+const ccw = (r: Pt[]): Pt[] => (ringArea(r) < 0 ? [...r].reverse() : r)
+const outerOf = (g: MultiPolygon): Pt[] => ccw(g.reduce<Pt[]>((best, pg) => { const r = fromRing(pg[0]); return Math.abs(ringArea(r)) > Math.abs(ringArea(best)) ? r : best }, []))
+const areaOf = (g: MultiPolygon): number => g.reduce((s, pg) => s + pg.reduce((t, r, k) => t + (k ? -1 : 1) * Math.abs(ringArea(fromRing(r))), 0), 0)
+const nearBox = (a: Box, b: Box, m: number): boolean => a.x0 < b.x1 + m && b.x0 < a.x1 + m && a.y0 < b.y1 + m && b.y0 < a.y1 + m
+const onSeg = (a: Pt, b: Pt, p: Pt): { q: Pt; t: number; d: number } => {
+  const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1))), q = { x: a.x + t * dx, y: a.y + t * dy }
+  return { q, t, d: dist(p, q) }
+}
+const segDist = (a: Pt, b: Pt, c: Pt, d: Pt): number => (segmentsIntersect(a, b, c, d) ? 0 : Math.min(onSeg(a, b, c).d, onSeg(a, b, d).d, onSeg(c, d, a).d, onSeg(c, d, b).d))
+/** the nearest crossing of the ray p + s u (s > 0) with a ring */
+function rayHit(p: Pt, u: Pt, ring: Pt[]): Pt | null {
+  const far = along(p, u, 1e5)
+  let best = Infinity
+  ring.forEach((c, i) => { const t = segHit(p, far, c, ring[(i + 1) % ring.length]); if (t !== null && t * 1e5 > 1e-6 && t * 1e5 < best) best = t * 1e5 })
+  return best < Infinity ? along(p, u, best) : null
+}
+/** the centreline of an aisle polygon (a rectangle: between the midpoints of its short edges) */
+function axisOf(r: Pt[]): [Pt, Pt] {
+  if (r.length === 4) {
+    const mid = (i: number): Pt => ({ x: (r[i].x + r[(i + 1) % 4].x) / 2, y: (r[i].y + r[(i + 1) % 4].y) / 2 })
+    return dist(r[0], r[1]) >= dist(r[1], r[2]) ? [mid(1), mid(3)] : [mid(0), mid(2)]
+  }
+  const b = boxOf(r), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2
+  return b.x1 - b.x0 >= b.y1 - b.y0 ? [{ x: b.x0, y: cy }, { x: b.x1, y: cy }] : [{ x: cx, y: b.y0 }, { x: cx, y: b.y1 }]
+}
+/** centrelines of a lot or drive: a drive's path, else its aisles' axes */
+const linesOf = (l: { layout: ParkingLayout }): Pt[][] => (l.layout.path ? [l.layout.path] : l.layout.aisles.map(axisOf))
+
+/** a drive's polygon: 6 m rectangles round the legs, each leg 3 m longer at both ends (square caps, filled bends) */
+export function drivePoly(path: Pt[]): Pt[] {
+  const rects = path.slice(1).flatMap((b, i) => {
+    const a = path[i], l = dist(a, b)
+    if (l < 1e-6) return []
+    const u = unit(a, b), p = (s: number, w: number) => ({ x: a.x + u.x * s - u.y * w, y: a.y + u.y * s + u.x * w })
+    return [[toRing([p(-CAP, -CAP), p(l + CAP, -CAP), p(l + CAP, CAP), p(-CAP, CAP)])]]
+  })
+  return rects.length === 1 ? ccw(fromRing([...rects[0][0], rects[0][0][0]])) : rects.length ? outerOf(union(rects[0], ...rects.slice(1))) : []
+}
+
+/** a drive lot over `path` (street end first when `entry`), clipped to `clipTo`; `entries` is the 1 m mouth at `path[0]` for an entry */
+export function driveLot(path: Pt[], clipTo: Pt[], entry = false): LotOut {
+  const full = drivePoly(path), poly = isConvex(clipTo) && full.every((v) => leftOf(clipTo, v) >= 0) ? full : outerOf(intersection([toRing(full)], [toRing(clipTo)]))
+  let entries: Pt[][] = []
+  if (entry) {
+    const u = unit(path[0], path[1]), p = (s: number, w: number) => ({ x: path[0].x + u.x * s - u.y * w, y: path[0].y + u.y * s + u.x * w })
+    const e = outerOf(intersection([toRing([p(0, -CAP), p(1, -CAP), p(1, CAP), p(0, CAP)])], [toRing(clipTo)]))
+    entries = e.length ? [e] : []
+  }
+  const u = unit(path[0], path[1]), layout: ParkingLayout = { stalls: 0, angle: Math.atan2(u.y, u.x), bays: [], aisles: [poly], lanes: [], walkways: [], islands: [], entries, servesIds: [], kind: 'driveway', path }
+  return { poly, kind: 'plaza', buildings: [], parking: { layout, serves: [] } }
+}
+
+const convex = new WeakMap<Pt[], boolean>()
+/** convex ring (cached per ring object): a polygon lies inside it when all its vertices do */
+const isConvex = (r: Pt[]): boolean => {
+  let c = convex.get(r)
+  if (c === undefined) { const s = ringArea(r) >= 0 ? 1 : -1; c = r.every((p, i) => s * ((r[(i + 1) % r.length].x - p.x) * (r[(i + 2) % r.length].y - r[(i + 1) % r.length].y) - (r[(i + 1) % r.length].y - p.y) * (r[(i + 2) % r.length].x - r[(i + 1) % r.length].x)) >= -1e-9); convex.set(r, c) }
+  return c
+}
+/** the smallest distance of `v` inside a convex ring's edges (negative: outside) */
+const leftOf = (r: Pt[], v: Pt): number => {
+  const s = ringArea(r) >= 0 ? 1 : -1
+  return Math.min(...r.map((a, i) => { const b = r[(i + 1) % r.length], l = dist(a, b) || 1; return (s * ((b.x - a.x) * (v.y - a.y) - (b.y - a.y) * (v.x - a.x))) / l }))
+}
+
+/**
+ * can this drive polygon lie here: inside `piece` and `footprint` (0.05 m; an entry passes the footprint as its piece, so it may cross the setback band),
+ * >= 1 m clear of every building, and no more than 0.5 m2 over any lot except within 3 m of `ends` (where it meets an aisle or the network).
+ * An empty `piece` or `footprint` skips that room check.
+ */
+export function driveOk(poly: Pt[], piece: Pt[], footprint: Pt[], buildings: Pt[][], lots: Pt[][], ends: Pt[]): boolean {
+  if (poly.length < 3) return false
+  const P = [toRing(poly)], bx = boxOf(poly)
+  const inside = (room: Pt[]) => room.length < 3 || (isConvex(room) ? poly.every((v) => leftOf(room, v) >= -0.05) : areaOf(difference(P, [toRing(room)])) <= 0.1)
+  if (!inside(piece) || !inside(footprint)) return false
+  for (const b of buildings) {
+    if (!nearBox(bx, boxOf(b), 1)) continue
+    if (areaOf(intersection(P, [toRing(b)])) > 0.01 || ringGap(poly, b) < 1 - 0.05) return false
+  }
+  const caps = ends.map((e) => [toRing([{ x: e.x - 3.1, y: e.y - 3.1 }, { x: e.x + 3.1, y: e.y - 3.1 }, { x: e.x + 3.1, y: e.y + 3.1 }, { x: e.x - 3.1, y: e.y + 3.1 }])])
+  for (const l of lots) {
+    if (!nearBox(bx, boxOf(l), 0)) continue
+    const o = intersection(P, [toRing(l)])
+    if (o.length && areaOf(caps.length ? difference(o, ...caps) : o) > 0.5) return false
+  }
+  return true
+}
+
+export interface Access { kind: 'drawn' | 'detour'; at: Pt }
+/** `lots`: the kept lots; `drives`: every drive lot (entries, joins, stubs, detours) in creation order, cut out of the lots and of each other */
+export interface Estate { lots: LotOut[]; drives: LotOut[]; accesses: Access[]; stubs: number; dropped: LotOut[] }
+
+interface WItem { poly: Pt[]; lines: Pt[][]; src?: Pt }
+const wItem = (l: { poly: Pt[]; layout: ParkingLayout }): WItem => ({ poly: l.poly, lines: linesOf(l), src: l.layout.path && l.layout.entries.length ? l.layout.path[0] : undefined })
+
+/**
+ * w per item: the shortest way along the items' centrelines from a street (a node within 1.25 m of a chord, or an item's `src`, or `extra`) to the item.
+ * Touching items are joined at the nearest centreline points (<= 3.5 m), which become nodes of the line they lie on.
+ * ponytail: O(n^2) Dijkstra over the nodes, fine for the few hundred of one block; a heap if blocks ever hold thousands.
+ */
+function wayLengths(items: WItem[], chords: Array<[Pt, Pt]>, extra: Pt[]): number[] {
+  const nodes: Pt[] = [], key = new Map<string, number>(), adj: Array<Array<[number, number]>> = [], mine: number[][] = items.map(() => [])
+  const node = (p: Pt, i = -1): number => {
+    const k = `${Math.round(p.x * 50)},${Math.round(p.y * 50)}`
+    let id = key.get(k)
+    if (id === undefined) { id = nodes.length; key.set(k, id); nodes.push(p); adj.push([]) }
+    if (i >= 0) mine[i].push(id)
+    return id
+  }
+  const link = (a: number, b: number, w: number) => { if (a !== b) { adj[a].push([b, w]); adj[b].push([a, w]) } }
+  const split = new Map<string, Pt[]>(), joins: Array<[Pt, number, Pt, number, number]> = []
+  const boxes = items.map((it) => boxOf(it.poly))
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    if (!nearBox(boxes[i], boxes[j], 0.05) || ringGap(items[i].poly, items[j].poly) > 0.05) continue
+    for (const [a, b] of [[i, j], [j, i]]) for (const line of items[a].lines) for (const v of line) {
+      let best: { d: number; q: Pt; li: number; si: number } | null = null
+      items[b].lines.forEach((l2, li) => l2.slice(1).forEach((p, si) => { const r = onSeg(l2[si], p, v); if (!best || r.d < best.d) best = { d: r.d, q: r.q, li, si } }))
+      const hit = best as { d: number; q: Pt; li: number; si: number } | null
+      if (!hit || hit.d > 3.5) continue
+      const k = `${b}:${hit.li}:${hit.si}`
+      split.set(k, [...(split.get(k) ?? []), hit.q]); joins.push([v, a, hit.q, b, hit.d])
+    }
+  }
+  items.forEach((it, i) => it.lines.forEach((line, li) => {
+    const pts: Pt[] = []
+    line.forEach((p, si) => { pts.push(p); if (si + 1 < line.length) pts.push(...(split.get(`${i}:${li}:${si}`) ?? []).sort((x, y) => dist(x, p) - dist(y, p))) })
+    pts.forEach((p, k) => { const id = node(p, i); if (k) link(node(pts[k - 1], i), id, dist(pts[k - 1], p)) })
+  }))
+  for (const [v, a, q, b, d] of joins) link(node(v, a), node(q, b), d)
+  const d = nodes.map(() => Infinity), done = nodes.map(() => false)
+  nodes.forEach((p, id) => { if (chords.some((c) => distToPolyline(p, c) <= STREET_TOL)) d[id] = 0 })
+  for (const p of [...extra, ...items.flatMap((it) => (it.src ? [it.src] : []))]) d[node(p)] = 0
+  for (let n = 0; n < nodes.length; n++) {
+    let u = -1
+    nodes.forEach((_, id) => { if (!done[id] && (u < 0 || d[id] < d[u])) u = id })
+    if (u < 0 || d[u] === Infinity) break
+    done[u] = true
+    for (const [v, w] of adj[u]) if (d[u] + w < d[v]) d[v] = d[u] + w
+  }
+  return mine.map((ids) => Math.min(Infinity, ...ids.map((id) => d[id])))
+}
+
+/** l: the shortest straight way (a perpendicular to a street chord, from a point of the lot's aisle, every 2.5 m) for which `valid` gives a drive path */
+function straightWay(lot: { layout: ParkingLayout }, chords: Array<[Pt, Pt]>, valid: (p: Pt, f: Pt) => Pt[] | null): { l: number; path: Pt[] } | null {
+  const cands: Array<{ d: number; p: Pt; f: Pt }> = []
+  for (const [a, b] of lot.layout.aisles.map(axisOf)) {
+    const len = dist(a, b), m = Math.max(1, Math.ceil(len / STEP - 1e-9))
+    for (let k = 0; k <= m; k++) for (const [c0, c1] of chords) {
+      const p = along(a, unit(a, b), (len * k) / m), r = onSeg(c0, c1, p)
+      if (r.t > 0 && r.t < 1 && r.d >= 0.5) cands.push({ d: r.d, p, f: r.q })
+    }
+  }
+  cands.sort((x, y) => x.d - y.d)
+  for (const c of cands.slice(0, TRIES)) { const path = valid(c.p, c.f); if (path) return { l: c.d, path } }
+  return null
+}
+
+/** the lots (indices into `net`, as "i: w > 2 l + 60") whose drive way is longer than R61.8f allows; rebuilt from the aisles and the drives' `path`s */
+export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][]): string[] {
+  const w = wayLengths(net.map(wItem), streets, []), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: string[] = []
+  net.forEach((n, i) => {
+    if (n.layout.path || w[i] <= 60) return
+    const sw = straightWay(n, streets, (p, f) => (driveOk(drivePoly([f, p]), [], [], footprints, lotPolys, [p, f]) ? [f, p] : null))
+    if (sw && w[i] > 2 * sw.l + 60) out.push(`${i}: w ${w[i].toFixed(1)} > 2 * ${sw.l.toFixed(1)} + 60`)
+  })
+  return out
+}
+
+/**
+ * R61.8: the drives of one block as one small road network. `piece` is the buildable piece, `footprint` (default `piece`) the block outline the entries reach and the drives are clipped to;
+ * `seed` is a drive already on the ground (officepark): the first access, so only the further ones are drawn. Draws on `rng` only in a: accesses (chances, sides, points).
+ */
+export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildings: Pt[][], rng: Rng, o: { seed?: Pt[]; footprint?: Pt[] } = {}): Estate {
+  const footprint = o.footprint ?? piece, out: Estate = { lots: [], drives: [], accesses: [], stubs: 0, dropped: [] }
+  if (!lots.length) return out
+  const streets = sides.filter((s) => s.setback >= 7), chords = streets.map((s) => s.chord), lotPolys = lots.map((l) => l.poly), sign = ringArea(piece) >= 0 ? 1 : -1
+  const onStreetPt = (p: Pt) => streets.some((s) => distToPolyline(p, s.pts) <= STREET_TOL)
+  const lay = (l: LotOut): ParkingLayout | undefined => l.parking?.layout
+  const aisleLines = (l: LotOut): Pt[][] => (lay(l) ? linesOf({ layout: lay(l)! }) : [])
+
+  // lots that touch share one fate: a component
+  const root = lots.map((_, i) => i), find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])))
+  const boxes = lots.map((l) => boxOf(l.poly))
+  for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++) if (nearBox(boxes[i], boxes[j], 0.05) && ringGap(lots[i].poly, lots[j].poly) <= 0.05) root[find(j)] = find(i)
+  const groups = new Map<number, number[]>()
+  lots.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]))
+  const comps = [...groups.values()]
+  const endsOf = (c: number[]) => c.flatMap((i) => aisleLines(lots[i]).flatMap(([p, q]) => [{ p, dir: unit(q, p), ang: lay(lots[i])?.angle ?? 0 }, { p: q, dir: unit(p, q), ang: lay(lots[i])?.angle ?? 0 }]))
+  const served = comps.map((c) => endsOf(c).some((e) => onStreetPt(e.p)))      // d: a lot on a street side is an access of its own
+  if (!o.seed && served.every(Boolean)) return { ...out, lots }
+
+  // a: the draws
+  const area = Math.abs(ringArea(piece)), n = 1 + (area >= 1e4 && rng.chance(0.3) ? 1 : 0) + (area >= 2e4 && rng.chance(0.1) ? 1 : 0)
+  const usedSides = new Set<Side>(), picks: Array<{ side: Side; f: number }> = []
+  const drawSide = (): Side | null => {
+    const items = streets.map((s) => [s, dist(s.chord[0], s.chord[1])] as const)
+    let s = rng.weighted(items)
+    for (let k = 1; k < 3 && usedSides.has(s); k++) s = rng.weighted(items)
+    return usedSides.has(s) ? (streets.find((x) => !usedSides.has(x)) ?? null) : s
+  }
+  for (let k = o.seed ? 1 : 0; k < n && streets.length; k++) { const side = drawSide(); if (side) { usedSides.add(side); picks.push({ side, f: 0.2 + 0.6 * rng.next() }) } }
+
+  // the network: centreline segments; an entry leg joins only at its inner end
+  interface Seg { a: Pt; b: Pt; entry?: true }
+  const bboxes = buildings.map(boxOf)
+  const segs: Seg[] = [], cutters: Pt[][] = o.seed ? [drivePoly(o.seed)] : []
+  const addLines = (ls: Pt[][]) => ls.forEach((l) => l.slice(1).forEach((p, k) => segs.push({ a: l[k], b: p })))
+  const nearNet = (p: Pt) => {
+    let best = { d: Infinity, q: p, i: -1 }
+    segs.forEach((s, i) => { const r = s.entry ? { q: s.b, d: dist(p, s.b) } : onSeg(s.a, s.b, p); if (r.d < best.d) best = { d: r.d, q: r.q, i } })
+    return best
+  }
+  /** the nearest point of each of the 3 nearest segments and points 2k m either side of it along the segment (k = 1..6), the nearest of these 39 first */
+  const attach = (a: Pt): Pt[] => {
+    const near = segs.map((s) => (s.entry ? { s, q: s.b, d: dist(a, s.b) } : { s, ...onSeg(s.a, s.b, a) })).sort((x, y) => x.d - y.d).slice(0, 3)
+    const pts: Array<{ q: Pt; d: number }> = []
+    for (const { s, q } of near) {
+      pts.push({ q, d: dist(a, q) })
+      if (s.entry) continue
+      const len = dist(s.a, s.b), u = unit(s.a, s.b), t0 = dist(s.a, q)
+      for (let k = 1; k <= 6; k++) for (const t of [t0 + 2 * k, t0 - 2 * k]) if (t >= 0 && t <= len) { const p = along(s.a, u, t); pts.push({ q: p, d: dist(a, p) }) }
+    }
+    return pts.sort((x, y) => x.d - y.d).map((x) => x.q)
+  }
+  /** straight, then the two one-bend orders in the frame `ang` */
+  const shapes = (a: Pt, q: Pt, ang: number): Pt[][] => {
+    const u = { x: Math.cos(ang), y: Math.sin(ang) }, v = { x: -u.y, y: u.x }, s = (q.x - a.x) * u.x + (q.y - a.y) * u.y, t = (q.x - a.x) * v.x + (q.y - a.y) * v.y
+    return Math.abs(s) > 0.5 && Math.abs(t) > 0.5 ? [[a, q], [a, along(a, u, s), q], [a, along(a, v, t), q]] : [[a, q]]
+  }
+  /** cheap reject before any clipping: a centreline within 3 m of a building (or inside one) leaves no 6 m drive */
+  const lineFree = (path: Pt[]): boolean => path.slice(1).every((q, i) => {
+    const p = path[i], bx = boxOf([p, q]), m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }
+    return buildings.every((b, k) => !nearBox(bx, bboxes[k], 3) || (!pointInRings(m, [b]) && b.every((v, j) => segDist(p, q, v, b[(j + 1) % b.length]) >= 3 - 0.01)))
+  })
+  const connect = (a: Pt, ang: number): LotOut | null => {
+    for (const q of attach(a)) for (const path of shapes(a, q, ang)) {
+      if (!lineFree(path)) continue
+      const l = driveLot(path, piece)
+      if (driveOk(l.poly, piece, footprint, buildings, lotPolys, [a, q])) return l
+    }
+    return null
+  }
+  /** keep a drive: cut out of the lots and the drives before it */
+  const commit = (l: LotOut): boolean => {
+    const bx = boxOf(l.poly), others = [...lotPolys, ...out.drives.map((d) => d.poly), ...cutters].filter((p) => nearBox(boxOf(p), bx, 0.01))
+    const poly = others.length ? outerOf(difference([toRing(l.poly)], ...others.map((p) => [toRing(p)]))) : l.poly
+    if (poly.length < 3) return false
+    l.poly = poly; l.parking!.layout.aisles = [poly]; out.drives.push(l)
+    return true
+  }
+  const addPath = (l: LotOut) => addLines([l.parking!.layout.path!])
+
+  // b: an entry: perpendicular to the piece edge at the point (<= 15 degrees off the chord's normal), 6 m inside the buildable edge, out to the street edge
+  const entryAt = (s: Side, f: number, want: (e: { l: LotOut; S: Pt; pin: Pt; ang: number }) => boolean): { l: LotOut; S: Pt; pin: Pt; ang: number } | null => {
+    const [c0, c1] = s.chord, len = dist(c0, c1), u = unit(c0, c1), base = { x: sign * u.y, y: -sign * u.x }, p0 = f * len
+    const pos = [p0]
+    for (let k = 1; k <= 10; k++) pos.push(p0 + 4 * k, p0 - 4 * k)
+    for (const t of pos) {
+      if (t < 0.2 * len - 1e-9 || t > 0.8 * len + 1e-9) continue
+      const P = along(c0, u, t)
+      let near = { d: Infinity, e: [c0, c1] as [Pt, Pt] }
+      for (let i = 0; i + 1 < s.pts.length; i++) { const r = onSeg(s.pts[i], s.pts[i + 1], P); if (r.d < near.d) near = { d: r.d, e: [s.pts[i], s.pts[i + 1]] } }
+      const eu = unit(near.e[0], near.e[1]), en = { x: sign * eu.y, y: -sign * eu.x }
+      const turn = Math.max(-MAX_BEND, Math.min(MAX_BEND, Math.atan2(base.x * en.y - base.y * en.x, base.x * en.x + base.y * en.y)))
+      const out_ = { x: base.x * Math.cos(turn) - base.y * Math.sin(turn), y: base.x * Math.sin(turn) + base.y * Math.cos(turn) }
+      const pin = along(P, out_, -WIDTH)
+      if (!pointInRings(pin, [piece])) continue
+      const S = rayHit(pin, out_, footprint)
+      if (!S || !lineFree([S, pin])) continue
+      const l = driveLot([S, pin], footprint, true)
+      if (!driveOk(l.poly, footprint, footprint, buildings, lotPolys, [S, pin])) continue
+      const e = { l, S, pin, ang: Math.atan2(-out_.y, -out_.x) }
+      if (want(e)) return e
+    }
+    return null
+  }
+  /** the first entry (the drawn point, then +-4k m, then the other sides) that passes `want`; none passes: the first valid one when `any` */
+  const place = (pk: { side: Side; f: number }, want: (e: { l: LotOut; S: Pt; pin: Pt; ang: number }) => boolean, any: boolean) => {
+    const order_ = [pk.side, ...streets.filter((x) => x !== pk.side).sort((x, y) => dist(y.chord[0], y.chord[1]) - dist(x.chord[0], x.chord[1]))]
+    for (const w of any ? [want, () => true] : [want]) for (const s of order_) { const e = entryAt(s, s === pk.side ? pk.f : 0.5, w); if (e) return e }
+    return null
+  }
+  const addEntry = (e: { l: LotOut; S: Pt; pin: Pt }): boolean => {
+    if (!commit(e.l)) return false
+    segs.push({ a: e.S, b: e.pin, entry: true }); out.accesses.push({ kind: 'drawn', at: e.S })
+    return true
+  }
+
+  if (o.seed) { addLines([o.seed]); out.accesses.push({ kind: 'drawn', at: o.seed[0] }) }
+  comps.forEach((c, ci) => { if (served[ci]) addLines(c.flatMap((i) => aisleLines(lots[i]))) })
+  const pk0 = o.seed ? undefined : picks.shift(), first = pk0 ? place(pk0, (e) => { // the entry must let the nearest unserved lot join
+    segs.push({ a: e.S, b: e.pin, entry: true })
+    let best: { c: number; d: number } = { c: -1, d: Infinity }
+    comps.forEach((c, ci) => { if (!served[ci]) for (const x of endsOf(c)) { const d = nearNet(x.p).d; if (d < best.d) best = { c: ci, d } } })
+    const ok = best.c >= 0 && endsOf(comps[best.c]).some((x) => !!connect(x.p, x.ang))
+    segs.pop()
+    return ok
+  }, true) : null
+  const firstOk = first ? addEntry(first) : false
+
+  // c: spine and branches
+  const order: LotOut[] = [], failed = new Set<number>()
+  let joins = 0
+  for (let r = 0; r < comps.length && segs.length; r++) {
+    let pick: { ci: number; es: Array<ReturnType<typeof endsOf>[number]> } | null = null, bd = Infinity
+    for (let ci = 0; ci < comps.length; ci++) {
+      if (served[ci] || failed.has(ci)) continue
+      const es = endsOf(comps[ci]).map((e) => ({ e, d: nearNet(e.p).d })).sort((x, y) => x.d - y.d)
+      if (es.length && es[0].d < bd) { bd = es[0].d; pick = { ci, es: es.map((x) => x.e) } }
+    }
+    if (!pick) break
+    // each end's first valid join; the one that leaves the comp's lots the shortest way from a street wins, then the shorter drive
+    const joinsOf = pick.es.flatMap((e) => { const l = connect(e.p, e.ang); return l ? [l] : [] })
+    let best: LotOut | null = joinsOf[0] ?? null
+    if (joinsOf.length > 1) {
+      let bw = Infinity
+      for (const l of joinsOf) {
+        const base = [...comps.flatMap((c, ci) => (served[ci] ? c.map((i) => lots[i]) : [])), ...out.drives].map((x) => wItem({ poly: x.poly, layout: lay(x)! })), mine = comps[pick.ci].map((i) => wItem({ poly: lots[i].poly, layout: lay(lots[i])! }))
+        const w = wayLengths([...base, wItem({ poly: l.poly, layout: lay(l)! }), ...mine].concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), chords, o.seed ? [o.seed[0]] : [])
+        const wc = Math.max(...w.slice(base.length + 1, base.length + 1 + mine.length))
+        if (wc < bw - 1e-6) { bw = wc; best = l }
+      }
+    }
+    if (!best || !commit(best)) { failed.add(pick.ci); continue }
+    addPath(best)
+    served[pick.ci] = true; joins++
+    for (const i of comps[pick.ci]) { addLines(aisleLines(lots[i])); order.push(lots[i]) }
+  }
+  if (firstOk && joins === 0) {                                     // the entry served nothing: no drive for it
+    const l = first!.l
+    out.drives.splice(out.drives.indexOf(l), 1); out.accesses.shift(); segs.splice(segs.findIndex((x) => x.entry), 1)
+  }
+
+  // e: stubs, else dropped
+  const dropped = new Set<LotOut>()
+  comps.forEach((c, ci) => {
+    if (served[ci]) return
+    const cands: Array<{ len: number; S: Pt; at: Pt }> = []
+    for (const i of c) {
+      for (const e of endsOf([i])) {                                // the straight aisle extension
+        const hp = rayHit(e.p, e.dir, piece), S = hp && streets.some((s) => distToPolyline(hp, s.pts) <= 0.05) ? rayHit(e.p, e.dir, footprint) : null
+        if (S) cands.push({ len: dist(S, e.p), S, at: e.p })
+      }
+      const poly = lots[i].poly
+      if (poly.length === 4) {                                      // an end-edge midpoint to a street side
+        const edges = [0, 1, 2, 3].sort((x, y) => dist(poly[x], poly[(x + 1) % 4]) - dist(poly[y], poly[(y + 1) % 4])).slice(0, 2)
+        for (const k of edges) {
+          const m = { x: (poly[k].x + poly[(k + 1) % 4].x) / 2, y: (poly[k].y + poly[(k + 1) % 4].y) / 2 }
+          for (const [c0, c1] of chords) { const r = onSeg(c0, c1, m), S = r.t > 0 && r.t < 1 && r.d > 0.1 ? rayHit(m, unit(m, r.q), footprint) : null; if (S) cands.push({ len: dist(S, m), S, at: m }) }
+        }
+      }
+    }
+    cands.sort((x, y) => x.len - y.len)
+    for (const k of cands.slice(0, TRIES)) {
+      const l = driveLot([k.S, k.at], footprint, true)
+      const clear = buildings.every((b) => b.every((v, j) => segDist(k.S, k.at, v, b[(j + 1) % b.length]) >= 2 - 0.05))
+      if (clear && driveOk(l.poly, footprint, footprint, buildings, lotPolys, [k.S, k.at]) && commit(l)) {
+        out.stubs++; served[ci] = true; addPath(l); c.forEach((i) => { addLines(aisleLines(lots[i])); order.push(lots[i]) })
+        return
+      }
+    }
+    c.forEach((i) => dropped.add(lots[i]))
+  })
+  out.dropped = lots.filter((l) => dropped.has(l)); out.lots = lots.filter((l) => !dropped.has(l))
+
+  // further accesses join at the nearest aisle (a loop or a second dead end)
+  if (segs.length) for (const pk of picks) {
+    const e = place(pk, (x) => !!connect(x.pin, x.ang), false), l = e ? connect(e.pin, e.ang) : null
+    if (!e || !l || !commit(e.l)) continue
+    if (commit(l)) { segs.push({ a: e.S, b: e.pin, entry: true }); addPath(l); out.accesses.push({ kind: 'drawn', at: e.S }) } else out.drives.pop()
+  }
+
+  // f: detour accesses
+  const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...out.drives].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), chords, o.seed ? [o.seed[0]] : [])
+  let w = ways()
+  for (const lot of [...order, ...kept.filter((l) => !order.includes(l))]) {
+    if (out.accesses.length >= 4) break
+    const i = kept.indexOf(lot)
+    if (w[i] <= 60) continue
+    const sw = straightWay({ layout: lay(lot)! }, chords, (p, f) => {
+      const S = rayHit(p, unit(p, f), footprint)
+      if (!S) return null
+      const d = driveLot([S, p], footprint, true)
+      return driveOk(d.poly, footprint, footprint, buildings, lotPolys, [S, p]) ? [S, p] : null
+    })
+    if (!sw || w[i] <= 2 * sw.l + 60) continue
+    const d = driveLot(sw.path, footprint, true)
+    if (commit(d)) { out.accesses.push({ kind: 'detour', at: sw.path[0] }); w = ways() }
   }
   return out
 }
