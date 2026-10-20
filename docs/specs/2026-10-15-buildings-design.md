@@ -638,7 +638,13 @@ each side of the building) and the third gets a lot with single parking places f
      e. **Fallback**: a lot the network cannot reach within the tries gets its own stub (the straight aisle
         extension, or the shortest straight line from an end-edge midpoint to a street side, ≥ 2 m clear);
         none → the lot is dropped and its demand is underground (zeilen) or street (others), as v2 V11.
-     All loops run over finite lists (lots, ≤ 3 accesses, 40 tries, 3 path shapes), so the build ends. The
+     f. **Detour access** (user ruling 2026-10-20): after a–e, for each lot (nearest-first order of c) compare
+        its drive way w (length along drives and aisles from the nearest access to the nearest point of its
+        aisle) with its straight way l (the shortest straight 6 m drive square to a street side, ± 15°, from a
+        point of its aisle, valid as in c; none valid → no check). When w > 2 l + 60 m the lot gets that straight
+        drive as an access of its own, joined to the network at its aisle (existing drives stay, so the network
+        stays connected); w is recomputed for the later lots. At most 4 accesses per block (a's draw included).
+     All loops run over finite lists (lots, ≤ 4 accesses, 40 tries, 3 path shapes), so the build ends. The
      street-entry invariant (parking v2 §5) holds through the network: every lot reaches a street side along
      aisles and drives.
   9. **Order and overlaps**: pairs first (nearest first), then lone buildings in footprint-area order; a lot
@@ -729,7 +735,8 @@ Phase B:
   edges of its pair (shared lot, 16 m deep, only over the fronts' overlap); the lots of a building cover its
   entrance side to within 2 m of each end (+ the 2.5 m grid rest; L inner corners excepted); the lots and `'driveway'` lots of a block form one connected network (touching ≤ 0.05 m, aisles included)
   that reaches a street side (≤ 1.25 m) at 1–3 accesses, except fallback stubs (R61.8e, counted, ≤ 10 % of lots
-  per seed); every access leg is at 90 ± 15° to its street side's chord; no drive overlaps a building (≤ 0.5
+  per seed); every access leg is at 90 ± 15° to its street side's chord; no lot has a drive way w > 2 l + 60 m (R61.8f) and no block
+  more than 4 accesses; no drive overlaps a building (≤ 0.5
   m²); access counts over seeds 1–40 follow 0.3 / 0.1 (± 0.08).
   Unit (`layout.test.ts`): two 60 × 12 slabs 30 m apart (18 m clear) with entrances facing give one shared 16
   m lot over the full front; the same pair staggered by 30 m gives a 30 m double row plus two 30 m single rows;
