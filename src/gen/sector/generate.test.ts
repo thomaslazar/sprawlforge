@@ -15,7 +15,9 @@ import { buildPlanarGraph, degree4Vertices, windowRing } from '../streets/graph'
 import { bboxesFar, endMeetings, maxCloseRun } from '../streets/testutil'
 import { materializeTags, resolveTags } from '../../app/tags'
 import { closeRuns } from '../streets/cleanup'
-import { deriveDistricts, footprintTouchPoints, frontageOf, generateSector, toBlocks } from './generate'
+import { cutNestedBlocks, deriveDistricts, footprintTouchPoints, frontageOf, generateSector, toBlocks } from './generate'
+import { stateFromSearch } from '../../app/params'
+import { intersection } from '../clip'
 
 // full pipeline is ~3-10 s per 4 km generation (tracing + land clipping dominate)
 vi.setConfig({ testTimeout: 90000 })
@@ -248,6 +250,39 @@ describe('toBlocks', () => {
     const blocks = toBlocks([{ poly: ring, footprint: ring }] as unknown as Parameters<typeof toBlocks>[0], districts)
     expect(blocks.map((b) => b.districtId)).toEqual(['D02'])
   })
+})
+
+describe('nested blocks', () => {
+  const sq = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]
+  const blk = (id: string, fp: Pt[]) => ({ id, districtId: 'D01', poly: fp, footprint: fp, style: 'rows', alleys: [], flags: {} }) as Block
+  const lap = (a: Pt[], b: Pt[]) => intersection([a.map((p) => [p.x, p.y] as [number, number])], [b.map((p) => [p.x, p.y] as [number, number])]).reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
+  it('blocks: a face covering other faces loses them; one made of them all goes', () => {
+    const out = cutNestedBlocks([blk('B1', sq(0, 0, 200, 100)), blk('B2', sq(0, 0, 100, 100)), blk('B3', sq(100, 0, 200, 100))])
+    expect(out.map((b) => b.id)).toEqual(['B2', 'B3'])
+    const half = cutNestedBlocks([blk('B1', sq(0, 0, 200, 100)), blk('B2', sq(0, 0, 100, 100))])
+    expect(half.map((b) => b.id)).toEqual(['B1', 'B2']); expect(Math.abs(ringArea(half[0].footprint))).toBeCloseTo(10000, 0); expect(lap(half[0].footprint, half[1].footprint)).toBeLessThan(1)
+  })
+  it('blocks: a partial overlap over 50 m2 is cut out of the earlier block; 50 m2 or less stays', () => {
+    const out = cutNestedBlocks([blk('B1', sq(0, 0, 100, 100)), blk('B2', sq(80, 0, 180, 100))])
+    expect(Math.abs(ringArea(out[0].footprint))).toBeCloseTo(8000, 0); expect(Math.abs(ringArea(out[1].footprint))).toBeCloseTo(10000, 0)
+    const small = cutNestedBlocks([blk('B1', sq(0, 0, 100, 100)), blk('B2', sq(99.5, 0, 199.5, 100))])
+    expect(Math.abs(ringArea(small[0].footprint))).toBeCloseTo(10000, 0)
+  })
+  it("blocks: on the user's sector (seed 42, no arcology) B0211's ground is filled once", () => {
+    const st = stateFromSearch('?seed=42&pack=generic&theme=print&tags=coastal%2Cmedium%2Cdense%2Cfringe%2Clively%2Cmixed%2Criver', 1)
+    const m = generateSector({ ...resolveTags(materializeTags(42, st.tags)), seed: 42, pack: 'generic', theme: 'print' } as SectorParams)
+    const of = (id: string) => m.buildings.filter((b) => b.blockId === id)
+    for (const x of of('B0211')) for (const id of ['B0241', 'B0243', 'B0249']) for (const y of of(id)) expect(lap(x.footprint, y.footprint), `${x.id}/${y.id}`).toBeLessThanOrEqual(1)
+    expect(of('B0241').length + of('B0243').length + of('B0249').length).toBeGreaterThan(0)
+    // no two blocks share more than 50 m2
+    for (let i = 0; i < m.blocks.length; i++) for (let j = i + 1; j < m.blocks.length; j++) {
+      const a = m.blocks[i].footprint, b = m.blocks[j].footprint
+      const bx = (r: Pt[]) => [Math.min(...r.map((p) => p.x)), Math.max(...r.map((p) => p.x)), Math.min(...r.map((p) => p.y)), Math.max(...r.map((p) => p.y))]
+      const [ax0, ax1, ay0, ay1] = bx(a), [bx0, bx1, by0, by1] = bx(b)
+      if (ax0 >= bx1 || bx0 >= ax1 || ay0 >= by1 || by0 >= ay1) continue
+      expect(lap(a, b), `${m.blocks[i].id}/${m.blocks[j].id}`).toBeLessThanOrEqual(50)
+    }
+  }, 120000)
 })
 
 describe('deriveDistricts', () => {
@@ -1210,14 +1245,14 @@ describe('arterial ends (model seeds)', () => {
     }
     return worst
   }
-  // last-resort prune: ideal 0; measured at rule C1 with crossing joins ending as Ts: P1: 3, P2: 6, P3: 17, S7: 5, S3017268931: 3, S2982258224: 0, S4280430344: 6, S11: 11, S782008753: 4, R1: 1, R2: 3, R3: 2 — bound raised 10 → 20 by user ruling 2026-10-13 (the 90° connector rule prunes more ends instead of curving them; the user prefers that)
+  // last-resort prune: ideal 0; measured at rule C1 with crossing joins ending as Ts: P1: 3, P2: 6, P3: 17, S7: 5, S3017268931: 3, S2982258224: 0, S4280430344: 6, S11: 11, S782008753: 4, R1: 1, R2: 3, R3: 2 — bound raised 10 → 20 by user ruling 2026-10-13 (the 90° connector rule prunes more ends instead of curving them; the user prefers that); 20 → 26 by user ruling 2026-10-16 (P3 reads 26 since arterials phase 3: the shore steer parks ends short of the bank and the prune takes them, ROADMAP 'Shore steer disagrees with the prune'; raised to unblock the Pages deploy, tighten back when that is fixed)
   // phase 3 (T ends on the highway): P3 27 → 26, P1 6 → 5, P2 6 → 5, S7 6 → 5, R1 6 → 0, R3 1 → 0, the rest unchanged
   for (const [name, p] of Object.entries(MODEL_SETS)) {
-    it(`${name}: every arterial end is anchored and at most 20 were pruned`, { timeout: 120000 }, () => {
+    it(`${name}: every arterial end is anchored and at most 26 were pruned`, { timeout: 120000 }, () => {
       const sizeM = p.size * 1000
       const terrain = sampleTerrain(p, sizeM)
       const t = traceRoads(p, terrain, sizeM)
-      expect(t.pruned, 'prune fired').toBeLessThanOrEqual(20)
+      expect(t.pruned, 'prune fired').toBeLessThanOrEqual(26)
       const idx = new RoadIndex(200)
       for (const r of t.arterials) idx.add(r.id, r.points, r.class)
       for (const r of t.arterials) {

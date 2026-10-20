@@ -4,7 +4,7 @@ import type { Pt, Rect } from '../gen/geometry'
 import { GENERATOR_VERSION, type SectorModel, type SectorParams } from '../gen/types'
 import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
-import { renderSector } from './svg'
+import { breakOf, renderSector } from './svg'
 import { getTheme, themes } from './theme'
 
 const rectPoly = (r: Rect): Pt[] => [
@@ -346,6 +346,10 @@ const hsl = (hex: string): [number, number] => {
 }
 describe('lots and details', () => {
   const s42 = { ...base, seed: 42, size: 4, landform: 'coastal', river: true, arcology: true } as SectorParams
+  it('parking renders in every theme', { timeout: 120000 }, () => {
+    const m = generateSector(s42)
+    for (const id of Object.keys(themes)) for (const interactive of [false, true]) { const s = renderSector(m, getTheme(id), { interactive }); expect(s).toContain('data-parking-kerb'); expect(s).toContain('data-parking-entries') }
+  })
   it('lot and details paths in both modes', { timeout: 120000 }, () => {
     const m = generateSector(s42)
     for (const interactive of [false, true]) {
@@ -355,8 +359,13 @@ describe('lots and details', () => {
         if (n) expect(svg).toContain(`<path data-lots="${k}" data-count="${n}"`)
       }
       expect(svg.indexOf('data-lots')).toBeLessThan(svg.indexOf('data-buildings') === -1 ? svg.indexOf('data-id="BLD') : svg.indexOf('data-buildings'))
+      if (m.lots.some((l) => l.apron)) expect(svg).toContain('<path data-truck-aprons="1"')
       expect(svg).toMatch(/<path data-details="1"[^>]*vector-effect="non-scaling-stroke"/)
-      expect(svg).toMatch(/<pattern id="parking-\d+"/)
+      expect(svg).not.toContain('<pattern id="parking-')
+      const styles = new Set(m.lots.filter((l) => l.layout?.bays.length).map((l) => m.blocks.find((b) => b.id === l.blockId)!.style))
+      for (const st of styles) expect(svg).toContain(`<path data-parking-bays="${st}"`)
+      const bays = m.lots.flatMap((l) => l.layout?.bays ?? []), d = [...svg.matchAll(/<path data-parking-bays="[^"]*" d="([^"]*)"/g)].map((x) => x[1]).join(' ')
+      expect(d.split('M').length - 1).toBe(bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 2, 0))
       const towers = m.buildings.filter((b) => ['A19', 'E3', 'E5'].includes(b.shape) && b.details?.length)
       if (towers.length) {
         const d = svg.match(/<path data-towers="1" d="([^"]*)" fill="#/)![1]
@@ -366,6 +375,19 @@ describe('lots and details', () => {
       expect(podiumCount(svg)).toBe(m.buildings.filter((b) => b.shape === 'A19').length)
       expect(svg).toContain('<pattern id="podium-hatch"')
     }
+  })
+  it('an 8 m entry paints as a 6 m break, a 3 m driveway entry stays (M8)', () => {
+    const len = (r: { x: number; y: number }[]) => Math.max(...r.map((p, i) => Math.hypot(r[(i + 1) % 4].x - p.x, r[(i + 1) % 4].y - p.y)))
+    expect(len(breakOf([{ x: 0, y: 0 }, { x: 0, y: 8 }, { x: 1, y: 8 }, { x: 1, y: 0 }]))).toBeCloseTo(6, 9)
+    expect(len(breakOf([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }, { x: 0, y: 1 }]))).toBeCloseTo(3, 9)
+  })
+  it('parking reads as asphalt in every theme: a clear step darker than plaza and yard, kerb and ticks a strong step off it', () => {
+    const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), mean = (a: string, b: string) => rgb(a).reduce((t, v, i) => t + v - rgb(b)[i], 0) / 3
+    for (const t of Object.values(themes)) {
+      expect(mean(t.lot.plaza, t.lot.parking), t.id).toBeGreaterThanOrEqual(15); expect(mean(t.lot.yard, t.lot.parking), t.id).toBeGreaterThanOrEqual(8)
+      expect(Math.abs(mean(t.lot.stripe, t.lot.parking)), t.id).toBeGreaterThanOrEqual(64)
+    }
+    expect(themes.print.lot.parking).toBe('#c4c4c0') // user ruling 2026-10-16: unmistakable at 1 px per 4 m
   })
   it('every theme has a green lot tint', () => {
     for (const t of Object.values(themes)) { const [h, s] = hsl(t.lot.green); expect(h, t.id).toBeGreaterThanOrEqual(80); expect(h).toBeLessThanOrEqual(160); expect(s).toBeGreaterThanOrEqual(0.2) }

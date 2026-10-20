@@ -10,23 +10,43 @@ const esc = (s: string) =>
 const n = (v: number) => String(Math.round(v * 100) / 100)
 const ringD = (r: Pt[]) => `M${r.map((p) => `${n(p.x)},${n(p.y)}`).join('L')}Z`
 
-/** parking lots grouped by their longest edge's angle (5° steps) → ring paths */
-function parkingGroups(model: SectorModel): Map<number, string[]> {
-  const byAngle = new Map<number, string[]>()
+/** an entry ring painted as a 6 m break (the aisle width): the 8 m entry would cover a 1 m corner of the bays beside the aisle */
+export function breakOf(r: Pt[]): Pt[] {
+  if (r.length !== 4) return r
+  const [a, b, c, d] = r, ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y)
+  const [p, q, s, t] = ab >= bc ? [a, b, c, d] : [b, c, d, a], len = Math.max(ab, bc), k = Math.min(1, Math.max(0, (len - 6) / 2)) / len
+  const ux = (q.x - p.x) * k, uy = (q.y - p.y) * k
+  return [{ x: p.x + ux, y: p.y + uy }, { x: q.x - ux, y: q.y - uy }, { x: s.x - ux, y: s.y - uy }, { x: t.x + ux, y: t.y + uy }]
+}
+
+/** parking lots with a layout (lot fill stays in data-lots): walkways, islands, stall ticks per block style, kerb, entries (the break) */
+function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
+  const style = new Map(model.blocks.map((b) => [b.id, b.style]))
+  const aprons: string[] = [], walks: string[] = [], isl: string[] = [], kerb: string[] = [], ent: string[] = []
+  const bays = new Map<string, string[]>()
   for (const l of model.lots) {
-    if (l.kind !== 'parking') continue
-    let best = 0, ang = 0
-    l.poly.forEach((a, i) => {
-      const b = l.poly[(i + 1) % l.poly.length], len = Math.hypot(b.x - a.x, b.y - a.y)
-      if (len > best) { best = len; ang = Math.atan2(b.y - a.y, b.x - a.x) }
-    })
-    // stripes are vertical in pattern space, so rotating by the edge angle makes them perpendicular to it
-    const deg = ((Math.round((ang * 180) / Math.PI / 5) * 5) % 180 + 180) % 180
-    const g = byAngle.get(deg)
-    if (g) g.push(ringD(l.poly))
-    else byAngle.set(deg, [ringD(l.poly)])
+    if (l.apron) aprons.push(ringD(l.apron))
+    const L = l.layout
+    if (!L) continue
+    kerb.push(ringD(l.poly))
+    for (const r of L.walkways) walks.push(ringD(r))
+    for (const r of L.islands) isl.push(ringD(r))
+    for (const r of L.entries) ent.push(ringD(breakOf(r)))
+    const g = bays.get(style.get(l.blockId) ?? '') ?? []
+    for (const [p0, p1, p2, p3] of L.bays) {
+      const len = Math.hypot(p1.x - p0.x, p1.y - p0.y), k = Math.round(len / 2.5)
+      const ux = ((p1.x - p0.x) / len) * 2.5, uy = ((p1.y - p0.y) / len) * 2.5
+      for (let i = 0; i <= k; i++) g.push(`M${n(p0.x + ux * i)},${n(p0.y + uy * i)}L${n(p3.x + ux * i)},${n(p3.y + uy * i)}`)
+      g.push(`M${n(p2.x)},${n(p2.y)}L${n(p3.x)},${n(p3.y)}`)
+    }
+    bays.set(style.get(l.blockId) ?? '', g)
   }
-  return byAngle
+  if (aprons.length) out.push(`<path data-truck-aprons="1" d="${aprons.join(' ')}" fill="${theme.lot.parking}"/>`)
+  if (walks.length) out.push(`<path data-parking-walks="1" d="${walks.join(' ')}" fill="${theme.lot.plaza}"/>`)
+  if (isl.length) out.push(`<path data-parking-islands="1" d="${isl.join(' ')}" fill="${theme.lot.green}"/>`)
+  for (const [st, g] of bays) if (g.length) out.push(`<path data-parking-bays="${st}" d="${g.join(' ')}" fill="none" stroke="${theme.lot.stripe}" stroke-width="0.15"/>`)
+  if (kerb.length) out.push(`<path data-parking-kerb="1" d="${kerb.join(' ')}" fill="none" stroke="${theme.lot.stripe}" stroke-width="1" vector-effect="non-scaling-stroke"/>`)
+  if (ent.length) out.push(`<path data-parking-entries="1" d="${ent.join(' ')}" fill="${theme.lot.parking}" stroke="${theme.lot.parking}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`)
 }
 
 interface Box {
@@ -136,8 +156,6 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
 
   out.push('<defs>')
   out.push(`<pattern id="podium-hatch" patternUnits="userSpaceOnUse" width="2" height="2" patternTransform="rotate(45)"><rect width="2" height="2" fill="${theme.building.podiumBase}"/><rect width="2" height="0.3" fill="${theme.building.podium}"/></pattern>`)
-  for (const deg of parkingGroups(model).keys())
-    out.push(`<pattern id="parking-${deg}" patternUnits="userSpaceOnUse" width="2.5" height="2.5" patternTransform="rotate(${deg})"><rect width="0.3" height="2.5" fill="${theme.lot.stripe}"/></pattern>`)
   out.push(`<path id="water-shape" d="${waterD}" fill-rule="evenodd"/>`)
   out.push(`<clipPath id="water-clip"><use href="#water-shape"/></clipPath>`)
   out.push(`<clipPath id="land-clip"><path d="${landD}" fill-rule="evenodd"/></clipPath>`)
@@ -209,9 +227,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     const ls = model.lots.filter((l) => l.kind === k)
     if (ls.length) out.push(`<path data-lots="${k}" data-count="${ls.length}" d="${ls.map((l) => ringD(l.poly)).join(' ')}" fill="${theme.lot[k]}"/>`)
   }
-  const byAngle = parkingGroups(model)
-  for (const [deg, rings] of byAngle)
-    out.push(`<path data-parking="${deg}" d="${rings.join(' ')}" fill="url(#parking-${deg})"/>`)
+  renderParking(model, theme, out)
 
   renderCompounds(model, theme, out)
 

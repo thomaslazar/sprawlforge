@@ -23,4 +23,5 @@ describe('use', () => {
     expect(useName(bld('x', 'F14'), blk('bigbox'), dis('corp'))).toBe('parking garage')
     expect(useName(bld('x', 'hive'), blk('megablock'), dis('slum'))).toBe('hive cell')
   })
+  it('a G1 is a garage row', () => { expect(useName(bld('x', 'G1'), blk('rows'), dis('residential'))).toBe('garage row') })
 })

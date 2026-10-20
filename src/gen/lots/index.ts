@@ -1,5 +1,6 @@
-import { difference, type Geom } from '../clip'
+import { difference, intersection, type Geom } from '../clip'
 import { boxOf, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Box, type Pt } from '../geometry'
+import { distToPolyline } from '../terrain/rivers'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
 import { simplifyFace } from '../streets/graph'
@@ -10,7 +11,8 @@ import type { Arcology, Block, BlockStyle, Compound, District, Lot, Building, Me
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
 import { accepted, fitBox } from './fitbox'
 import { compoundLots, megablockLots, outset } from './landmarks'
-import { buildLot, fillerOf, layoutPiece, type BlockCtx, type LotOut } from './layout'
+import { buildLot, fillerOf, garageFits, layoutPiece, type BlockCtx, type Bld, type LotOut } from './layout'
+import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, type SetbackCtx } from './setback'
 
@@ -73,7 +75,7 @@ export function fillLots(
       if (ps.length === 1 && ps[0].length === l.poly.length) return [l]
       return ps.map((poly) => {
         const bs = l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
-        return { poly, kind: l.buildings.length && !bs.length ? fillerOf(fabric, ctx.zone, 'interior') : l.kind, buildings: bs, dirty: true }
+        return { poly, kind: (l.buildings.length && !bs.length) || l.parking ? fillerOf(fabric, ctx.zone, 'interior') : l.kind, buildings: bs, dirty: true }
       })
     })
     // a mended ring came from a degenerate clipper result and may claim a neighbour's ground: an empty one gives it back
@@ -88,6 +90,7 @@ export function fillLots(
       parts.splice(i, 1, ...fixed.map((poly) => ({ ...p, poly, dirty: false })))
       i += fixed.length - 1
     }
+    const idOf = new Map<Bld, string>(), bldOf = new Map<string, Building>(), parked: Array<[Lot, LotOut]> = []
     for (const l of parts) {
       const poly = ccw(l.poly)
       if (Math.abs(ringArea(poly)) < MIN_LOT_AREA) continue
@@ -99,27 +102,44 @@ export function fillLots(
         if (!accepted(fp)) { rejected++; continue }
         const id = `BLD${String(buildings.length + 1).padStart(4, '0')}`
         ids.push(id)
-        buildings.push({ id, blockId: block.id, districtId: district.id, footprint: fp, shape: b.shape, lotId, ...(b.details.length ? { details: b.details } : {}) })
+        const bld: Building = { id, blockId: block.id, districtId: district.id, footprint: fp, shape: b.shape, lotId, ...(b.details.length ? { details: b.details } : {}) }
+        buildings.push(bld)
+        idOf.set(b, id); bldOf.set(id, bld)
       }
       const kind = l.buildings.length && !ids.length ? fillerOf(fabric, ctx.zone, 'interior') : l.kind
-      lots.push({ id: lotId, blockId: block.id, poly, kind, buildingIds: ids })
+      const lot: Lot = { id: lotId, blockId: block.id, poly, kind, buildingIds: ids }
+      lots.push(lot)
+      if (l.apron) lot.apron = l.apron
+      if (l.parking) parked.push([lot, l])
+    }
+    // P4: the served buildings are numbered now (a gate-dropped one is simply missing)
+    for (const [lot, l] of parked) {
+      const servesIds = l.parking!.serves.flatMap((b) => idOf.get(b) ?? [])
+      lot.layout = { ...l.parking!.layout, servesIds }
+      for (const id of servesIds) bldOf.get(id)!.parking = 'surface'
     }
   }
 
+  // every block collects (pass 0 and the sparse guard), then V5 pools garages, then the closures finish and emit in block order
+  const finish: Array<() => void> = [], pool: PoolBlock[] = []
+  const arterials = roads.filter((r) => r.class === 'arterial')
   for (const block of blocks) {
     const district = districtById.get(block.districtId)
-    if (!district) { outBlocks.push(block); continue }
+    if (!district) { finish.push(() => { outBlocks.push({ ...block, landValue: 0 }) }); continue }
     const cc = ringCentroid(block.footprint)
     const d = clamp01(0.6 * params.density + 0.6 * neighbourhood(cc.x / 500, cc.y / 500) - 0.1)
     const dc = densityClass(d)
+    const lv = landValue(district.zone, cc, sizeM, dc)
     const ctx: BlockCtx = {
       zone: sheetZone(district.zone, dc), density: dc,
       rng: { lots: stream('lots', block), shapes: stream('shapes', block), composites: stream('composites', block) },
     }
     const arc = ringArcologyOf(block, landmarks)
     if (arc) {
-      emit(block, district, 'plaza', ctx, [{ poly: block.footprint, kind: 'plaza', buildings: [] }])
-      outBlocks.push({ ...block, style: 'plaza', alleys: [], flags: { ...block.flags, arcology: arc.id } })
+      finish.push(() => {
+        emit(block, district, 'plaza', ctx, [{ poly: block.footprint, kind: 'plaza', buildings: [] }])
+        outBlocks.push({ ...block, style: 'plaza', alleys: [], flags: { ...block.flags, arcology: arc.id }, landValue: lv })
+      })
       continue
     }
     const mega = megablockOf(block, landmarks)
@@ -134,10 +154,12 @@ export function fillLots(
       // a crescent block's fence centroid can fall in the bay: no compound there (its POI would sit in water)
       const dry = res ? res.lots.reduce((t, l) => t + l.buildings.filter((b) => !inWater(terrain, ringCentroid(b.footprint))).length, 0) : 0
       if (res && dry >= 2 && !inWater(terrain, ringCentroid(res.fence))) { // fewer than 2 dry buildings: a normal block
-        emit(block, district, 'compound', ctx, res.lots)
-        const cid = `CMP${compounds.length + 1}`
-        compounds.push({ id: cid, name: '', blockId: block.id, districtId: district.id, center: ringCentroid(res.fence), fence: res.fence, gate: res.gate })
-        outBlocks.push({ ...block, style: 'compound', alleys: [], flags: { ...block.flags, compound: cid } })
+        finish.push(() => {
+          emit(block, district, 'compound', ctx, res.lots)
+          const cid = `CMP${compounds.length + 1}`
+          compounds.push({ id: cid, name: '', blockId: block.id, districtId: district.id, center: ringCentroid(res.fence), fence: res.fence, gate: res.gate })
+          outBlocks.push({ ...block, style: 'compound', alleys: [], flags: { ...block.flags, compound: cid }, landValue: lv })
+        })
         continue
       }
     }
@@ -163,8 +185,6 @@ export function fillLots(
       }
     }
     const strip = !mega && isStripBlock(block, highway, frontage)
-    let style: BlockStyle = 'rows'
-    let alleys: Array<[Pt, Pt]> = []
 
     if (mega) {
       // the piece holding the centre, else the biggest; a block with no piece at all lots its footprint
@@ -173,13 +193,20 @@ export function fillLots(
       const area = (p: { poly: Pt[] }) => Math.abs(ringArea(p.poly))
       const main = all.find((p) => pointInRings(mega.center, [p.poly])) ?? all.reduce((b, p) => (area(p) > area(b) ? p : b))
       const r = megablockLots(main.poly, stream('megablocks', block))
-      megablockCores.set(mega.id, r.core)
-      emit(block, district, 'megablock', ctx, r.lots)
-      alleys = r.alleys
-      style = 'megablock'
-      for (const p of all) if (p !== main) emit(block, district, 'rows', ctx, layoutPiece(p.poly, sidesOf(p.poly, p.setbacks), 'rows', ctx))
+      const rest = all.filter((p) => p !== main).map((p) => layoutPiece(p.poly, sidesOf(p.poly, p.setbacks), 'rows', ctx))
+      finish.push(() => {
+        megablockCores.set(mega.id, r.core)
+        emit(block, district, 'megablock', ctx, r.lots)
+        for (const out of rest) emit(block, district, 'rows', ctx, out)
+        outBlocks.push({ ...block, style: 'megablock', alleys: r.alleys, flags: { ...block.flags, megablock: mega.id, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
+      })
     } else {
       const fabricRng = stream('fabric', block)
+      /** the footprint area emit will keep (dry, accepted) */
+      const kept = (out: LotOut[]) => out.reduce((u, l) => u + l.buildings.reduce((v, b) => {
+        const fp = ccw(b.footprint)
+        return v + (!inWater(terrain, ringCentroid(fp)) && accepted(fp) ? Math.abs(ringArea(fp)) : 0)
+      }, 0), 0)
       /** every piece laid out with its drawn fabric, or `fb` for all of them (the sparse-block fallback) */
       const lay = (fb?: BlockStyle) => {
         let st: BlockStyle = 'rows', grounds = false
@@ -208,11 +235,7 @@ export function fillLots(
           if (k === 0 && st !== 'plaza') st = fabric
           return [fabric, out]
         })
-        // the footprint area emit will keep (dry, accepted)
-        const area = res.reduce((t, [, out]) => t + out.reduce((u, l) => u + l.buildings.reduce((v, b) => {
-          const fp = ccw(b.footprint)
-          return v + (!inWater(terrain, ringCentroid(fp)) && accepted(fp) ? Math.abs(ringArea(fp)) : 0)
-        }, 0), 0), 0)
+        const area = res.reduce((t, [, out]) => t + kept(out), 0)
         return { res, st, grounds, area }
       }
       let laid = lay()
@@ -222,11 +245,70 @@ export function fillLots(
         const again = lay(ctx.zone === 'industrial' ? 'sheds' : 'rows')
         if (again.area > laid.area) laid = again
       }
+      // parking: the form on its own stream (v2), pass 1 re-lays the main piece with the plan (P2)
+      let form: ParkForm = { kind: 'none' }, demand = 0, maxFp = 0
+      const rngP = stream('parking-v2', block)
+      let main = -1
+      if (!laid.grounds) {
+        pieces.forEach((p, k) => { if (!p.holes.length && (main < 0 || ringArea(p.poly) > ringArea(pieces[main].poly))) main = k })
+      }
+      const keptN = (out: LotOut[]) => out.reduce((u, l) => u + l.buildings.filter((b) => { const fp = ccw(b.footprint); return !inWater(terrain, ringCentroid(fp)) && accepted(fp) }).length, 0)
+      if (main >= 0) {
+        const f = laid.res[main][0], mp = pieces[main]
+        // V5 collect: the form and demand also feed the plan; the pool needs whether the block parks hidden, how much, and whether a garage fits
+        if (!home) form = strategyFor({ fabric: f, zone: district.zone }, lv, rngP)
+        demand = demandOf(laid.area, laid.res.reduce((n, [, o]) => n + keptN(o), 0), f, district.zone)
+        maxFp = Math.max(0, ...laid.res.flatMap(([, o]) => o.flatMap((l) => l.buildings.map((b) => Math.abs(ringArea(b.footprint))))))
+        const arterialDist = arterials.reduce((m, r) => Math.min(m, distToPolyline(cc, r.points)), Infinity)
+        pool.push({ id: block.id, districtId: district.id, zone: district.zone, landValue: lv, hidden: form.kind === 'hidden', demand, arterialDist, fits: garageFits(mp.poly, sidesOf(mp.poly, mp.setbacks)) })
+      }
+      finish.push(() => {
+      if (main >= 0 && garages.has(block.id)) {
+        const mp = pieces[main]
+        laid.res[main] = ['garage', layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), 'garage', ctx)]
+        const b0 = buildings.length
+        for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
+        for (const b of buildings.slice(b0)) b.parking = b.shape === 'F14' ? 'garage' : 'underground'
+        outBlocks.push({ ...block, style: 'garage', alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
+        return
+      }
+      if (main >= 0) {
+        const f = laid.res[main][0], mp = pieces[main]
+        const open = pieces.reduce((t, p) => t + Math.abs(ringArea(p.poly)) - p.holes.reduce((u, h) => u + Math.abs(ringArea(h)), 0), 0)
+        const plan = planFor(form, demand, laid.area, maxFp, open - laid.area, rngP)
+        const again = plan ? layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan }) : null
+        // discarded when it leaves no building where pass 0 had one, or takes a 0.5 ha block under 10 % built (the sparse-block guard's floor)
+        const after = laid.area - kept(laid.res[main][1]) + (again ? kept(again) : 0)
+        // ground the re-lay paves (lots, truck yards; decks and garage rows count as their buildings) is in use, not a hole: it counts toward the guard's floor, for at most half of it
+        const paved = again ? again.reduce((t, l) => t + (!l.buildings.length && (l.parking || l.apron) ? Math.abs(ringArea(l.poly)) : 0), 0) : 0
+        const gone = !!again && kept(again) === 0 // no dry, accepted building left: no lot without a building
+        // a re-lay whose lots overlap, or whose ring `emit` would drop (a hole bridged shut), is not kept;
+        // a villas pool lies inside its house lot by design (the only lot drawn on top of another), so pool pairs are skipped
+        const sound = !again || again.every((l, i) => {
+          const ps = simpleParts(ccw(l.poly))
+          return ps.length >= 1 && again.slice(i + 1).every((o) => l.kind === 'pool' || o.kind === 'pool' || !boxesMeet(boxOf(l.poly), boxOf(o.poly)) || intersection([toRing(ccw(l.poly))], [toRing(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0) <= 0.5)
+        })
+        // pass 1 replaces pass 0 only when it parks: a re-lay without a lot would re-roll the buildings for nothing (streams continue)
+        const parks = !!again && again.some((l) => l.parking)
+        if (again && parks && sound && !gone && !(blockArea >= 5000 && (after + paved < Math.min(laid.area, 0.1 * blockArea) || after < 0.5 * Math.min(laid.area, 0.1 * blockArea)))) laid.res[main] = [f, again]
+      }
+      const b0 = buildings.length
       for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
-      style = laid.st
+      // what no lot serves: hidden and thin-zeilen blocks park underground, any other form but none on the street
+      // a deck's F14 and a garage row's G1 stand on their own lot: that lot says how they park
+      const own = new Set(lots.filter((l) => l.blockId === block.id && (l.layout?.kind === 'deck' || l.layout?.kind === 'garages')).map((l) => l.id))
+      if (main >= 0) for (const b of buildings.slice(b0)) {
+        if (own.has(b.lotId)) continue
+        // a deck form whose deck fits nowhere parks nothing on the surface: its buildings park hidden (lv 3-4 branch)
+        if (form.kind === 'hidden' || (form.kind === 'deck' && !laid.res[main][1].some((l) => l.parking))) b.parking = 'underground'
+        else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'zeilen' && form.share < 1 ? 'underground' : 'street'
+      }
+      outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
+      })
     }
-    outBlocks.push({ ...block, style, alleys, flags: { ...block.flags, ...(mega ? { megablock: mega.id } : {}), ...(home ? { arcology: home.id } : {}) } })
   }
+  const garages = poolGarages(pool)
+  for (const f of finish) f()
 
   return { buildings, lots, blocks: outBlocks, megablockCores, compounds, rejected }
 }
