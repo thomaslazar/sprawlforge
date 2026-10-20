@@ -23,8 +23,10 @@ Two phases, each its own plan, branch merge and review:
 - **Phase A, lots and shapes** (§3): setback per side, lot strips, fit boxes, fabrics B1–B10 plus the existing
   styles, shapes A1–A23, composites E1–E6, fillers D1–D4, megablock hive inside the core, compound shapes
   fitted. No second clipping of a building, ever. `GENERATOR_VERSION` 9 → 10.
-- **Phase B, grounds and landmarks** (§4): arcology grounds C1–C3, landmarks F1–F23 (station and rail yard are
-  not in the catalogue; they belong to the transit round), flavour-pack names. Keeps version 10 if phase A has
+- **Phase B, grounds and landmarks** (§4): arcology grounds C1–C4, landmarks F1–F23 (station and rail yard are
+  not in the catalogue; they belong to the transit round), flavour-pack names; amended 2026-10-20 with the
+  zeilen rethink (§4.5), local landmarks and parks F24–F26 (§4.6), the `officepark` fabric (§4.7) and landmark and
+  arcology lots via `layoutParking` (R48). Keeps version 10 if phase A has
   not been deployed when B merges, else 11.
 
 ## 2. Today's mechanisms (investigation, seeds A=42, B=782008753, C=426750495, D=2268324149)
@@ -141,6 +143,9 @@ Two phases, each its own plan, branch merge and review:
   | corp | podium 40, tower-park 30, perimeter 20, plaza 10 |
   | industrial | bigbox 50, sheds 35, rows 15 |
   | fringe | detached 40, villas 15, sheds 25, rows 20 |
+
+  Phase B (R60): `officepark` joins the as-built rows `corp` (10, taken from shophouse 45 → 35) and `corp packed`
+  (5, from shophouse 30 → 25).
 
 - R20. **Coherence**: on a 500 m lattice each cell has a value `hash(seed, 'fabric', i, j)` in [0, 1)
   (unsmoothed). A block's draw u is its cell's value with probability 0.6, else a fresh `'fabric'` rng draw; u
@@ -333,14 +338,15 @@ Known:
 
 ## 4. Phase B rules
 
-Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 stadium, F17 arena, F21 datafort, F23 droneport) and arcology grounds call `layoutParking` from `src/gen/lots/parking.ts` instead of drawing parking rectangles. Parking v2: they size their lots by v2 demand (`demandOf`, the landmark's use) and the block's `landValue`, laid out with `layoutParking`. The mall (F15) takes the retail front-lot rule, and a land value of 3 or more hides it.
+Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 stadium, F17 arena, F21 datafort, F23 droneport) and arcology grounds call `layoutParking` from `src/gen/lots/parking.ts` instead of drawing parking rectangles. Parking v2: they size their lots by v2 demand (`demandOf`, the landmark's use) and the block's `landValue`, laid out with `layoutParking`. The mall (F15) takes the retail front-lot rule, and a land value of 3 or more hides it. Amended 2026-10-20: R48 fixes the areas and `front` edges and withdraws the land-value hiding.
 
 ### 4.1 Arcology grounds (C1–C3)
 
-- R35. Each arcology draws a ground type first, stream `('landmarks', 'ground')`: `round` 40, `square` 35,
-  `district` 25; a `(design, ground)` pair already in the sector walks on round → square → district → round.
-  Access follows from the ground (R36–R38); the `(design, access)` walk applies to `round` only. `Arcology`
-  gains `ground: 'round' | 'square' | 'district'`; `plaza` becomes the ground polygon.
+- R35. Each arcology draws a ground type first, stream `('landmarks', 'ground')`: `round` 30, `square` 25,
+  `district` 20, `park` 25 (amended 2026-10-20, was 40/35/25 without `park`); a `(design, ground)` pair already
+  in the sector walks on round → square → district → park → round. Access follows from the ground (R36–R38,
+  R47); the `(design, access)` walk applies to `round` only. `Arcology` gains `ground: 'round' | 'square' |
+  'district' | 'park'`; `plaza` becomes the ground polygon.
 - R36. `round` (C1): today's access draw, ring shape circle or octagon, plaza octagon r + 40, cut per R22.
 - R37. `square` (C2): access `ring`, ring shape `square` with 30 m corner radius (spec choice, was 0.3 r);
   ground = square of half side r + 40 on the field angle; the design footprint shifted min(0.25 r, 30 m) along
@@ -355,6 +361,17 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   the green.
 - R39. The R22 edge is a side like any other (setback 6), so lots align to the ground without wedges; a
   whole-block fabric drawn there becomes `perimeter` (spec choice) so the ground gets a built front.
+
+- R47. `park` (C4, user 2026-10-20: "an arcology inside a park with one main road going to it"): access
+  `embedded`. The ground is claimed exactly as R38 (blocks with centroid within r + 200 m in the face, streets
+  ≥ 50 % inside removed, same fallback to `round` when no block is claimed); `BlockStyle` `'arcology'`.
+  Contents: design footprint at the centre; plaza only within r + 30 (24-gon); 2–4 annexes (R38's list and
+  rules: 40 tries each, ≥ 20 m from the tower and each other, ≥ 6 m inside the edge) standing in the green;
+  **one drive**: a 6 m `plaza` strip on the straight line from the centre to the nearest point of the nearest
+  arterial centreline (no arterial within 600 m of the centre: the nearest street), clipped to the ground,
+  minus the tower; 4 m walkways from the drive to each annex (shortest straight line to the drive's
+  centreline); one visitor lot per R48 where the drive meets the ground edge; the rest is park ground with the
+  R58 contents (paths, pond, trees; no pavilion). No other street enters the ground.
 
 ### 4.2 Landmarks (F1–F23)
 
@@ -395,9 +412,30 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   | F22 | biodome | 100 × 100 | circle Ø 80 | inner ring Ø 50 | green | corp, fringe | rare |
   | F23 | droneport | 90 × 80 | control 30 × 20 | 4 × 3 pads 12 m (squares) | plaza | industrial, corp | uncommon |
 
-- R43. Model: `LandmarkKind` = the 22 kinds above in table order; `interface Landmark { id; kind; name; blockId;
+- R48. **Lots via `layoutParking`** (parking v1 P16, amended 2026-10-20): ground parking is never a drawn
+  rectangle; each lot is `layoutParking(area, front, stream, { street })` from `src/gen/lots/parking.ts`
+  (`front` = the served building's edge the rows align to; `street` = the area edge the entry opens on, never
+  `front`), stream `'landmark-contents'` of the block; a `null` result leaves the area its filler kind. The areas:
+
+  | ground | area (m, ground frame) | `front` | `street` |
+  |---|---|---|---|
+  | F15 mall | the 90 × 40 band between the box front and the ground's street side | the box's front edge | the ground's street-side edge |
+  | F16 stadium, F17 arena | a 60 × 27 box centred on the ground's street side, cut out of the yard / plaza | the box edge facing the building | the ground's street-side edge |
+  | F21 datafort | a 30 × 16 box beside the guard hut, inside the outer fence | the box edge facing the box building | the edge on the gate side |
+  | F23 droneport | a 40 × 16 box beside the control building on the street side | the control building's facing edge | the ground's street-side edge |
+  | C1 round, C2 square | a 60 × 27 box inside the ground, centred on the ground edge nearest the nearest arterial (else street), cut out of the plaza | the box edge facing the tower | the ground edge |
+  | C3 district | the same box on the ground's longest street-side edge | the box edge facing the tower | the ground edge |
+  | C4 park | the same box beside the drive where it meets the ground edge (drive side drawn) | the box edge along the drive | the ground edge |
+  | F24, F25 | see R55, R56 | | |
+
+  The lot area is not demand-sized (v2 `demandOf` gives landmark uses 0): the box is the cap, `layoutParking`
+  lays whole modules inside it. Land value does not hide these lots (spec choice; the parking v2 note "a land
+  value of 3 or more hides the mall's lot" is withdrawn: a mall without a visible lot reads as a warehouse).
+- R43. Model: `LandmarkKind` = the 22 kinds above in table order, then `supermarket`, `clinic`, `park` (§4.6);
+  `interface Landmark { id; kind; name; blockId;
   districtId; center: Pt; angle: number; ground: Pt[]; details: Pt[][] }`; `SectorModel.landmarks`; `BlockStyle`
-  gains `'landmark'` and `'arcology'` (C3); landmark buildings `shape: 'F<n>'`, annexes their A id.
+  gains `'landmark'`, `'arcology'` (C3, C4), `'park'` (F26) and `'officepark'` (R60); landmark buildings `shape:
+  'F<n>'`, annexes their A id.
 - R44. `FlavorPack.landmarkPatterns: Record<LandmarkKind, string[]>` in `generic` and `shadowrunish`, drawn on
   `'names'` after the compound names; one POI per landmark (`type` = kind, at its main building) before the
   lottery, whose candidates exclude landmark and arcology ground blocks. Rendering: `theme.building`, details in
@@ -421,6 +459,120 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   "data fort"…), and arcology annexes their A-id use in the `corp` column. `describeAt` returns the `Landmark`
   for a point in its ground (after buildings, before arcologies); the popover leads with the kind and the
   landmark's name, then the district.
+
+### 4.5 Zeilen rethink (amended 2026-10-20)
+
+User: "the apartment slabs look boring" (ROADMAP). Catalogue sheet `temp/sheet/zeilen.html` (dev server
+`/temp/sheet/zeilen.html`), panels A–I at 2 px/m on a 160 × 110 m block; A is R14 as built. **The user's pick on
+the sheet sets the final variant set**: unpicked variants drop and their weight spreads over the picked ones in
+proportion. The rules below cover every panel so the pick needs no new maths.
+
+- R49. **Variant draw**: after R19 picks `zeilen`, the block draws a variant on its existing `'fabric'` stream
+  (as R45): `plain` (A) 10, `staggered` (B) 15, `mixed` (C) 20, `offset` (D) 15, `lpair` (F) 10, `angled` (G)
+  10, `parkTower` (H) 10, `across` (I) 10. E is not a variant: its details (R52) go on every slab of every
+  variant. A variant whose own fit test fails (stated per rule) is laid as `plain`; `plain` failing is R21's
+  fall as today.
+- R50. **Shared parameters**: slab depth t drawn once per block from {11, 12, 13} m (`'fabric'` stream, after
+  the variant); line spacing 25–35 m and twist 0–15° as R14; "line run" = R14's longest x-run on a line where a
+  band of depth t (D: t + 3, C point lines: 14) fits in the piece; slab lengths on the 2 m grid, 30–80 m, a slab
+  under 30 m is dropped. New shapes, both rectilinear, outside the R25 set: **A24 offset slab** (2–3 segments,
+  every second shifted 3 m across) and **A25 slab L** (bar + wing, arm = t). Point blocks are A2 14 × 14,
+  park towers A11 20 × 20. Every placement is a fixed loop over the finite lines or ≤ 40 tries; no new maths
+  beyond R14's band test.
+- R51. **Variant rules** (slab frame: x along the line, y across, as R14):
+
+  | variant | rule | own fit test |
+  |---|---|---|
+  | `plain` (A) | R14 (L = min(80, run), centred) | — |
+  | `staggered` (B) | every line L = clamp(round(0.6 run), 40, 80); even lines start at the run's start + 0, odd lines end at the run's end | — |
+  | `mixed` (C) | even lines `plain`; odd lines a short slab of 30–40 m at the run's start (next odd line: at its end), then point blocks 14 × 14 at 10 m gaps along the rest of the run, at most 3, each only where a 14 m band fits | — |
+  | `offset` (D) | `plain` lengths on a t + 3 band; a slab of L < 60 m has 2 segments, else 3, each floor(L / n) m (2 m grid); odd segments shifted 3 m across (sign drawn per block); one A24 footprint | — |
+  | `lpair` (F) | two A25 in opposite fit-box corners 6 m in: bar b = min(90, 0.6 w) along x, wing l = min(50, 0.6 d) along y; the second turned 180° (with w ≥ 100 and d ≥ 80 they never touch: 6 + l ≤ d − 18 and 6 + b ≤ w − 18) | fit box ≥ 100 × 80 |
+  | `angled` (G) | twist exactly 15° (sign drawn); a head slab A3 t × min(80, d − 12) along y, 6 m in from the fit box end (end drawn); rows as R14 with L capped 60 in the piece minus the band from that end to 20 m past the head slab | fit box ≥ 120 × 60 |
+  | `parkTower` (H) | only the first and last R14 line: L = clamp(round(0.5 run), 40, 80), the first start-aligned, the last end-aligned; one A11 20 × 20 by `placeBoxes` in the fit box (margin 6, 40 tries) ≥ 20 m from both slabs | fit box ≥ 100 × 80 and the tower placed |
+  | `across` (I) | R14 with slab axis = chord angle + 90° (twist still 0–15°), L capped 80 | — |
+
+- R52. **Details** (sheet E, `Building.details`, drawn in the R32 layer): on every A3/A24/A25 slab of a zeilen
+  block, stairwell entrances = 3 × 2 m rings inside the long side facing the block's frontage chord (the
+  line's lower y), n = floor(L / 20), centred at L / n spacing; on the other long side a balcony strip of 4 ×
+  1.5 m bay rings inside the footprint, one per whole 4 m of length (A25: on both arms; A24: per segment).
+  Point blocks and park towers get none. The rings are details, so T4–T7 do not see them.
+- R53. **Parking and uses**: parking v2 unchanged in kind — zeilen lots flush to a slab, 0.5 / 0.5 / 0.35 ×
+  footprint by land value (the footprint sum now counts point blocks and towers), rest underground, no garage
+  rows (v2 §4, §8). Variants on one shared frame (A, B, C, D, I, G's rows) feed `zeilenPark` their lines as
+  `rows` with the band edges at y ± t/2 (D: ± (t + 3)/2, C: the point blocks' ± 7 where they are wider). Slabs
+  outside that frame (F's Ls, G's head slab) and H's tower get the same box loop per building: a lot flush
+  along a long side (the side facing a street tried first), from the end nearer a street, 1 m steps over the
+  finite length, `opensOnStreet` as today; each building at most one lot. `useName`: zeilen A2 → "point
+  block", A11 → "residential tower", every other zeilen shape "apartment slabs" as today.
+
+### 4.6 Local landmarks and parks (amended 2026-10-20)
+
+User: supermarkets and discounters are missing (seed 42 with the arcology tag has one mall, no supermarket);
+the Stadtbergen reference has a clinic with a park beside it (Klinik-Park, Uniklinikum); "parks are a general
+thing ... not everything is doom and gloom and desert". Measured district sizes (2026-10-20, S42 / P1 / S2268):
+built districts are 2–78 ha, median about 15 ha; S42 has 15 residential/slum/entertainment districts of 15 ha or
+more.
+
+- R54. **Placement order and eligibility** (stream `'landmark-grounds'`, continued after R40): R40 landmarks
+  first, then F25, then F24, then F26 parks; every pick claims its block for the later passes. Eligible block
+  for all three: not arcology, megablock, compound, strip, landmark, garage (V5) or water-only; R41's fit-box
+  test with the kind's ground (either orientation); district zone per kind. Distances are centroid to
+  centroid. **No eligible block → that pick is skipped: zero of that kind, no error, no retry elsewhere.**
+- R55. **F24 supermarket / discounter**: one per district of zone residential, slum or entertainment with area
+  ≥ 15 ha (district polygon), two when ≥ 60 ha. Candidates: eligible blocks with a side of setback 12 (an
+  arterial, R2), nearest first to the district's area-weighted block centroid, ≥ 400 m from every other F24;
+  none touches an arterial → the same order over blocks with any street side (setback ≥ 7). Ground 70 × 90 m,
+  the 70 m side on the chosen street side's chord, front-aligned (not centred, unlike R42). Contents (ground
+  frame, x along the front, y inward): hall at the rear, centred, 45 × 30 (`supermarket`) or 40 × 25
+  (`discounter`); name draw supermarket 1 / discounter 0.35 on `'landmark-contents'`; the band in front of the
+  hall (70 × (90 − hall depth − 4)) is the lot, R48 with `front` = the hall's front edge, `street` = the
+  ground's front edge; a 4 m `plaza` walkway between lot and hall; ground rest `yard`; block rest per R42.
+  Shape `F24`; hall 1000–1350 m² (ROADMAP's 1000–2500 band, low end: neighbourhood size).
+- R56. **F25 clinic with park**: one per sector, zones residential or slum, nearest eligible block to the
+  area-weighted centroid of those zones' blocks, ≥ 300 m from R40 landmarks and arcology centres. Ground
+  140 × 120 m, centred as R42. Contents (ground frame): main block 60 × 18 at x 20–80, y 10–28; wing 18 × 30 at
+  x 62–80, y 28–58 (one F25 union, 1620 m²); forecourt `plaza` x 20–80, y 0–10; lot area x 90–140, y 0–56, R48
+  with `front` = its west edge (facing the clinic), `street` = the ground's front edge; the park = y 60–120 the
+  full width (8400 m², 50 % of the ground; a lot test asks ≥ 40 %) with the R58 contents including the
+  pavilion; the rest of the ground `green`.
+- R57. **F26 park** (`BlockStyle` `'park'`, one `Landmark` of kind `park` per park for its name, details and
+  POI): per district of zone residential, slum or entertainment, or any non-industrial, non-docks district whose
+  centroid is "centre" (R18): 1 park at ≥ 12 ha, 2 at ≥ 40 ha, +1 when most of its blocks are sparse (R18
+  density class), at most 3. Candidates: eligible blocks with buildable area ≥ 0.6 ha, nearest first to the
+  district centroid, ≥ 300 m from another park. The whole block is the park: no buildings.
+- R58. **Park contents** (shared by F26, F25's park half and C4's green), in the area's fit-box frame (w × d),
+  drawn on `'landmark-contents'`:
+  - paths: two 4 m `plaza` strips through the area's centre, one along x, one along y, clipped to the area;
+  - pond (area fit box ≥ 60 × 60 only): an ellipse (24 points) of half axes 0.15 w × 0.12 d centred in one of
+    the four quarters (drawn), lot kind `pool`, moved off the paths by checking the four quarters in turn and
+    skipped if none is clear by 3 m;
+  - pavilion (F26, F25): one ring ≤ 60 m² (a 7 × 7 square or an 8.5 m octagon, chance 0.5) at a path crossing
+    corner 3 m off both paths, in `Landmark.details` (no building: the R30 gate drops < 60 m²);
+  - trees: Ø 2 m hexagon rings in `Landmark.details` on a 12 m grid over the area, each kept with chance 0.5 and
+    only ≥ 3 m from paths, pond and area edge, at most 200;
+  - the rest `green`.
+- R59. **Names, POIs, clicks**: `landmarkPatterns` gains `supermarket`, `discounter` (the F24 name draw picks
+  the pattern list), `clinic`, `park` in both packs (e.g. generic "{surname} Market", "Q-Mart", "{place}
+  Clinic", "{place} Park"; shadowrunish "Stuffer Shack", "DocWagon Clinic {place}", "{place} Green"). One POI
+  each as R44 (`type` = kind; for a park at the area centre). `useName`: F24 "supermarket" / "discounter", F25
+  "clinic"; `describeAt` returns the landmark for a park point as for any ground.
+
+### 4.7 Office park fabric (`officepark`) (amended 2026-10-20)
+
+User: "corp buildings" standing in a park.
+
+- R60. **`officepark`** (BlockStyle, whole block, min fit 80 × 60; weights: `corp` 10, `corp packed` 5, see §3.5):
+  n = clamp(round(fit area / 2500), 2, 4) office buildings, each A3 (w 30–60, d 12–16) or A11 (side 18–24) by
+  rarity (A3 1, A11 0.35), placed by `placeBoxes` in the fit box (margin 10, 15 m apart, 40 tries each); fewer
+  than 2 placed → R21 fall. **Drive**: a 6 m `plaza` strip from the frontage side's chord midpoint (the side of
+  highest class, `frontSide`) straight inward to the nearest building, stopping at it. **Lot**: one area, the
+  front band of the fit box beside the drive (side drawn; the other side if it does not hold 13 × 16), depth 16
+  or 27 (one or two modules), width = ceil(0.6 × footprint sum / depth), capped at the band; R48 with `front` =
+  the band's inner edge, `street` = the frontage edge; drawn at every land value (spec choice: an office park is
+  suburban, its lot is the look). Rest `green` (R29 green list gains `officepark`). `useName`: A3
+  "office block", A11 "office tower". Parking v2 strategy row: `officepark` = this rule, no `Building.parking` hidden
+  share.
 
 ## 5. Tests
 
@@ -458,8 +610,8 @@ units and a new `buildings.test.ts` on the four seeds.
 
 Phase B:
 
-- T18 `ground types`: seeds 1–200 with the arcology tag give 40/35/25 ± 6 points; no sector repeats `(design,
-  ground)`.
+- T18 `ground types`: seeds 1–200 with the arcology tag give round/square/district/park 30/25/20/25 ± 6 points
+  (amended 2026-10-20, was 40/35/25); no sector repeats `(design, ground)`.
 - T19 `district ground`: no street point inside a C3 ground farther than 1 m from its edge; C3 buildings inside
   it (0.05 m).
 - T20 `ground edge`: outside a C1/C2 ground no building vertex within 5.5 m of it and no 3-vertex footprint
@@ -467,8 +619,41 @@ Phase B:
 - T21 `landmarks`: count per size; unique kinds; ground inside the block's buildable (0.05 m); one POI each with
   a non-empty name in both packs; never on arcology, megablock, compound or strip blocks.
 - T22: `non-ring arcology blocks keep lots outside the plaza` holds for `round` grounds.
-- uicheck B: `arcology-round`, `arcology-square`, `arcology-district`, `landmark` (stadium or cemetery), pinned
-  as above; screenshots looked at.
+- T23 `zeilen variant draw` (unit): 2000 draws of R49 give each weight ± 2 points; with a picked subset the
+  shares follow the spread weights.
+- T24 `zeilen variants` (unit, `layout.test.ts`): a 200 × 150 m piece, seeds 0–39 per forced variant: ≥ 1
+  building; slab depth t ∈ {11, 12, 13}, slab lengths 30–80 (point blocks 14 × 14, tower 20 × 20); every
+  building inside the piece (0.05 m); T4, T5 and T7 hold; `offset` footprints are A24 with all angles 90/270
+  (± 1°); `lpair` Ls never touch; a piece under a variant's own fit test gives `plain`.
+- T25 `zeilen details`: every slab of a zeilen block has floor(L / 20) entrance rings and its balcony bays, all
+  inside the footprint (0.05 m); point blocks and towers have none.
+- T26 `zeilen parking` (S42, S782, P1): every parking lot of a zeilen block lies flush to one building (shared
+  edge ≥ 10 m within 0.05 m) and opens on a street; lot area per block ≤ share × footprint sum + one module (16 ×
+  13 m); garage rows in zeilen blocks = 0.
+- T27 `F24 supermarkets` (all reference seeds and P1): count = the R55 district count minus districts with no
+  eligible block (measured per seed in the comment; S42 ≥ 1, the user's complaint); every F24 has exactly one
+  parking lot with stalls > 0 opening on its street side; hall inside the ground; F24s ≥ 400 m apart; a sector
+  with no qualifying district gives 0 and no error (unit, synthetic).
+- T28 `F25 clinic`: ≤ 1 per sector; S42 and S2268 have one; the park part (green, plaza paths and pool lots of
+  the ground in y 60–120) ≥ 40 % of the ground area; one lot with stalls > 0; buildings inside the ground.
+- T29 `parks` (all reference seeds and P1): park count per seed = the R57 count minus districts with no
+  eligible block (measured, pinned exactly); every `park` block holds no building, its `green` lot area ≥ 60 %
+  of its lots; every pond inside a green lot and ≥ 3 m from a path; tree and pavilion rings inside the block
+  buildable; parks ≥ 300 m apart.
+- T30 `local landmarks never overlap`: no two landmark grounds (F1–F26, C1–C4) overlap (≤ 0.5 m²); F24–F26 never
+  on arcology, megablock, compound, strip or garage blocks; one POI each with a non-empty name in both packs.
+- T31 `park ground drive` (seeds 1–200 with the arcology tag, `park` grounds): the drive is one plaza polygon
+  that touches the tower plaza (≤ 0.05 m) and ends within 1 m of a road centreline (arterial unless none within
+  600 m); no other street point inside the ground farther than 1 m from its edge (as T19); no plaza lot beyond r
+  + 30 except the drive and walkways.
+- T32 `officepark` (unit and seeds): every `officepark` block holds 2–4 A3/A11 buildings, one drive plaza touching the
+  frontage chord and a building, exactly one parking lot with stalls > 0 opening on a street, rest `green`;
+  the fabric-mix test T12 gains the officepark weight in its corp rows.
+- T33 `ground lots via layoutParking`: every F15, F16, F17, F21, F23 and arcology ground lot carries a
+  `ParkingLayout` (stalls > 0) or is absent; none is a bare rectangle without a layout.
+- uicheck B: `arcology-round`, `arcology-square`, `arcology-district`, `arcology-park`, `landmark` (stadium or
+  cemetery), `zeilen` (one block of a picked variant), `supermarket`, `clinic`, pinned as above; screenshots
+  looked at.
 
 ## 6. Measurement
 
@@ -476,11 +661,17 @@ Per reference seed, before (main 5768aab) and after each phase (`temp/buildings/
 %, non-rectilinear and concave share, < 60 m², min width < 6 m, 3-vertex and > 8-vertex counts, median area per
 fabric, lots per kind and area share, fabric mix per sheet zone, megablock cells outside the core, P1 time
 (median of 3). Expected after A: non-rectilinear ≤ 2 %, < 60 m² 0, triangles A16 only, outside-core 0. Phase B
-adds per arcology the ground type, buildings in the r + 210 m band and cut by the ground edge (expected 0), and
+adds per seed the zeilen variant mix, F24/F25/F26 counts and park area share, officepark blocks, and per arcology the ground type, buildings in the r + 210 m band and cut by the ground edge (expected 0), and
 landmarks placed per seed.
 
 ## 7. Out of scope and follow-ups
 
+- City styles round (Stadtbergen suburb, Hong Kong, Chicago, Barcelona as fabric mixes, block sizes, grids and
+  parking habits; ROADMAP, user 2026-10-19): phase B's zeilen variants and local landmarks are its first
+  ingredients, not the round itself.
+- Street parking drawn (kerbside bays along streets; today on-street demand draws nothing, parking v2 V11).
+- Park variety (playgrounds, sports pitches, allotments), clinic sizes by sector population, floors/heights of
+  point blocks and towers (no height model).
 - Transit round (station, rail yard, lines; ROADMAP); parks zone (D4 green is the hook); POI rework (the
   lottery stays, only landmark POIs are added).
 - Follow-ups for ROADMAP: alleys/rear lanes for fabrics other than megablock; roof details beyond podium towers
