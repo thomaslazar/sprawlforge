@@ -403,8 +403,8 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   | F12 | watertower | 40 × 40 | circle Ø 30 | fence | yard | industrial, fringe | uncommon |
   | F13 | tvtower | 50 × 50 | shaft Ø 9 (60 m² floor; sheet 8), annex 20 × 12 | base ring Ø 30 | plaza | any | rare |
   | F15 | mall | 130 × 130 | box 120 × 80 at the rear | — | parking 90 × 40 front, yard | commerce, fringe | uncommon |
-  | F16 | stadium | 160 × 120 | stadium shape 150 × 110 | pitch 105 × 68 with centre line and circle | yard | fringe | rare |
-  | F17 | arena | 110 × 110 | circle Ø 90 | inner ring Ø 50 | plaza | commerce, fringe | rare |
+  | F16 | stadium | 160 × 150 | stadium shape 150 × 110 | pitch 105 × 68 with centre line and circle | yard | fringe | rare |
+  | F17 | arena | 110 × 140 | circle Ø 90 | inner ring Ø 50 | plaza | commerce, fringe | rare |
   | F18 | fairground | 100 × 80 | six rides Ø 10–15 | wheel Ø 50 with 8 spokes | plaza | fringe | rare |
   | F19 | cemetery | 150 × 110 | chapel 15 × 25 by the gate | wall | green, 6 m plaza lanes every 30 m | residential, fringe | uncommon |
   | F20 | fortress | 130 × 130 | keep 24 × 24 | star fort outline, five bastions, 120 across | yard star, plaza courtyard | any | very rare |
@@ -427,6 +427,8 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   | C3 district | the same box on the ground's longest street-side edge | the box edge facing the tower | the ground edge |
   | C4 park | the same box beside the drive where it meets the ground edge (drive side drawn) | the box edge along the drive | the ground edge |
   | F24, F25 | see R55, R56 | | |
+
+  Plan ruling 2026-10-20 (R48 fit): the stadium ground grew 160 × 120 → 160 × 150 and the arena's 110 × 110 → 110 × 140 so the 60 × 27 lot box fits beside the building; the data fort's box building and the droneport's control building sit where the plan pins them so their lot boxes fit inside the fence / on the street side. Eligibility (R41) follows the larger grounds.
 
   Each box sits per R61: full front, in front of the served building's entrance side (the side toward the ground's street
   edge or, for C4, the drive), so the table's "street side" boxes are where R61 puts them when that side faces
