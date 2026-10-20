@@ -487,7 +487,7 @@ variant; parking is full-front (R61). The sheet is redrawn to match.
   |---|---|---|
   | `plain` (A) | R14 (L = min(80, run), centred) | — |
   | `staggered` (B) | every line L = clamp(round(0.6 run), 40, 80); even lines start at the run's start + 0, odd lines end at the run's end | — |
-  | `offset` (D) | `plain` lengths on a t + 3 band; a slab of L < 60 m has 2 segments, else 3, each floor(L / n) m (2 m grid); odd segments shifted 3 m across; one A24 footprint. The two slabs of an R61 pair take mirrored shifts (line 1 +3, line 2 −3 toward each other, or both away: sign drawn per block), so the shared lot between them is symmetrical | — |
+  | `offset` (D) | `plain` lengths on a t + 3 band; a slab of L < 60 m has 2 segments, else 3, each floor(L / n) m (2 m grid); odd segments shifted 3 m across; one A24 footprint. The two slabs of an R61 pair take the same segment lengths and the same shift sign (drawn per block), so the clear gap is equal at every segment and the shared lot steps with both slabs | — |
   | `lpair` (F) | two A25 in opposite fit-box corners 6 m in: bar b = min(90, 0.6 w) along x, wing l = min(50, 0.6 d) along y; the second turned 180° (with w ≥ 100 and d ≥ 80 they never touch: 6 + l ≤ d − 18 and 6 + b ≤ w − 18) | fit box ≥ 100 × 80 |
   | `angled` (G) | twist exactly 15° (sign drawn); a head slab A3 t × min(80, d − 12) along y, 6 m in from the fit box end (end drawn); rows as R14 with L capped 60 in the piece minus the band from that end to 20 m past the head slab | fit box ≥ 120 × 60 |
   | `parkTower` (H) | only the first and last R14 line: L = clamp(round(0.5 run), 40, 80), the first start-aligned, the last end-aligned; one A11 20 × 20 by `placeBoxes` in the fit box (margin 6, 40 tries) ≥ 20 m from both slabs | fit box ≥ 100 × 80 and the tower placed |
@@ -607,10 +607,12 @@ each side of the building) and the third gets a lot with single parking places f
      entrance side; `layoutParking` with `front` = the edge along the building. Exception: a lone A11 tower or
      other building whose entrance side is ≤ 24 m long gets a 16 m double row (stalls both sides of one aisle;
      user ruling for the H tower: its ground is small).
-  6. **Stepped facades** (A24): the lot's building edge follows the facade steps snug (≤ 2 m from each
-     segment), its outer edge is straight, 11 or 16 m from the most forward segment; the strip in front of a
-     set-back segment (3 m) is part of the lot, paved, without stalls. Mirrored pairs (R51 `offset`) make the
-     shared lot symmetrical.
+  6. **Stepped facades** (A24, user correction 2026-10-20): the lot is staggered like the building. Each
+     segment gets its own lot rectangle over the segment's length, snug to that segment (≤ 2 m), 11 m (single)
+     or 16 m (double) deep, so the stall rows and the aisle shift 3 m with the segments and the lot outline steps
+     on both edges (inner edge along the facade, outer edge along the aisle side). A shared lot is, per segment
+     pair, the double row between the two facing segments (R51 `offset` keeps the gap equal); the lot is the
+     union of these rectangles. No stall-free paved strips. The per-segment aisles join at the 3 m steps.
   7. **L slabs** (A25): the lot runs along the inside of both legs (single rows, full front each); the inner
      corner square (side = the lot depth) stays free of stalls, paved, and joins the two aisles, so one
      driveway serves the L.
@@ -706,7 +708,7 @@ Phase B:
   the fabric-mix test T12 gains the officepark weight in its corp rows.
 - T34 `parking at the entrance` (R61; all reference seeds, P1 and seeds 1–40 with the arcology tag): every
   lot of a building in R61's scope has an edge parallel (≤ 5°) to its served building's entrance edge within
-  2.05 m (single lot, 11 m deep; stepped facades: of the most forward segment) or within 3.05 m of both entrance
+  2.05 m (single lot, 11 m deep; stepped facades: per segment, each segment's own rectangle) or within 3.05 m of both entrance
   edges of its pair (shared lot, 16 m deep, only over the fronts' overlap); the lots of a building cover its
   entrance side to within 2 m of each end (+ the 2.5 m grid rest; L inner corners excepted); every such lot with no edge midpoint within 1.25 m of a street side touches (≤ 0.05 m) exactly one
   `'driveway'` lot whose far end is within 1.25 m of a street side; no driveway overlaps a building (≤ 0.5 m²).
