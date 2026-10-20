@@ -154,8 +154,9 @@ interface Strip { lo: number; hi: number; s0: number; s1: number; aisle: number;
  * P9/P10: modules (bay 5 | aisle 6 | bay 5), fire lane or walkway, islands, entries inside a rectangle.
  * Works in a frame where `front` is y = 0; `street` is the edge the entries open on.
  * `single`: when no double module fits, one single bay (aisle 6 | bay 5 = 11 m across, >= 4 stalls along, user ruling 2026-10-17).
+ * `'front'` (R61): the same bay lies against the `front` edge, the aisle on the far side; the entry is at the aisle's end on `street`, or flush along it when that is `back`.
  */
-export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng, single = false): ParkingLayout {
+export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng, single: boolean | 'front' = false): ParkingLayout {
   if (street === front) throw new Error('street edge equals the served edge')
   const { stall, bay, aisle, module: M, lane: LANE, walk, island: ISL } = PARK
   const c = Math.cos(box.angle), s = Math.sin(box.angle)
@@ -270,20 +271,21 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
    * ponytail: one entry even past 40 stalls (100 m of bay); a second at the far end when such lots show up
    */
   function singleBay(): ParkingLayout {
-    const S = PARK.single, opts = ([['y', W, Dp], ['x', Dp, W]] as const).filter(([, cr, al]) => cr >= S && al >= PARK.singleW).sort((a, b) => b[2] - a[2])
+    const S = PARK.single, atFront = single === 'front', opts = ([['y', W, Dp], ['x', Dp, W]] as const).filter(([ax, cr, al]) => (!atFront || ax === 'x') && cr >= S && al >= PARK.singleW).sort((a, b) => b[2] - a[2])
     if (!opts.length) return out
     if (y0 > 0) (lane === 'fire' ? out.lanes : out.walkways).push(rect(0, 0, W, y0))
     const ax = opts[0][0], P = (t: number, c: number) => (ax === 'y' ? W2(c, t) : W2(t, c))
     const [aLo, aHi] = ax === 'y' ? [y0, D] : [0, W], [cLo, cHi] = ax === 'y' ? [0, W] : [y0, D]
     const across = (ax === 'y') === (E === 'back'), hiE = E === 'back' || E === 'end' // E at the rows' end / E on the high cross side
-    const a0 = across ? cLo + (cHi - cLo - S) / 2 : hiE ? cHi - aisle : cLo, a1 = a0 + aisle // the aisle across
-    const low = !across && hiE, bA = low ? a0 : a1, bF = low ? a0 - bay : a1 + bay // the bay's edge on the aisle and its far edge (below the aisle when it is flush on a high E)
+    const a0 = atFront || (!across && hiE) ? cHi - aisle : across ? cLo + (cHi - cLo - S) / 2 : cLo, a1 = a0 + aisle // the aisle across
+    const low = atFront || (!across && hiE), bA = low ? a0 : a1, bF = low ? a0 - bay : a1 + bay // the bay's edge on the aisle and its far edge (below the aisle when it is flush on a high E)
     out.aisles.push(ax === 'y' ? rect(a0, aLo, a1, aHi) : rect(aLo, a0, aHi, a1))
     const n = Math.floor((aHi - aLo) / stall), t1 = aLo + n * stall
     let bayRing = [P(aLo, bA), P(t1, bA), P(t1, bF), P(aLo, bF)]
     if (ringArea(bayRing) < 0) bayRing = [P(t1, bA), P(aLo, bA), P(aLo, bF), P(t1, bF)]
     out.bays.push(bayRing); out.stalls = n
-    if (across) { const m = (a0 + a1) / 2; ent(Math.max(cLo, m - PARK.entry / 2), Math.min(cHi, m + PARK.entry / 2)) }
+    if (atFront && across) ent(a0, a1)
+    else if (across) { const m = (a0 + a1) / 2; ent(Math.max(cLo, m - PARK.entry / 2), Math.min(cHi, m + PARK.entry / 2)) }
     else ent(r < 0.5 ? aLo : aHi - PARK.entry, r < 0.5 ? aLo + PARK.entry : aHi)
     return out
   }

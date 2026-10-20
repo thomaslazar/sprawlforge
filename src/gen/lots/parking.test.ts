@@ -13,6 +13,14 @@ describe('parking layout box', () => {
   const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
   const boxOf = (p: Pt[]) => ({ x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), y0: Math.min(...p.map((q) => q.y)), y1: Math.max(...p.map((q) => q.y)) })
   const long = (p: Pt[]) => { const b = boxOf(p); return b.x1 - b.x0 > b.y1 - b.y0 ? 'x' : 'y' }
+  it('a single front bay lies on the front edge', () => {
+    const box = { origin: { x: 0, y: 0 }, angle: 0, w: 60, d: 11 }
+    for (const street of ['start', 'end', 'back'] as const) {
+      const l = layoutBox(box, 'front', street, 'none', mulberry32(1), 'front')
+      expect(l.stalls).toBeGreaterThan(0); for (const b of l.bays) expect(Math.max(...b.map((p) => p.y))).toBeLessThanOrEqual(5 + 1e-6)
+      for (const a of l.aisles) expect(Math.min(...a.map((p) => p.y))).toBeGreaterThanOrEqual(5 - 1e-6)
+    }
+  })
   it('every front: all rings inside the box, lane against the served edge, entries on the street edge', () => {
     const box = B(40, 30), near = (p: Pt, [a, b]: [Pt, Pt]) => { const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))); return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) }
     for (const front of ['front', 'back', 'start', 'end'] as const) {

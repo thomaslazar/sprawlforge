@@ -33,7 +33,8 @@ import { insetOrLargest } from '../streets/lots'
  * `building` (halls, strip lots): shapes chooseShape + sizeShape, composites chance (+ composite), shapes fitShape.
  */
 
-export type Bld = { shape: string; footprint: Pt[]; details: Pt[][] }
+/** `entrance`: the footprint edge (i -> i + 1) the building is entered and parked from (R61) */
+export type Bld = { shape: string; footprint: Pt[]; details: Pt[][]; entrance?: number }
 export interface LotOut { poly: Pt[]; kind: LotKind; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
 export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng }; park?: ParkPlan }
 
@@ -267,7 +268,7 @@ type HallAt = 'centre' | 'start' | 'end'
 const opensOnStreet = (lot: LotOut, sides: Side[]): boolean => lot.parking!.layout.entries.some((e) => onStreet(e, sides, 1.25))
 
 /** a parking lot on `box`, served from its `front` edge; null when no stall fits; `single` lets a box too small for a double module take one bay */
-export function parkLot(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, serves: Bld[], rng: Rng, single = false): LotOut | null {
+export function parkLot(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, serves: Bld[], rng: Rng, single: boolean | 'front' = false): LotOut | null {
   const layout = layoutBox(box, front, street, lane, rng, single)
   return layout.stalls > 0 ? { poly: boxRing(box), kind: 'parking', buildings: [], parking: { layout, serves } } : null
 }
