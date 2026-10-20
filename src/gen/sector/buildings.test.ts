@@ -141,11 +141,11 @@ describe('buildings phase A', () => {
     it('lots', () => {
       const lots = lotsOf(m)
       const idx = roadIndex(m)
-      const plazas = m.arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza)
+      const plazas = m.arcologies.filter((a) => a.access !== 'ring' && a.ground !== 'district').map((a) => a.plaza) // a district ground is a block of its own, not a cut
       const ctx: SetbackCtx = { index: idx, highway: m.roads.find((r) => r.class === 'highway'), terrain: m.terrain, sizeM: params.size * 1000, grounds: plazas }
       const pieces = new Map<string, Pt[][]>()
       for (const bl of m.blocks) {
-        if (bl.style === 'plaza') continue
+        if (bl.style === 'plaza' || bl.style === 'arcology') continue
         const fp = ccw(simplified(bl.footprint))
         pieces.set(bl.id, buildable(fp, edgeSetbacks(fp, ctx, simplifyFace(bl.footprint)))) // classified on the unsimplified outline, as index.ts does
       }
@@ -244,12 +244,12 @@ describe('buildings phase A', () => {
   describe('parking', () => {
     // ratchets, measured (parking Task 7); open-ground share and row blocks with a lot are upper bounds, courtyard free share a lower bound
     const OPEN_SHARE: Record<string, number> = { P1: 0.1, S42: 0.1, S782: 0.1, S426: 0.1, S2268: 0.1 } // loose sanity ceiling; the cap test bounds every block
-    const MIN_LOTS: Record<string, number> = { P1: 173, S42: 184, S782: 536, S426: 44, S2268: 189 } // parking v2 re-roll (v12): P1 186 -> 173, S42 198 -> 184, S782 666 -> 536, S426 47 -> 44, S2268 197 -> 189 (zeilen: no garage rows, smaller lots; user visual pass 2026-10-19); parking v2 re-roll (v12): P1 187 -> 186, S42 199 -> 198, S2268 198 -> 197 (a deck form never falls back to a surface lot); parking v2 re-roll (v12): P1 181 -> 187, S42 193 -> 199, S782 661 -> 666, S2268 202 -> 198 (retail strips park on their own street; deck-form strips and corp lv >= 3 retail park no surface lot); parking v2 re-roll (v12): P1 126 -> 181, S42 146 -> 193, S782 394 -> 661, S426 34 -> 47, S2268 164 -> 202 (industrial lots fixed, garage rows and decks count); parking v2 re-roll (v12): S42 151 -> 146, S782 425 -> 394, S426 38 -> 34, S2268 170 -> 164 (a garage block has no parking lot); parking (v11): lower bound on the parked lots, measured, tightens upward; nested blocks (v11): S782 426 -> 425; parking re-roll (v11): P1 84 -> 126, S42 110 -> 151, S782 311 -> 426, S426 23 -> 38, S2268 129 -> 170 (single bays, end houses: user ruling 2026-10-17); parking re-roll (v11): P1 91 -> 84, S42 118 -> 110, S782 337 -> 311, S426 24 -> 23, S2268 154 -> 129 (no wrap: one lot per hall block, user ruling 2026-10-17); parking re-roll (v11): P1 85 -> 91, S42 95 -> 118, S782 255 -> 337, S426 21 -> 24, S2268 127 -> 154 (user visual pass); parking re-roll (v11): P1 79 -> 85, S42 90 -> 95, S782 246 -> 255, S2268 118 -> 127 (final fix wave)
+    const MIN_LOTS: Record<string, number> = { P1: 146, S42: 148, S782: 536, S426: 44, S2268: 189 } // buildings re-roll (v13): P1 173 -> 146, S42 184 -> 148 (arcology grounds and district claims replace the parking lots of the claimed blocks); parking v2 re-roll (v12): P1 186 -> 173, S42 198 -> 184, S782 666 -> 536, S426 47 -> 44, S2268 197 -> 189 (zeilen: no garage rows, smaller lots; user visual pass 2026-10-19); parking v2 re-roll (v12): P1 187 -> 186, S42 199 -> 198, S2268 198 -> 197 (a deck form never falls back to a surface lot); parking v2 re-roll (v12): P1 181 -> 187, S42 193 -> 199, S782 661 -> 666, S2268 202 -> 198 (retail strips park on their own street; deck-form strips and corp lv >= 3 retail park no surface lot); parking v2 re-roll (v12): P1 126 -> 181, S42 146 -> 193, S782 394 -> 661, S426 34 -> 47, S2268 164 -> 202 (industrial lots fixed, garage rows and decks count); parking v2 re-roll (v12): S42 151 -> 146, S782 425 -> 394, S426 38 -> 34, S2268 170 -> 164 (a garage block has no parking lot); parking (v11): lower bound on the parked lots, measured, tightens upward; nested blocks (v11): S782 426 -> 425; parking re-roll (v11): P1 84 -> 126, S42 110 -> 151, S782 311 -> 426, S426 23 -> 38, S2268 129 -> 170 (single bays, end houses: user ruling 2026-10-17); parking re-roll (v11): P1 91 -> 84, S42 118 -> 110, S782 337 -> 311, S426 24 -> 23, S2268 154 -> 129 (no wrap: one lot per hall block, user ruling 2026-10-17); parking re-roll (v11): P1 85 -> 91, S42 95 -> 118, S782 255 -> 337, S426 21 -> 24, S2268 127 -> 154 (user visual pass); parking re-roll (v11): P1 79 -> 85, S42 90 -> 95, S782 246 -> 255, S2268 118 -> 127 (final fix wave)
     const COURT_FREE: Record<string, number> = { P1: 0.63, S42: 0.633, S782: 0.616, S426: 0.612, S2268: 0.627 } // parking re-roll (v11): P1 0.633 -> 0.63 (single bays, user ruling 2026-10-17); parking re-roll (v11): P1 1 -> 0.633 (no longer vacuous: courtyard lots are told by their entry, the free part is all but the 4 m drive), S42 0.62 -> 0.633, S782 0.602 -> 0.616, S426 0.602 -> 0.612, S2268 0.608 -> 0.627 — user visual pass; measured (parking Task 7); parking re-roll (v11): S426 0.6 -> 0.602, S2268 0.6 -> 0.608 (final fix wave); 1 = no courtyard lot with a courtyard of its own beside it
     // T2 ratchets: VISIBLE, ROWRES_SHARE, CORP_SURF are upper bounds; P90_RATIO, IND_SHARE lower bounds
     const VISIBLE: Record<string, number> = { P1: 0.284, S42: 0.28, S782: 0.238, S426: 0.171, S2268: 0.208 } // parking v2 re-roll (v12): P1 0.274 -> 0.284, S42 0.27 -> 0.28, S782 0.236 -> 0.238, S2268 0.212 -> 0.208 (retail strips park); measured (parking v2 Task 8)
     const P90_RATIO: Record<string, number> = { P1: 2.53, S42: 2.57, S782: 2.5, S426: 2.36, S2268: 2.02 } // parking v2 re-roll (v12): P1 2.55 -> 2.53, S782 2.62 -> 2.50, S426 2.79 -> 2.36, S2268 2.23 -> 2.02 (zeilen lots shrink; user visual pass 2026-10-19); parking v2 re-roll (v12): P1 2.56 -> 2.55, S782 2.68 -> 2.62 (a deck form never falls back to a surface lot); measured (parking v2 Task 8b): lots, decks and truck yards; the 4 x goal is on the ROADMAP
-    const IND_SHARE: Record<string, number> = { P1: 0.741, S42: 0.773, S782: 0.797, S426: 0.708, S2268: 0.79 } // measured (parking v2 Task 8)
+    const IND_SHARE: Record<string, number> = { P1: 0.741, S42: 0.758, S782: 0.768, S426: 0.708, S2268: 0.79 } // buildings re-roll (v13): S42 0.773 -> 0.758, S782 0.797 -> 0.768; measured (parking v2 Task 8)
     const ROWRES_SHARE: Record<string, number> = { P1: 0.049, S42: 0.092, S782: 0.046, S426: 0, S2268: 0.059 } // measured (parking v2 Task 8)
     const CORP_SURF: Record<string, number> = { P1: 0, S42: 0, S782: 0, S426: 0, S2268: 0 } // measured (parking v2 Task 8)
     const area = (r: Pt[]) => Math.abs(ringArea(r))
@@ -283,7 +283,7 @@ describe('buildings phase A', () => {
       })
       const geo = () => {
         const idx = roadIndex(m)
-        const plazas = m.arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza)
+        const plazas = m.arcologies.filter((a) => a.access !== 'ring' && a.ground !== 'district').map((a) => a.plaza) // a district ground is a block of its own, not a cut
         const ctx: SetbackCtx = { index: idx, highway: m.roads.find((r) => r.class === 'highway'), terrain: m.terrain, sizeM: params.size * 1000, grounds: plazas }
         const pieces = new Map<string, Pt[][]>(), streets = new Map<string, Array<[Pt, Pt]>>()
         for (const bl of m.blocks) {
@@ -359,14 +359,15 @@ describe('buildings phase A', () => {
         // a drive reaches the street edge, the road centreline, by design (R61.8; T31/T34 check its ends): only lots proper keep off the strip
         none('parking on a road strip', parked().filter((l) => l.layout!.kind !== 'driveway').filter(onRoadStrip).map((l) => l.id))
       })
+      // a drive with no entry mouth is a join or detour of the estate network: its street reach is T34's check
       it('every lot has an entry on a street edge or its drive', () => {
-        none('no entry', parked().filter((l) => !l.layout!.entries.some((e) => G.entryOk(e, l))).map((l) => l.id))
+        none('no entry', parked().filter((l) => !(l.layout!.kind === 'driveway' && !l.layout!.entries.length)).filter((l) => !l.layout!.entries.some((e) => G.entryOk(e, l))).map((l) => l.id))
       })
       // a single bay (one bay strip, user ruling 2026-10-17) is 11 x 10 m at least, a double module 16 x 13
       it('stalls = drawn stalls; one module at least', () => none('stalls', parked().filter((l) => ['lot', 'driveway'].includes(l.layout!.kind)).filter((l) => { const one = l.layout!.bays.length === 1; return l.layout!.stalls !== drawn(l.layout!) || (l.layout!.kind === 'lot' && ((one && l.layout!.stalls < 4) || !holds(fitBox(l.poly, longest(l.poly)), (one ? 10 : 13) - 1e-6, (one ? 11 : 16) - 1e-6))) }).map((l) => l.id)))
       const zeilenHalf = (id: string) => { const k = m.blocks.find((x) => x.id === id); return k?.style === 'zeilen' }
       it('underground blocks draw no lot', () => { const pb = new Set(parked().map((l) => l.blockId)), pooled = new Set(m.buildings.filter((b) => b.parking === 'garage').map((b) => b.blockId)); none('underground with a lot', m.buildings.filter((b) => b.parking === 'underground' && pb.has(b.blockId) && !pooled.has(b.blockId) && !zeilenHalf(b.blockId)).map((b) => b.id)) }) // zeilen: lots at 0.5 / 0.35 x footprint, the rest hidden (strategy table)
-      const counted = () => m.blocks.filter((b) => !['plaza', 'megablock', 'compound'].includes(b.style) && !b.flags.arcology)
+      const counted = () => m.blocks.filter((b) => !['plaza', 'arcology', 'megablock', 'compound'].includes(b.style) && !b.flags.arcology)
       const visible = (id: string) => (G.byBlock.get(id) ?? []).some((l) => l.layout && l.layout.kind !== 'driveway')
       it('visible lots on 8-35 % of blocks (T2)', () => { const s = counted().filter((b) => visible(b.id)).length / counted().length; expect(s).toBeGreaterThanOrEqual(0.08); expect(s).toBeLessThanOrEqual(0.35); expect(s).toBeLessThanOrEqual(VISIBLE[name]) })
       // every visible paved lot: lots, decks and truck yards (apron, no layout); driveways and garage rows stay out (controller ruling, Task 8b)
@@ -375,7 +376,7 @@ describe('buildings phase A', () => {
       it('residential rows and terraces mostly park on the street (T2)', () => { const rb = m.blocks.filter((b) => zoneOf(b) === 'residential' && ['rows', 'terrace'].includes(b.style)), s = rb.filter((b) => visible(b.id)).length / Math.max(1, rb.length); expect(s).toBeLessThanOrEqual(0.3); expect(s).toBeLessThanOrEqual(ROWRES_SHARE[name]) })
       it('expensive corp districts hide their parking (T2)', () => {
         for (const d of m.districts.filter((x) => x.zone === 'corp')) {
-          const bs = m.blocks.filter((b) => b.districtId === d.id && (b.landValue ?? 0) >= 3 && !(b.style === 'plaza' && b.flags.arcology)) // an arcology ground's visitor lot is its R48 lot, not block parking
+          const bs = m.blocks.filter((b) => b.districtId === d.id && (b.landValue ?? 0) >= 3 && !(['plaza', 'arcology'].includes(b.style) && b.flags.arcology)) // an arcology ground's visitor lot is its R48 lot, not block parking
           if (!bs.length) continue
           expect(m.buildings.filter((b) => b.districtId === d.id && b.parking === 'garage').length).toBeLessThanOrEqual(3)
           expect(bs.filter((b) => (G.byBlock.get(b.id) ?? []).some((l) => l.layout?.kind === 'lot')).length / bs.length, d.id).toBeLessThanOrEqual(Math.min(0.1, CORP_SURF[name]))

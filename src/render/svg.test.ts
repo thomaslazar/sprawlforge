@@ -366,7 +366,8 @@ describe('lots and details', () => {
       for (const st of styles) expect(svg).toContain(`<path data-parking-bays="${st}"`)
       const bays = m.lots.flatMap((l) => l.layout?.bays ?? []), d = [...svg.matchAll(/<path data-parking-bays="[^"]*" d="([^"]*)"/g)].map((x) => x[1]).join(' ')
       expect(d.split('M').length - 1).toBe(bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 2, 0))
-      const towers = m.buildings.filter((b) => ['A19', 'E3', 'E5'].includes(b.shape) && b.details?.length)
+      // the renderer's isTower also counts B1T (a tower on a podium, v13 grounds put one in the S42 model)
+      const towers = m.buildings.filter((b) => ['A19', 'E3', 'E5', 'B1T'].includes(b.shape) && b.details?.length)
       if (towers.length) {
         const d = svg.match(/<path data-towers="1" d="([^"]*)" fill="#/)![1]
         expect(d.split('M').length - 1).toBe(towers.reduce((a, b) => a + b.details!.length, 0))
