@@ -616,14 +616,31 @@ each side of the building) and the third gets a lot with single parking places f
   7. **L slabs** (A25): the lot runs along the inside of both legs (single rows, full front each); the inner
      corner square (side = the lot depth) stays free of stalls, paved, and joins the two aisles, so one
      driveway serves the L.
-  8. **Driveway**: a lot with no edge midpoint within 1.25 m of a street side (v1 P7) gets one 6 m driveway:
-     a `plaza` lot with layout kind `'driveway'` (the type parking v2 already has for villas). Candidates, in
-     this order: the aisle's centreline extended straight out of each end of the lot to the first street side
-     it meets; the straight line from each end edge's midpoint to the nearest point of each street side. The
-     shortest candidate inside the piece and ≥ 2 m clear of every building and earlier lot wins; none → the lot
-     is dropped and its demand is underground (zeilen) or street (others), as v2 V11. At most 2 × (1 + number
-     of street sides) candidates per lot, so the search ends. The street-entry invariant (parking v2 §5) holds
-     through the driveway: its far end is within 1.25 m of a street side.
+  8. **Estate drive** (user ruling 2026-10-20): the drives of one block form one small internal road network,
+     so the buildings read as one estate. Drives are 6 m `plaza` lots with layout kind `'driveway'` (the type
+     parking v2 already has), cut from the green, drawn with the R32-layer kerb line like parking v2 lots; every
+     lot's aisle is part of the network.
+     a. **Accesses** (stream `'parking-v2'` of the block, after the lots): 1; a second with chance 0.3 on blocks
+        ≥ 1 ha; a third with chance 0.1 on blocks ≥ 2 ha. Each access draws a street side (weights = side
+        length; a side already used is drawn again, ≤ 3 draws, then any unused side) and a point uniformly in
+        the middle 60 % of that side's chord.
+     b. **Entry**: a drive leaves the street at a right angle to the side's chord (± 15° where the piece edge
+        bends), never at the slabs' angle; it bends only inside the block, ≥ 6 m in from the buildable edge.
+     c. **Spine and branches**: start set = the first access's entry segment. Repeat while a lot is unserved
+        (at most once per lot): take the unserved lot whose aisle end is nearest to the network (point-to-segment
+        distance); connect that aisle end to the nearest network point with a straight drive or one bend (two
+        legs, each along the block's chord frame or the lots' frame; straight first, then the two leg orders).
+        A candidate is valid inside the piece, ≥ 1 m clear of every building and of lots other than through
+        their aisle ends; up to 40 tries per segment, the attach point moving along the network in 2 m steps.
+        Further accesses join the network at its nearest aisle the same way (a loop or a second dead end).
+     d. A lot whose aisle end lies within 1.25 m of a street side (v1 P7) is an access of its own and needs no
+        drive; it still joins the network when it is the nearest network point.
+     e. **Fallback**: a lot the network cannot reach within the tries gets its own stub (the straight aisle
+        extension, or the shortest straight line from an end-edge midpoint to a street side, ≥ 2 m clear);
+        none → the lot is dropped and its demand is underground (zeilen) or street (others), as v2 V11.
+     All loops run over finite lists (lots, ≤ 3 accesses, 40 tries, 3 path shapes), so the build ends. The
+     street-entry invariant (parking v2 §5) holds through the network: every lot reaches a street side along
+     aisles and drives.
   9. **Order and overlaps**: pairs first (nearest first), then lone buildings in footprint-area order; a lot
      rectangle or driveway that overlaps a building, an earlier lot or driveway (> 0.5 m²) is shortened from its
      ends in 2.5 m steps down to 10 m, then dropped. Lots and driveways are cut out of the green before R30.
@@ -710,11 +727,13 @@ Phase B:
   lot of a building in R61's scope has an edge parallel (≤ 5°) to its served building's entrance edge within
   2.05 m (single lot, 11 m deep; stepped facades: per segment, each segment's own rectangle) or within 3.05 m of both entrance
   edges of its pair (shared lot, 16 m deep, only over the fronts' overlap); the lots of a building cover its
-  entrance side to within 2 m of each end (+ the 2.5 m grid rest; L inner corners excepted); every such lot with no edge midpoint within 1.25 m of a street side touches (≤ 0.05 m) exactly one
-  `'driveway'` lot whose far end is within 1.25 m of a street side; no driveway overlaps a building (≤ 0.5 m²).
+  entrance side to within 2 m of each end (+ the 2.5 m grid rest; L inner corners excepted); the lots and `'driveway'` lots of a block form one connected network (touching ≤ 0.05 m, aisles included)
+  that reaches a street side (≤ 1.25 m) at 1–3 accesses, except fallback stubs (R61.8e, counted, ≤ 10 % of lots
+  per seed); every access leg is at 90 ± 15° to its street side's chord; no drive overlaps a building (≤ 0.5
+  m²); access counts over seeds 1–40 follow 0.3 / 0.1 (± 0.08).
   Unit (`layout.test.ts`): two 60 × 12 slabs 30 m apart (18 m clear) with entrances facing give one shared 16
   m lot over the full front; the same pair staggered by 30 m gives a 30 m double row plus two 30 m single rows;
-  a lone slab gives one 11 m lot along its entrance side; a lone 20 × 20 tower gets a 16 m double row; a lot boxed in by buildings gets a driveway or is dropped.
+  a lone slab gives one 11 m lot along its entrance side; a lone 20 × 20 tower gets a 16 m double row; three lots in an H layout get one access and one connected drive network; a lot the network cannot reach gets a stub or is dropped.
 - T33 `ground lots via layoutParking`: every F15, F16, F17, F21, F23 and arcology ground lot carries a
   `ParkingLayout` (stalls > 0) or is absent; none is a bare rectangle without a layout.
 - uicheck B: `arcology-round`, `arcology-square`, `arcology-district`, `arcology-park`, `landmark` (stadium or
