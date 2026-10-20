@@ -22,7 +22,7 @@ import { insetOrLargest } from '../streets/lots'
  *   makeComposite's draws. A composite wins over the drawn shape.
  * - zeilen: lots: twist sign, twist size, first offset, one spacing per further line; shapes: fitShape per slab. With `ctx.park` (zeilen form): park.rng: layoutBox's one next() per lot tried, in gap order (first margin, gaps, last margin; per gap depth 16 then 11, ends start then end).
  * - tower-park / plaza: lots: n, then per try size (w, d), x, y; shapes: chooseShape on a successful placement, fitShape.
- * - podium: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
+ * - podium: fabric (when set; a fresh stream per lay): one chance(0.8), blockform then draws no lots; blockform shapes: placeBoxes draws (per try kind, side), then fitShape per tower; box: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
  * - bigbox / sheds with `ctx.park`: park.rng: style, band side chance, g, offset, (industrial form only) the truck yard multiplier m = 1 + next() (once, before the attempts), then layoutBox's one next() per lot tried (an industrial side lot whose front entry misses the street tries its outer end: a second next()); lots/shapes/composites draw as above for each attempt's halls. Attempts: retail and deck front only, k0..1 modules deep (a deck attempt draws no layoutBox and never falls back to a surface lot); industrial the drawn style then the other, per depth the office end then the other end.
  * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot on the strip's longest street side (setback 7.5) where the reservation works takes it; retail form only, a deck form draws but parks nothing (a failed try already drew its slab). Then layoutBox's one next().
  * - tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next() (none for a deck form); rear -> side -> no lot, geometry checked before any building draw. podium draws nothing on park.rng.
@@ -887,7 +887,7 @@ function blockFormPodium(piece: Pt[], f: FitBox, ctx: BlockCtx): Bld | null {
     return [side, k === 'A13' ? Math.round(0.65 * side) : side]
   }, 4, 6, r)
   if (!boxes.length) return null
-  return { shape: 'A19', footprint: fp, details: boxes.map(([x, y, w, d, k]) => fitShape(kinds[k], subBox(f, x, y, w, d), r).footprint) }
+  return { shape: 'A19', footprint: fp, details: boxes.map(/* placeBoxes' 5th element is the index of the size draw, which kinds[] shares */ ([x, y, w, d, k]) => fitShape(kinds[k], subBox(f, x, y, w, d), r).footprint) }
 }
 
 /** §3.4 / R13-R15, R23-R30 for every fabric but megablock and compound; the parking plan adds the row lot or the driveways */

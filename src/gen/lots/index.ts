@@ -153,7 +153,8 @@ export function fillLots(
     const lv = landValue(district.zone, cc, sizeM, dc)
     const ctx: BlockCtx = {
       zone: sheetZone(district.zone, dc), density: dc,
-      rng: { lots: stream('lots', block), shapes: stream('shapes', block), composites: stream('composites', block) },
+      rng: { lots: stream('lots', block), shapes: stream('shapes', block), composites: stream('composites', block),
+        get fabric() { return stream('variant', block) } }, // a fresh stream per read: every lay of the block draws the same form, and no fabric draw moves
     }
     const dArc = block.style === 'arcology' ? landmarks?.arcologies.find((a) => a.ground === 'district' && a.id === block.flags.arcology) : undefined
     if (dArc) {
@@ -258,7 +259,6 @@ export function fillLots(
       })
     } else {
       const fabricRng = stream('fabric', block)
-      ctx.rng.fabric = fabricRng
       /** the footprint area emit will keep (dry, accepted) */
       const kept = (out: LotOut[]) => out.reduce((u, l) => u + l.buildings.reduce((v, b) => {
         const fp = ccw(b.footprint)

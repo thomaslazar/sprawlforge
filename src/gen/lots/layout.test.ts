@@ -74,16 +74,23 @@ describe('layoutPiece', () => {
     }
     expect(Math.abs(form / 200 - 0.8)).toBeLessThanOrEqual(0.06)
   })
+  it('the same block lays the same podium form every time', () => {
+    const pc = rectPoly(0, 0, 100, 80), mk = (s: number): BlockCtx => ({ ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, get fabric() { return mulberry32(s + 5000) } } })
+    for (let s = 0; s < 30; s++) { const c = mk(s), run = () => Math.abs(ringArea(layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'podium', c)[0].buildings[0].footprint)) >= 0.95 * 96 * 76; const a = run(), b = run(); expect(b, `seed ${s}`).toBe(a) }
+  })
   it('a piece over 120 m or 2 ha takes the box podium', () => {
     const pc = rectPoly(0, 0, 200, 150)
     for (let s = 0; s < 50; s++) { const x = boxOf(layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'podium', { ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, fabric: mulberry32(s + 5000) } })[0].buildings[0].footprint); expect(Math.max(x.x1 - x.x0, x.y1 - x.y0)).toBeLessThanOrEqual(90 + 0.05) }
   })
   it('an L-shaped piece gives one podium with towers inside', () => {
     const L = lShape(110, 110, 50)
+    let form = 0
     for (let s = 0; s < 50; s++) {
       const out = layoutPiece(L, sidesOf(L, L.map(() => 7.5)), 'podium', { ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, fabric: mulberry32(s + 5000) } }), bs = out.flatMap((l) => l.buildings)
       expect(bs).toHaveLength(1); expect(insideRing(bs[0].footprint, L, 0.05)).toBe(true); for (const t of bs[0].details) expect(insideRing(t, bs[0].footprint, 0.05)).toBe(true)
+      if (bs[0].footprint.length > 4) form++ // the box podium is a 4-corner rectangle, the L keeps its 6
     }
+    expect(form).toBeGreaterThan(20)
   })
   it('dense frontage blocks lot their interior in rear rings; sparse ones keep one ring (user review)', () => {
     const fromSides = (c: Pt) => Math.min(c.x, c.y, 160 - c.x, 120 - c.y)
