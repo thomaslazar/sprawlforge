@@ -12,13 +12,15 @@
 
 ## Global Constraints
 
-- Branch `spec/buildings-b` (HEAD de10c60); spec edits and implementation land here; no PR, no push.
+- Branch `spec/buildings-b` (HEAD ef745f5 = main with parking v1 and v2 merged in); spec edits and implementation land here; no PR, no push.
+- Parking v2 is in: every landmark and arcology ground lot comes from `layoutParking(area, front, stream, opts?)` (`src/gen/lots/parking.ts`), areas and `front` edges per spec R48; no drawn parking rectangles (Tasks 1–10 read "parking 90 × 40" and similar through R48).
 - Metric only (m, m², ha). No imperial units anywhere.
 - No `process.env` (or any Node-only global) in `src/`, not even uncommitted.
 - Math at German Realschule level: distances, angles, chances, weights, dot/cross products. No linear algebra beyond dot/cross, no calculus.
 - All randomness through seeded streams: per block `stream(name, block)` = `mulberry32(hashSeed(params.seed, name, block.id))`, per sector or landmark `mulberry32(hashSeed(...))`. Never `Math.random`. New streams: `('landmarks', 'ground')`, `'arcology-annex'` (per arcology id), `'landmark-grounds'` (sector), `'landmark-contents'` (per block); the podium variant draws on the block's existing `'fabric'` stream.
 - Every loop that places, retries or clips must provably terminate: fixed try counts (40 per box), fixed walks (≤ 3 steps), loops over finite arrays only; no `while` on a clipper result. Clipping goes through `src/gen/clip.ts` (it wraps the clipper2-js `getIntersectPoint` fix).
-- `GENERATOR_VERSION` 10 → 11 in Task 11: phase A and the click pass were pushed to `origin/main` on 2026-10-16 (deployed), so phase B's output change ships under a new version. Re-pins in Task 11 carry the comment `// buildings re-roll (v12): old -> new`.
+- `GENERATOR_VERSION` 12 → 13 in Task 11 (parking v2 shipped 12). Re-pins in Task 11 carry the comment `// buildings re-roll (v13): old -> new`.
+- Spec amendment 2026-10-20: R35 weights are now round 30 / square 25 / district 20 / park 25 (Task 1's T18 numbers follow the spec, not the old 40/35/25); new rules R47–R60 and tests T23–T33. **Tasks for §4.5/§4.6 (and the C4 park ground, R47, and the `officepark` fabric, R60) are written after the user's sheet pick** on `temp/sheet/zeilen.html`; the tasks below are not rewritten.
 - Ratchets in `src/gen/sector/buildings.test.ts` only tighten. A ratchet that would rise is reported with old/new values and left red for the user, never raised. A test dodge is never a fix.
 - Vitest: one process at a time, always `npx vitest run --dir <dir> -t '<name>'` (never a bare file path: `temp/` holds copies; never the full suite inside Tasks 1–10). Kill stale `vite-node` by PID, never `pkill -f`. Never `git stash`.
 - `npx tsc -b --noEmit` clean before every commit. Conventional Commits, no `Co-Authored-By` / "Generated with" lines (check `git log -1 --format=%B`).
