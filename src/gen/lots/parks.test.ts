@@ -101,7 +101,16 @@ describe('park path layouts (R58)', () => {
       for (const r of [pond?.poly, pav]) { if (!r) continue; for (const v of r) { expect(pointInRings(v, [sq])).toBe(true); for (const x of paths) { expect(pointInRings(v, [x])).toBe(false); expect(distToRing(v, x)).toBeGreaterThanOrEqual(3 - 0.05) } } }
       ponds += pond ? 1 : 0; pavs += pav ? 1 : 0
     }
-    expect(ponds).toBeGreaterThan(20); expect(pavs).toBeGreaterThan(20)
+    expect(ponds).toBeGreaterThan(25); expect(pavs).toBeGreaterThan(30)
+  })
+  it('on 120 x 100 every layout gets its pond and pavilion, except where the geometry leaves no spot', () => {
+    const n: Record<string, { all: number; pond: number; pav: number }> = {}
+    for (let s = 1; s <= 40; s++) { const d = draw(s), k = layoutOf(d.paths), t = (n[k] ??= { all: 0, pond: 0, pav: 0 }); t.all++; t.pond += d.lots.some((l) => l.kind === 'pool') ? 1 : 0; t.pav += d.details.some((x) => x.length !== 6) ? 1 : 0 }
+    expect(Object.keys(n).sort()).toEqual(['cross', 'diagonals', 'loop', 'tee'])
+    for (const k of ['cross', 'tee']) expect(n[k]).toEqual({ all: n[k].all, pond: n[k].all, pav: n[k].all })
+    // diagonals: the 36 x 24 pond does not fit a triangle 3 m clear of the 4 m strips (measured 0), the pavilion does; loop: the pond takes the only free spot, the centre, and the pavilion then has none (measured 0)
+    expect(n.diagonals).toEqual({ all: n.diagonals.all, pond: 0, pav: n.diagonals.all })
+    expect(n.loop).toEqual({ all: n.loop.all, pond: n.loop.all, pav: 0 })
   })
 })
 
