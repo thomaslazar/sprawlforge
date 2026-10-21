@@ -14,9 +14,9 @@ const MIN_AREA = 0.5, PATH = 4, CLEAR = 3, GRID = 12, MAX_TREES = 200
 export const parkCount = (ha: number, sparse: boolean): number => Math.min(3, (ha >= 40 ? 2 : ha >= 12 ? 1 : 0) + (sparse && ha >= 12 ? 1 : 0))
 
 /**
- * R58: the contents of a park area in its fit-box frame (the fit box of the area against its longest edge): two 4 m `plaza` paths through the
- * box centre, a `pool` pond (box 60 x 60 or more), `green` for the rest, and in `details` the pavilion (when asked) and the Ø 2 m hexagon trees.
- * Draws in order: the pond quarter (only when a pond fits), the pavilion shape and corner (only with a pavilion), one tree chance per grid cell.
+ * R58: the contents of a park area in its fit-box frame (the fit box of the area against its longest edge): 4 m `plaza` paths in one of four layouts (cross, diagonals, tee, loop; a box with a short side under 40 m: one strip along its long axis), a `pool` pond (box 60 x 60 or more), `green` for the rest, and in `details` the pavilion (when asked) and the Ø 2 m hexagon trees.
+ * Draws in order: the layout (short side >= 40 m), its offsets / sides (cross: two shifts; tee: shift, side; loop: spoke side), the pond start 0..4 (only when a
+ * pond fits), the pavilion shape and start 0..7 (only with a pavilion), one tree chance per grid cell.
  */
 export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { lots: LotOut[]; details: Pt[][] } {
   const [a, b] = area.map((p, i): [Pt, Pt] => [p, area[(i + 1) % area.length]]).reduce((x, y) => (Math.hypot(y[1].x - y[0].x, y[1].y - y[0].y) > Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) ? y : x))
@@ -26,20 +26,46 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   const x0 = Math.min(...q.map((p) => p.x)) - 1, x1 = Math.max(...q.map((p) => p.x)) + 1, y0 = Math.min(...q.map((p) => p.y)) - 1, y1 = Math.max(...q.map((p) => p.y)) + 1
   const cx = box.w / 2, cy = box.d / 2, h = PATH / 2
   const rect = (ax: number, ay: number, bx: number, by: number): Pt[] => [{ x: ax, y: ay }, { x: bx, y: ay }, { x: bx, y: by }, { x: ax, y: by }]
-  const cross = union(geom(world(rect(x0, cy - h, x1, cy + h))), geom(world(rect(cx - h, y0, cx + h, y1))))
+  const G = (r: Pt[]): Geom => geom(world(r))
+  const hs = (y: number) => rect(x0, y - h, x1, y + h), vs = (x: number) => rect(x - h, y0, x + h, y1) // strips along x at y, along y at x
+  const diag = (ax: number, ay: number, bx: number, by: number): Pt[] => { // 4 m strip on the line a-b, 1 m longer each end
+    const l = Math.hypot(bx - ax, by - ay), t = Math.atan2(by - ay, bx - ax), mx = (ax + bx) / 2, my = (ay + by) / 2, c = Math.cos(t), s = Math.sin(t), hl = l / 2 + 1
+    return [[-hl, -h], [hl, -h], [hl, h], [-hl, h]].map(([a, b]) => ({ x: mx + a * c - b * s, y: my + a * s + b * c }))
+  }
+  const alongX = box.w >= box.d
+  let strips: Geom[]
+  if (Math.min(box.w, box.d) < 40) strips = [G(alongX ? hs(cy) : vs(cx))]
+  else {
+    const r = rng.next(), off = () => rng.next() * 0.3 - 0.15
+    const layout = r < 0.35 ? 'cross' : r < 0.55 ? 'diagonals' : r < 0.75 ? 'tee' : 'loop'
+    if (layout === 'cross') { const oy = off() * box.d, ox = off() * box.w; strips = [G(hs(cy + oy)), G(vs(cx + ox))] }
+    else if (layout === 'diagonals') strips = [G(diag(0, 0, box.w, box.d)), G(diag(box.w, 0, 0, box.d))]
+    else if (layout === 'tee') {
+      const o = off() * (alongX ? box.d : box.w), far = rng.int(0, 1) === 1
+      strips = alongX ? [G(hs(cy + o)), G(rect(cx - h, far ? y1 : y0, cx + h, cy + o))] : [G(vs(cx + o)), G(rect(far ? x1 : x0, cy - h, cx + o, cy + h))]
+    } else {
+      const ix = 0.25 * box.w, iy = 0.25 * box.d, side = rng.int(0, 3)
+      const ringG = difference(G(rect(ix - h, iy - h, box.w - ix + h, box.d - iy + h)), G(rect(ix + h, iy + h, box.w - ix - h, box.d - iy - h)))
+      const spoke = [rect(cx - h, y0, cx + h, iy), rect(cx - h, box.d - iy, cx + h, y1), rect(x0, cy - h, ix, cy + h), rect(box.w - ix, cy - h, x1, cy + h)][side]
+      strips = [ringG, G(spoke)]
+    }
+  }
+  const cross = strips.reduce((a, b) => union(a, b))
   const keep = (r: Pt[]) => Math.abs(ringArea(r)) >= MIN_AREA
   const paths = solids(intersection(cross, geom(area))).filter(keep)
   const lots: LotOut[] = paths.map((poly) => ({ poly, kind: 'plaza', role: 'path', buildings: [] }))
   const green = solids(difference(geom(area), cross)).filter(keep)
   const near = (p: Pt, r: Pt[]) => pointInRings(p, [r]) || distToRing(p, r) < CLEAR
 
+  const pathU = paths.length ? paths.map(geom).reduce((x, y) => union(x, y)) : []
+  const clear = (r: Pt[]) => r.every((p) => pointInRings(p, [area]) && !paths.some((q) => near(p, q))) && !(pathU.length && intersection(geom(r), pathU).length)
   let pond: Pt[] | null = null
   if (box.w >= 60 && box.d >= 60) {
-    const k0 = rng.int(0, 3)
-    for (let i = 0; i < 4 && !pond; i++) {
-      const k = (k0 + i) % 4, mx = (k % 2 ? 3 : 1) * (box.w / 4), my = (k < 2 ? 1 : 3) * (box.d / 4)
+    const k0 = rng.int(0, 4)
+    for (let i = 0; i < 5 && !pond; i++) {
+      const k = (k0 + i) % 5, mx = k === 4 ? cx : (k % 2 ? 3 : 1) * (box.w / 4), my = k === 4 ? cy : (k < 2 ? 1 : 3) * (box.d / 4)
       const e = world(Array.from({ length: 24 }, (_, j) => ({ x: mx + 0.15 * box.w * Math.cos((Math.PI * j) / 12), y: my + 0.12 * box.d * Math.sin((Math.PI * j) / 12) })))
-      if (e.every((p) => pointInRings(p, [area]) && !paths.some((r) => near(p, r)))) pond = e
+      if (clear(e)) pond = e
     }
   }
   if (pond) lots.push({ poly: pond, kind: 'pool', buildings: [] })
@@ -47,12 +73,12 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
 
   const details: Pt[][] = []
   if (o.pavilion) {
-    const square = rng.next() < 0.5, k0 = rng.int(0, 3), R = 4.25 / Math.cos(Math.PI / 8), half = square ? 3.5 : 4.25
+    const square = rng.next() < 0.5, k0 = rng.int(0, 7), R = 4.25 / Math.cos(Math.PI / 8), half = square ? 3.5 : 4.25
     const shape = (mx: number, my: number): Pt[] => world(square ? rect(mx - 3.5, my - 3.5, mx + 3.5, my + 3.5) : Array.from({ length: 8 }, (_, j) => ({ x: mx + R * Math.cos((Math.PI / 8) * (2 * j + 1)), y: my + R * Math.sin((Math.PI / 8) * (2 * j + 1)) })))
-    // 3 m off both 4 m paths; the next corner when the pond lies there or the ring leaves the area (none fits: no pavilion)
-    for (let i = 0; i < 4; i++) {
-      const k = (k0 + i) % 4, p = shape(cx + (k % 2 ? 1 : -1) * (h + CLEAR + half), cy + (k < 2 ? -1 : 1) * (h + CLEAR + half))
-      if (p.every((v) => pointInRings(v, [area])) && !(pond && intersection(geom(p), geom(pond)).length)) { details.push(p); break }
+    // the four quarter centres, then the four corners 3 m off the centre crossing; the next one when the pond or a path is in the way or the ring leaves the area (none fits: no pavilion)
+    for (let i = 0; i < 8; i++) {
+      const k = (k0 + i) % 8, s = k % 4, p = shape(...((k < 4 ? [(s % 2 ? 3 : 1) * (box.w / 4), (s < 2 ? 1 : 3) * (box.d / 4)] : [cx + (s % 2 ? 1 : -1) * (h + CLEAR + half), cy + (s < 2 ? -1 : 1) * (h + CLEAR + half)]) as [number, number]))
+      if (clear(p) && !(pond && intersection(geom(p), geom(pond)).length)) { details.push(p); break }
     }
   }
   const pav = details[0] // the pavilion, when drawn: trees keep 3 m off it too
