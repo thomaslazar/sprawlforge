@@ -39,4 +39,17 @@ describe('landmark table', () => {
     const park = landmarkLots('F15', c, ground, [piece], mulberry32(1)).lots.filter((l) => l.parking)
     expect(park).toHaveLength(1); expect(park[0].parking!.layout.stalls).toBeGreaterThan(0); expect(park[0].parking!.serves).toHaveLength(1)
   })
+  const circleArea = (dia: number) => 12 * (dia / 2) ** 2 * Math.sin(Math.PI / 12) // 24-gon
+  it('landmark layouts: boxes and circles', () => {
+    const c = (k: LandmarkKind, s = 1) => CONTENTS[k]!(...LANDMARK_DEFS[k].ground, mulberry32(s)), area = (p: { x: number; y: number }[]) => Math.abs(ringArea(p))
+    expect(area(c('temple').buildings[0].footprint)).toBeCloseTo(2 * Math.SQRT2 * 16.24 ** 2, 0)
+    expect(area(c('cityhall').buildings[0].footprint)).toBeCloseTo(70 * 50 - 42 * 36, 3)
+    expect(c('tvtower').buildings.map((b) => area(b.footprint)).sort((a, b) => a - b)).toEqual([expect.closeTo(circleArea(9), 2), 240])
+    expect(area(c('mall').buildings[0].footprint)).toBe(9600); expect(c('mall').subs).toEqual([]); expect(c('mall').lots).toEqual([{ box: [20, 0, 110, 40], front: 'back', street: 'front' }])
+    expect(area(c('arena').buildings[0].footprint)).toBeCloseTo(circleArea(90), 1); expect(c('arena').buildings[0].details).toHaveLength(1)
+    for (let s = 0; s < 20; s++) { const f = c('fairground', s); expect(f.buildings.length).toBeGreaterThanOrEqual(1); expect(f.buildings.length).toBeLessThanOrEqual(6); expect(f.details).toHaveLength(9) }
+    expect(area(c('biodome').buildings[0].footprint)).toBeCloseTo(circleArea(80), 1)
+    expect(c('droneport').buildings).toHaveLength(1); expect(c('droneport').details).toHaveLength(12)
+    for (const k of ['arena', 'droneport'] as const) expect(c(k).lots, k).toHaveLength(1)
+  })
 })

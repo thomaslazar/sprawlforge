@@ -6,6 +6,7 @@ import { entranceEdge } from './entrance'
 import { boxRing, subBox, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import type { BoxEdge } from './parking'
+import { placeBoxes } from './shapes'
 
 /** R41 zone names (`centre` and `any` as R18) */
 export type LandmarkZone = 'residential' | 'mixed' | 'commerce' | 'corp' | 'industrial' | 'fringe' | 'centre' | 'any'
@@ -62,6 +63,22 @@ const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0,
 
 export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng: Rng) => Contents>> = {
   watertower: (gw, gd) => ({ buildings: [{ footprint: circle(20, 20, 30), details: [] }], details: [rect(0, 0, gw, gd)], subs: [], filler: 'yard' }),
+  temple: () => ({ buildings: [{ footprint: Array.from({ length: 8 }, (_, i) => ({ x: 25 + 16.24 * Math.cos(((22.5 + 45 * i) * Math.PI) / 180), y: 25 + 16.24 * Math.sin(((22.5 + 45 * i) * Math.PI) / 180) })), details: [] }], details: [], subs: [], filler: 'green' }),
+  cityhall: () => ({ buildings: [{ footprint: [[5, 15], [19, 15], [19, 51], [61, 51], [61, 15], [75, 15], [75, 65], [5, 65]].map(([x, y]) => ({ x, y })), details: [] }], details: [], subs: [], filler: 'plaza' }),
+  tvtower: () => ({ buildings: [{ footprint: circle(25, 25, 9), details: [] }, { footprint: rect(15, 38, 35, 50), details: [] }], details: [circle(25, 25, 30)], subs: [], filler: 'plaza' }),
+  mall: () => ({ buildings: [{ footprint: rect(5, 45, 125, 125), details: [] }], details: [], subs: [], filler: 'yard', lots: [{ box: [20, 0, 110, 40], front: 'back', street: 'front' }] }),
+  arena: () => ({ buildings: [{ footprint: circle(55, 85, 90), details: [circle(55, 85, 50)] }], details: [], subs: [], filler: 'plaza', lots: [{ box: [25, 11, 85, 38], front: 'back', street: 'front' }] }),
+  fairground: (_gw, _gd, rng) => ({
+    buildings: placeBoxes(rect(56, 0, 100, 80), 6, () => { const s = rng.int(10, 15); return [s, s] }, 3, 4, rng).map(([x, y, w]) => ({ footprint: circle(x + w / 2, y + w / 2, w), details: [] })),
+    details: [circle(28, 40, 50), ...Array.from({ length: 8 }, (_, k) => [{ x: 28, y: 40 }, { x: 28 + 25 * Math.cos((k * Math.PI) / 4), y: 40 + 25 * Math.sin((k * Math.PI) / 4) }])],
+    subs: [], filler: 'plaza',
+  }),
+  biodome: () => ({ buildings: [{ footprint: circle(50, 50, 80), details: [circle(50, 50, 50)] }], details: [], subs: [], filler: 'green' }),
+  droneport: () => ({
+    buildings: [{ footprint: rect(50, 4, 80, 24), details: [] }],
+    details: [32, 48, 64].flatMap((y) => [6, 27, 48, 69].map((x) => rect(x, y, x + 12, y + 12))),
+    subs: [], filler: 'plaza', lots: [{ box: [8, 0, 48, 16], front: 'end', street: 'front' }],
+  }),
 }
 
 const MIN_AREA = 0.5
