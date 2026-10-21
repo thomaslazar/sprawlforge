@@ -499,7 +499,7 @@ describe('buildings phase B', () => {
     })
     it('landmarks', () => { // T21 part
       const r40 = m.landmarks.filter((l) => R40_KINDS.includes(l.kind)), bad: string[] = []
-      expect(r40.length).toBeLessThanOrEqual(slotsFor(params.size * 1000)); expect(new Set(r40.map((l) => l.kind)).size).toBe(r40.length)
+      expect(r40.length).toBeGreaterThan(0); expect(r40.length).toBeLessThanOrEqual(slotsFor(params.size * 1000)); expect(new Set(r40.map((l) => l.kind)).size).toBe(r40.length)
       const plazas = m.arcologies.filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
       const ctx: SetbackCtx = { index: roadIndex(m), highway: m.roads.find((r) => r.class === 'highway'), terrain: m.terrain, sizeM: params.size * 1000, grounds: plazas }
       const frontage = m.roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
