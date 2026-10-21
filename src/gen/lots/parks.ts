@@ -29,7 +29,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   const cross = union(geom(world(rect(x0, cy - h, x1, cy + h))), geom(world(rect(cx - h, y0, cx + h, y1))))
   const keep = (r: Pt[]) => Math.abs(ringArea(r)) >= MIN_AREA
   const paths = solids(intersection(cross, geom(area))).filter(keep)
-  const lots: LotOut[] = paths.map((poly) => ({ poly, kind: 'plaza', buildings: [] }))
+  const lots: LotOut[] = paths.map((poly) => ({ poly, kind: 'plaza', role: 'path', buildings: [] }))
   const green = solids(difference(geom(area), cross)).filter(keep)
   const near = (p: Pt, r: Pt[]) => pointInRings(p, [r]) || distToRing(p, r) < CLEAR
 
@@ -49,15 +49,16 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   if (o.pavilion) {
     const square = rng.next() < 0.5, k0 = rng.int(0, 3), R = 4.25 / Math.cos(Math.PI / 8), half = square ? 3.5 : 4.25
     const shape = (mx: number, my: number): Pt[] => world(square ? rect(mx - 3.5, my - 3.5, mx + 3.5, my + 3.5) : Array.from({ length: 8 }, (_, j) => ({ x: mx + R * Math.cos((Math.PI / 8) * (2 * j + 1)), y: my + R * Math.sin((Math.PI / 8) * (2 * j + 1)) })))
-    // 3 m off both 4 m paths; the next corner when the pond lies there
+    // 3 m off both 4 m paths; the next corner when the pond lies there or the ring leaves the area (none fits: no pavilion)
     for (let i = 0; i < 4; i++) {
       const k = (k0 + i) % 4, p = shape(cx + (k % 2 ? 1 : -1) * (h + CLEAR + half), cy + (k < 2 ? -1 : 1) * (h + CLEAR + half))
-      if (!pond || !intersection(geom(p), geom(pond)).length || i === 3) { details.push(p); break }
+      if (p.every((v) => pointInRings(v, [area])) && !(pond && intersection(geom(p), geom(pond)).length)) { details.push(p); break }
     }
   }
+  const pav = details[0] // the pavilion, when drawn: trees keep 3 m off it too
   for (let gx = x0 + 1 + GRID / 2; gx < x1; gx += GRID) for (let gy = y0 + 1 + GRID / 2; gy < y1; gy += GRID) {
     const keepIt = rng.next() < 0.5, c = at(gx, gy)
-    if (!keepIt || details.filter((d) => d.length === 6).length >= MAX_TREES || !pointInRings(c, [area]) || distToRing(c, area) < CLEAR || [...paths, ...(pond ? [pond] : [])].some((r) => near(c, r))) continue
+    if (!keepIt || details.filter((d) => d.length === 6).length >= MAX_TREES || !pointInRings(c, [area]) || distToRing(c, area) < CLEAR || [...paths, ...(pond ? [pond] : []), ...(pav ? [pav] : [])].some((r) => near(c, r))) continue
     details.push(Array.from({ length: 6 }, (_, j) => ({ x: c.x + Math.cos(box.angle + (Math.PI * j) / 3), y: c.y + Math.sin(box.angle + (Math.PI * j) / 3) })))
   }
   return { lots, details }

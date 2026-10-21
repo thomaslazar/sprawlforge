@@ -5,6 +5,7 @@ import { CONTENTS, landmarkLots } from './landmark-table'
 import { boxRing } from './fitbox'
 import { distToRing, insideOrOn, pairOverlapMax, rectPoly } from './fixtures'
 import { parkContents } from './parks'
+import { pointInRings } from '../geometry'
 
 const sq = rectPoly(0, 0, 120, 100)
 
@@ -26,12 +27,12 @@ describe('park contents', () => {
   })
   it('pins: the pond quarter, the pavilion corner and the tree count follow the fixed draws', () => {
     const { lots, details } = parkContents(sq, mulberry32(1), { pavilion: true }), pond = lots.find((l) => l.kind === 'pool')!
-    const c = ringCentroid(pond.poly), q = [[30, 25], [90, 25], [30, 75], [90, 75]]
-    expect(q.some(([x, y]) => Math.hypot(c.x - x, c.y - y) < 1e-6)).toBe(true)
+    const c = ringCentroid(pond.poly)
+    expect(c.x).toBeCloseTo(30, 6); expect(c.y).toBeCloseTo(75, 6) // quarter 2 (west, far side) under mulberry32(1)
     const xs = pond.poly.map((p) => p.x), ys = pond.poly.map((p) => p.y)
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(2 * 0.15 * 120, 0); expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2 * 0.12 * 100, 0)
     const pav = details.find((d) => d.length !== 6)!, pc = ringCentroid(pav)
-    expect(Math.abs(pc.x - 60)).toBeGreaterThanOrEqual(5); expect(Math.abs(pc.y - 50)).toBeGreaterThanOrEqual(5) // 3 m off the 4 m path in both axes
+    expect(pc.x).toBeCloseTo(51.5, 6); expect(pc.y).toBeCloseTo(58.5, 6) // the octagon at the (-, +) corner, 3 m off the 4 m paths
     const again = parkContents(sq, mulberry32(1), { pavilion: true }); expect(again.details).toEqual(details)
     expect(details.filter((d) => d.length === 6)).toHaveLength(31) // measured under mulberry32(1)
   })
@@ -53,5 +54,20 @@ describe('park contents', () => {
     expect(out.lots.filter((l) => l.kind === 'plaza' && band(l.poly)).length).toBeGreaterThan(0)
     expect(out.lots.filter((l) => l.kind === 'pool')).toHaveLength(1)
     expect(out.details.filter((d) => d.length === 6).length).toBeGreaterThan(10); expect(out.details.filter((d) => d.length !== 6 && band(d)).length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('park contents, clearances', () => {
+  it('the pavilion lies inside the area, trees keep 3 m off the pavilion and the edge, the cap holds at 200', () => {
+    const big = rectPoly(0, 0, 400, 400)
+    for (let s = 0; s < 10; s++) {
+      for (const area of [sq, big]) {
+        const { lots, details } = parkContents(area, mulberry32(s), { pavilion: true }), pav = details.find((d) => d.length !== 6)!, trees = details.filter((d) => d.length === 6)
+        for (const v of pav) expect(pointInRings(v, [area])).toBe(true)
+        for (const t of trees) { const c = ringCentroid(t); expect(distToRing(c, area)).toBeGreaterThanOrEqual(3 - 1e-6); expect(pointInRings(c, [pav]) || distToRing(c, pav) < 3 - 1e-6).toBe(false) }
+        expect(trees.length).toBeLessThanOrEqual(200); expect(lots.some((l) => l.kind === 'plaza' && l.role === 'path')).toBe(true)
+      }
+      expect(parkContents(big, mulberry32(s), { pavilion: true }).details.filter((d) => d.length === 6)).toHaveLength(200)
+    }
   })
 })

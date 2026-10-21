@@ -77,7 +77,7 @@ export function fillLots(
       if (ps.length === 1 && ps[0].length === l.poly.length) return [l]
       return ps.map((poly) => {
         const bs = l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
-        return { poly, kind: (l.buildings.length && !bs.length) || l.parking ? fillerOf(fabric, ctx.zone, 'interior') : l.kind, buildings: bs, dirty: true }
+        return { poly, kind: (l.buildings.length && !bs.length) || l.parking ? fillerOf(fabric, ctx.zone, 'interior') : l.kind, ...(l.role ? { role: l.role } : {}), buildings: bs, dirty: true }
       })
     })
     // a mended ring came from a degenerate clipper result and may claim a neighbour's ground: an empty one gives it back
@@ -112,6 +112,7 @@ export function fillLots(
       const lot: Lot = { id: lotId, blockId: block.id, poly, kind, buildingIds: ids }
       lots.push(lot)
       if (l.apron) lot.apron = l.apron
+      if (l.role) lot.role = l.role
       if (l.parking) parked.push([lot, l])
     }
     // P4: the served buildings are numbered now (a gate-dropped one is simply missing)

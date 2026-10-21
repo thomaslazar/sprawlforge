@@ -441,9 +441,14 @@ describe('buildings phase A', () => {
           for (const d of p.details) for (const q of d) expect(insideOrOn(q, p.ground, 0.05)).toBe(true)
         }
         for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) expect(dist(bc(ps[i]), bc(ps[j]))).toBeGreaterThanOrEqual(300)
-        // R57 per district: at most the count, and the cap 3
+        // R57 per district: every park in an eligible zone; at most min(3, parkCount) with the real sparse majority. (A lower bound, a park wherever one is possible, needs the eligible blocks: the pin covers it.)
         const perD = new Map<string, number>(); for (const p of ps) perD.set(p.districtId, (perD.get(p.districtId) ?? 0) + 1)
-        for (const [id, n] of perD) expect(n, id).toBeLessThanOrEqual(Math.min(3, parkCount(area(m.districts.find((d) => d.id === id)!.poly) / 10000, true)))
+        const N = params.size * 1000, noise = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2), sparseMost = (id: string) => { const bs = m.blocks.filter((b) => b.districtId === id), c = (b: Block) => ringCentroid(b.footprint); return bs.filter((b) => densityClass(Math.max(0, Math.min(1, 0.6 * params.density + 0.6 * noise(c(b).x / 500, c(b).y / 500) - 0.1))) === 'sparse').length * 2 > bs.length }
+        for (const p of ps) {
+          const d = m.districts.find((x) => x.id === p.districtId)!
+          expect(['residential', 'slum', 'entertainment'].includes(d.zone) || (!['industrial', 'docks'].includes(d.zone) && Math.hypot(d.labelAt.x - N / 2, d.labelAt.y - N / 2) <= 0.15 * N), `${p.id} in ${d.zone}`).toBe(true)
+        }
+        for (const [id, n] of perD) expect(n, id).toBeLessThanOrEqual(Math.min(3, parkCount(area(m.districts.find((d) => d.id === id)!.poly) / 10000, sparseMost(id))))
       })
       it('local landmarks never overlap', () => { // T30
         const grounds = [...m.landmarks.map((l) => l.ground), ...m.arcologies.map((a) => a.plaza)]
@@ -457,6 +462,13 @@ describe('buildings phase A', () => {
         for (const a of m.arcologies.filter((x) => x.ground === 'park')) {
           expect(a.details?.length ?? 0, a.id).toBeGreaterThan(0)
           expect(a.details!.every((d) => d.length === 6), `${a.id} has a pavilion`).toBe(true)
+          const bl = m.blocks.find((b) => b.style === 'arcology' && b.flags.arcology === a.id)
+          if (!bl) continue // a fallback to round has no park block
+          const ls = m.lots.filter((l) => l.blockId === bl.id)
+          // every green of 400 m2 or more was given the contents: a path plaza lot touches it (the contents' green parts are cut by their paths)
+          const big = ls.filter((l) => l.kind === 'green' && area(l.poly) >= 400)
+          if (big.length) expect(ls.some((l) => l.role === 'path'), a.id).toBe(true)
+          for (const g of big) expect(ls.some((l) => l.role === 'path' && l.poly.some((q) => g.poly.some((r) => Math.hypot(q.x - r.x, q.y - r.y) < 0.1) || insideOrOn(q, g.poly, 0.05))), `${a.id} green ${g.id} has no path`).toBe(true)
         }
       })
     })
@@ -631,18 +643,8 @@ describe('buildings phase B', () => {
         const area = (l: Lot) => Math.abs(ringArea(l.poly))
         const drive = plaza.filter((l) => l.poly.some((p) => Math.hypot(p.x - a.center.x, p.y - a.center.y) < R - 20) && reaches(l.poly)).sort((x, y) => area(x) - area(y))[0]
         expect(drive, `seed ${seed} ${a.id}: a drive lot`).toBeDefined()
-        const dc = ringCentroid(drive!.poly), L = Math.hypot(dc.x - a.center.x, dc.y - a.center.y) || 1, ux = (dc.x - a.center.x) / L, uy = (dc.y - a.center.y) / L
-        const reach = Math.max(...drive!.poly.map((p) => (p.x - a.center.x) * ux + (p.y - a.center.y) * uy)), axis = [a.center, { x: a.center.x + ux * reach, y: a.center.y + uy * reach }]
-        for (const l of plaza) if (l !== drive) for (const p of l.poly) if (Math.hypot(p.x - a.center.x, p.y - a.center.y) > R) {
-          const ok = m.buildings.some((b) => {
-            if (b.blockId !== bl.id) return false
-            const c = ringCentroid(b.footprint), dx = axis[1].x - axis[0].x, dy = axis[1].y - axis[0].y, t = Math.max(0, Math.min(1, ((c.x - axis[0].x) * dx + (c.y - axis[0].y) * dy) / (dx * dx + dy * dy)))
-            return distToPolyline(p, [c, { x: axis[0].x + t * dx, y: axis[0].y + t * dy }]) <= 2.5
-          })
-          // R58 (buildings B Task 13): the paths of a green's park contents are plaza lots too, laid in the green: a lot with a vertex inside or on a green lot
-          const path = m.lots.some((g) => g.blockId === bl.id && g.kind === 'green' && l.poly.some((q) => insideOrOn(q, g.poly, 0.05)))
-          expect(ok || path, `seed ${seed} ${a.id}: plaza vertex beyond r + 30`).toBe(true)
-        }
+        // beyond r + 30 only the drive, the walkways and the R58 paths are plaza (a stray filler plaza has no role)
+        for (const l of plaza) if (l !== drive && l.role !== 'walkway' && l.role !== 'path') for (const p of l.poly) expect(Math.hypot(p.x - a.center.x, p.y - a.center.y), `seed ${seed} ${a.id}: ${l.id} plaza vertex beyond r + 30`).toBeLessThanOrEqual(R)
       }
     }
     expect(seen).toBeGreaterThan(0)

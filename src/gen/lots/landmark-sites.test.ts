@@ -157,3 +157,15 @@ describe('parks', () => {
   })
   it('no eligible block gives no park', () => { expect(pickParks(tinyBlocks, districts, () => 'dense', opts())).toEqual([]) })
 })
+
+describe('parks: zones', () => {
+  const centred = (zone: ZoneType): District[] => districts.map((d) => (d.zone === zone ? { ...d, labelAt: { x: 2000, y: 2000 } } : d))
+  const inZone = (ps: ReturnType<typeof pickParks>, ds: District[], zone: ZoneType) => ps.filter((x) => ds.find((d) => d.id === x.block.districtId)!.zone === zone)
+  it('industrial and docks never get a park, a corp district only at the sector centre', () => {
+    const away = districts.map((d) => (d.zone === 'corp' ? { ...d, labelAt: { x: 0, y: 0 } } : d)), far = pickParks(grid, away, () => 'dense', lopts())
+    for (const z of ['industrial', 'docks'] as ZoneType[]) expect(inZone(far, away, z)).toEqual([])
+    expect(inZone(pickParks(grid, centred('industrial'), () => 'dense', lopts()), centred('industrial'), 'industrial')).toEqual([])
+    expect(inZone(far, away, 'corp').length).toBe(0)
+    expect(inZone(pickParks(grid, centred('corp'), () => 'dense', lopts()), centred('corp'), 'corp').length).toBeGreaterThan(0)
+  })
+})

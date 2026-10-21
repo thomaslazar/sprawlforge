@@ -219,7 +219,7 @@ export function parkGroundLots(a: Arcology, ground: Pt[], pieces: Pt[][], toward
   const tEnd = Math.max(0, ...driveRing.map((v) => ((v.x - c.x) * (toward.x - c.x) + (v.y - c.y) * (toward.y - c.y)) / l)), end = { x: c.x + ((toward.x - c.x) * tEnd) / l, y: c.y + ((toward.y - c.y) * tEnd) / l }
   const walkG: Geom[] = kept.map((b) => { const m = ringCentroid(b.footprint); return g(strip(m, footOn(c, end, m), 4)) })
   const drive: LotOut[] = driveRing.length ? [{ poly: ccw(driveRing), kind: 'plaza', buildings: [] }] : []
-  const walkLots = walkG.length ? lotsOf(minus(union(walkG[0], ...walkG.slice(1)).flatMap((pg) => intersection(pg, g(ground))), disc), 'plaza') : []
+  const walkLots = walkG.length ? lotsOf(minus(union(walkG[0], ...walkG.slice(1)).flatMap((pg) => intersection(pg, g(ground))), disc), 'plaza').map((l) => ({ ...l, role: 'walkway' as const })) : []
   const green = pieces.flatMap((pc) => lotsOf(minus(difference(g(pc), disc), ...walkG), 'green'))
   return {
     lots: [...fixed, ...drive, ...lotsOf(minus(intersection(g(piece), disc)), 'plaza'), ...walkLots, ...green],

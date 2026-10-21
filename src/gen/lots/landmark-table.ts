@@ -155,7 +155,7 @@ export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng
   }),
 }
 
-const MIN_AREA = 0.5
+const MIN_AREA = 0.5, SLIVER = 400
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const area = (p: Pt[]) => Math.abs(ringArea(p))
 /** `poly` less `away`, as simple rings (a hole is bridged) */
@@ -190,12 +190,15 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
     for (const part of both(ringCcw(world(s.poly)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken]))) { taken.push(part); subLots.push({ poly: part, kind: s.kind, buildings: [] }) }
   }
   // R58: every park area with its paths, pond, pavilion and trees (the pieces of the area inside the ground, minus what stands there)
-  for (const area of c.greens ?? []) {
-    for (const g of both(ringCcw(world(area)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken]))) {
-      const park = parkContents(g, rng, { pavilion: true })
+  for (const gr of c.greens ?? []) {
+    // a split area: its largest piece is the park (one pavilion), a piece under 400 m2 stays plain green
+    const parts = both(ringCcw(world(gr)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken])).sort((p, q) => area(q) - area(p))
+    parts.forEach((g, k) => {
+      if (area(g) < SLIVER) { taken.push(g); subLots.push({ poly: g, kind: 'green', buildings: [] }); return }
+      const park = parkContents(g, rng, { pavilion: k === 0 })
       details.push(...park.details)
       for (const l of park.lots) { if (l.kind !== 'pool') taken.push(l.poly); subLots.push(l) }
-    }
+    })
   }
   for (const poly of cut(G, taken)) lots.push({ poly, kind: c.filler, buildings: blds.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) })
   lots.push(...parking, ...subLots)
