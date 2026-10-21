@@ -493,7 +493,7 @@ export function generateSector(params: SectorParams): SectorModel {
 
   const frontageRoads = roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
   const compoundPicks = selectCompounds(namedDistricts, rawBlocks, params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies: arcs, megablocks })
-  const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks } = fillLots(namedDistricts, rawBlocks, params, terrain, roads, { arcologies: arcs, megablocks }, hw[0], frontageRoads, compoundPicks)
+  const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks, arcologyDetails } = fillLots(namedDistricts, rawBlocks, params, terrain, roads, { arcologies: arcs, megablocks }, hw[0], frontageRoads, compoundPicks)
   const names = compoundNames(compounds.length)
   const compoundsOut = compounds.map((c, i) => ({ ...c, name: names[i] }))
   const megablocksOut = namedMegablocks.map((m) => ({ ...m, core: cores.get(m.id) ?? m.core, footprint: cores.get(m.id) ?? [] }))
@@ -517,7 +517,7 @@ export function generateSector(params: SectorParams): SectorModel {
     lots,
     pois,
     piers,
-    arcologies: namedArcologies,
+    arcologies: namedArcologies.map((a) => (arcologyDetails.has(a.id) ? { ...a, details: arcologyDetails.get(a.id) } : a)),
     megablocks: megablocksOut,
     compounds: compoundsOut,
     landmarks,

@@ -6,6 +6,7 @@ import { entranceEdge } from './entrance'
 import { boxRing, subBox, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import type { BoxEdge } from './parking'
+import { parkContents } from './parks'
 import { closeShortEdges, fitShape, placeBoxes } from './shapes'
 
 /** R41 zone names (`centre` and `any` as R18) */
@@ -184,9 +185,17 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
     if (l) { parking.push(l); taken.push(l.poly) }
   }
   const subLots: LotOut[] = []
-  for (const s of [...c.subs, ...(c.greens ?? []).map((poly) => ({ poly, kind: 'green' as const }))]) {
+  for (const s of c.subs) {
     if (s.kind === c.filler) continue
     for (const part of both(ringCcw(world(s.poly)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken]))) { taken.push(part); subLots.push({ poly: part, kind: s.kind, buildings: [] }) }
+  }
+  // R58: every park area with its paths, pond, pavilion and trees (the pieces of the area inside the ground, minus what stands there)
+  for (const area of c.greens ?? []) {
+    for (const g of both(ringCcw(world(area)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken]))) {
+      const park = parkContents(g, rng, { pavilion: true })
+      details.push(...park.details)
+      for (const l of park.lots) { if (l.kind !== 'pool') taken.push(l.poly); subLots.push(l) }
+    }
   }
   for (const poly of cut(G, taken)) lots.push({ poly, kind: c.filler, buildings: blds.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) })
   lots.push(...parking, ...subLots)

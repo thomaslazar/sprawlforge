@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ZONE_TYPES, type Block, type BlockStyle, type Building, type District } from '../types'
 import { USES, useName } from './uses'
 
-const STYLES: BlockStyle[] = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'strip', 'megablock', 'compound', 'blockfill', 'arcology', 'landmark']
+const STYLES: BlockStyle[] = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'strip', 'megablock', 'compound', 'blockfill', 'arcology', 'landmark', 'park']
 const bld = (id: string, shape = 'A2') => ({ id, shape }) as Building
 const blk = (style: BlockStyle) => ({ style }) as Block
 const dis = (zone: District['zone']) => ({ zone }) as District

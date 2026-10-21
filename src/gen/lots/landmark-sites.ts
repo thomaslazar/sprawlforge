@@ -1,6 +1,8 @@
 import { ringArea, ringCentroid, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { Block, District, LandmarkKind, ZoneType } from '../types'
+import type { DensityClass } from './shapes'
+import { parkCount } from './parks'
 import { difference } from '../clip'
 import { boxRing, holds, subBox, type FitBox } from './fitbox'
 import { SETBACK, type Side } from './setback'
@@ -147,6 +149,32 @@ export function pickSupermarkets(blocks: Block[], districts: District[], o: Loca
       if (o.claimed.has(x.b.id) || sites.some((s) => gap(centroid(s.block), centroid(x.b)) < F24_APART)) continue
       o.claimed.add(x.b.id); got++
       sites.push({ kind: 'supermarket', block: x.b, ground: x.g, pieces: x.f.pieces })
+    }
+  }
+  return sites
+}
+
+export { parkCount }
+
+/**
+ * R57: per district of residential, slum or entertainment zone, or of any other non-industrial, non-docks zone whose label lies within 0.15 x sizeM of the
+ * sector centre, its parkCount blocks (a sparse majority adds one): eligible blocks whose largest piece holds 6000 m2, nearest the district's label first,
+ * 300 m from every earlier park. The ground is that piece's fit box.
+ */
+export function pickParks(blocks: Block[], districts: District[], density: (b: Block) => DensityClass, o: LocalOpts): Site[] {
+  const sites: Site[] = []
+  for (const d of districts) {
+    if (!['residential', 'slum', 'entertainment'].includes(d.zone) && (['industrial', 'docks'].includes(d.zone) || !zoneHit('centre', d.zone, d.labelAt, o.sizeM))) continue
+    const mine = blocks.filter((b) => b.districtId === d.id)
+    const n = parkCount(Math.abs(ringArea(d.poly)) / 10000, mine.filter((b) => density(b) === 'sparse').length * 2 > mine.length)
+    if (!n) continue
+    let got = 0
+    for (const b of mine.filter((x) => !o.claimed.has(x.id) && !o.excluded(x)).sort((p, q) => gap(centroid(p), d.labelAt) - gap(centroid(q), d.labelAt))) {
+      if (got >= n) break
+      const f = o.fit(b)
+      if (!f || Math.abs(ringArea(f.pieces[0])) < 6000 || sites.some((s) => gap(centroid(s.block), centroid(b)) < MIN_APART)) continue
+      o.claimed.add(b.id); got++
+      sites.push({ kind: 'park', block: b, ground: f.box, pieces: f.pieces })
     }
   }
   return sites

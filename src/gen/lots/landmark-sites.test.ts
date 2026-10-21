@@ -4,7 +4,7 @@ import { ringArea, ringCentroid, type Pt } from '../geometry'
 import { insetOrLargest } from '../streets/lots'
 import { R40_KINDS, type Block, type District, type ZoneType } from '../types'
 import { CONTENTS, landmarkLots } from './landmark-table'
-import { frontGround, groundIn, pickClinic, pickLandmarks, pickSupermarkets, slotsFor, supermarketCount, type LocalOpts } from './landmark-sites'
+import { frontGround, groundIn, parkCount, pickClinic, pickLandmarks, pickParks, pickSupermarkets, slotsFor, supermarketCount, type LocalOpts } from './landmark-sites'
 import { sidesOf } from './setback'
 import { boxRing, fitBox, subBox, type FitBox } from './fitbox'
 import { insideRing, pairOverlapMax, rectPoly } from './fixtures'
@@ -133,4 +133,27 @@ describe('landmark sites', () => {
     const o = lopts(); const c = pickClinic(grid, districts, [], o)!; expect(o.claimed.has(c.block.id)).toBe(true)
     const s = pickSupermarkets(grid, districts, o); expect(s.some((x) => x.block.id === c.block.id)).toBe(false); for (const x of s) expect(o.claimed.has(x.block.id)).toBe(true)
   })
+})
+
+describe('parks', () => {
+  const opts = () => lopts()
+  it('park count by district size and sparseness', () => { expect([[11.9, false], [12, false], [40, false], [12, true], [40, true]].map(([h, s]) => parkCount(h as number, s as boolean))).toEqual([0, 1, 2, 2, 3]) })
+  it('parks: whole blocks, 300 m apart, nearest the district centroid', () => {
+    const o = opts(), ps = pickParks(grid, districts, () => 'dense', o)
+    expect(ps.length).toBeGreaterThan(0)
+    for (const x of ps) { expect(x.kind).toBe('park'); expect(Math.abs(ringArea(o.fit(x.block)!.pieces[0]))).toBeGreaterThanOrEqual(6000); expect(o.claimed.has(x.block.id)).toBe(true) }
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) expect(dist(ringCentroid(ps[i].block.footprint), ringCentroid(ps[j].block.footprint))).toBeGreaterThanOrEqual(300)
+    for (const d of districts.filter((x) => ['residential', 'slum', 'entertainment'].includes(x.zone))) {
+      const mine = ps.filter((x) => x.block.districtId === d.id); expect(mine.length).toBe(parkCount(Math.abs(ringArea(d.poly)) / 10000, false))
+      const near = Math.min(...grid.filter((b) => b.districtId === d.id).map((b) => dist(ringCentroid(b.footprint), d.labelAt)))
+      expect(dist(ringCentroid(mine[0].block.footprint), d.labelAt)).toBeCloseTo(near, 6)
+    }
+  })
+  it('a claimed block is never a park, sparse districts get one more', () => {
+    const o = opts(), first = pickParks(grid, districts, () => 'dense', opts()), taken = new Set(first.map((x) => x.block.id))
+    for (const id of taken) o.claimed.add(id)
+    for (const x of pickParks(grid, districts, () => 'dense', o)) expect(taken.has(x.block.id)).toBe(false)
+    expect(pickParks(grid, districts, () => 'sparse', opts()).length).toBeGreaterThan(first.length)
+  })
+  it('no eligible block gives no park', () => { expect(pickParks(tinyBlocks, districts, () => 'dense', opts())).toEqual([]) })
 })

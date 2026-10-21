@@ -23,6 +23,7 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
   megablock: { _: ['hive cell'] },
   compound: { _: ['compound building', 'barracks', 'depot'] },
   landmark: { _: ['landmark'] },
+  park: { _: ['park'] },
 }
 
 /** plain-language use of a building, deterministic from its id (lowercase; capitalise for display) */

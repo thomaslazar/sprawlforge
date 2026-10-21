@@ -5,9 +5,9 @@ import { stateFromSearch } from '../../app/params'
 import { materializeTags, resolveTags } from '../../app/tags'
 import { FABRIC_WEIGHTS, densityClass, fabricRow, sheetZone } from '../lots/fabrics'
 import { fitBox, holds, widthOk } from '../lots/fitbox'
-import { slotsFor, supermarketCount } from '../lots/landmark-sites'
+import { parkCount, slotsFor, supermarketCount } from '../lots/landmark-sites'
 import { ROW_FABRICS } from '../lots/parking'
-import { insideRing, interiorAngles, minNonArcEdge, minWidth, overlapPairs, pairOverlapMax, ringGap } from '../lots/fixtures'
+import { distToRing, insideOrOn, insideRing, interiorAngles, minNonArcEdge, minWidth, overlapPairs, pairOverlapMax, ringGap } from '../lots/fixtures'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 import { CURVED_OR_SLANTED } from '../lots/shapes'
 import { isStripBlock } from '../streets/lots'
@@ -258,6 +258,7 @@ describe('buildings phase A', () => {
     const ROWRES_SHARE: Record<string, number> = { P1: 0.049, S42: 0.092, S782: 0.046, S426: 0, S2268: 0.059 } // measured (parking v2 Task 8)
     const CORP_SURF: Record<string, number> = { P1: 0, S42: 0, S782: 0, S426: 0, S2268: 0 } // measured (parking v2 Task 8)
     const area = (r: Pt[]) => Math.abs(ringArea(r))
+    const PARK_COUNT: Record<string, number> = { P1: 22, S42: 17, S782: 67, S426: 7, S2268: 31 } // measured (buildings B Task 13): R57 count minus districts with no eligible block
     const F24_COUNT: Record<string, number> = { P1: 15, S42: 10, S782: 44, S426: 6, S2268: 21 } // measured (buildings B Task 12): R55 count minus districts with no eligible block
     const segDist = (p: Pt, a: Pt, b: Pt) => {
       const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy
@@ -426,6 +427,36 @@ describe('buildings phase A', () => {
           const park = ls.filter((x) => ['green', 'plaza', 'pool'].includes(x.kind) && inBand(x.poly)).reduce((t, x) => t + area(x.poly), 0)
           expect(park / g).toBeGreaterThanOrEqual(0.4)
           for (const b of G.bldBy.get(l.blockId) ?? []) expect(insideRing(b.footprint, l.ground, 0.05)).toBe(true)
+        }
+      })
+      it('parks', () => { // T29
+        const ps = m.landmarks.filter((l) => l.kind === 'park'); expect(ps.length).toBe(PARK_COUNT[name])
+        for (const p of ps) {
+          const ls = m.lots.filter((l) => l.blockId === p.blockId), total = ls.filter((l) => l.kind !== 'pool').reduce((t, l) => t + area(l.poly), 0)
+          expect(m.buildings.filter((b) => b.blockId === p.blockId)).toEqual([]); expect(m.blocks.find((b) => b.id === p.blockId)!.style).toBe('park')
+          expect(ls.filter((l) => l.kind === 'green').reduce((t, l) => t + area(l.poly), 0) / total).toBeGreaterThanOrEqual(0.6)
+          expect(ls.some((l) => l.kind === 'plaza'), `${p.id} has no path`).toBe(true)
+          expect(p.details.length, `${p.id} has no trees`).toBeGreaterThan(0)
+          for (const pond of ls.filter((l) => l.kind === 'pool')) { expect(ls.some((g) => g.kind === 'green' && insideRing(pond.poly, g.poly, 0.05))).toBe(true); for (const x of ls.filter((l) => l.kind === 'plaza')) for (const q of pond.poly) expect(distToRing(q, x.poly)).toBeGreaterThanOrEqual(3 - 0.05) }
+          for (const d of p.details) for (const q of d) expect(insideOrOn(q, p.ground, 0.05)).toBe(true)
+        }
+        for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) expect(dist(bc(ps[i]), bc(ps[j]))).toBeGreaterThanOrEqual(300)
+        // R57 per district: at most the count, and the cap 3
+        const perD = new Map<string, number>(); for (const p of ps) perD.set(p.districtId, (perD.get(p.districtId) ?? 0) + 1)
+        for (const [id, n] of perD) expect(n, id).toBeLessThanOrEqual(Math.min(3, parkCount(area(m.districts.find((d) => d.id === id)!.poly) / 10000, true)))
+      })
+      it('local landmarks never overlap', () => { // T30
+        const grounds = [...m.landmarks.map((l) => l.ground), ...m.arcologies.map((a) => a.plaza)]
+        expect(pairOverlapMax(grounds)).toBeLessThanOrEqual(0.5)
+        for (const l of m.landmarks.filter((x) => ['supermarket', 'clinic', 'park'].includes(x.kind))) {
+          const b = m.blocks.find((x) => x.id === l.blockId)!
+          expect(b.flags.arcology ?? b.flags.megablock ?? b.flags.compound).toBeUndefined(); expect(['strip', 'garage']).not.toContain(b.style)
+        }
+      })
+      it('C4 park grounds carry paths and trees on their greens', () => {
+        for (const a of m.arcologies.filter((x) => x.ground === 'park')) {
+          expect(a.details?.length ?? 0, a.id).toBeGreaterThan(0)
+          expect(a.details!.every((d) => d.length === 6), `${a.id} has a pavilion`).toBe(true)
         }
       })
     })
@@ -608,7 +639,9 @@ describe('buildings phase B', () => {
             const c = ringCentroid(b.footprint), dx = axis[1].x - axis[0].x, dy = axis[1].y - axis[0].y, t = Math.max(0, Math.min(1, ((c.x - axis[0].x) * dx + (c.y - axis[0].y) * dy) / (dx * dx + dy * dy)))
             return distToPolyline(p, [c, { x: axis[0].x + t * dx, y: axis[0].y + t * dy }]) <= 2.5
           })
-          expect(ok, `seed ${seed} ${a.id}: plaza vertex beyond r + 30`).toBe(true)
+          // R58 (buildings B Task 13): the paths of a green's park contents are plaza lots too, laid in the green: a lot with a vertex inside or on a green lot
+          const path = m.lots.some((g) => g.blockId === bl.id && g.kind === 'green' && l.poly.some((q) => insideOrOn(q, g.poly, 0.05)))
+          expect(ok || path, `seed ${seed} ${a.id}: plaza vertex beyond r + 30`).toBe(true)
         }
       }
     }

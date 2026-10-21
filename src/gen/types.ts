@@ -124,6 +124,8 @@ export interface Arcology {
   side?: number
   /** randomised design detail: count per design (cluster 5-8, satellites 4-7, ziggurat 3-4, stack 3-4), twist in radians added to the rotation */
   detail: { count: number; twist: number }
+  /** R58: the tree rings of a `park` ground's green (no pavilion) */
+  details?: Pt[][]
 }
 export interface Megablock { id: string; name: string; center: Pt; core: Pt[]; footprint: Pt[] }
 export type LandmarkFlags = Partial<{ arcology: string; megablock: string; compound: string }>
@@ -145,7 +147,7 @@ export interface District {
 }
 
 export type BlockStyle = 'arcology' | 'perimeter' | 'terrace' | 'shophouse' | 'rows' | 'zeilen' | 'detached' | 'villas'
-  | 'tower-park' | 'podium' | 'bigbox' | 'sheds' | 'plaza' | 'garage' | 'strip' | 'megablock' | 'compound' | 'blockfill' | 'landmark'
+  | 'tower-park' | 'podium' | 'bigbox' | 'sheds' | 'plaza' | 'garage' | 'strip' | 'megablock' | 'compound' | 'blockfill' | 'landmark' | 'park'
 
 export type LotKind = 'building' | 'parking' | 'plaza' | 'yard' | 'green' | 'pool'
 /** a parking lot's drawn parts, meters (bay ring convention: see lots/parking.ts) */
