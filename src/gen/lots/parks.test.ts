@@ -23,12 +23,12 @@ describe('park contents', () => {
       for (const t of ts) for (const q of t) { expect(insideOrOn(q, sq, 0)).toBe(true); for (const x of [...paths, ...pond]) expect(distToRing(q, x.poly)).toBeGreaterThanOrEqual(3 - 1 - 0.05) }
       expect(pairOverlapMax(lots.filter((l) => l.kind !== 'pool').map((l) => l.poly))).toBeLessThanOrEqual(0.5)
     }
-    expect(ponds).toBeGreaterThan(20); expect(pavs).toBeGreaterThan(20); expect(trees / 40).toBeGreaterThan(20) // 120 x 100 on a 12 m grid is 80 cells, half kept, less the paths
+    expect(ponds).toBeGreaterThan(30); expect(pavs).toBeGreaterThan(30); expect(trees / 40).toBeGreaterThan(20) // 120 x 100 on a 12 m grid is 80 cells, half kept, less the paths
   })
-  it('pins: the pond quarter, the pavilion corner and the tree count follow the fixed draws', () => {
+  it('pins: the pond spot, the pavilion spot and the tree count follow the fixed draws', () => {
     const { lots, details } = parkContents(sq, mulberry32(1), { pavilion: true }), pond = lots.find((l) => l.kind === 'pool')!
     const c = ringCentroid(pond.poly)
-    expect(c.x).toBeCloseTo(30, 6); expect(c.y).toBeCloseTo(75, 6) // quarter 2 (west, far side) under mulberry32(1); unchanged by Task 13c (seed 1 draws a tee, the pond start 2 is the same)
+    expect(c.x).toBeCloseTo(30, 6); expect(c.y).toBeCloseTo(75, 6) // the west far quarter centre under mulberry32(1) (seed 1 draws a tee); unchanged by Task 13c
     const xs = pond.poly.map((p) => p.x), ys = pond.poly.map((p) => p.y)
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(2 * 0.15 * 120, 0); expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2 * 0.12 * 100, 0)
     const pav = details.find((d) => d.length !== 6)!, pc = ringCentroid(pav)
@@ -69,6 +69,7 @@ const layoutOf = (paths: { x: number; y: number }[][]): string => {
   if (left && right && bot !== top) return 'tee'
   return 'other'
 }
+const edges = (pts: { x: number; y: number }[]) => ({ bot: pts.some((p) => p.y < 0.1), top: pts.some((p) => p.y > 99.9), left: pts.some((p) => p.x < 0.1), right: pts.some((p) => p.x > 119.9) })
 const draw = (s: number) => { const { lots, details } = parkContents(sq, mulberry32(s), { pavilion: true }); return { lots, details, paths: lots.filter((l) => l.role === 'path').map((l) => l.poly) } }
 
 describe('park path layouts (R58)', () => {
@@ -83,8 +84,22 @@ describe('park path layouts (R58)', () => {
     for (const k of Object.keys(by)) expect(by[k].length).toBeGreaterThan(0)
     for (const s of by.cross) { const ps = draw(s).paths, xs = ps.flat().map((p) => p.x), ys = ps.flat().map((p) => p.y); expect(Math.min(...xs)).toBeCloseTo(0, 1); expect(Math.max(...xs)).toBeCloseTo(120, 1); expect(Math.min(...ys)).toBeCloseTo(0, 1); expect(Math.max(...ys)).toBeCloseTo(100, 1) }
     for (const s of by.diagonals) { const ps = draw(s).paths; for (const [x, y] of [[3, 3], [117, 97], [117, 3], [3, 97]]) expect(ps.some((r) => pointInRings({ x, y }, [r]))).toBe(true) }
-    for (const s of by.tee) { const ps = draw(s).paths, pts = ps.flat(); expect(pts.some((p) => p.y < 0.01) !== pts.some((p) => p.y > 99.99)).toBe(true) }
-    for (const s of by.loop) { const ps = draw(s).paths; expect(ps.some((r) => pointInRings({ x: 60, y: 50 }, [r]))).toBe(false); expect(ps.some((r) => pointInRings({ x: 30, y: 45 }, [r]))).toBe(true); expect(ps.some((r) => pointInRings({ x: 90, y: 45 }, [r]))).toBe(true) }
+    for (const s of by.tee) { const pts = draw(s).paths.flat(), e = edges(pts); expect(e.left && e.right).toBe(true); expect(e.bot !== e.top).toBe(true) } // full strip edge to edge, one long edge reached
+    for (const s of by.loop) { const ps = draw(s).paths; expect(ps.some((r) => pointInRings({ x: 60, y: 50 }, [r]))).toBe(false); expect(ps.some((r) => pointInRings({ x: 30, y: 45 }, [r]))).toBe(true); expect(ps.some((r) => pointInRings({ x: 90, y: 45 }, [r]))).toBe(true); const e = edges(ps.flat()); expect([e.left, e.right, e.bot, e.top].filter(Boolean)).toHaveLength(1) } // the ring touches no edge, the spoke reaches exactly one
+  })
+  it('the path area per layout matches its strips within 10 %', () => {
+    const seen = new Set<string>()
+    for (let s = 1; s <= 40; s++) {
+      const { paths } = draw(s), k = layoutOf(paths), area = paths.reduce((t, r) => t + Math.abs(ringArea(r)), 0), pts = paths.flat()
+      seen.add(k)
+      let lo: number, hi: number
+      if (k === 'cross') lo = hi = 4 * 120 + 4 * 100 - 16
+      else if (k === 'diagonals') lo = hi = 2 * 4 * Math.hypot(120, 100) - 16 / Math.sin(2 * Math.atan(100 / 120)) // two 4 m strips less the crossing parallelogram (ends clipped at the corners)
+      else if (k === 'tee') { const ys = pts.filter((p) => p.x < 0.01).map((p) => p.y), yc = (Math.min(...ys) + Math.max(...ys)) / 2, L = edges(pts).bot ? yc : 100 - yc; lo = hi = 4 * 120 + 4 * (L - 2) } // main strip plus the branch from its centre line to the edge
+      else { lo = 880 + 4 * 23; hi = 880 + 4 * 28 } // ring (64 x 54 less 56 x 46) plus a spoke of 23 m (top, bottom) or 28 m (sides) beyond the strip
+      expect(area).toBeGreaterThan(lo * 0.9); expect(area).toBeLessThan(hi * 1.1)
+    }
+    expect(seen.size).toBe(4)
   })
   it('a 30 x 80 area gets exactly one strip along the long axis', () => {
     for (let s = 1; s <= 10; s++) {
@@ -115,7 +130,7 @@ describe('park path layouts (R58)', () => {
     for (const x of xhalf.diagonals) expect([9, 13.5].some((v) => Math.abs(x - v) < 0.05)).toBe(true)
     for (const x of xhalf.cross) expect(x).toBeCloseTo(18, 1)
   })
-  })
+})
 
 describe('park contents, clearances', () => {
   it('the pavilion lies inside the area, trees keep 3 m off the pavilion and the edge, the cap holds at 200', () => {
