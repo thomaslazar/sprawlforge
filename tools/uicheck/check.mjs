@@ -20,12 +20,12 @@ const fail = (msg) => {
 }
 // chip labels are just capitalized tag ids (see strings.ts t.tags) — used to
 // assert the pressed chip set matches the url's tags param exactly
-const TAG_LABEL = (tag) => tag.charAt(0).toUpperCase() + tag.slice(1)
+const TAG_LABEL = (tag) => (tag === 'parkground' ? 'Park ground' : tag.charAt(0).toUpperCase() + tag.slice(1))
 const ALL_TAGS = [
   'inland', 'coastal', 'bay', 'river', 'lakes', 'islands',
   'small', 'medium', 'large', 'sparse', 'dense', 'packed',
   'corp-run', 'balanced', 'fringe', 'quiet', 'normal', 'lively',
-  'planned', 'mixed', 'sprawl', 'piers', 'arcology', 'megablock',
+  'planned', 'mixed', 'sprawl', 'piers', 'arcology', 'megablock', 'parkground',
 ]
 // generation now round-trips through a worker (async) — an action that
 // should regenerate the map needs to wait for the new svg, not assume it
@@ -366,6 +366,14 @@ if ((await page.locator('svg [data-design]').count()) < 1) fail('corp-run: no ar
 if (!(await page.getByRole('button', { name: 'Arcology', pressed: true }).isVisible()))
   fail('arcology chip not pressed from URL tags')
 const arcSig = (await page.locator('svg [data-arcology]').evaluateAll((els) => els.map((e) => `${e.dataset.design}/${e.dataset.access ?? ''}`))).sort().join()
+
+// parkground tag: forces park arcology grounds on any seed
+await page.goto(`${BASE}/?seed=42&tags=inland,corp-run,arcology,parkground`)
+await page.waitForSelector('svg')
+await page.screenshot({ path: `${OUT}/landmarks-park-ground.png` })
+if ((await page.locator('svg [data-arcology][data-ground="park"]').count()) < 1) fail('parkground: no park-ground arcology rendered')
+if (!(await page.getByRole('button', { name: 'Park ground', pressed: true }).isVisible()))
+  fail('park ground chip not pressed from URL tags')
 
 await page.goto(`${BASE}/?seed=7&tags=bay,fringe,megablock`)
 await page.waitForSelector('svg')
