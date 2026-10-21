@@ -72,6 +72,16 @@ const merge = (...parts: Pt[][]): Pt[] => {
 }
 const box = (x: number, y: number, x1: number, y1: number): FitBox => ({ origin: { x, y }, angle: 0, w: x1 - x, d: y1 - y })
 
+/** R55/R56 local landmarks: F24 hall at the rear with the lot in front, F25 clinic with its lot and park */
+const supermarket = (rng: Rng): Contents => {
+  const variant = rng.weighted([['supermarket', 1], ['discounter', 0.35]] as const)
+  const [x0, y0, x1] = variant === 'supermarket' ? [12.5, 60, 57.5] : [15, 65, 55]
+  return {
+    buildings: [{ footprint: rect(x0, y0, x1, 90), details: [] }], details: [], subs: [{ poly: rect(0, y0 - 4, 70, y0), kind: 'plaza' }], filler: 'yard',
+    lots: [{ box: [0, 0, 70, y0 - 4], front: 'back', street: 'front' }], ...(variant === 'discounter' ? { variant } : {}),
+  }
+}
+
 export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng: Rng) => Contents>> = {
   church: () => ({
     buildings: [{ footprint: merge(rect(11, 11, 29, 61), rect(3, 41, 37, 53), semicircle(20, 61, 9, 1), rect(15, 5, 25, 15)), details: [] }],
@@ -132,6 +142,11 @@ export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng
     subs: [], filler: 'yard', lots: [{ box: [56, 0, 86, 16], front: 'back', street: 'front' }],
   }),
   biodome: () => ({ buildings: [{ footprint: circle(50, 50, 80), details: [circle(50, 50, 50)] }], details: [], subs: [], filler: 'green' }),
+  supermarket: (_gw, _gd, rng) => supermarket(rng),
+  clinic: () => ({
+    buildings: [{ footprint: merge(rect(20, 10, 80, 28), rect(62, 28, 80, 58)), details: [] }], details: [], subs: [{ poly: rect(20, 0, 80, 10), kind: 'plaza' }],
+    filler: 'green', lots: [{ box: [90, 0, 140, 56], front: 'start', street: 'front' }], greens: [rect(0, 60, 140, 120)],
+  }),
   droneport: () => ({
     buildings: [{ footprint: rect(50, 4, 80, 24), details: [] }],
     details: [32, 48, 64].flatMap((y) => [6, 27, 48, 69].map((x) => rect(x, y, x + 12, y + 12))),

@@ -258,6 +258,7 @@ describe('buildings phase A', () => {
     const ROWRES_SHARE: Record<string, number> = { P1: 0.049, S42: 0.092, S782: 0.046, S426: 0, S2268: 0.059 } // measured (parking v2 Task 8)
     const CORP_SURF: Record<string, number> = { P1: 0, S42: 0, S782: 0, S426: 0, S2268: 0 } // measured (parking v2 Task 8)
     const area = (r: Pt[]) => Math.abs(ringArea(r))
+    const F24_COUNT: Record<string, number> = { P1: 15, S42: 10, S782: 44, S426: 6, S2268: 21 } // measured (buildings B Task 12): R55 count minus districts with no eligible block
     const segDist = (p: Pt, a: Pt, b: Pt) => {
       const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy
       const t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0
@@ -390,6 +391,31 @@ describe('buildings phase A', () => {
       })
       it('open-ground share: loose sanity ceiling', () => expect(openShare()).toBeLessThanOrEqual(OPEN_SHARE[name]))
       it('parked lot count ratchet (lower bound)', () => { expect(parked().length).toBeGreaterThanOrEqual(MIN_LOTS[name]) })
+      // T27 / T28 (buildings B Task 12)
+      const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
+      const bc = (l: { blockId: string }) => ringCentroid(m.blocks.find((b) => b.id === l.blockId)!.footprint)
+      it('F24 supermarkets', () => { // T27
+        const f = m.landmarks.filter((l) => l.kind === 'supermarket')
+        expect(f.length).toBe(F24_COUNT[name]); if (name === 'S42') expect(f.length).toBeGreaterThanOrEqual(1)
+        for (const l of f) {
+          const ls = (G.byBlock.get(l.blockId) ?? []).filter((x) => x.kind === 'parking' && x.layout!.stalls > 0)
+          expect(ls, l.id).toHaveLength(1); expect(ls[0].layout!.entries.some((e) => G.entryOk(e, ls[0])), l.id).toBe(true)
+          for (const b of G.bldBy.get(l.blockId) ?? []) expect(insideRing(b.footprint, l.ground, 0.05), b.id).toBe(true)
+        }
+        for (let i = 0; i < f.length; i++) for (let j = i + 1; j < f.length; j++) expect(dist(bc(f[i]), bc(f[j]))).toBeGreaterThanOrEqual(400) // R54: centroid to centroid
+      })
+      it('F25 clinic', () => { // T28
+        const c = m.landmarks.filter((l) => l.kind === 'clinic'); expect(c.length).toBeLessThanOrEqual(1); if (name === 'S42' || name === 'S2268') expect(c).toHaveLength(1)
+        for (const l of c) {
+          const ls = G.byBlock.get(l.blockId) ?? [], g = area(l.ground)
+          expect(ls.filter((x) => x.kind === 'parking' && x.layout!.stalls > 0)).toHaveLength(1)
+          // ground frame y 60-120: the polygon's centroid rotated into the landmark's frame (centre, angle, ground 140 x 120 centred)
+          const inBand = (poly: Pt[]) => { const q = ringCentroid(poly), dx = q.x - l.center.x, dy = q.y - l.center.y, y = -Math.sin(l.angle) * dx + Math.cos(l.angle) * dy + 60; return y >= 60 && y <= 120 }
+          const park = ls.filter((x) => ['green', 'plaza', 'pool'].includes(x.kind) && inBand(x.poly)).reduce((t, x) => t + area(x.poly), 0)
+          expect(park / g).toBeGreaterThanOrEqual(0.4)
+          for (const b of G.bldBy.get(l.blockId) ?? []) expect(insideRing(b.footprint, l.ground, 0.05)).toBe(true)
+        }
+      })
     })
   })
 

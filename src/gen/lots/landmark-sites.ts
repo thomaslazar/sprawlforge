@@ -1,7 +1,9 @@
 import { ringArea, ringCentroid, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { Block, District, LandmarkKind, ZoneType } from '../types'
-import { holds, subBox, type FitBox } from './fitbox'
+import { difference } from '../clip'
+import { boxRing, holds, subBox, type FitBox } from './fitbox'
+import { SETBACK, type Side } from './setback'
 import { LANDMARK_DEFS, type LandmarkZone } from './landmark-table'
 
 /** R40: landmarks per sector by size */
@@ -66,6 +68,84 @@ export function pickLandmarks(blocks: Block[], districts: District[], sizeM: num
     if (!options.length) break
     const site = rng.weighted(options)
     sites.push(site); used.add(site.kind)
+  }
+  return sites
+}
+
+/** R55: supermarkets per district by area in ha */
+export const supermarketCount = (ha: number): number => (ha >= 60 ? 2 : ha >= 15 ? 1 : 0)
+
+/** `fit` = the block's buildable pieces (main first), the main piece's fit box and sides; null = water-only or no piece; `claimed` = blocks earlier picks own */
+export interface LocalOpts {
+  excluded: (b: Block) => boolean
+  claimed: Set<string>
+  fit: (b: Block) => { pieces: Pt[][]; box: FitBox; sides: Side[] } | null
+  sizeM: number
+}
+
+const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
+/** R55 / F24: the ground (gw along the side's chord, gd inward), its front on the chord and centred on it, else flush with either end; null when it leaves the piece by more than 1 m2 */
+export function frontGround(piece: Pt[], side: Side, gw: number, gd: number): FitBox | null {
+  const [a, b] = side.chord, l = Math.hypot(b.x - a.x, b.y - a.y)
+  if (l < 1e-9) return null
+  // the piece's left is inward when it winds counter-clockwise; the box's y runs left of its x
+  const flip = ringArea(piece) < 0, u = { x: ((flip ? -1 : 1) * (b.x - a.x)) / l, y: ((flip ? -1 : 1) * (b.y - a.y)) / l }, from = flip ? b : a
+  const outside = (g: FitBox) => difference([ring(boxRing(g))], [ring(piece)]).reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
+  for (const x of [(l - gw) / 2, 0, l - gw]) {
+    const g: FitBox = { origin: { x: from.x + u.x * x, y: from.y + u.y * x }, angle: Math.atan2(u.y, u.x), w: gw, d: gd }
+    if (outside(g) <= 1) return g
+  }
+  return null
+}
+
+const areaCentroid = (bs: Block[]): Pt => {
+  const w = bs.map((b) => Math.abs(ringArea(b.footprint))), t = w.reduce((s, v) => s + v, 0)
+  return { x: bs.reduce((s, b, i) => s + w[i] * centroid(b).x, 0) / t, y: bs.reduce((s, b, i) => s + w[i] * centroid(b).y, 0) / t }
+}
+const gap = (p: Pt, q: Pt) => Math.hypot(p.x - q.x, p.y - q.y)
+
+/** R56: the eligible residential or slum block nearest those zones' area-weighted centroid, 300 m clear of `centres` (R40 grounds, arcology centres); the ground 140 x 120 centred as R42 */
+export function pickClinic(blocks: Block[], districts: District[], centres: Pt[], o: LocalOpts): Site | null {
+  const zoneOf = new Map(districts.map((d) => [d.id, d.zone]))
+  const inZone = blocks.filter((b) => ['residential', 'slum'].includes(zoneOf.get(b.districtId) as ZoneType))
+  if (!inZone.length) return null
+  const c = areaCentroid(inZone), [gw, gd] = LANDMARK_DEFS.clinic.ground
+  let best: Site | null = null, bd = Infinity
+  for (const b of inZone) {
+    const dd = gap(centroid(b), c)
+    if (dd >= bd || o.claimed.has(b.id) || o.excluded(b) || centres.some((q) => gap(centroid(b), q) < MIN_APART)) continue
+    const f = o.fit(b), g = f && holds(f.box, gw, gd) ? groundIn(f.box, gw, gd) : null
+    if (f && g) { best = { kind: 'clinic', block: b, ground: g, pieces: f.pieces }; bd = dd }
+  }
+  if (best) o.claimed.add(best.block.id)
+  return best
+}
+
+/**
+ * R55: per district of residential, slum or entertainment zone its supermarketCount blocks, nearest the district's block centroid first,
+ * 400 m from every earlier F24; arterial sides (setback 12) when any eligible block of the district has one with a ground, else sides of setback 7 or more.
+ */
+export function pickSupermarkets(blocks: Block[], districts: District[], o: LocalOpts): Site[] {
+  const [gw, gd] = LANDMARK_DEFS.supermarket.ground, sites: Site[] = []
+  for (const d of districts) {
+    if (!['residential', 'slum', 'entertainment'].includes(d.zone)) continue
+    const n = supermarketCount(Math.abs(ringArea(d.poly)) / 10000), mine = blocks.filter((b) => b.districtId === d.id)
+    if (!n || !mine.length) continue
+    const c = areaCentroid(mine)
+    const cands = mine.filter((b) => !o.claimed.has(b.id) && !o.excluded(b)).sort((p, q) => gap(centroid(p), c) - gap(centroid(q), c)).flatMap((b) => {
+      const f = o.fit(b)
+      if (!f || !holds(f.box, gw, gd)) return []
+      const sides = [...f.sides].filter((s) => s.setback >= 7).sort((p, q) => gap(...q.chord) - gap(...p.chord))
+      return sides.flatMap((s) => { const g = frontGround(f.pieces[0], s, gw, gd); return g ? [{ b, f, arterial: s.setback === SETBACK.arterial, g }] : [] })
+    })
+    const tier = cands.some((x) => x.arterial) ? cands.filter((x) => x.arterial) : cands
+    let got = 0
+    for (const x of tier) {
+      if (got >= n) break
+      if (o.claimed.has(x.b.id) || sites.some((s) => gap(centroid(s.block), centroid(x.b)) < 400)) continue
+      o.claimed.add(x.b.id); got++
+      sites.push({ kind: 'supermarket', block: x.b, ground: x.g, pieces: x.f.pieces })
+    }
   }
   return sites
 }

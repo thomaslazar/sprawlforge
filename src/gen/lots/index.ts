@@ -7,13 +7,13 @@ import { simplifyFace } from '../streets/graph'
 import { RoadIndex } from '../streets/trace'
 import { isStripBlock, megablockOf, ringArcologyOf } from '../streets/lots'
 import { fractalNoise2D } from '../terrain/noise'
-import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type District, type Landmark, type Lot, type Building, type Megablock, type Road, type SectorParams, type Terrain } from '../types'
+import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type District, type Landmark, type LandmarkKind, type Lot, type Building, type Megablock, type Road, type SectorParams, type Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
-import { accepted, boxRing, fitBox } from './fitbox'
+import { accepted, boxRing, fitBox, subBox } from './fitbox'
 import { districtGroundLots, groundRest, nearestRoadPt, parkGroundLots, squareGroundLots, visitorLot } from './arcology'
 import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
-import { pickLandmarks } from './landmark-sites'
+import { pickClinic, pickLandmarks, pickSupermarkets, type LocalOpts } from './landmark-sites'
 import { CONTENTS, LANDMARK_DEFS, landmarkLots } from './landmark-table'
 import { buildLot, fillerOf, garageFits, layoutPiece, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
@@ -25,6 +25,7 @@ const toRing = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const fromRing = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const LOCAL = new Set<LandmarkKind>(['supermarket', 'clinic'])
 const WHOLE = new Set<BlockStyle>(Object.keys(MIN_FIT) as BlockStyle[])
 const MIN_LOT_AREA = 0.5
 const boxesMeet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
@@ -146,19 +147,23 @@ export function fillLots(
 
   // R40: the landmark sites, picked before any block is laid; their blocks are forced after the arcology branches
   const stripMemo = new Map<string, boolean>(), isStrip = (b: Block) => { if (!stripMemo.has(b.id)) stripMemo.set(b.id, isStripBlock(b, highway, frontage)); return stripMemo.get(b.id)! }
-  const sites = !withLandmarks || forceStyle ? [] : pickLandmarks(blocks, districts, sizeM, R40_KINDS.filter((k) => CONTENTS[k]), mulberry32(hashSeed(params.seed, 'landmark-grounds')), {
-    excluded: (b) => !!(ringArcologyOf(b, landmarks) || megablockOf(b, landmarks) || compoundsIn.some((k) => k.blockId === b.id) || isStrip(b) || b.flags.arcology
-      || landmarks?.arcologies.some((a) => a.access !== 'ring' && pointInRings(a.center, [b.footprint]))),
-    centres: (landmarks?.arcologies ?? []).map((a) => a.center),
-    fit: (b) => {
-      const ps = piecesOf(b).filter((p) => !p.holes.length).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
-      if (!ps.length) return null
-      const sides = sidesOf(ps[0].poly, ps[0].setbacks)
-      const box = fitBox(ps[0].poly, sides.reduce((s, x) => (dist(...x.chord) > dist(...s.chord) ? x : s)).chord)
-      const at = boxRing(box).reduce((t, p) => ({ x: t.x + p.x / 4, y: t.y + p.y / 4 }), { x: 0, y: 0 })
-      return inWater(terrain, at) ? null : { pieces: ps.map((p) => p.poly), box }
-    },
-  })
+  const excluded = (b: Block) => !!(ringArcologyOf(b, landmarks) || megablockOf(b, landmarks) || compoundsIn.some((k) => k.blockId === b.id) || isStrip(b) || b.flags.arcology
+    || landmarks?.arcologies.some((a) => a.access !== 'ring' && pointInRings(a.center, [b.footprint])))
+  const fit = (b: Block) => {
+    const ps = piecesOf(b).filter((p) => !p.holes.length).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+    if (!ps.length) return null
+    const sides = sidesOf(ps[0].poly, ps[0].setbacks)
+    const box = fitBox(ps[0].poly, sides.reduce((s, x) => (dist(...x.chord) > dist(...s.chord) ? x : s)).chord)
+    const at = boxRing(box).reduce((t, p) => ({ x: t.x + p.x / 4, y: t.y + p.y / 4 }), { x: 0, y: 0 })
+    return inWater(terrain, at) ? null : { pieces: ps.map((p) => p.poly), box, sides }
+  }
+  const on = withLandmarks && !forceStyle
+  const centres = (landmarks?.arcologies ?? []).map((a) => a.center)
+  const r40 = !on ? [] : pickLandmarks(blocks, districts, sizeM, R40_KINDS.filter((k) => CONTENTS[k]), mulberry32(hashSeed(params.seed, 'landmark-grounds')), { excluded, centres, fit })
+  // R54: then the clinic, then the supermarkets, every pick claiming its block; landmark blocks are forced before the garage pool
+  const local: LocalOpts = { excluded, claimed: new Set(r40.map((s) => s.block.id)), fit, sizeM }
+  const clinic = !on ? null : pickClinic(blocks, districts, [...centres, ...r40.map((s) => subBox(s.ground, s.ground.w / 2, s.ground.d / 2, 0, 0).origin)], local)
+  const sites = [...r40, ...(clinic ? [clinic] : []), ...(on ? pickSupermarkets(blocks, districts, local) : [])]
   const siteOf = new Map(sites.map((s, i) => [s.block.id, { ...s, id: `LMK${i + 1}` }]))
   const landmarksOut: Landmark[] = []
 
@@ -264,7 +269,7 @@ export function fillLots(
       const def = LANDMARK_DEFS[site.kind], cr = stream('landmark-contents', block), [gw, gd] = def.ground
       const c = CONTENTS[site.kind]!(gw, gd, cr), out = landmarkLots(def.id, c, site.ground, site.pieces, cr)
       const main = piecesOf(block).find((p) => p.poly === site.pieces[0])!, parked = out.lots.filter((l) => l.parking)
-      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint }) : null
+      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint, ...(LOCAL.has(site.kind) ? { keep: parked } : {}) }) : null // F24 / F25 keep their one lot (T27, T28)
       const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
       const lotsOut = [...out.lots.filter((l) => !l.parking).flatMap((l): LotOut[] => {
         if (!drives.length) return [l]

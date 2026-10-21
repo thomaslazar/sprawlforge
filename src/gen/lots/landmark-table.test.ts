@@ -180,5 +180,26 @@ describe('landmark table', () => {
     expect(df.lots).toEqual([{ box: [56, 0, 86, 16], front: 'back', street: 'front' }]); expect(df.subs).toEqual([]); expect(df.filler).toBe('yard')
     expect(area(pf)).toBeGreaterThan(0)
   })
+  it('supermarket and clinic contents', () => {
+    const bb = (r: { x: number; y: number }[]) => [Math.min(...r.map((p) => p.x)), Math.min(...r.map((p) => p.y)), Math.max(...r.map((p) => p.x)), Math.max(...r.map((p) => p.y))]
+    const near = (a: number[], b: number[]) => a.forEach((v, i) => expect(Math.abs(v - b[i])).toBeLessThanOrEqual(0.05))
+    let disc = 0
+    for (let s = 0; s < 400; s++) {
+      const c = CONTENTS.supermarket!(70, 90, mulberry32(s)), a = Math.abs(ringArea(c.buildings[0].footprint))
+      expect([1000, 1350]).toContain(a)
+      if (c.variant === 'discounter') { disc++; expect(a).toBe(1000) }
+      const y0 = a === 1350 ? 60 : 65
+      near(bb(c.buildings[0].footprint), a === 1350 ? [12.5, 60, 57.5, 90] : [15, 65, 55, 90])
+      near(bb(c.subs[0].poly), [0, y0 - 4, 70, y0]); expect(c.subs.map((x) => x.kind)).toEqual(['plaza']); expect(c.filler).toBe('yard')
+      expect(c.lots![0]).toEqual({ box: [0, 0, 70, y0 - 4], front: 'back', street: 'front' })
+    }
+    expect(Math.abs(disc / 400 - 0.35 / 1.35)).toBeLessThanOrEqual(0.06)
+    const k = CONTENTS.clinic!(140, 120, mulberry32(1))
+    expect(k.buildings).toHaveLength(1); expect(Math.abs(ringArea(k.buildings[0].footprint))).toBeCloseTo(1620, 3); expect(accepted(ccw(k.buildings[0].footprint))).toBe(true)
+    near(bb(k.buildings[0].footprint), [20, 10, 80, 58]); expect(k.buildings[0].footprint).toHaveLength(6)
+    expect(k.subs.map((x) => x.kind)).toEqual(['plaza']); near(bb(k.subs[0].poly), [20, 0, 80, 10]); expect(k.filler).toBe('green')
+    expect(k.greens).toHaveLength(1); near(bb(k.greens![0]), [0, 60, 140, 120])
+    expect(Math.abs(ringArea(k.greens![0])) / (140 * 120)).toBeCloseTo(0.5, 3); expect(k.lots![0]).toEqual({ box: [90, 0, 140, 56], front: 'start', street: 'front' })
+  })
   it('every kind has contents', () => { for (const k of R40_KINDS) expect(CONTENTS[k], k).toBeDefined() })
 })

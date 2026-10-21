@@ -4,7 +4,8 @@ import { ringArea, ringCentroid, type Pt } from '../geometry'
 import { insetOrLargest } from '../streets/lots'
 import { R40_KINDS, type Block, type District, type ZoneType } from '../types'
 import { CONTENTS, landmarkLots } from './landmark-table'
-import { groundIn, pickLandmarks, slotsFor } from './landmark-sites'
+import { frontGround, groundIn, pickClinic, pickLandmarks, pickSupermarkets, slotsFor, supermarketCount, type LocalOpts } from './landmark-sites'
+import { sidesOf } from './setback'
 import { boxRing, fitBox, subBox, type FitBox } from './fitbox'
 import { insideRing, pairOverlapMax, rectPoly } from './fixtures'
 
@@ -21,7 +22,7 @@ const grid = mk(180, 200), tinyBlocks = mk(50, 200)
 const districts: District[] = ZONES.map((zone, k) => {
   const bs = grid.filter((b) => distOf(col(b)) === k)
   const at = { x: bs.reduce((s, b) => s + ringCentroid(b.footprint).x, 0) / bs.length, y: bs.reduce((s, b) => s + ringCentroid(b.footprint).y, 0) / bs.length }
-  return { id: `D${k}`, zone, name: zone, bounds: { x: 0, y: 0, w: 1, h: 1 }, poly: [], shore: false, irregularity: 0.5, labelAt: at, flags: {} } as unknown as District
+  return { id: `D${k}`, zone, name: zone, bounds: { x: 0, y: 0, w: 1, h: 1 }, poly: rectPoly(Math.min(...bs.map((b) => b.footprint[0].x)), 0, 200 * bs.length / 20 - 20, 4000), shore: false, irregularity: 0.5, labelAt: at, flags: {} } as unknown as District
 })
 const zoneOfBlock = (b: Block) => districts.find((d) => d.id === b.districtId)!.zone
 const zoneCentroid = (...zones: ZoneType[]): Pt => {
@@ -31,6 +32,18 @@ const zoneCentroid = (...zones: ZoneType[]): Pt => {
 const fit = (b: Block) => {
   const piece = insetOrLargest(b.footprint, 7.5)!, e = piece.map((p, i): [Pt, Pt] => [p, piece[(i + 1) % piece.length]]).reduce((x, y) => (dist(...y) > dist(...x) ? y : x))
   return { pieces: [piece], box: fitBox(piece, e) }
+}
+/** local-landmark fit stub: the block inset 7.5 m, every side setback 7.5, the south side of row 0 blocks 12 */
+const localFit = (b: Block) => {
+  const f = fit(b), piece = f.pieces[0], ys = piece.map((p) => p.y), lo = Math.min(...ys)
+  const sb = piece.map((p, i) => (b.id.startsWith('R0C') && p.y === lo && piece[(i + 1) % piece.length].y === lo ? 12 : 7.5))
+  return { ...f, sides: sidesOf(piece, sb) }
+}
+const lopts = (): LocalOpts => ({ excluded: () => false, claimed: new Set<string>(), fit: localFit, sizeM: 4000 })
+const frontOn = (g: FitBox, side: { chord: [Pt, Pt] }) => {
+  const [a, c] = side.chord, l = dist(a, c), d = (p: Pt) => Math.abs((c.x - a.x) * (a.y - p.y) - (a.x - p.x) * (c.y - a.y)) / l
+  const u = { x: Math.cos(g.angle), y: Math.sin(g.angle) }
+  return d(g.origin) <= 0.05 && d({ x: g.origin.x + u.x * g.w, y: g.origin.y + u.y * g.w }) <= 0.05
 }
 const opts = { excluded: () => false, centres: [] as Pt[], fit }
 
@@ -66,5 +79,44 @@ describe('landmark sites', () => {
     const box: FitBox = { origin: { x: 10, y: 20 }, angle: 0.3, w: 60, d: 100 }, g = groundIn(box, 80, 50)!
     expect(g).toMatchObject({ w: 80, d: 50 }); expect(insideRing(boxRing(g), boxRing(box), 0.05)).toBe(true)
     expect(groundIn(box, 80, 120)).toBeNull()
+  })
+  it('supermarket count by district size', () => { expect([14.9, 15, 59.9, 60].map(supermarketCount)).toEqual([0, 1, 1, 2]) })
+  it('F24 grounds face an arterial and keep 400 m apart', () => {
+    const s = pickSupermarkets(grid, districts, lopts())
+    expect(s.length).toBeGreaterThan(0)
+    for (const d of districts) expect(s.filter((x) => x.block.districtId === d.id).length, d.zone).toBeLessThanOrEqual(['residential', 'slum', 'entertainment'].includes(d.zone) ? supermarketCount(Math.abs(ringArea(d.poly)) / 10000) : 0)
+    expect(s.every((x) => x.kind === 'supermarket' && ['residential', 'slum', 'entertainment'].includes(zoneOfBlock(x.block)))).toBe(true)
+    for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) expect(dist(ringCentroid(s[i].block.footprint), ringCentroid(s[j].block.footprint))).toBeGreaterThanOrEqual(400)
+    expect(s.filter((x) => x.block.id.startsWith('R0C')).length).toBe(s.length)
+    for (const x of s) expect(frontOn(x.ground, localFit(x.block).sides.find((sd) => sd.setback === 12)!)).toBe(true) // arterial side first
+    for (const x of s) expect(Math.abs(ringArea(boxRing(x.ground)))).toBeCloseTo(6300, 1)
+    for (const x of s) expect(x.ground).toMatchObject({ w: 70, d: 90 })
+  })
+  it('frontGround aligns to the side, null when the ground leaves the piece', () => {
+    const piece = rectPoly(0, 0, 100, 120), side = sidesOf(piece, [12, 7.5, 7.5, 7.5])[0]
+    const g = frontGround(piece, side, 70, 90)!
+    expect(g).toMatchObject({ w: 70, d: 90 }); expect(frontOn(g, side)).toBe(true); expect(insideRing(boxRing(g), piece, 0.05)).toBe(true)
+    expect(frontGround(piece, side, 70, 130)).toBeNull(); expect(frontGround(rectPoly(0, 0, 60, 120), sidesOf(rectPoly(0, 0, 60, 120), [12, 7.5, 7.5, 7.5])[0], 70, 90)).toBeNull()
+  })
+  it('the clinic is the eligible block nearest the residential and slum centroid, 300 m clear', () => {
+    const c = zoneCentroid('residential', 'slum'), rs = grid.filter((b) => ['residential', 'slum'].includes(zoneOfBlock(b))), d = (b: Block) => dist(ringCentroid(b.footprint), c)
+    const first = pickClinic(grid, districts, [], lopts())!; expect(first.kind).toBe('clinic'); expect(d(first.block)).toBeCloseTo(Math.min(...rs.map(d)), 6)
+    expect(first.ground).toMatchObject({ w: 140, d: 120 })
+    const at = ringCentroid(first.block.footprint), next = pickClinic(grid, districts, [at], lopts())!
+    expect(dist(ringCentroid(next.block.footprint), at)).toBeGreaterThanOrEqual(300)
+    expect(d(next.block)).toBeCloseTo(Math.min(...rs.filter((b) => dist(ringCentroid(b.footprint), at) >= 300).map(d)), 6)
+  })
+  it('landmark blocks are never F24 or F25 sites', () => {
+    const lm = grid[0]; const o = { ...lopts(), excluded: (b: Block) => b.id === lm.id }
+    expect(pickSupermarkets(grid, districts, o).some((x) => x.block.id === lm.id)).toBe(false); expect(pickClinic(grid, districts, [], o)!.block.id).not.toBe(lm.id)
+  })
+  it('no qualifying district gives no F24 or F25', () => {
+    const ind = districts.map((d) => ({ ...d, zone: 'industrial' as const }))
+    expect(pickSupermarkets(grid, ind, lopts())).toEqual([]); expect(pickClinic(grid, ind, [], lopts())).toBeNull()
+    expect(pickSupermarkets(tinyBlocks, districts, lopts())).toEqual([]) // 50 m blocks: no ground fits
+  })
+  it('a pick claims its block for the later passes', () => {
+    const o = lopts(); const c = pickClinic(grid, districts, [], o)!; expect(o.claimed.has(c.block.id)).toBe(true)
+    const s = pickSupermarkets(grid, districts, o); expect(s.some((x) => x.block.id === c.block.id)).toBe(false); for (const x of s) expect(o.claimed.has(x.block.id)).toBe(true)
   })
 })
