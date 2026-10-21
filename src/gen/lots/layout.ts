@@ -35,7 +35,7 @@ import { insetOrLargest } from '../streets/lots'
 
 /** `entrance`: the footprint edge (i -> i + 1) the building is entered and parked from (R61) */
 export type Bld = { shape: string; footprint: Pt[]; details: Pt[][]; entrance?: number }
-export interface LotOut { poly: Pt[]; kind: LotKind; role?: 'path' | 'walkway'; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
+export interface LotOut { poly: Pt[]; kind: LotKind; role?: 'path' | 'walkway' | 'margin'; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
 export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng; fabric?: Rng }; park?: ParkPlan }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)

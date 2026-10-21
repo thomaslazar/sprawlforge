@@ -228,7 +228,7 @@ export function fillLots(
           out.push(...pc.lots); trees.push(...pc.details)
         }
         arcologyDetails.set(pArc.id, trees)
-        groundLots = [...out, ...groundRest(block.footprint, out.map((l) => l.poly)).map((l) => ({ ...l, kind: 'green' as const }))]
+        groundLots = [...out, ...groundRest(block.footprint, out.map((l) => l.poly)).map((l) => ({ ...l, kind: 'green' as const, role: 'margin' as const }))]
       }
       finish.push(() => {
         emit(block, district, 'arcology', ctx, groundLots)
