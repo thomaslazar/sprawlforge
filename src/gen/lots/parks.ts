@@ -15,8 +15,8 @@ export const parkCount = (ha: number, sparse: boolean): number => Math.min(3, (h
 
 /**
  * R58: the contents of a park area in its fit-box frame (the fit box of the area against its longest edge): 4 m `plaza` paths in one of four layouts (cross, diagonals, tee, loop; a box with a short side under 40 m: one strip along its long axis), a `pool` pond (box 60 x 60 or more), `green` for the rest, and in `details` the pavilion (when asked) and the Ø 2 m hexagon trees.
- * Draws in order: the layout (short side >= 40 m), its offsets / sides (cross: two shifts; tee: shift, side; loop: spoke side), the pond start 0..8 (only when a
- * pond fits), the pavilion shape and start 0..12 (only with a pavilion), one tree chance per grid cell.
+ * Draws in order: the layout (short side >= 40 m), its offsets / sides (cross: two shifts; tee: shift, side; loop: spoke side), the pond start 0..8 (once, only when a
+ * pond fits), the pavilion shape and start 0..16 (only with a pavilion), one tree chance per grid cell.
  */
 export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { lots: LotOut[]; details: Pt[][] } {
   const [a, b] = area.map((p, i): [Pt, Pt] => [p, area[(i + 1) % area.length]]).reduce((x, y) => (Math.hypot(y[1].x - y[0].x, y[1].y - y[0].y) > Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) ? y : x))
@@ -63,10 +63,10 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   const spot = (k: number): [number, number] => k < 4 ? [(k % 2 ? 3 : 1) * (box.w / 4), (k < 2 ? 1 : 3) * (box.d / 4)] : k === 4 ? [cx, cy] : [[cx, box.d / 4], [cx, 3 * box.d / 4], [box.w / 4, cy], [3 * box.w / 4, cy]][k - 5] as [number, number]
   let pond: Pt[] | null = null
   if (box.w >= 60 && box.d >= 60) {
-    const k0 = rng.int(0, 8)
-    for (let i = 0; i < 9 && !pond; i++) {
+    const k0 = rng.int(0, 8) // drawn once, reused by the three passes: full ellipse, then half axes x 0.75, then x 0.5
+    for (const f of [1, 0.75, 0.5]) for (let i = 0; i < 9 && !pond; i++) {
       const [mx, my] = spot((k0 + i) % 9)
-      const e = world(Array.from({ length: 24 }, (_, j) => ({ x: mx + 0.15 * box.w * Math.cos((Math.PI * j) / 12), y: my + 0.12 * box.d * Math.sin((Math.PI * j) / 12) })))
+      const e = world(Array.from({ length: 24 }, (_, j) => ({ x: mx + f * 0.15 * box.w * Math.cos((Math.PI * j) / 12), y: my + f * 0.12 * box.d * Math.sin((Math.PI * j) / 12) })))
       if (clear(e)) pond = e
     }
   }
@@ -75,11 +75,13 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
 
   const details: Pt[][] = []
   if (o.pavilion) {
-    const square = rng.next() < 0.5, k0 = rng.int(0, 12), R = 4.25 / Math.cos(Math.PI / 8), half = square ? 3.5 : 4.25
+    const square = rng.next() < 0.5, k0 = rng.int(0, 16), R = 4.25 / Math.cos(Math.PI / 8), half = square ? 3.5 : 4.25
     const shape = (mx: number, my: number): Pt[] => world(square ? rect(mx - 3.5, my - 3.5, mx + 3.5, my + 3.5) : Array.from({ length: 8 }, (_, j) => ({ x: mx + R * Math.cos((Math.PI / 8) * (2 * j + 1)), y: my + R * Math.sin((Math.PI / 8) * (2 * j + 1)) })))
-    // the nine spots, then the four corners 3 m off the centre crossing; the next one when the pond or a path is in the way or the ring leaves the area (none fits: no pavilion)
-    for (let i = 0; i < 13; i++) {
-      const k = (k0 + i) % 13, s = k - 9, p = shape(...(k < 9 ? spot(k) : [cx + (s % 2 ? 1 : -1) * (h + CLEAR + half), cy + (s < 2 ? -1 : 1) * (h + CLEAR + half)] as [number, number]))
+    // the nine spots, the four corners 3 m off the centre crossing, the four inner corners of the loop ring 3 m off it (fixed points for every layout; clear() decides)
+    const ix = 0.25 * box.w + h + CLEAR + half, iy = 0.25 * box.d + h + CLEAR + half
+    for (let i = 0; i < 17; i++) {
+      const k = (k0 + i) % 17, s = (k - 9) % 4, sx = s % 2 ? 1 : -1, sy = s < 2 ? -1 : 1
+      const p = shape(...(k < 9 ? spot(k) : k < 13 ? [cx + sx * (h + CLEAR + half), cy + sy * (h + CLEAR + half)] : [sx < 0 ? ix : box.w - ix, sy < 0 ? iy : box.d - iy]) as [number, number])
       if (clear(p) && !(pond && intersection(geom(p), geom(pond)).length)) { details.push(p); break }
     }
   }

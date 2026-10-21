@@ -32,7 +32,7 @@ describe('park contents', () => {
     const xs = pond.poly.map((p) => p.x), ys = pond.poly.map((p) => p.y)
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(2 * 0.15 * 120, 0); expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2 * 0.12 * 100, 0)
     const pav = details.find((d) => d.length !== 6)!, pc = ringCentroid(pav)
-    expect(pc.x).toBeCloseTo(90, 6); expect(pc.y).toBeCloseTo(75, 6) // Task 13c: was the octagon at (51.5, 58.5), the corner 3 m off the cross; now start 0..7 lands on the east far quarter centre
+    expect(pc.x).toBeCloseTo(60, 6); expect(pc.y).toBeCloseTo(25, 6) // Task 13c round 2: was (90, 75), start 0..16 now lands on the midway spot (w/2, d/4); round 1: was the octagon at (51.5, 58.5), the corner 3 m off the cross; now start 0..7 lands on the east far quarter centre
     const again = parkContents(sq, mulberry32(1), { pavilion: true }); expect(again.details).toEqual(details)
     expect(details.filter((d) => d.length === 6)).toHaveLength(38) // measured under mulberry32(1); Task 13c: was 31
   })
@@ -101,18 +101,21 @@ describe('park path layouts (R58)', () => {
       for (const r of [pond?.poly, pav]) { if (!r) continue; for (const v of r) { expect(pointInRings(v, [sq])).toBe(true); for (const x of paths) { expect(pointInRings(v, [x])).toBe(false); expect(distToRing(v, x)).toBeGreaterThanOrEqual(3 - 0.05) } } }
       ponds += pond ? 1 : 0; pavs += pav ? 1 : 0
     }
-    expect(ponds).toBeGreaterThan(25); expect(pavs).toBeGreaterThan(30)
+    expect(ponds).toBeGreaterThan(30); expect(pavs).toBeGreaterThan(30)
   })
-  it('on 120 x 100 every layout gets its pond and pavilion, except where the geometry leaves no spot', () => {
-    const n: Record<string, { all: number; pond: number; pav: number }> = {}
-    for (let s = 1; s <= 40; s++) { const d = draw(s), k = layoutOf(d.paths), t = (n[k] ??= { all: 0, pond: 0, pav: 0 }); t.all++; t.pond += d.lots.some((l) => l.kind === 'pool') ? 1 : 0; t.pav += d.details.some((x) => x.length !== 6) ? 1 : 0 }
+  it('on 120 x 100 every layout gets a pond and a pavilion on every seed; a shrunk pond has half axis 9 or 13.5', () => {
+    const n: Record<string, { all: number; pond: number; pav: number }> = {}, xhalf: Record<string, number[]> = {}
+    for (let s = 1; s <= 40; s++) {
+      const d = draw(s), k = layoutOf(d.paths), t = (n[k] ??= { all: 0, pond: 0, pav: 0 }), pond = d.lots.find((l) => l.kind === 'pool')
+      t.all++; t.pond += pond ? 1 : 0; t.pav += d.details.some((x) => x.length !== 6) ? 1 : 0
+      if (pond) { const xs = pond.poly.map((p) => p.x); (xhalf[k] ??= []).push((Math.max(...xs) - Math.min(...xs)) / 2) }
+    }
     expect(Object.keys(n).sort()).toEqual(['cross', 'diagonals', 'loop', 'tee'])
-    for (const k of ['cross', 'tee']) expect(n[k]).toEqual({ all: n[k].all, pond: n[k].all, pav: n[k].all })
-    // diagonals: the 36 x 24 pond does not fit a triangle 3 m clear of the 4 m strips (measured 0), the pavilion does; loop: the pond takes the only free spot, the centre, and the pavilion then has none (measured 0)
-    expect(n.diagonals).toEqual({ all: n.diagonals.all, pond: 0, pav: n.diagonals.all })
-    expect(n.loop).toEqual({ all: n.loop.all, pond: n.loop.all, pav: 0 })
+    for (const k of Object.keys(n)) expect([k, n[k]]).toEqual([k, { all: n[k].all, pond: n[k].all, pav: n[k].all }])
+    for (const x of xhalf.diagonals) expect([9, 13.5].some((v) => Math.abs(x - v) < 0.05)).toBe(true)
+    for (const x of xhalf.cross) expect(x).toBeCloseTo(18, 1)
   })
-})
+  })
 
 describe('park contents, clearances', () => {
   it('the pavilion lies inside the area, trees keep 3 m off the pavilion and the edge, the cap holds at 200', () => {
