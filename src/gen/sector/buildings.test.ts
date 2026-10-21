@@ -156,7 +156,10 @@ describe('buildings phase A', () => {
       for (const l of m.lots) {
         if (!simple(l.poly)) notSimple.push(`${l.id}/${l.kind}/${l.blockId}`)
         const ps = pieces.get(l.blockId)
-        if (ps && !ps.some((p) => insideRing(l.poly, p, 0.05))) outside.push(`${l.id}/${l.kind}/${l.blockId}`)
+        // a drive (plaza lot with a driveway layout) crosses the setback band to reach the street (R61.8): it is held to its block footprint
+        const bl = m.blocks.find((x) => x.id === l.blockId)
+        const inside = l.kind === 'plaza' && l.layout?.kind === 'driveway' && bl ? insideRing(l.poly, bl.footprint, 0.05) : ps?.some((p) => insideRing(l.poly, p, 0.05))
+        if (ps && !inside) outside.push(`${l.id}/${l.kind}/${l.blockId}`)
         byBlock.set(l.blockId, [...(byBlock.get(l.blockId) ?? []), l])
       }
       for (const b of m.buildings) if (!insideRing(b.footprint, lots.get(b.lotId)!.poly, 0.05)) bOut.push(`${b.id}/${b.shape}/${b.lotId}`)
@@ -524,18 +527,18 @@ describe('buildings phase B', () => {
     expect(bs.length).toBeGreaterThanOrEqual(3)
   }, 300000)
   it('ground lots via layoutParking', () => { // T33
-    // non-vacuous: the reference seeds first, then arcology-tagged seeds 1.. until a fenced ground (R42 F9-F11, F19-F21) has been drawn, at most 8 (4 km generations take ~15 s each)
-    const FENCED = ['prison', 'powerplant', 'waterworks', 'cemetery', 'fortress', 'datafort'], GROUND = ['mall', 'stadium', 'arena', 'datafort', 'droneport']
-    let fenced = 0, ground = 0
+    // the reference seeds and arcology-tagged seeds 1..40 (4 km generations take ~15 s each); non-vacuous: some ground parking lot and a data fort lot (a fenced ground) are seen
+    const GROUND = ['mall', 'stadium', 'arena', 'datafort', 'droneport']
+    let ground = 0, fort = 0
     const check = (m: SectorModel, what: string) => {
       const gb = new Set([...m.landmarks.filter((l) => GROUND.includes(l.kind)).map((l) => l.blockId), ...m.blocks.filter((b) => b.flags.arcology && (b.style === 'arcology' || b.style === 'plaza')).map((b) => b.id)])
-      fenced += m.landmarks.filter((l) => FENCED.includes(l.kind)).length
-      const mine = m.lots.filter((l) => gb.has(l.blockId) && l.kind === 'parking'); ground += mine.length
+      const forts = new Set(m.landmarks.filter((l) => l.kind === 'datafort').map((l) => l.blockId))
+      const mine = m.lots.filter((l) => gb.has(l.blockId) && l.kind === 'parking'); ground += mine.length; fort += mine.filter((l) => forts.has(l.blockId)).length
       none(`${what}: ground parking lots without a layout`, mine.filter((l) => !(l.layout && l.layout.stalls > 0)).map((l) => l.id))
     }
     for (const [name, params] of [['P1', P1] as [string, SectorParams], ...SEEDS]) check(gen(params), name)
-    for (let seed = 1; seed <= 8 && !fenced; seed++) check(generateSector(tagged(['arcology'], seed, 4)), `seed ${seed}`)
-    expect(fenced, 'a fenced ground was drawn').toBeGreaterThan(0); expect(ground).toBeGreaterThan(0)
+    for (let seed = 1; seed <= 40; seed++) check(generateSector(tagged(['arcology'], seed, 4)), `seed ${seed}`)
+    expect(ground).toBeGreaterThan(0); expect(fort, 'a data fort parking lot was seen').toBeGreaterThan(0)
   }, 1_800_000)
   it('park ground drive', () => { // T31
     let seen = 0

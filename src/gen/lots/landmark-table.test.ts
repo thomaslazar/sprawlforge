@@ -159,6 +159,7 @@ describe('landmark table', () => {
     // prison: hub + five 12 x 40 wings, one ring
     const pr = c('prison'), pf = pr.buildings[0].footprint; is(pf, [25.104, 10, 104.896, 85.888], 'prison')
     for (const [x, y] of [[59, 10], [71, 10], [104.896, 43.345], [101.188, 31.933], [83.657, 85.888], [93.365, 78.834], [36.635, 78.834], [46.343, 85.888], [28.812, 31.933], [25.104, 43.345]]) has(pf, x, y)
+    for (const [x, y] of [[76.36, 40], [74.708, 53.154], [65, 60.207], [55.292, 53.154], [53.64, 40]]) has(pf, x, y) // the five hub corners closed by closeShortEdges (moves <= 2 m)
     is(pr.details[0], [5, 5, 125, 95], 'outer wall'); is(pr.details[1], [11, 11, 119, 89], 'inner wall'); expect(pr.subs).toEqual([]); expect(pr.filler).toBe('yard')
     // powerplant
     const pp = c('powerplant'); is(pp.buildings[0].footprint, [10, 30, 70, 70], 'hall'); is(pp.buildings[1].footprint, [74.5, 4.5, 109.5, 39.5], 'tower 1'); is(pp.buildings[2].footprint, [74.5, 40.5, 109.5, 75.5], 'tower 2')

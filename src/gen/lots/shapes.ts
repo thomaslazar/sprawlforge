@@ -171,6 +171,30 @@ export function podiumBase(w: number, d: number, rng: Rng): { id: string; footpr
   return { id, footprint: turn ? f.map((p) => P(p.y, p.x)).reverse() : f }
 }
 
+/**
+ * Closes every edge shorter than `min` m (a corner sticking out between two wings): its two ends become the crossing of the neighbouring edges.
+ * An edge stays when the neighbours are (near) parallel or the crossing would move an end by more than `maxMove` m (the 2 m rule). At most one pass per vertex.
+ */
+export function closeShortEdges(r: Pt[], min = 3, maxMove = 2): Pt[] {
+  let f = r
+  for (let n = r.length; n > 0 && f.length > 3; n--) {
+    const m = f.length
+    let next: Pt[] | null = null
+    for (let i = 0; i < m && !next; i++) {
+      const a = f[(i + m - 1) % m], b = f[i], c = f[(i + 1) % m], e = f[(i + 2) % m]
+      if (Math.hypot(b.x - c.x, b.y - c.y) >= min) continue
+      const d1x = b.x - a.x, d1y = b.y - a.y, d2x = e.x - c.x, d2y = e.y - c.y, den = d1x * d2y - d1y * d2x
+      if (Math.abs(den) < 1e-6 * Math.hypot(d1x, d1y) * Math.hypot(d2x, d2y)) continue
+      const t = ((c.x - a.x) * d2y - (c.y - a.y) * d2x) / den, q = { x: a.x + t * d1x, y: a.y + t * d1y }
+      if (Math.hypot(q.x - b.x, q.y - b.y) > maxMove || Math.hypot(q.x - c.x, q.y - c.y) > maxMove) continue
+      next = f.filter((_, j) => j !== i && j !== (i + 1) % m); next.splice(i + 1 === m ? next.length : i, 0, q)
+    }
+    if (!next) break
+    f = next
+  }
+  return f
+}
+
 /** drops repeated and collinear vertices */
 export function cleanRing(ring: Pt[]): Pt[] {
   let r = ring.filter((p, i) => { const q = ring[(i + ring.length - 1) % ring.length]; return Math.hypot(p.x - q.x, p.y - q.y) > 1e-9 })

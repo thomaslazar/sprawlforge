@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { boxOf, ringArea } from '../geometry'
 import { boxRing, widthOk } from './fitbox'
-import { CURVED_OR_SLANTED, PODIUM_BASES, SHAPES, chooseShape, cornerShape, fitShape, podiumBase, sizeShape } from './shapes'
+import { CURVED_OR_SLANTED, closeShortEdges, PODIUM_BASES, SHAPES, chooseShape, cornerShape, fitShape, podiumBase, sizeShape } from './shapes'
 import { distToRing, insideOrOn, insideRing, interiorAngles, minNonArcEdge, q40, q65, q90 } from './fixtures'
 
 describe('shapes', () => {
@@ -84,6 +84,18 @@ describe('shapes', () => {
     for (let s = 0; s < 400; s++) { const b = podiumBase(80, 60, mulberry32(s)); seen.set(b.id, (seen.get(b.id) ?? 0) + 1); expect(ringArea(b.footprint)).toBeGreaterThan(0) }
     expect([...seen.keys()].sort()).toEqual(PODIUM_BASES.map(([id]) => id).sort())
     for (const [id, w] of PODIUM_BASES) expect(Math.abs(seen.get(id)! / 400 - w / 100), id).toBeLessThan(0.06)
+  })
+  it('closeShortEdges', () => {
+    const P = (...v: number[][]) => v.map(([x, y]) => ({ x, y }))
+    // a 0.5 m edge on the right side, the neighbours cross at (9.5, 0): the two ends become that one vertex
+    const spike = closeShortEdges(P([0, 0], [10, 0], [10, 0.5], [14, 4.5], [14, 10], [0, 10]))
+    expect(spike).toHaveLength(5); expect(spike.some((q) => Math.hypot(q.x - 9.5, q.y) < 1e-9)).toBe(true)
+    // the crossing would be 9 m away: left alone
+    const far = P([0, 0], [10, 0], [10, 0.5], [20, 1], [20, 10], [0, 10])
+    expect(closeShortEdges(far)).toEqual(far)
+    // parallel neighbours (a 0.5 m step): left alone
+    const step = P([0, 0], [10, 0], [10, 0.5], [20, 0.5], [20, 10], [0, 10])
+    expect(closeShortEdges(step)).toEqual(step)
   })
 })
 
