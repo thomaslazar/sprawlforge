@@ -523,6 +523,20 @@ describe('buildings phase B', () => {
     none('street points inside the ground', far); none('building vertices outside the ground', out)
     expect(bs.length).toBeGreaterThanOrEqual(3)
   }, 300000)
+  it('ground lots via layoutParking', () => { // T33
+    // non-vacuous: the reference seeds first, then arcology-tagged seeds 1.. until a fenced ground (R42 F9-F11, F19-F21) has been drawn, at most 8 (4 km generations take ~15 s each)
+    const FENCED = ['prison', 'powerplant', 'waterworks', 'cemetery', 'fortress', 'datafort'], GROUND = ['mall', 'stadium', 'arena', 'datafort', 'droneport']
+    let fenced = 0, ground = 0
+    const check = (m: SectorModel, what: string) => {
+      const gb = new Set([...m.landmarks.filter((l) => GROUND.includes(l.kind)).map((l) => l.blockId), ...m.blocks.filter((b) => b.flags.arcology && (b.style === 'arcology' || b.style === 'plaza')).map((b) => b.id)])
+      fenced += m.landmarks.filter((l) => FENCED.includes(l.kind)).length
+      const mine = m.lots.filter((l) => gb.has(l.blockId) && l.kind === 'parking'); ground += mine.length
+      none(`${what}: ground parking lots without a layout`, mine.filter((l) => !(l.layout && l.layout.stalls > 0)).map((l) => l.id))
+    }
+    for (const [name, params] of [['P1', P1] as [string, SectorParams], ...SEEDS]) check(gen(params), name)
+    for (let seed = 1; seed <= 8 && !fenced; seed++) check(generateSector(tagged(['arcology'], seed, 4)), `seed ${seed}`)
+    expect(fenced, 'a fenced ground was drawn').toBeGreaterThan(0); expect(ground).toBeGreaterThan(0)
+  }, 1_800_000)
   it('park ground drive', () => { // T31
     let seen = 0
     for (let seed = 1; seed <= 200; seed++) {

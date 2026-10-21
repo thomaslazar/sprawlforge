@@ -139,4 +139,45 @@ describe('landmark table', () => {
       expect(st.lots).toEqual([{ box: [50, 6, 110, 33], front: 'back', street: 'front' }]); expect(st.filler).toBe('yard'); expect(st.subs).toEqual([])
     }
   })
+  it('landmark layouts: fenced grounds', () => {
+    const c = (k: LandmarkKind, s = 1) => CONTENTS[k]!(...LANDMARK_DEFS[k].ground, mulberry32(s))
+    const p = c('prison'); expect(p.buildings).toHaveLength(1); expect(accepted(ccw(p.buildings[0].footprint))).toBe(true); expect(p.details).toHaveLength(2)
+    for (const q of p.buildings[0].footprint) expect(insideOrOn(q, rectPoly(0, 0, 130, 100), 0.05)).toBe(true)
+    expect(Math.min(...p.buildings[0].footprint.map((q) => q.y))).toBeCloseTo(10, 1) // the front wing reaches 40 m from the hub centre
+    expect(c('powerplant').buildings).toHaveLength(3); expect(c('powerplant').details).toHaveLength(2)
+    expect(c('waterworks').buildings).toHaveLength(6); expect(c('waterworks').subs.map((s) => s.kind)).toEqual(['pool', 'pool'])
+    expect(c('cemetery').subs).toHaveLength(4); expect(c('cemetery').subs.every((s) => s.kind === 'plaza')).toBe(true)
+    expect(c('fortress').details[0]).toHaveLength(10); expect(c('datafort').details).toHaveLength(3); expect(c('datafort').lots).toHaveLength(1)
+  })
+  it('landmark layouts: fenced grounds pin positions', () => {
+    type P = { x: number; y: number }
+    const c = (k: LandmarkKind, s = 1) => CONTENTS[k]!(...LANDMARK_DEFS[k].ground, mulberry32(s))
+    const bb = (p: P[]) => { const xs = p.map((q) => q.x), ys = p.map((q) => q.y); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }
+    const is = (p: P[], want: number[], msg: string) => { const got = bb(p); want.forEach((w, i) => expect(got[i], `${msg} [${i}]`).toBeCloseTo(w, 1)) }
+    const has = (p: P[], x: number, y: number) => expect(p.some((q) => Math.hypot(q.x - x, q.y - y) < 0.05), `vertex ${x},${y}`).toBe(true)
+    const area = (p: P[]) => Math.abs(ringArea(p))
+    // prison: hub + five 12 x 40 wings, one ring
+    const pr = c('prison'), pf = pr.buildings[0].footprint; is(pf, [25.104, 10, 104.896, 85.888], 'prison')
+    for (const [x, y] of [[59, 10], [71, 10], [104.896, 43.345], [101.188, 31.933], [83.657, 85.888], [93.365, 78.834], [36.635, 78.834], [46.343, 85.888], [28.812, 31.933], [25.104, 43.345]]) has(pf, x, y)
+    is(pr.details[0], [5, 5, 125, 95], 'outer wall'); is(pr.details[1], [11, 11, 119, 89], 'inner wall'); expect(pr.subs).toEqual([]); expect(pr.filler).toBe('yard')
+    // powerplant
+    const pp = c('powerplant'); is(pp.buildings[0].footprint, [10, 30, 70, 70], 'hall'); is(pp.buildings[1].footprint, [74.5, 4.5, 109.5, 39.5], 'tower 1'); is(pp.buildings[2].footprint, [74.5, 40.5, 109.5, 75.5], 'tower 2')
+    is(pp.details[0], [17, 12, 23, 18], 'chimney'); is(pp.details[1], [0, 0, 120, 80], 'fence'); expect(pp.subs).toEqual([]); expect(pp.filler).toBe('yard')
+    // waterworks
+    const ww = c('waterworks');[[20, 45], [50, 45], [80, 45], [35, 68], [65, 68]].forEach(([x, y], k) => is(ww.buildings[k].footprint, [x - 10, y - 10, x + 10, y + 10], `tank ${k}`))
+    is(ww.buildings[5].footprint, [75, 8, 95, 20], 'control'); expect(ww.details).toHaveLength(1); is(ww.details[0], [0, 0, 100, 80], 'fence')
+    is(ww.subs[0].poly, [5, 5, 35, 25], 'pool 1'); is(ww.subs[1].poly, [40, 5, 70, 25], 'pool 2'); expect(ww.filler).toBe('yard')
+    // cemetery
+    const ce = c('cemetery'); expect(ce.buildings).toHaveLength(1); is(ce.buildings[0].footprint, [82, 2, 97, 27], 'chapel'); expect(ce.details).toHaveLength(1); is(ce.details[0], [0, 0, 150, 110], 'wall')
+    ;[[0, 27, 150, 33], [0, 57, 150, 63], [0, 87, 150, 93], [72, 0, 78, 110]].forEach((w, k) => is(ce.subs[k].poly, w, `lane ${k}`)); expect(ce.filler).toBe('green')
+    // fortress: 10-point star, bastion tips r 60 (first at -90 deg), notches r 40
+    const fo = c('fortress'); is(fo.buildings[0].footprint, [53, 53, 77, 77], 'keep'); expect(fo.details).toHaveLength(1); is(fo.details[0], [7.943, 5, 122.057, 113.541], 'star')
+    for (const [x, y] of [[65, 5], [122.057, 46.459], [100.267, 113.541], [29.733, 113.541], [7.943, 46.459], [88.511, 32.639], [103.042, 77.361], [65, 105], [26.958, 77.361], [41.489, 32.639]]) has(fo.details[0], x, y)
+    expect(fo.subs).toHaveLength(1); is(fo.subs[0].poly, [40, 40, 90, 90], 'courtyard'); expect(fo.subs[0].kind).toBe('plaza'); expect(fo.filler).toBe('yard')
+    // datafort
+    const df = c('datafort'); is(df.buildings[0].footprint, [15, 17, 85, 67], 'box'); is(df.details[0], [0, 0, 100, 80], 'fence'); is(df.details[1], [10, 10, 90, 70], 'inner fence'); is(df.details[2], [47, 2, 53, 8], 'guard hut')
+    expect(df.lots).toEqual([{ box: [56, 0, 86, 16], front: 'back', street: 'front' }]); expect(df.subs).toEqual([]); expect(df.filler).toBe('yard')
+    expect(area(pf)).toBeGreaterThan(0)
+  })
+  it('every kind has contents', () => { for (const k of R40_KINDS) expect(CONTENTS[k], k).toBeDefined() })
 })

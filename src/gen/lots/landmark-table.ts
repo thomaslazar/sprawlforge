@@ -66,6 +66,20 @@ const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0,
 const semicircle = (cx: number, cy: number, r: number, up: 1 | -1): Pt[] => Array.from({ length: 13 }, (_, i) => ({ x: cx + r * Math.cos((Math.PI * i) / 12), y: cy + up * r * Math.sin((Math.PI * i) / 12) }))
 /** the union of the parts as one ring (the parts overlap, so there is one outer ring) */
 const merge = (...parts: Pt[][]): Pt[] => solids(union([ring(parts[0])], ...parts.slice(1).map((p) => [ring(p)] as Geom)))[0]
+/** an edge under `min` m (a hub corner left sticking out between two wings) is replaced by the crossing of its two neighbouring edges; at most one pass per vertex */
+const dropSlivers = (r: Pt[], min: number): Pt[] => {
+  let f = r
+  for (let n = r.length; n > 0 && f.length > 3; n--) {
+    const m = f.length, i = f.findIndex((p, j) => Math.hypot(p.x - f[(j + 1) % m].x, p.y - f[(j + 1) % m].y) < min)
+    if (i < 0) break
+    const a = f[(i + m - 1) % m], b = f[i], c = f[(i + 1) % m], e = f[(i + 2) % m]
+    const d1x = b.x - a.x, d1y = b.y - a.y, d2x = e.x - c.x, d2y = e.y - c.y, den = d1x * d2y - d1y * d2x
+    if (Math.abs(den) < 1e-9) break
+    const t = ((c.x - a.x) * d2y - (c.y - a.y) * d2x) / den, q = { x: a.x + t * d1x, y: a.y + t * d1y }
+    f = f.filter((_, j) => j !== i && j !== (i + 1) % m); f.splice(i + 1 === m ? f.length : i, 0, q)
+  }
+  return f
+}
 const box = (x: number, y: number, x1: number, y1: number): FitBox => ({ origin: { x, y }, angle: 0, w: x1 - x, d: y1 - y })
 
 export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng: Rng) => Contents>> = {
@@ -104,6 +118,28 @@ export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng
     buildings: placeBoxes(rect(56, 0, 100, 80), 6, () => { const s = rng.int(10, 15); return [s, s] }, 3, 4, rng).map(([x, y, w]) => ({ footprint: circle(x + w / 2, y + w / 2, w), details: [] })),
     details: [circle(28, 40, 50), ...Array.from({ length: 8 }, (_, k) => [{ x: 28, y: 40 }, { x: 28 + 25 * Math.cos((k * Math.PI) / 4), y: 40 + 25 * Math.sin((k * Math.PI) / 4) }])],
     subs: [], filler: 'plaza',
+  }),
+  prison: () => {
+    const wing = (k: number): Pt[] => { const a = (-90 + 72 * k) * (Math.PI / 180), ux = Math.cos(a), uy = Math.sin(a), at = (l: number, w: number) => ({ x: 65 + l * ux - w * uy, y: 50 + l * uy + w * ux }); return [at(0, -6), at(40, -6), at(40, 6), at(0, 6)] }
+    return { buildings: [{ footprint: dropSlivers(merge(rect(55, 40, 75, 60), ...[0, 1, 2, 3, 4].map(wing)), 3), details: [] }], details: [rect(5, 5, 125, 95), rect(11, 11, 119, 89)], subs: [], filler: 'yard' }
+  },
+  powerplant: (gw, gd) => ({ buildings: [rect(10, 30, 70, 70), circle(92, 22, 35), circle(92, 58, 35)].map((footprint) => ({ footprint, details: [] })), details: [circle(20, 15, 6), rect(0, 0, gw, gd)], subs: [], filler: 'yard' }),
+  waterworks: (gw, gd) => ({
+    buildings: [...[[20, 45], [50, 45], [80, 45], [35, 68], [65, 68]].map(([x, y]) => circle(x, y, 20)), rect(75, 8, 95, 20)].map((footprint) => ({ footprint, details: [] })),
+    details: [rect(0, 0, gw, gd)], subs: [{ poly: rect(5, 5, 35, 25), kind: 'pool' }, { poly: rect(40, 5, 70, 25), kind: 'pool' }], filler: 'yard',
+  }),
+  cemetery: (gw, gd) => ({
+    buildings: [{ footprint: rect(82, 2, 97, 27), details: [] }], details: [rect(0, 0, gw, gd)],
+    subs: [rect(0, 27, 150, 33), rect(0, 57, 150, 63), rect(0, 87, 150, 93), rect(72, 0, 78, 110)].map((poly) => ({ poly, kind: 'plaza' as const })), filler: 'green',
+  }),
+  fortress: () => ({
+    buildings: [{ footprint: rect(53, 53, 77, 77), details: [] }],
+    details: [Array.from({ length: 10 }, (_, i) => { const a = ((-90 + 36 * i) * Math.PI) / 180, r = i % 2 ? 40 : 60; return { x: 65 + r * Math.cos(a), y: 65 + r * Math.sin(a) } })],
+    subs: [{ poly: rect(40, 40, 90, 90), kind: 'plaza' }], filler: 'yard',
+  }),
+  datafort: (gw, gd) => ({
+    buildings: [{ footprint: rect(15, 17, 85, 67), details: [] }], details: [rect(0, 0, gw, gd), rect(10, 10, 90, 70), rect(47, 2, 53, 8)],
+    subs: [], filler: 'yard', lots: [{ box: [56, 0, 86, 16], front: 'back', street: 'front' }],
   }),
   biodome: () => ({ buildings: [{ footprint: circle(50, 50, 80), details: [circle(50, 50, 50)] }], details: [], subs: [], filler: 'green' }),
   droneport: () => ({
