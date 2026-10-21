@@ -134,9 +134,10 @@ export function placeLandmarks(
     const u = groundRng.next()
     let k = u < 0.3 ? 0 : u < 0.55 ? 1 : u < 0.75 ? 2 : 3
     const design = order[i % order.length]
-    for (let n = 0; n < 4 && usedGround.has(`${design}/${GROUNDS[k]}`); n++) k = (k + 1) % 4
-    usedGround.add(`${design}/${GROUNDS[k]}`)
-    const ground = GROUNDS[k]
+    // the parkground tag forces the ground; the draw above still happens, so every other stream stays aligned
+    if (!params.arcologyGround) for (let n = 0; n < 4 && usedGround.has(`${design}/${GROUNDS[k]}`); n++) k = (k + 1) % 4
+    const ground = params.arcologyGround ?? GROUNDS[k]
+    usedGround.add(`${design}/${ground}`)
     return { ground, shift: ground === 'square' ? (groundRng.chance(0.5) ? 1 : -1) : 0 }
   })
   const angleOf = arcCentres.map((c) => { const m = field.sample(c).major; return Math.atan2(m.y, m.x) })

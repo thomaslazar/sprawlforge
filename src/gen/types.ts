@@ -60,6 +60,8 @@ export interface SectorParams {
   /** pier/harbor decoration pass (spec §4, last task) */
   piers: boolean
   arcology: boolean
+  /** forces every arcology ground (tag `parkground`); absent = drawn per R35 */
+  arcologyGround?: ArcologyGround
   megablock: boolean
   /** flavor pack id */
   pack: string

@@ -9,7 +9,7 @@ import { TAG_GROUPS, type Tag, type TagGroup } from './tags'
 // as a water-themed chip row (piers is water-themed too: harbor decor).
 const WATER_TAGS: Tag[] = ['river', 'lakes', 'islands', 'piers']
 
-const LANDMARK_TAGS: Tag[] = ['arcology', 'megablock']
+const LANDMARK_TAGS: Tag[] = ['arcology', 'megablock', 'parkground']
 
 interface Props {
   applied: AppState

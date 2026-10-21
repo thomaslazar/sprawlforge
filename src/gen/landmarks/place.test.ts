@@ -186,6 +186,11 @@ describe('arcology grounds', () => {
     const t = n.round + n.square + n.district + n.park
     for (const [g, w] of [['round', 0.30], ['square', 0.25], ['district', 0.20], ['park', 0.25]] as const) expect(Math.abs(n[g] / t - w), g).toBeLessThanOrEqual(0.06)   // R35
   }, 1_800_000)
+  it('arcologyGround forces every ground', () => {
+    let seen = 0
+    for (let seed = 1; seed <= 20; seed++) for (const a of run(mk({ seed, arcology: true, arcologyGround: 'park' })).out.arcologies) { seen++; expect(a.ground, `seed ${seed}`).toBe('park') }
+    expect(seen, 'no arcology placed').toBeGreaterThan(0)
+  })
   it('access follows the ground', () => {
     for (let seed = 1; seed <= 60; seed++) for (const a of run(mk({ seed, arcology: true })).out.arcologies) {
       if (a.ground === 'square') {

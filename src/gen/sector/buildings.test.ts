@@ -623,9 +623,9 @@ describe('buildings phase B', () => {
     for (let seed = 1; seed <= 40; seed++) check(generateSector(tagged(['arcology'], seed, 4)), `seed ${seed}`)
     expect(ground).toBeGreaterThan(0); expect(fort, 'a data fort parking lot was seen').toBeGreaterThan(0)
   }, 1_800_000)
-  it('C4 park ground contents on seed 1', () => {
-    const m = generateSector(tagged(['arcology'], 1, 4)), parks = m.arcologies.filter((x) => x.ground === 'park' && !x.groundFallback)
-    expect(parks.length, 'seed 1 has no park ground').toBeGreaterThanOrEqual(1)
+  it('C4 park ground contents (parkground tag)', () => {
+    const m = generateSector(tagged(['arcology', 'parkground'], 42, 4)), parks = m.arcologies.filter((x) => x.ground === 'park' && !x.groundFallback)
+    expect(parks.length, 'seed 42 has no park ground').toBeGreaterThanOrEqual(1)
     expect(parks.reduce((t, a) => t + checkParkGround(m, a), 0), 'no non-margin green of 400 m2 or more').toBeGreaterThanOrEqual(1)
   }, 300_000)
   it('park ground drive', () => { // T31
