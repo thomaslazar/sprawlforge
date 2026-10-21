@@ -1,4 +1,4 @@
-import { difference, intersection, type Geom } from '../clip'
+import { difference, intersection, union, type Geom } from '../clip'
 import { ringArea, ringCentroid, pointInRings, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { LandmarkKind, LotKind } from '../types'
@@ -6,7 +6,7 @@ import { entranceEdge } from './entrance'
 import { boxRing, subBox, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import type { BoxEdge } from './parking'
-import { placeBoxes } from './shapes'
+import { fitShape, placeBoxes } from './shapes'
 
 /** R41 zone names (`centre` and `any` as R18) */
 export type LandmarkZone = 'residential' | 'mixed' | 'commerce' | 'corp' | 'industrial' | 'fringe' | 'centre' | 'any'
@@ -62,8 +62,38 @@ export const circle = (cx: number, cy: number, diameter: number): Pt[] =>
 /** regular octagon with axis-parallel edges: vertices at 22.5 + 45 i degrees */
 const octagon = (cx: number, cy: number, r: number): Pt[] => Array.from({ length: 8 }, (_, i) => { const a = (Math.PI / 8) * (2 * i + 1); return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) } })
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]
+/** half disc on the flat edge's centre (cx, cy), radius r, bulging toward +y (up = 1) or -y (up = -1): 12 segments */
+const semicircle = (cx: number, cy: number, r: number, up: 1 | -1): Pt[] => Array.from({ length: 13 }, (_, i) => ({ x: cx + r * Math.cos((Math.PI * i) / 12), y: cy + up * r * Math.sin((Math.PI * i) / 12) }))
+/** the union of the parts as one ring (the parts overlap, so there is one outer ring) */
+const merge = (...parts: Pt[][]): Pt[] => solids(union([ring(parts[0])], ...parts.slice(1).map((p) => [ring(p)] as Geom)))[0]
+const box = (x: number, y: number, x1: number, y1: number): FitBox => ({ origin: { x, y }, angle: 0, w: x1 - x, d: y1 - y })
 
 export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng: Rng) => Contents>> = {
+  church: () => ({
+    buildings: [{ footprint: merge(rect(11, 11, 29, 61), rect(3, 41, 37, 53), semicircle(20, 61, 9, 1), rect(15, 5, 25, 15)), details: [] }],
+    details: [], subs: [{ poly: rect(0, 0, 40, 14), kind: 'plaza' }], filler: 'green',
+  }),
+  cathedral: () => ({
+    buildings: [{ footprint: merge(rect(16.5, 31.5, 43.5, 106.5), rect(4.5, 76.5, 55.5, 94.5), semicircle(30, 106.5, 13.5, 1), rect(9, 24, 24, 39), rect(36, 24, 51, 39)), details: [] }],
+    details: [], subs: [], filler: 'plaza',
+  }),
+  mosque: () => ({ buildings: [{ footprint: rect(5, 35, 45, 75), details: [circle(25, 55, 20)] }], details: [rect(5, 5, 45, 35), circle(46, 6, 6)], subs: [], filler: 'plaza' }),
+  theatre: () => ({
+    buildings: [{ footprint: merge(rect(10, 30, 50, 42), semicircle(30, 60, 20, -1), rect(10, 60, 50, 70), rect(15, 70, 45, 100)), details: [] }],
+    details: [], subs: [], filler: 'plaza',
+  }),
+  museum: () => ({
+    buildings: [{ footprint: merge(rect(5, 16, 85, 36), rect(5, 36, 25, 56), rect(65, 36, 85, 56)), details: [] }],
+    details: Array.from({ length: 8 }, (_, k) => circle(10 + 10 * k, 8, 2)), subs: [], filler: 'plaza',
+  }),
+  campus: (_gw, _gd, rng) => ({
+    buildings: [{ footprint: fitShape('A8', box(15, 10, 105, 60), rng).footprint, details: [] }, ...[15, 50, 85].map((x) => ({ footprint: rect(x, 72, x + 20, 92), details: [] }))],
+    details: [23, 58, 93].map((x) => rect(x, 60, x + 4, 72)), subs: [], filler: 'green',
+  }),
+  stadium: (_gw, _gd, rng) => ({
+    buildings: [{ footprint: fitShape('A22', box(5, 35, 155, 145), rng).footprint, details: [rect(27.5, 56, 132.5, 124), [{ x: 80, y: 56 }, { x: 80, y: 124 }], circle(80, 90, 18)] }],
+    details: [], subs: [], filler: 'yard', lots: [{ box: [50, 6, 110, 33], front: 'back', street: 'front' }],
+  }),
   watertower: (gw, gd) => ({ buildings: [{ footprint: circle(20, 20, 30), details: [] }], details: [rect(0, 0, gw, gd)], subs: [], filler: 'yard' }),
   temple: () => ({ buildings: [{ footprint: octagon(25, 25, 16.24), details: [] }], details: [], subs: [], filler: 'green' }),
   cityhall: () => ({ buildings: [{ footprint: [[5, 15], [19, 15], [19, 51], [61, 51], [61, 15], [75, 15], [75, 65], [5, 65]].map(([x, y]) => ({ x, y })), details: [] }], details: [], subs: [], filler: 'plaza' }),

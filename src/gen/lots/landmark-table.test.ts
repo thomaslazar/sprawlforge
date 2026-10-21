@@ -89,4 +89,54 @@ describe('landmark table', () => {
     expect(pads).toEqual(want)
     expect(d.lots).toEqual([{ box: [8, 0, 48, 16], front: 'end', street: 'front' }]); expect(d.filler).toBe('plaza')
   })
+  it('landmark layouts: unions', () => {
+    const c = (k: LandmarkKind, s = 1) => CONTENTS[k]!(...LANDMARK_DEFS[k].ground, mulberry32(s))
+    for (const k of ['church', 'cathedral', 'theatre', 'museum'] as const) { expect(c(k).buildings, k).toHaveLength(1); expect(accepted(ccw(c(k).buildings[0].footprint)), k).toBe(true) }
+    expect(c('church').subs).toEqual([{ poly: expect.anything(), kind: 'plaza' }]); expect(c('cathedral').subs).toEqual([])
+    expect(Math.abs(ringArea(c('museum').buildings[0].footprint))).toBeCloseTo(80 * 20 + 2 * 20 * 20, 3)
+    expect(c('mosque').buildings[0].details).toHaveLength(1); expect(c('mosque').details).toHaveLength(2)
+    expect(c('campus').buildings).toHaveLength(4); expect(c('campus').details).toHaveLength(3)
+    expect(c('stadium').buildings[0].details).toHaveLength(3); expect(c('museum').details).toHaveLength(8); expect(c('stadium').lots).toHaveLength(1)
+  })
+  it('landmark layouts: unions pin positions', () => {
+    type P = { x: number; y: number }
+    const c = (k: LandmarkKind, s = 1) => CONTENTS[k]!(...LANDMARK_DEFS[k].ground, mulberry32(s))
+    const bb = (p: P[]) => { const xs = p.map((q) => q.x), ys = p.map((q) => q.y); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }
+    const is = (p: P[], want: number[], msg: string) => { const got = bb(p); want.forEach((w, i) => expect(got[i], `${msg} [${i}]`).toBeCloseTo(w, 1)) }
+    const has = (p: P[], x: number, y: number) => expect(p.some((q) => Math.hypot(q.x - x, q.y - y) < 0.05), `vertex ${x},${y}`).toBe(true)
+    const area = (p: P[]) => Math.abs(ringArea(p)), semi = (r: number) => 6 * r * r * Math.sin(Math.PI / 12) // 12-segment half disc
+    // church: nave, transept, tower, apse r 9 -> one ring
+    const ch = c('church'), cf = ch.buildings[0].footprint; is(cf, [3, 5, 37, 70], 'church')
+    expect(area(cf)).toBeCloseTo(900 + 192 + 60 + semi(9), 1)
+    for (const [x, y] of [[15, 5], [25, 5], [11, 11], [3, 41], [37, 53], [11, 61], [29, 61], [20, 70]]) has(cf, x, y)
+    expect(ch.subs).toHaveLength(1); is(ch.subs[0].poly, [0, 0, 40, 14], 'forecourt'); expect(ch.subs[0].kind).toBe('plaza'); expect(ch.filler).toBe('green')
+    // cathedral
+    const ca = c('cathedral'), kf = ca.buildings[0].footprint; is(kf, [4.5, 24, 55.5, 120], 'cathedral')
+    expect(area(kf)).toBeCloseTo(2025 + 432 + semi(13.5) + 2 * 168.75, 1)
+    for (const [x, y] of [[9, 24], [24, 24], [36, 24], [51, 24], [4.5, 76.5], [55.5, 94.5], [16.5, 106.5], [43.5, 106.5], [30, 120]]) has(kf, x, y)
+    expect(ca.subs).toEqual([]); expect(ca.filler).toBe('plaza')
+    // mosque
+    const mo = c('mosque'); is(mo.buildings[0].footprint, [5, 35, 45, 75], 'hall'); is(mo.buildings[0].details[0], [15, 45, 35, 65], 'dome')
+    is(mo.details[0], [5, 5, 45, 35], 'courtyard wall'); is(mo.details[1], [43, 3, 49, 9], 'minaret'); expect(mo.subs).toEqual([]); expect(mo.filler).toBe('plaza')
+    // theatre
+    const th = c('theatre'), tf = th.buildings[0].footprint; is(tf, [10, 30, 50, 100], 'theatre')
+    for (const [x, y] of [[10, 30], [50, 30], [10, 42], [50, 42], [10, 60], [50, 60], [10, 70], [15, 70], [45, 70], [50, 70], [15, 100], [45, 100]]) has(tf, x, y)
+    expect(th.subs).toEqual([]); expect(th.filler).toBe('plaza')
+    // museum
+    const mu = c('museum'), mf = mu.buildings[0].footprint; is(mf, [5, 16, 85, 56], 'museum')
+    for (const [x, y] of [[5, 16], [85, 16], [5, 56], [25, 56], [25, 36], [65, 36], [65, 56], [85, 56]]) has(mf, x, y)
+    expect(mu.details).toHaveLength(8); mu.details.forEach((t, k) => is(t, [9 + 10 * k, 7, 11 + 10 * k, 9], `tree ${k}`)); expect(mu.filler).toBe('plaza')
+    // campus
+    for (let s = 0; s < 10; s++) {
+      const cp = c('campus', s); is(cp.buildings[0].footprint, [15, 10, 105, 60], 'comb')
+      ;[15, 50, 85].forEach((x, k) => is(cp.buildings[k + 1].footprint, [x, 72, x + 20, 92], `pavilion ${k}`))
+      ;[23, 58, 93].forEach((x, k) => is(cp.details[k], [x, 60, x + 4, 72], `path ${k}`)); expect(cp.filler).toBe('green')
+    }
+    // stadium
+    for (let s = 0; s < 10; s++) {
+      const st = c('stadium', s), b = st.buildings[0]; is(b.footprint, [5, 35, 155, 145], 'bowl')
+      is(b.details[0], [27.5, 56, 132.5, 124], 'pitch'); is(b.details[1], [80, 56, 80, 124], 'centre line'); is(b.details[2], [71, 81, 89, 99], 'centre circle')
+      expect(st.lots).toEqual([{ box: [50, 6, 110, 33], front: 'back', street: 'front' }]); expect(st.filler).toBe('yard'); expect(st.subs).toEqual([])
+    }
+  })
 })
