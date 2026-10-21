@@ -22,6 +22,7 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
   arcology: { _: ['arcology annex'] },
   megablock: { _: ['hive cell'] },
   compound: { _: ['compound building', 'barracks', 'depot'] },
+  landmark: { _: ['landmark'] },
 }
 
 /** plain-language use of a building, deterministic from its id (lowercase; capitalise for display) */

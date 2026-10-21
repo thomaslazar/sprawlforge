@@ -145,7 +145,7 @@ export interface District {
 }
 
 export type BlockStyle = 'arcology' | 'perimeter' | 'terrace' | 'shophouse' | 'rows' | 'zeilen' | 'detached' | 'villas'
-  | 'tower-park' | 'podium' | 'bigbox' | 'sheds' | 'plaza' | 'garage' | 'strip' | 'megablock' | 'compound' | 'blockfill'
+  | 'tower-park' | 'podium' | 'bigbox' | 'sheds' | 'plaza' | 'garage' | 'strip' | 'megablock' | 'compound' | 'blockfill' | 'landmark'
 
 export type LotKind = 'building' | 'parking' | 'plaza' | 'yard' | 'green' | 'pool'
 /** a parking lot's drawn parts, meters (bay ring convention: see lots/parking.ts) */
@@ -215,6 +215,14 @@ export interface Compound {
   gate: [Pt, Pt]
 }
 
+export const LANDMARK_KINDS = ['church', 'cathedral', 'temple', 'mosque', 'cityhall', 'theatre', 'museum', 'campus', 'prison', 'powerplant', 'waterworks', 'watertower', 'tvtower', 'mall', 'stadium', 'arena', 'fairground', 'cemetery', 'fortress', 'datafort', 'biodome', 'droneport', 'supermarket', 'clinic', 'park'] as const
+export type LandmarkKind = (typeof LANDMARK_KINDS)[number]
+/** the kinds the R40 draw may pick (the rest are local landmarks, §4.6) */
+export const R40_KINDS: LandmarkKind[] = LANDMARK_KINDS.slice(0, 22)
+
+/** a landmark ground (R43): one block, one ground rectangle `ground` with x axis `angle` */
+export interface Landmark { id: string; kind: LandmarkKind; variant?: 'discounter'; name: string; blockId: string; districtId: string; center: Pt; angle: number; ground: Pt[]; details: Pt[][] }
+
 export interface SectorModel {
   meta: {
     seed: number
@@ -235,4 +243,5 @@ export interface SectorModel {
   arcologies: Arcology[]
   megablocks: Megablock[]
   compounds: Compound[]
+  landmarks: Landmark[]
 }

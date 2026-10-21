@@ -107,7 +107,7 @@ describe('fillLots', () => {
     const ind: District = { ...resDistrict, id: 'D07', zone: 'industrial' }
     for (const district of [ind, resDistrict]) for (let seed = 1; seed <= 12; seed++) {
       const block: Block = { ...bigBlock('B0', 100, 100), districtId: district.id, poly: rectPoly(100, 100, 150, 150), footprint: rectPoly(100, 100, 150, 150) }
-      const out = fillLots([district], [block], { ...base, seed }, dryTerrain, [])
+      const out = fillLots([district], [block], { ...base, seed }, dryTerrain, [], undefined, undefined, [], [], undefined, false)
       const cover = out.buildings.reduce((t, b) => t + Math.abs(ringArea(b.footprint)), 0) / 22500
       expect(cover >= 0.1 || out.buildings.length >= 3, `${district.zone} seed ${seed}: ${out.blocks[0].style} ${out.buildings.length} bld ${cover.toFixed(3)}`).toBe(true)
     }

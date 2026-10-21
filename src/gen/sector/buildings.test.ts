@@ -5,15 +5,17 @@ import { stateFromSearch } from '../../app/params'
 import { materializeTags, resolveTags } from '../../app/tags'
 import { FABRIC_WEIGHTS, densityClass, fabricRow, sheetZone } from '../lots/fabrics'
 import { fitBox, holds, widthOk } from '../lots/fitbox'
+import { slotsFor } from '../lots/landmark-sites'
 import { ROW_FABRICS } from '../lots/parking'
 import { insideRing, interiorAngles, minNonArcEdge, minWidth, overlapPairs, pairOverlapMax, ringGap } from '../lots/fixtures'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 import { CURVED_OR_SLANTED } from '../lots/shapes'
+import { isStripBlock } from '../streets/lots'
 import { simplifyFace } from '../streets/graph'
 import { levelAt, nearestT } from '../streets/highway'
-import { RoadIndex } from '../streets/trace'
+import { FRONTAGE_ID_PREFIX, RoadIndex } from '../streets/trace'
 import { fractalNoise2D } from '../terrain/noise'
-import type { Block, Building, Lot, ParkingLayout, SectorModel, SectorParams } from '../types'
+import { R40_KINDS, type Block, type Building, type Lot, ParkingLayout, SectorModel, SectorParams } from '../types'
 import { distToPolyline } from '../terrain/rivers'
 import { difference, intersection } from '../clip'
 import { simpleParts } from '../lots/strips'
@@ -494,6 +496,21 @@ describe('buildings phase B', () => {
         if (b.footprint.length === 3 && dmin < 50) tri.push(b.id)
       }
       none('3-vertex footprints within 50 m of a ground', tri); none('buildings within 5.5 m of a ground', near)
+    })
+    it('landmarks', () => { // T21 part
+      const r40 = m.landmarks.filter((l) => R40_KINDS.includes(l.kind)), bad: string[] = []
+      expect(r40.length).toBeLessThanOrEqual(slotsFor(params.size * 1000)); expect(new Set(r40.map((l) => l.kind)).size).toBe(r40.length)
+      const plazas = m.arcologies.filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
+      const ctx: SetbackCtx = { index: roadIndex(m), highway: m.roads.find((r) => r.class === 'highway'), terrain: m.terrain, sizeM: params.size * 1000, grounds: plazas }
+      const frontage = m.roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
+      for (const l of r40) {
+        const bl = m.blocks.find((b) => b.id === l.blockId)!, fp = ccw(simplified(bl.footprint))
+        if (bl.style !== 'landmark') bad.push(`${l.id} block style ${bl.style}`)
+        if (bl.flags.arcology || bl.flags.megablock || bl.flags.compound) bad.push(`${l.id} flagged block`)
+        if (isStripBlock(bl, m.roads.find((r) => r.class === 'highway'), frontage)) bad.push(`${l.id} strip block`)
+        if (!buildable(fp, edgeSetbacks(fp, ctx, simplifyFace(bl.footprint))).some((p) => insideRing(l.ground, p, 0.05))) bad.push(`${l.id} ground outside the buildable`)
+      }
+      none('landmark defects', bad)
     })
   })
   it('district ground', () => { // T19

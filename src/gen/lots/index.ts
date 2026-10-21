@@ -7,12 +7,14 @@ import { simplifyFace } from '../streets/graph'
 import { RoadIndex } from '../streets/trace'
 import { isStripBlock, megablockOf, ringArcologyOf } from '../streets/lots'
 import { fractalNoise2D } from '../terrain/noise'
-import type { Arcology, Block, BlockStyle, Compound, District, Lot, Building, Megablock, Road, SectorParams, Terrain } from '../types'
+import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type District, type Landmark, type Lot, type Building, type Megablock, type Road, type SectorParams, type Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
-import { accepted, fitBox } from './fitbox'
+import { accepted, boxRing, fitBox } from './fitbox'
 import { districtGroundLots, groundRest, nearestRoadPt, parkGroundLots, squareGroundLots, visitorLot } from './arcology'
 import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
+import { pickLandmarks } from './landmark-sites'
+import { CONTENTS, LANDMARK_DEFS, landmarkLots } from './landmark-table'
 import { buildLot, fillerOf, garageFits, layoutPiece, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
@@ -45,7 +47,8 @@ export function fillLots(
   frontage: Road[] = [],
   compoundsIn: Array<{ blockId: string; gateToward: Pt }> = [],
   forceStyle?: BlockStyle,
-): { buildings: Building[]; lots: Lot[]; blocks: Block[]; megablockCores: Map<string, Pt[]>; compounds: Compound[]; rejected: number } {
+  withLandmarks = true, // unit tests of the fabrics switch the R40 pass off
+): { buildings: Building[]; lots: Lot[]; blocks: Block[]; megablockCores: Map<string, Pt[]>; compounds: Compound[]; landmarks: Landmark[]; rejected: number } {
   const sizeM = params.size * 1000
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))
@@ -141,6 +144,24 @@ export function fillLots(
     return pieces
   }
 
+  // R40: the landmark sites, picked before any block is laid; their blocks are forced after the arcology branches
+  const stripMemo = new Map<string, boolean>(), isStrip = (b: Block) => { if (!stripMemo.has(b.id)) stripMemo.set(b.id, isStripBlock(b, highway, frontage)); return stripMemo.get(b.id)! }
+  const sites = !withLandmarks || forceStyle ? [] : pickLandmarks(blocks, districts, sizeM, R40_KINDS.filter((k) => CONTENTS[k]), mulberry32(hashSeed(params.seed, 'landmark-grounds')), {
+    excluded: (b) => !!(ringArcologyOf(b, landmarks) || megablockOf(b, landmarks) || compoundsIn.some((k) => k.blockId === b.id) || isStrip(b) || b.flags.arcology
+      || landmarks?.arcologies.some((a) => a.access !== 'ring' && pointInRings(a.center, [b.footprint]))),
+    centres: (landmarks?.arcologies ?? []).map((a) => a.center),
+    fit: (b) => {
+      const ps = piecesOf(b).filter((p) => !p.holes.length).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+      if (!ps.length) return null
+      const sides = sidesOf(ps[0].poly, ps[0].setbacks)
+      const box = fitBox(ps[0].poly, sides.reduce((s, x) => (dist(...x.chord) > dist(...s.chord) ? x : s)).chord)
+      const at = boxRing(box).reduce((t, p) => ({ x: t.x + p.x / 4, y: t.y + p.y / 4 }), { x: 0, y: 0 })
+      return inWater(terrain, at) ? null : { pieces: ps.map((p) => p.poly), box }
+    },
+  })
+  const siteOf = new Map(sites.map((s, i) => [s.block.id, { ...s, id: `LMK${i + 1}` }]))
+  const landmarksOut: Landmark[] = []
+
   // every block collects (pass 0 and the sparse guard), then V5 pools garages, then the closures finish and emit in block order
   const finish: Array<() => void> = [], pool: PoolBlock[] = []
   const arterials = roads.filter((r) => r.class === 'arterial')
@@ -235,6 +256,26 @@ export function fillLots(
         })
         continue
       }
+    }
+
+    const site = siteOf.get(block.id)
+    if (site) {
+      // R42 / R48: the ground and its contents, the rest of the pieces yard; the estate drive joins the parking lots to the street, carving the green and yard it crosses
+      const def = LANDMARK_DEFS[site.kind], cr = stream('landmark-contents', block), [gw, gd] = def.ground
+      const c = CONTENTS[site.kind]!(gw, gd, cr), out = landmarkLots(def.id, c, site.ground, site.pieces, cr)
+      const main = piecesOf(block).find((p) => p.poly === site.pieces[0])!, parked = out.lots.filter((l) => l.parking)
+      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint }) : null
+      const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
+      const lotsOut = [...out.lots.filter((l) => !l.parking).flatMap((l): LotOut[] => {
+        if (!drives.length) return [l]
+        return solids(difference([toRing(ccw(l.poly))], ...drives)).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly) => ({ ...l, poly, buildings: l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) }))
+      }), ...(est ? [...est.lots, ...est.drives] : parked)]
+      landmarksOut.push({ id: site.id, kind: site.kind, ...(c.variant ? { variant: c.variant } : {}), name: '', blockId: block.id, districtId: district.id, center: ringCentroid(boxRing(site.ground)), angle: site.ground.angle, ground: boxRing(site.ground), details: out.details })
+      finish.push(() => {
+        emit(block, district, 'landmark', ctx, lotsOut)
+        outBlocks.push({ ...block, style: 'landmark', alleys: [], landValue: lv })
+      })
+      continue
     }
 
     const home = landmarks?.arcologies.find((a) => a.access !== 'ring' && pointInRings(a.center, [block.footprint]))
@@ -367,5 +408,5 @@ export function fillLots(
   const garages = poolGarages(pool)
   for (const f of finish) f()
 
-  return { buildings, lots, blocks: outBlocks, megablockCores, compounds, rejected }
+  return { buildings, lots, blocks: outBlocks, megablockCores, compounds, landmarks: landmarksOut.sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), rejected }
 }
