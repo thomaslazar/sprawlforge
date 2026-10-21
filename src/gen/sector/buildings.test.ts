@@ -87,6 +87,20 @@ const simplified = (fp: Pt[]): Pt[] => {
 }
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 
+/** R47 / R58: a park ground's contents: tree rings (no pavilion), a path lot, and paths touching most of the green of 400 m2 or more; returns the number of such greens (0 when the ground fell back to round) */
+function checkParkGround(m: SectorModel, a: SectorModel['arcologies'][number]): number {
+  expect(a.details?.length ?? 0, a.id).toBeGreaterThan(0)
+  expect(a.details!.every((d) => d.length === 6), `${a.id} has a pavilion`).toBe(true)
+  const bl = m.blocks.find((b) => b.style === 'arcology' && b.flags.arcology === a.id)
+  if (!bl) return 0
+  const ls = m.lots.filter((l) => l.blockId === bl.id), big = ls.filter((l) => l.kind === 'green' && Math.abs(ringArea(l.poly)) >= 400)
+  if (big.length) expect(ls.some((l) => l.role === 'path'), a.id).toBe(true)
+  // the setback margin (groundRest) is green without contents: most of the green of 400 m2 or more, by area, is touched by a path
+  const touched = big.filter((g) => ls.some((l) => l.role === 'path' && l.poly.some((q) => g.poly.some((r) => Math.hypot(q.x - r.x, q.y - r.y) < 0.1) || insideOrOn(q, g.poly, 0.05)))), sum = (gs: Lot[]) => gs.reduce((t, g) => t + Math.abs(ringArea(g.poly)), 0)
+  if (big.length) { expect(touched.length, `${a.id} no green touches a path`).toBeGreaterThan(0); expect(sum(touched), `${a.id} paths reach too little green`).toBeGreaterThanOrEqual(0.5 * sum(big)) }
+  return big.length
+}
+
 const roadIndex = (m: SectorModel) => {
   const index = new RoadIndex(100)
   for (const r of m.roads) if (r.class !== 'highway') index.add(r.id, r.points, r.class)
@@ -458,19 +472,7 @@ describe('buildings phase A', () => {
           expect(b.flags.arcology ?? b.flags.megablock ?? b.flags.compound).toBeUndefined(); expect(['strip', 'garage']).not.toContain(b.style)
         }
       })
-      it('C4 park grounds carry paths and trees on their greens', () => {
-        for (const a of m.arcologies.filter((x) => x.ground === 'park')) {
-          expect(a.details?.length ?? 0, a.id).toBeGreaterThan(0)
-          expect(a.details!.every((d) => d.length === 6), `${a.id} has a pavilion`).toBe(true)
-          const bl = m.blocks.find((b) => b.style === 'arcology' && b.flags.arcology === a.id)
-          if (!bl) continue // a fallback to round has no park block
-          const ls = m.lots.filter((l) => l.blockId === bl.id)
-          // every green of 400 m2 or more was given the contents: a path plaza lot touches it (the contents' green parts are cut by their paths)
-          const big = ls.filter((l) => l.kind === 'green' && area(l.poly) >= 400)
-          if (big.length) expect(ls.some((l) => l.role === 'path'), a.id).toBe(true)
-          for (const g of big) expect(ls.some((l) => l.role === 'path' && l.poly.some((q) => g.poly.some((r) => Math.hypot(q.x - r.x, q.y - r.y) < 0.1) || insideOrOn(q, g.poly, 0.05))), `${a.id} green ${g.id} has no path`).toBe(true)
-        }
-      })
+      it('C4 park grounds carry paths and trees on their greens', () => { for (const a of m.arcologies.filter((x) => x.ground === 'park')) checkParkGround(m, a) })
     })
   })
 
@@ -621,6 +623,11 @@ describe('buildings phase B', () => {
     for (let seed = 1; seed <= 40; seed++) check(generateSector(tagged(['arcology'], seed, 4)), `seed ${seed}`)
     expect(ground).toBeGreaterThan(0); expect(fort, 'a data fort parking lot was seen').toBeGreaterThan(0)
   }, 1_800_000)
+  it('C4 park ground contents on seed 1', () => {
+    const m = generateSector(tagged(['arcology'], 1, 4)), parks = m.arcologies.filter((x) => x.ground === 'park' && !x.groundFallback)
+    expect(parks.length, 'seed 1 has no park ground').toBeGreaterThanOrEqual(1)
+    expect(parks.reduce((t, a) => t + checkParkGround(m, a), 0), 'no green of 400 m2 or more').toBeGreaterThanOrEqual(1)
+  }, 300_000)
   it('park ground drive', () => { // T31
     let seen = 0
     for (let seed = 1; seed <= 200; seed++) {
