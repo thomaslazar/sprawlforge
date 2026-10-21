@@ -7,7 +7,7 @@ import { simplifyFace } from '../streets/graph'
 import { RoadIndex } from '../streets/trace'
 import { isStripBlock, megablockOf, ringArcologyOf } from '../streets/lots'
 import { fractalNoise2D } from '../terrain/noise'
-import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type District, type Landmark, type LandmarkKind, type Lot, type Building, type Megablock, type Road, type SectorParams, type Terrain } from '../types'
+import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type District, type Landmark, type Lot, type Building, type Megablock, type Road, type SectorParams, type Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
 import { accepted, boxRing, fitBox, subBox } from './fitbox'
 import { districtGroundLots, groundRest, nearestRoadPt, parkGroundLots, squareGroundLots, visitorLot } from './arcology'
@@ -25,7 +25,6 @@ const toRing = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const fromRing = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
-const LOCAL = new Set<LandmarkKind>(['supermarket', 'clinic'])
 const WHOLE = new Set<BlockStyle>(Object.keys(MIN_FIT) as BlockStyle[])
 const MIN_LOT_AREA = 0.5
 const boxesMeet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
@@ -269,7 +268,7 @@ export function fillLots(
       const def = LANDMARK_DEFS[site.kind], cr = stream('landmark-contents', block), [gw, gd] = def.ground
       const c = CONTENTS[site.kind]!(gw, gd, cr), out = landmarkLots(def.id, c, site.ground, site.pieces, cr)
       const main = piecesOf(block).find((p) => p.poly === site.pieces[0])!, parked = out.lots.filter((l) => l.parking)
-      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint, ...(LOCAL.has(site.kind) ? { keep: parked } : {}) }) : null // F24 / F25 keep their one lot (T27, T28)
+      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint, keep: parked }) : null // a landmark's R48 lots are part of its design: never dropped
       const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
       const lotsOut = [...out.lots.filter((l) => !l.parking).flatMap((l): LotOut[] => {
         if (!drives.length) return [l]

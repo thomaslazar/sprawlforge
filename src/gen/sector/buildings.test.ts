@@ -5,7 +5,7 @@ import { stateFromSearch } from '../../app/params'
 import { materializeTags, resolveTags } from '../../app/tags'
 import { FABRIC_WEIGHTS, densityClass, fabricRow, sheetZone } from '../lots/fabrics'
 import { fitBox, holds, widthOk } from '../lots/fitbox'
-import { slotsFor } from '../lots/landmark-sites'
+import { slotsFor, supermarketCount } from '../lots/landmark-sites'
 import { ROW_FABRICS } from '../lots/parking'
 import { insideRing, interiorAngles, minNonArcEdge, minWidth, overlapPairs, pairOverlapMax, ringGap } from '../lots/fixtures'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
@@ -402,6 +402,18 @@ describe('buildings phase A', () => {
           expect(ls, l.id).toHaveLength(1); expect(ls[0].layout!.entries.some((e) => G.entryOk(e, ls[0])), l.id).toBe(true)
           for (const b of G.bldBy.get(l.blockId) ?? []) expect(insideRing(b.footprint, l.ground, 0.05), b.id).toBe(true)
         }
+        // R55 per district: zone, count, and R54 "not landmark / not arcology ground", one landmark per block
+        const zoneById = new Map(m.districts.map((d) => [d.id, d])), perD = new Map<string, number>()
+        const others = new Set(m.landmarks.filter((l) => l.kind !== 'supermarket').map((l) => l.blockId))
+        for (const l of f) {
+          expect(['residential', 'slum', 'entertainment'], l.id).toContain(zoneById.get(l.districtId)!.zone)
+          perD.set(l.districtId, (perD.get(l.districtId) ?? 0) + 1)
+          expect(others.has(l.blockId), `${l.id} shares a block with another landmark`).toBe(false)
+          const bl = m.blocks.find((b) => b.id === l.blockId)!
+          expect(bl.flags.arcology || bl.flags.megablock || bl.flags.compound, `${l.id} arcology/megablock/compound block`).toBeFalsy()
+        }
+        for (const [id, n] of perD) expect(n, id).toBeLessThanOrEqual(supermarketCount(area(zoneById.get(id)!.poly) / 10000))
+        expect(new Set(m.landmarks.map((l) => l.blockId)).size, 'a block carries two landmarks').toBe(m.landmarks.length)
         for (let i = 0; i < f.length; i++) for (let j = i + 1; j < f.length; j++) expect(dist(bc(f[i]), bc(f[j]))).toBeGreaterThanOrEqual(400) // R54: centroid to centroid
       })
       it('F25 clinic', () => { // T28

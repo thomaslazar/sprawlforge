@@ -89,6 +89,12 @@ describe('landmark sites', () => {
     for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) expect(dist(ringCentroid(s[i].block.footprint), ringCentroid(s[j].block.footprint))).toBeGreaterThanOrEqual(400)
     expect(s.filter((x) => x.block.id.startsWith('R0C')).length).toBe(s.length)
     for (const x of s) expect(frontOn(x.ground, localFit(x.block).sides.find((sd) => sd.setback === 12)!)).toBe(true) // arterial side first
+    // order: a district's first pick is the arterial (row 0) block nearest the district's block centroid
+    for (const d of districts.filter((x) => ['residential', 'slum', 'entertainment'].includes(x.zone))) {
+      const bs = grid.filter((b) => b.districtId === d.id), c = { x: bs.reduce((t, b) => t + ringCentroid(b.footprint).x, 0) / bs.length, y: bs.reduce((t, b) => t + ringCentroid(b.footprint).y, 0) / bs.length }
+      const row0 = bs.filter((b) => b.id.startsWith('R0C')).sort((p, q) => dist(ringCentroid(p.footprint), c) - dist(ringCentroid(q.footprint), c))
+      expect(s.find((x) => x.block.districtId === d.id)!.block.id, d.zone).toBe(row0[0].id)
+    }
     for (const x of s) expect(Math.abs(ringArea(boxRing(x.ground)))).toBeCloseTo(6300, 1)
     for (const x of s) expect(x.ground).toMatchObject({ w: 70, d: 90 })
   })
@@ -96,6 +102,14 @@ describe('landmark sites', () => {
     const piece = rectPoly(0, 0, 100, 120), side = sidesOf(piece, [12, 7.5, 7.5, 7.5])[0]
     const g = frontGround(piece, side, 70, 90)!
     expect(g).toMatchObject({ w: 70, d: 90 }); expect(frontOn(g, side)).toBe(true); expect(insideRing(boxRing(g), piece, 0.05)).toBe(true)
+    // flush with the start / the end when centring leaves the piece (a 30 x 30 m notch under the ends)
+    const chord: [Pt, Pt] = [{ x: 0, y: 0 }, { x: 100, y: 0 }], at = (pts: number[][]) => pts.map(([x, y]) => ({ x, y }))
+    const nStart = at([[0, 0], [70, 0], [70, 30], [100, 30], [100, 120], [0, 120]]), nEnd = at([[30, 0], [100, 0], [100, 120], [0, 120], [0, 30], [30, 30]])
+    expect(frontGround(nStart, { pts: [], chord, setback: 7.5 }, 70, 90)!.origin).toEqual({ x: 0, y: 0 })
+    expect(frontGround(nEnd, { pts: [], chord, setback: 7.5 }, 70, 90)!.origin).toEqual({ x: 30, y: 0 })
+    // a clockwise piece with its chord walked the other way round
+    const cw = [...piece].reverse(), gc = frontGround(cw, { pts: [], chord: [{ x: 100, y: 0 }, { x: 0, y: 0 }], setback: 12 }, 70, 90)!
+    expect(gc).toMatchObject({ w: 70, d: 90 }); expect(insideRing(boxRing(gc), piece, 0.05)).toBe(true); expect(frontOn(gc, { chord: [{ x: 0, y: 0 }, { x: 100, y: 0 }] })).toBe(true)
     expect(frontGround(piece, side, 70, 130)).toBeNull(); expect(frontGround(rectPoly(0, 0, 60, 120), sidesOf(rectPoly(0, 0, 60, 120), [12, 7.5, 7.5, 7.5])[0], 70, 90)).toBeNull()
   })
   it('the clinic is the eligible block nearest the residential and slum centroid, 300 m clear', () => {

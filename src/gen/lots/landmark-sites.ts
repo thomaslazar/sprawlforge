@@ -32,6 +32,8 @@ export function groundIn(box: FitBox, gw: number, gd: number): FitBox | null {
 }
 
 const MIN_APART = 300
+/** R55: F24 centroids at least this far apart; a street side has setback >= STREET_MIN */
+const F24_APART = 400, STREET_MIN = 7
 const centroid = (b: Block) => ringCentroid(b.footprint)
 
 /**
@@ -135,14 +137,14 @@ export function pickSupermarkets(blocks: Block[], districts: District[], o: Loca
     const cands = mine.filter((b) => !o.claimed.has(b.id) && !o.excluded(b)).sort((p, q) => gap(centroid(p), c) - gap(centroid(q), c)).flatMap((b) => {
       const f = o.fit(b)
       if (!f || !holds(f.box, gw, gd)) return []
-      const sides = [...f.sides].filter((s) => s.setback >= 7).sort((p, q) => gap(...q.chord) - gap(...p.chord))
+      const sides = [...f.sides].filter((s) => s.setback >= STREET_MIN).sort((p, q) => gap(...q.chord) - gap(...p.chord))
       return sides.flatMap((s) => { const g = frontGround(f.pieces[0], s, gw, gd); return g ? [{ b, f, arterial: s.setback === SETBACK.arterial, g }] : [] })
     })
     const tier = cands.some((x) => x.arterial) ? cands.filter((x) => x.arterial) : cands
     let got = 0
     for (const x of tier) {
       if (got >= n) break
-      if (o.claimed.has(x.b.id) || sites.some((s) => gap(centroid(s.block), centroid(x.b)) < 400)) continue
+      if (o.claimed.has(x.b.id) || sites.some((s) => gap(centroid(s.block), centroid(x.b)) < F24_APART)) continue
       o.claimed.add(x.b.id); got++
       sites.push({ kind: 'supermarket', block: x.b, ground: x.g, pieces: x.f.pieces })
     }
