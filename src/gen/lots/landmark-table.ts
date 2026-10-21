@@ -59,11 +59,13 @@ export interface Contents {
 /** R25: a circle is 24 points */
 export const circle = (cx: number, cy: number, diameter: number): Pt[] =>
   Array.from({ length: 24 }, (_, i) => ({ x: cx + (diameter / 2) * Math.cos((2 * Math.PI * i) / 24), y: cy + (diameter / 2) * Math.sin((2 * Math.PI * i) / 24) }))
+/** regular octagon with axis-parallel edges: vertices at 22.5 + 45 i degrees */
+const octagon = (cx: number, cy: number, r: number): Pt[] => Array.from({ length: 8 }, (_, i) => { const a = (Math.PI / 8) * (2 * i + 1); return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) } })
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]
 
 export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng: Rng) => Contents>> = {
   watertower: (gw, gd) => ({ buildings: [{ footprint: circle(20, 20, 30), details: [] }], details: [rect(0, 0, gw, gd)], subs: [], filler: 'yard' }),
-  temple: () => ({ buildings: [{ footprint: Array.from({ length: 8 }, (_, i) => ({ x: 25 + 16.24 * Math.cos(((22.5 + 45 * i) * Math.PI) / 180), y: 25 + 16.24 * Math.sin(((22.5 + 45 * i) * Math.PI) / 180) })), details: [] }], details: [], subs: [], filler: 'green' }),
+  temple: () => ({ buildings: [{ footprint: octagon(25, 25, 16.24), details: [] }], details: [], subs: [], filler: 'green' }),
   cityhall: () => ({ buildings: [{ footprint: [[5, 15], [19, 15], [19, 51], [61, 51], [61, 15], [75, 15], [75, 65], [5, 65]].map(([x, y]) => ({ x, y })), details: [] }], details: [], subs: [], filler: 'plaza' }),
   tvtower: () => ({ buildings: [{ footprint: circle(25, 25, 9), details: [] }, { footprint: rect(15, 38, 35, 50), details: [] }], details: [circle(25, 25, 30)], subs: [], filler: 'plaza' }),
   mall: () => ({ buildings: [{ footprint: rect(5, 45, 125, 125), details: [] }], details: [], subs: [], filler: 'yard', lots: [{ box: [20, 0, 110, 40], front: 'back', street: 'front' }] }),
