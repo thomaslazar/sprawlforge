@@ -4,6 +4,8 @@ import type { Rng } from '../rng'
 import { boxRing, fitBox, subBox, type FitBox } from './fitbox'
 import type { Bld, BlockCtx } from './layout'
 import { ringGap } from './parking'
+import { entranceEdge, entranceFacades, pairFacing, rayHit, type Fronted } from './entrance'
+import type { Side } from './setback'
 import { fitShape, lSlab, offsetSlab, placeBoxes } from './shapes'
 
 /** R49: the zeilen variants (sheet A, B, D, F, G, H, I) with their weights */
@@ -125,6 +127,7 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
     slab(a3(x0, ln.y - t / 2, L), i)
   }
   const lenOf = (ln: Line) => Math.min(ev(ln.b - ln.a), clampEv(0.5 * (ln.b - ln.a), 40, 80))
+  let prev: { line: number; x0: number; L: number } | undefined // offset: the last A24 laid
   const usable = ls.filter((ln) => lenOf(ln) >= 30) // parkTower: the first and last line that carries a slab
   ls.forEach((ln, i) => {
     const k = out.length // slabs placed so far: staggered parity counts placed lines
@@ -132,8 +135,12 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
     if (variant === 'staggered') { const L = Math.min(ev(run), clampEv(0.6 * run, 40, 80)); add(i, ln, L, k % 2 ? ln.b - L : ln.a) }
     else if (variant === 'parkTower') { if (ln === usable[0] || ln === usable[usable.length - 1]) { const L = lenOf(ln); add(i, ln, L, ln === usable[0] ? ln.a : ln.b - L) } else return }
     else {
-      const L = ev(Math.min(cap, run)), x0 = ln.a + (run - L) / 2
+      let L = ev(Math.min(cap, run)), x0 = ln.a + (run - L) / 2
+      // R51 D: a slab on the next line takes the previous A24's segments when they fit its run, so the two of an R61 pair keep an equal gap at every segment
+      if (variant === 'offset' && prev && prev.line === i - 1 && prev.x0 >= ln.a - 1e-9 && prev.x0 + prev.L <= ln.b + 1e-9) { L = prev.L; x0 = prev.x0 }
+      prev = undefined
       if (variant === 'offset' && L >= A24_MIN) { // R51 D: an A24 for L >= 44 m, the band's low edge at the slab's
+        prev = { line: i, x0, L }
         const n = L < 60 ? 2 : 3
         slab({ shape: 'A24', footprint: offsetSlab(L, t, n, shift).map((p) => fromF(x0 + p.x, ln.y - (t + 3) / 2 + p.y)), details: [] }, i)
       } else if (variant === 'offset') { if (L >= 30) slab({ shape: 'A3', ...fitShape('A3', { origin: fromF(x0, ln.y - (t + 3) / 2), angle: ang, w: L, d: t }, sh) }, i) }
@@ -179,3 +186,67 @@ export function slabDetails(fp: Pt[], shape: 'A3' | 'A24' | 'A25', entrance: num
   const ks = Array.from({ length: n }, (_, k) => k)
   return pair(ks.map(own), ks.map(other))
 }
+
+const CLEAR: [number, number] = [16, 22], MIN_OVERLAP = 10, MIN_ROOM = 11 // R61.2
+
+/**
+ * R61.1 / R61.2 for a zeilen estate; sets every `b.entrance` (A3 / A24 / A25 slabs, the A11 tower) and returns the buildings that get a lot, in slab order, with the pairs (indices into `fronts`).
+ * Frame slabs on consecutive R14 lines pair 1+2, 3+4, ... or 2+3, 4+5, ... (the grouping with more kept pairs, a tie the first): a pair is kept when every facing facade pair is 16-22 m
+ * clear the same at every segment of two stepped slabs, which must face segment for segment, and the overlap along x is >= 10 m; the lower line enters on +y, the upper on -y. Any other slab (off-frame head slab, a frame slab left lone) takes the long side with more clear
+ * room in front of it, and no front (no lot) when that is under 11 m. A25 enter on the inner legs; two of them pair by `pairFacing`. The tower enters toward the nearest street-side chord midpoint.
+ * ponytail: an off-frame A3 (the `angled` head slab) never pairs: its long sides face along the rows, no frame slab's facade is parallel to them. No rng.
+ */
+export function zeilenFronts(z: Zeilen, piece: Pt[], sides: Side[]): { fronts: Fronted[]; pairs: Array<[number, number]> } {
+  const c = Math.cos(z.ang), s = Math.sin(z.ang), up: Pt = { x: -s, y: c }, down: Pt = { x: s, y: -c }
+  const toward = (b: Bld, d: Pt) => entranceEdge(b.footprint, { x: b.footprint[0].x + d.x * 1e5, y: b.footprint[0].y + d.y * 1e5 })
+  const face = (b: Bld, d: Pt) => { b.entrance = toward(b, d); return entranceFacades(b) }
+  const fx = (p: Pt) => p.x * c + p.y * s, fy = (p: Pt) => -p.x * s + p.y * c
+  const slabs = z.slabs, byLine = new Map(slabs.flatMap((x, i) => (x.line !== undefined && x.b.shape !== 'A11' ? [[x.line, i] as const] : [])))
+  const kept = (lo: number, hi: number): boolean => {
+    const a = face(slabs[lo].b, up), b = face(slabs[hi].b, down)
+    let tot = 0, gap: number | undefined
+    const met = new Set<unknown>()
+    for (const fa of a.facades) for (const fb of b.facades) {
+      const ov = Math.min(Math.max(fx(fa.a), fx(fa.b)), Math.max(fx(fb.a), fx(fb.b))) - Math.max(Math.min(fx(fa.a), fx(fa.b)), Math.min(fx(fb.a), fx(fb.b)))
+      if (ov <= 0.5) continue
+      const clear = fy(fb.a) - fy(fa.a)
+      if (clear < CLEAR[0] - 1e-9 || clear > CLEAR[1] + 1e-9) return false
+      if (gap !== undefined && Math.abs(clear - gap) > 0.01) return false // stepped slabs of a pair keep an equal gap at every segment (R51 D)
+      gap = clear; tot += ov; met.add(fa); met.add(fb)
+    }
+    if (a.facades.length > 1 && b.facades.length > 1 && met.size < a.facades.length + b.facades.length) return false // two stepped slabs pair segment for segment
+    return tot >= MIN_OVERLAP - 1e-9
+  }
+  const keptBy = (par: number) => [...byLine.keys()].filter((k) => k % 2 === par && byLine.has(k + 1) && kept(byLine.get(k)!, byLine.get(k + 1)!))
+  const g0 = keptBy(0), g1 = keptBy(1), pairLines = g1.length > g0.length ? g1 : g0
+  const mate = new Map<number, number>()
+  for (const k of pairLines) { mate.set(byLine.get(k)!, byLine.get(k + 1)!); mate.set(byLine.get(k + 1)!, byLine.get(k)!) }
+  const fronted = new Map<number, Fronted>(), done = (i: number, f: Fronted) => void fronted.set(i, f)
+  const streets = sides.filter((x) => x.setback >= 7), cand = streets.length ? streets : sides
+  const others = (i: number) => [piece, ...slabs.filter((_, j) => j !== i).map((x) => x.b.footprint)]
+  slabs.forEach((sl, i) => {
+    const b = sl.b
+    if (b.shape === 'A25') { b.entrance = 2; done(i, entranceFacades(b)); return }
+    if (b.shape === 'A11') {
+      const m = ringMid(b.footprint), near = cand.map((x) => ({ x: (x.chord[0].x + x.chord[1].x) / 2, y: (x.chord[0].y + x.chord[1].y) / 2 })).reduce((p, q) => (Math.hypot(q.x - m.x, q.y - m.y) < Math.hypot(p.x - m.x, p.y - m.y) ? q : p))
+      b.entrance = entranceEdge(b.footprint, near); done(i, entranceFacades(b)); return
+    }
+    const m = mate.get(i)
+    if (m !== undefined) { done(i, face(b, i < m ? up : down)); return }
+    // lone: the side with more room (the +y side on a tie)
+    const room = (d: Pt) => {
+      const f = face(b, d).facades[0], mid = { x: (f.a.x + f.b.x) / 2, y: (f.a.y + f.b.y) / 2 }
+      return Math.min(...others(i).map((r) => { const h = rayHit(mid, f.n, r); return h ? Math.hypot(h.x - mid.x, h.y - mid.y) : Infinity }))
+    }
+    const ru = room(up), rd = room(down), best = rd > ru ? down : up
+    const f = face(b, best)
+    if (Math.max(ru, rd) >= MIN_ROOM) done(i, f)
+  })
+  const ids = [...fronted.keys()].sort((p, q) => p - q), at = new Map(ids.map((i, k) => [i, k]))
+  const fronts = ids.map((i) => fronted.get(i)!), pairs: Array<[number, number]> = []
+  for (const k of pairLines) pairs.push([at.get(byLine.get(k)!)!, at.get(byLine.get(k + 1)!)!])
+  const off = ids.filter((i) => slabs[i].b.shape === 'A25')
+  for (const [p, q] of pairFacing(off.map((i) => fronted.get(i)!))) pairs.push([at.get(off[p])!, at.get(off[q])!])
+  return { fronts, pairs }
+}
+const ringMid = (r: Pt[]): Pt => ({ x: r.reduce((t, p) => t + p.x, 0) / r.length, y: r.reduce((t, p) => t + p.y, 0) / r.length })

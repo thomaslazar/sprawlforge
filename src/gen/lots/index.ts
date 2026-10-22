@@ -185,7 +185,7 @@ export function fillLots(
     const dc = densityClass(d)
     const lv = landValue(district.zone, cc, sizeM, dc)
     const ctx: BlockCtx = {
-      zone: sheetZone(district.zone, dc), density: dc,
+      zone: sheetZone(district.zone, dc), density: dc, footprint: block.footprint,
       rng: { lots: stream('lots', block), shapes: stream('shapes', block), composites: stream('composites', block),
         get fabric() { return stream('variant', block) } }, // a fresh stream per read: every lay of the block draws the same form, and no fabric draw moves
     }
@@ -424,14 +424,14 @@ export function fillLots(
       }
       const b0 = buildings.length
       for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
-      // what no lot serves: hidden and thin-zeilen blocks park underground, any other form but none on the street
+      // what no lot serves: hidden and zeilen blocks (R61: a lone slab without room, a dropped lot) park underground, any other form but none on the street
       // a deck's F14 and a garage row's G1 stand on their own lot: that lot says how they park
       const own = new Set(lots.filter((l) => l.blockId === block.id && (l.layout?.kind === 'deck' || l.layout?.kind === 'garages')).map((l) => l.id))
       if (main >= 0) for (const b of buildings.slice(b0)) {
         if (own.has(b.lotId)) continue
         // a deck form whose deck fits nowhere parks nothing on the surface: its buildings park hidden (lv 3-4 branch)
         if (form.kind === 'hidden' || (form.kind === 'deck' && !laid.res[main][1].some((l) => l.parking))) b.parking = 'underground'
-        else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'zeilen' && form.share < 1 ? 'underground' : 'street'
+        else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'entrance' ? 'underground' : 'street'
       }
       outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
       })

@@ -7,10 +7,18 @@ import { densityClass } from './fabrics'
 import type { BlockCtx } from './layout'
 import type { SheetZone } from './shapes'
 import { offsetSlab, lSlab } from './shapes'
-import { ZEILEN_VARIANTS, drawZeilen, layZeilen, slabDetails } from './zeilen'
+import { entranceFacades } from './entrance'
+import { layoutPiece } from './layout'
+import { sidesOf } from './setback'
+import { distToPolyline } from '../terrain/rivers'
+import type { Rng } from '../rng'
+import { ZEILEN_VARIANTS, drawZeilen, layZeilen, slabDetails, zeilenFronts, type Zeilen, type ZeilenVariant } from './zeilen'
 
 const pc = rectPoly(0, 0, 200, 150), chord: [Pt, Pt] = [pc[0], pc[1]]
 const ctx = (seed: number, zone: SheetZone): BlockCtx => ({ zone, density: densityClass(0.5), rng: { lots: mulberry32(seed), shapes: mulberry32(seed + 1000), composites: mulberry32(seed + 2000) } })
+const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+/** `c` with a fabric stream: mulberry32(s + 5000), or with `v` a stub whose weighted() gives `v` and whose pick() gives 12 */
+const addFabric = (c: BlockCtx, s: number, v?: ZeilenVariant): BlockCtx => ({ ...c, rng: { ...c.rng, fabric: v ? ({ ...mulberry32(s + 5000), weighted: () => v, pick: () => 12 } as unknown as Rng) : mulberry32(s + 5000) } })
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 const edges = (r: Pt[]) => r.map((p, i): [Pt, Pt] => [p, r[(i + 1) % r.length]])
 const len = ([a, b]: [Pt, Pt]) => Math.hypot(b.x - a.x, b.y - a.y)
@@ -125,5 +133,36 @@ describe('zeilen', () => {
     expect(inner.some((x) => Math.abs(x.y1 - 12) < 1e-6)).toBe(true); expect(outer.some((x) => Math.abs(x.y0) < 1e-6 && x.y1 <= 2 + 1e-6)).toBe(true)
     expect(inner.every((x) => x.y0 > 2 - 1e-6 || x.x1 <= 12 + 1e-6)).toBe(true) // inner stairs sit inside the corner of the L, not on the outer bar edge
     const sg = offsetSlab(60, 12, 3, -1); expect(sg[0]).toEqual({ x: 0, y: 3 }); expect(sg).toContainEqual({ x: 20, y: 0 }) // the other shift
+  })
+  it('zeilen fronts pair facing lines 16-22 m apart', () => {
+    for (let s = 0; s < 40; s++) { const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: 'plain', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc, sidesOf(pc, pc.map(() => 7.5)))
+      for (const [i, j] of pairs) { const a = fronts[i].facades[0], b = fronts[j].facades[0], clear = Math.abs((b.a.x - a.a.x) * a.n.x + (b.a.y - a.a.y) * a.n.y)
+        expect(clear).toBeGreaterThanOrEqual(16 - 1e-6); expect(clear).toBeLessThanOrEqual(22 + 1e-6); expect(a.n.x * b.n.x + a.n.y * b.n.y).toBeLessThanOrEqual(-0.99) }
+      for (const f of fronts) expect(f.b.entrance).toBeDefined() }
+  })
+  it('the pairing keeps the grouping with more kept pairs', () => {
+    // lines at y-centres 0, 18, 46, 64 (t 12): 1+2 and 3+4 are 6 m and 6 m clear (too close), 2+3 is 16 m: the 2+3 grouping keeps 1 pair, the 1+2 grouping 0
+    const z: Zeilen = { variant: 'plain', t: 12, ang: 0, slabs: [0, 18, 46, 64].map((y, k) => ({ b: { shape: 'A3', footprint: rectPoly(0, y, 60, 12), details: [] }, line: k, x0: 0, x1: 60, y0: y, y1: y + 12 })) }
+    expect(zeilenFronts(z, rectPoly(-20, -40, 100, 160), sidesOf(rectPoly(-20, -40, 100, 160), [7.5, 7.5, 7.5, 7.5])).pairs).toEqual([[1, 2]])
+  })
+  it('offset pairs keep an equal gap at every segment', () => {
+    let seen = 0
+    for (let s = 0; s < 40; s++) { const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: 'offset', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc, sidesOf(pc, pc.map(() => 7.5)))
+      for (const [i, j] of pairs) { const fa = fronts[i].facades, fb = fronts[j].facades
+        if (fa.length < 2 || fb.length < 2) continue
+        seen++
+        const mid = (f: { a: Pt; b: Pt }) => ({ x: (f.a.x + f.b.x) / 2, y: (f.a.y + f.b.y) / 2 })   // facing segment = the one nearest along the facade, by midpoint (the two rings run opposite ways, so their `a` ends are not facing)
+        const gaps = fa.map((a) => { const ma = mid(a), off = (x: { a: Pt; b: Pt }) => Math.abs((mid(x).x - ma.x) * a.n.y - (mid(x).y - ma.y) * a.n.x), b = fb.reduce((m, x) => (off(x) < off(m) ? x : m)); return Math.abs((mid(b).x - ma.x) * a.n.x + (mid(b).y - ma.y) * a.n.y) })
+        for (const g of gaps) expect(g, `seed ${s}`).toBeCloseTo(gaps[0], 2) } }
+    expect(seen).toBeGreaterThan(0)                                                                                     // not vacuous: stepped pairs occur
+  })
+  it('zeilen details sit on the entrance side', () => {                  // T25 unit
+    for (let s = 0; s < 40; s++) for (const [v] of ZEILEN_VARIANTS) {
+      const out = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'zeilen', addFabric(ctx(s, 'residential'), s, v))
+      for (const b of out.flatMap((l) => l.buildings)) {
+        if (b.shape === 'A11') { expect(b.details).toEqual([]); continue }
+        const fs = entranceFacades(b), stairs = b.details.filter((r) => fs.facades.some((f) => r.every((p) => distToPolyline(p, [f.a, f.b]) <= 2.05)))
+        expect(stairs.length, `${v} ${s}`).toBe(fs.facades.reduce((n, f) => n + Math.floor(dist(f.a, f.b) / 20), 0))
+        for (const r of b.details) for (const p of r) expect(insideOrOn(p, b.footprint, 0.05)).toBe(true) } }
   })
 })

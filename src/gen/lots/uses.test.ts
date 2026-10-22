@@ -24,4 +24,7 @@ describe('use', () => {
     expect(useName(bld('x', 'hive'), blk('megablock'), dis('slum'))).toBe('hive cell')
   })
   it('a G1 is a garage row', () => { expect(useName(bld('x', 'G1'), blk('rows'), dis('residential'))).toBe('garage row') })
+  it('a zeilen A11 is a residential tower, any other zeilen shape apartment slabs', () => {
+    for (const z of ZONE_TYPES) { expect(useName(bld('x', 'A11'), blk('zeilen'), dis(z))).toBe('residential tower'); expect(useName(bld('x', 'A3'), blk('zeilen'), dis(z))).toBe('apartment slabs') }
+  })
 })

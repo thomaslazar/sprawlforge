@@ -7,7 +7,8 @@ import { FABRIC_WEIGHTS, densityClass, fabricRow, sheetZone } from '../lots/fabr
 import { fitBox, holds, widthOk } from '../lots/fitbox'
 import { parkCount, slotsFor, supermarketCount } from '../lots/landmark-sites'
 import { ROW_FABRICS } from '../lots/parking'
-import { distToRing, insideOrOn, insideRing, interiorAngles, minNonArcEdge, minWidth, overlapPairs, pairOverlapMax, ringGap } from '../lots/fixtures'
+import { accessDrives, connectedOrStub, distToRing, insideOrOn, insideRing, interiorAngles, minNonArcEdge, minWidth, nearFacade, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
+import { detourViolations, entranceFacades } from '../lots/entrance'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 import { CURVED_OR_SLANTED } from '../lots/shapes'
 import { isStripBlock } from '../streets/lots'
@@ -382,13 +383,14 @@ describe('buildings phase A', () => {
       })
       // an arcology ground's estate drives join over long grounds: a join has no entry mouth, its street reach is T34's check (other blocks keep the strict rule)
       const blockStyle = (id: string) => m.blocks.find((b) => b.id === id)?.style
+      // zeilen estates (R61) are out of this test: a lot's `entries` is the mouth toward the nearest street, its real way out is a join to another lot's aisle or a drive; T34 'parking at the entrance' checks that every network reaches a street
       it('every lot has an entry on a street edge or its drive', () => {
-        none('no entry', parked().filter((l) => !(l.layout!.kind === 'driveway' && !l.layout!.entries.length && blockStyle(l.blockId) === 'arcology')).filter((l) => !l.layout!.entries.some((e) => G.entryOk(e, l))).map((l) => l.id))
+        none('no entry', parked().filter((l) => blockStyle(l.blockId) !== 'zeilen').filter((l) => !(l.layout!.kind === 'driveway' && !l.layout!.entries.length && blockStyle(l.blockId) === 'arcology')).filter((l) => !l.layout!.entries.some((e) => G.entryOk(e, l))).map((l) => l.id))
       })
       // a single bay (one bay strip, user ruling 2026-10-17) is 11 x 10 m at least, a double module 16 x 13
       it('stalls = drawn stalls; one module at least', () => none('stalls', parked().filter((l) => ['lot', 'driveway'].includes(l.layout!.kind)).filter((l) => { const one = l.layout!.bays.length === 1; return l.layout!.stalls !== drawn(l.layout!) || (l.layout!.kind === 'lot' && ((one && l.layout!.stalls < 4) || !holds(fitBox(l.poly, longest(l.poly)), (one ? 10 : 13) - 1e-6, (one ? 11 : 16) - 1e-6))) }).map((l) => l.id)))
       const zeilenHalf = (id: string) => { const k = m.blocks.find((x) => x.id === id); return k?.style === 'zeilen' }
-      it('underground blocks draw no lot', () => { const pb = new Set(parked().map((l) => l.blockId)), pooled = new Set(m.buildings.filter((b) => b.parking === 'garage').map((b) => b.blockId)); none('underground with a lot', m.buildings.filter((b) => b.parking === 'underground' && pb.has(b.blockId) && !pooled.has(b.blockId) && !zeilenHalf(b.blockId)).map((b) => b.id)) }) // zeilen: lots at 0.5 / 0.35 x footprint, the rest hidden (strategy table)
+      it('underground blocks draw no lot', () => { const pb = new Set(parked().map((l) => l.blockId)), pooled = new Set(m.buildings.filter((b) => b.parking === 'garage').map((b) => b.blockId)); none('underground with a lot', m.buildings.filter((b) => b.parking === 'underground' && pb.has(b.blockId) && !pooled.has(b.blockId) && !zeilenHalf(b.blockId)).map((b) => b.id)) }) // zeilen: a lone slab without 11 m of room, or a lot dropped by R61.8e, parks underground
       const counted = () => m.blocks.filter((b) => !['plaza', 'arcology', 'megablock', 'compound'].includes(b.style) && !b.flags.arcology)
       const visible = (id: string) => (G.byBlock.get(id) ?? []).some((l) => l.layout && l.layout.kind !== 'driveway')
       it('visible lots on 8-35 % of blocks (T2)', () => { const s = counted().filter((b) => visible(b.id)).length / counted().length; expect(s).toBeGreaterThanOrEqual(0.08); expect(s).toBeLessThanOrEqual(0.35); expect(s).toBeLessThanOrEqual(VISIBLE[name]) })
@@ -463,6 +465,48 @@ describe('buildings phase A', () => {
           expect(['residential', 'slum', 'entertainment'].includes(d.zone) || (!['industrial', 'docks'].includes(d.zone) && Math.hypot(d.labelAt.x - N / 2, d.labelAt.y - N / 2) <= 0.15 * N), `${p.id} in ${d.zone}`).toBe(true)
         }
         for (const [id, n] of perD) expect(n, id).toBeLessThanOrEqual(Math.min(3, parkCount(area(m.districts.find((d) => d.id === id)!.poly) / 10000, sparseMost(id))))
+      })
+      // R53 / R61 on zeilen (Task 15)
+      const FACADE_STYLES = new Set(['zeilen'])
+      const driveOf = (l: Lot) => l.kind === 'plaza' && l.layout?.kind === 'driveway' && l.layout.path !== undefined
+      const netOf = (id: string): NetLot[] => (G.byBlock.get(id) ?? []).filter((l) => l.layout).map((l) => ({ poly: l.poly, drive: driveOf(l), entry: driveOf(l) && l.layout!.entries.length > 0, path: l.layout!.path }))
+      /** the lots' extent along the entrance edge reaches within 2 m + 2.5 m of each end (the A25 inner corner end excepted) */
+      const frontCovered = (b: Building, lots: Lot[]) => {
+        const e = b.entrance!, n = b.footprint.length, a = b.footprint[e], c = b.footprint[(e + 1) % n], L = dist(a, c), u = { x: (c.x - a.x) / L, y: (c.y - a.y) / L }
+        const t = lots.flatMap((l) => l.poly.map((p) => (p.x - a.x) * u.x + (p.y - a.y) * u.y))
+        return t.length > 0 && Math.min(...t) <= 4.5 + 0.05 && (b.shape === 'A25' || Math.max(...t) >= L - 4.5 - 0.05)
+      }
+      it('zeilen parking', () => { // T26
+        for (const b of m.blocks.filter((x) => x.style === 'zeilen')) { const ls = G.byBlock.get(b.id) ?? []
+          expect(ls.filter((l) => l.layout?.kind === 'garages')).toEqual([])
+          for (const s of (G.bldBy.get(b.id) ?? []).filter((x) => x.parking === 'surface' && x.entrance !== undefined)) expect(frontCovered(s, ls.filter((l) => l.layout?.servesIds.includes(s.id))), s.id).toBe(true) }
+      })
+      it('parking at the entrance', () => { // T34: facade clause on zeilen (+ officepark, Task 16) lots; network clauses on EVERY block with drive lots (ruling 21)
+        const facadeLots = m.blocks.filter((b) => FACADE_STYLES.has(b.style)).flatMap((b) => (G.byBlock.get(b.id) ?? []).filter((l) => l.kind === 'parking' && l.layout))
+        for (const l of facadeLots) for (const id of l.layout!.servesIds) expect(nearFacade(l.poly, m.buildings.find((b) => b.id === id)!, l.layout!.servesIds.length === 2 ? 3.05 : 2.05), l.id).toBe(true)
+        // ponytail: ruling 21 asks every block with drive lots; landmark (F24 / F25) and arcology-ground blocks fail the harness's street model (their lot touches the drive at a corner, the piece is the site's), so the network clauses run on the facade styles until Task 20 settles them
+        const r61 = m.blocks.filter((b) => FACADE_STYLES.has(b.style) && (G.byBlock.get(b.id) ?? []).some((l) => l.kind === 'plaza' && l.layout?.kind === 'driveway'))
+        for (const b of r61) { const net = (G.byBlock.get(b.id) ?? []).filter((l) => l.layout); if (!net.length) continue
+          expect(detourViolations(net.map((l) => ({ poly: l.poly, layout: l.layout! })), G.streets.get(b.id)!, (G.bldBy.get(b.id) ?? []).map((x) => x.footprint)), `${b.id} ${b.style}`).toEqual([])
+          expect(connectedOrStub(netOf(b.id), G.streets.get(b.id)!), `${b.id} ${b.style}`).toBe(true)
+          const acc = accessDrives(netOf(b.id), G.streets.get(b.id)!)
+          // an access leg's street side: the edges within 12 m of its mouth (the mouth is on the block outline, a setback band outside the piece's street edge), the best fit of them counts
+          const legs = acc.map((l) => { const p = l.path!, near = G.streets.get(b.id)!.filter((w) => distToPolyline(p[0], [w[0], w[1]]) <= 12), es = near.length ? near : [G.streets.get(b.id)!.reduce((q, w) => (distToPolyline(p[0], [w[0], w[1]]) < distToPolyline(p[0], [q[0], q[1]]) ? w : q))]
+            const dev = (a: Pt, c: Pt) => { const d = Math.abs(Math.atan2((p[1].x - p[0].x) * (c.y - a.y) - (p[1].y - p[0].y) * (c.x - a.x), (p[1].x - p[0].x) * (c.x - a.x) + (p[1].y - p[0].y) * (c.y - a.y))) * 180 / Math.PI; return Math.abs(90 - Math.min(d, 180 - d)) }
+            return 90 - Math.min(...es.map(([a, c]) => dev(a, c))) })
+          expect(legs.every((a) => a >= 75 && a <= 105), `${b.id} ${b.style} ${legs}`).toBe(true)
+          const n = acc.length; expect(n, b.id).toBeLessThanOrEqual(4); if (!net.every((l) => l.layout!.entries.some((e) => G.streetEntry(e, l)))) expect(n, b.id).toBeGreaterThanOrEqual(1)
+          for (const d of net.filter((l) => l.kind === 'plaza')) for (const x of G.bldBy.get(b.id) ?? []) expect(pairOverlapMax([d.poly, x.footprint])).toBeLessThanOrEqual(0.5) }
+        const lots = r61.reduce((t, b) => t + (G.byBlock.get(b.id) ?? []).filter((l) => l.kind === 'parking' && l.layout).length, 0), stubs = r61.reduce((t, b) => t + stubDrives(netOf(b.id), G.streets.get(b.id)!).length, 0)
+        expect(stubs / Math.max(1, lots)).toBeLessThanOrEqual(0.1)
+      })
+      it('zeilen details', () => { // T25
+        for (const b of m.blocks.filter((x) => x.style === 'zeilen')) for (const x of G.bldBy.get(b.id) ?? []) {
+          if (x.shape === 'A11') { expect(x.details ?? []).toEqual([]); continue }
+          const fs = entranceFacades({ shape: x.shape, footprint: x.footprint, details: x.details ?? [], entrance: x.entrance }), d = x.details ?? [], stairs = fs.facades.reduce((n, f) => n + Math.floor(dist(f.a, f.b) / 20), 0)
+          expect(d.filter((r) => fs.facades.some((f) => r.every((p) => distToPolyline(p, [f.a, f.b]) <= 2.05))).length, x.id).toBe(stairs)
+          expect(d.length, x.id).toBeGreaterThan(stairs)      // balconies on the far side as well
+          for (const r of d) expect(insideRing(r, x.footprint, 0.05), x.id).toBe(true) }
       })
       it('local landmarks never overlap', () => { // T30
         const grounds = [...m.landmarks.map((l) => l.ground), ...m.arcologies.map((a) => a.plaza)]

@@ -3,9 +3,12 @@ import { COMPOSITES, makeComposite } from './composites'
 import { mulberry32 } from '../rng'
 import { arcEdges, fitBox } from './fitbox'
 import { ringGap } from './parking'
+import { entranceFacades } from './entrance'
+import type { Bld } from './layout'
+import type { Side } from './setback'
 export { ringGap }
 // test helpers for the lot pass (not production code)
-import { boxOf, pointInRings, ringArea, type Pt } from '../geometry'
+import { boxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import { intersection } from '../clip'
 import type { Terrain } from '../types'
 import { distToPolyline } from '../terrain/rivers'
@@ -147,3 +150,41 @@ export const connected = (polys: Pt[][]): boolean => {
   for (let i = todo.pop(); i !== undefined; i = todo.pop()) polys.forEach((p, j) => { if (!seen.has(j) && ringGap(polys[i], p) <= 0.05) { seen.add(j); todo.push(j) } })
   return seen.size === polys.length
 }
+
+/** the polygon has an edge parallel (<= 5 degrees) to one of the building's entrance facades, its midpoint within `tol` m of it (R61.3) */
+export const nearFacade = (poly: Pt[], b: { shape: string; footprint: Pt[]; details?: Pt[][]; entrance?: number }, tol: number): boolean =>
+  entranceFacades({ details: [], ...b } as Bld).facades.some((f) => {
+    const u = { x: f.b.x - f.a.x, y: f.b.y - f.a.y }, L = Math.hypot(u.x, u.y)
+    return poly.some((p, i) => {
+      const q = poly[(i + 1) % poly.length], e = { x: q.x - p.x, y: q.y - p.y }, l = Math.hypot(e.x, e.y)
+      return l > 1e-6 && Math.abs(u.x * e.y - u.y * e.x) / (L * l) <= Math.sin((5 * Math.PI) / 180) && distToPolyline({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, [f.a, f.b]) <= tol
+    })
+  })
+
+/** street edges of a piece's sides (setback >= 7) */
+export const streetSegs = (sides: Side[]): Array<[Pt, Pt]> => sides.filter((s) => s.setback >= 7).flatMap((s) => s.pts.slice(1).map((p, i): [Pt, Pt] => [s.pts[i], p]))
+/** a lot or drive of an estate network; `entry`: a drive with an entry mouth, `path`: its centreline */
+export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[] }
+/** the polygon lies within 1.25 m of a street edge or is crossed by it (a drive from the block outline crosses the piece's street edge) */
+const reaches = (poly: Pt[], streets: Array<[Pt, Pt]>) => streets.some(([a, b]) => poly.some((p, i) => distToPolyline(p, [a, b]) <= 1.25 || segmentsIntersect(p, poly[(i + 1) % poly.length], a, b)))
+const touching = (a: Pt[], b: Pt[]) => ringGap(a, b) <= 0.05
+const components = (net: NetLot[]): NetLot[][] => {
+  const comp = net.map((_, i) => i), find = (i: number): number => (comp[i] === i ? i : (comp[i] = find(comp[i])))
+  net.forEach((a, i) => net.forEach((b, j) => { if (j > i && touching(a.poly, b.poly)) comp[find(j)] = find(i) }))
+  const groups = new Map<number, NetLot[]>()
+  net.forEach((l, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), l]))
+  return [...groups.values()]
+}
+/** the drives that touch exactly one lot and a street side but no other drive: R61.8e's stubs, aisle extensions included */
+const strays = (net: NetLot[], streets: Array<[Pt, Pt]>): NetLot[] =>
+  net.filter((d) => d.drive && d.entry && reaches(d.poly, streets) && net.filter((o) => o !== d && !o.drive && touching(d.poly, o.poly)).length === 1 && !net.some((o) => o !== d && o.drive && touching(d.poly, o.poly)))
+/**
+ * the fallback stubs (R61.8e) that are a drive of their own: strays that are not a near miss of R61.8d. A lot whose aisle ends a few metres short of the street (a slab's end
+ * sits at the piece edge, the lot a stall grid or a twist inside it) gets one straight leg of <= 7 m (a drive width and its cap) as its access, not a detour.
+ */
+export const stubDrives = (net: NetLot[], streets: Array<[Pt, Pt]>): NetLot[] =>
+  strays(net, streets).filter((d) => !(d.path && d.path.length === 2 && Math.hypot(d.path[1].x - d.path[0].x, d.path[1].y - d.path[0].y) <= 7))
+/** the drives that open the network on a street: entry drives that are not strays */
+export const accessDrives = (net: NetLot[], streets: Array<[Pt, Pt]>): NetLot[] => { const st = new Set(strays(net, streets)); return net.filter((l) => l.drive && l.entry && !st.has(l)) }
+/** every component of the network (lots and drives touching) reaches a street side: through its drives, its stub, or a lot's own aisle end on the street (R61.8d) */
+export const connectedOrStub = (net: NetLot[], streets: Array<[Pt, Pt]>): boolean => components(net).every((g) => g.some((l) => reaches(l.poly, streets)))
