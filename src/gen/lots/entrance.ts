@@ -17,8 +17,8 @@ const DOUBLE = PARK.module          // 16 m: bay 5 + aisle 6 + bay 5
 const STEP = PARK.stall             // 2.5 m: the stall grid, also the shortening step (R61.9)
 const MIN_LEN = 10                  // a lot shorter than this is dropped (R61.9)
 const NARROW = 24                   // an entrance side this short gets a double row (R61.5)
-const CLEAR: [number, number] = [16, 22]
-const MIN_OVERLAP = 10
+export const CLEAR: [number, number] = [16, 22]
+export const MIN_OVERLAP = 10
 const SIN5 = Math.sin((5 * Math.PI) / 180), COS5 = Math.cos((5 * Math.PI) / 180)
 
 /** a straight piece of an entrance side with its outward unit normal */
@@ -196,17 +196,24 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
   return out
 }
 
-/** T26 / R61.3: the lots serving `fr.b` reach within 2 m + the 2.5 m grid of both ends of every facade (an A25's inner corner end excepted) */
-export function frontCovered(fr: Fronted, lots: LotOut[]): boolean {
-  const tol = 2 + STEP + 0.05
-  return fr.facades.every((f) => {
+/**
+ * T26 / R61.3: where the lots serving `fr.b` stop short of an end of a facade by more than 2 m + the 2.5 m grid (an A25's inner corner end excepted): one probe per short end (the next 2.5 m stall step of a single row, 1-12 m off the facade) with the uncovered length.
+ * A facade no lot serves gives its whole strip, gap Infinity.
+ */
+export function shortEnds(fr: Fronted, lots: LotOut[]): Array<{ p: Pt[]; gap: number }> {
+  const tol = 2 + STEP + 0.05, out: Array<{ p: Pt[]; gap: number }> = []
+  const step = (f: Facade, t0: number, t1: number) => [ptAt(f, t0, 1), ptAt(f, t1, 1), ptAt(f, t1, 12), ptAt(f, t0, 12)]
+  for (const f of fr.facades) {
     const tb = tOf(f, f.b), lo0 = Math.min(0, tb), hi0 = Math.max(0, tb)
     const t = lots.filter((l) => l.parking?.serves.includes(fr.b)).flatMap((l) => l.poly.filter((p) => distToPolyline(p, [f.a, f.b]) <= 3.5).map((p) => tOf(f, p)))
-    if (!t.length) return false
-    const tv = fr.corner ? tOf(f, fr.corner[0]) : NaN, cornerLo = Math.abs(tv - lo0) < 1e-6, cornerHi = Math.abs(tv - hi0) < 1e-6
-    return (cornerLo || Math.min(...t) <= lo0 + tol) && (cornerHi || Math.max(...t) >= hi0 - tol)
-  })
+    if (!t.length) { out.push({ p: step(f, lo0, hi0), gap: Infinity }); continue } // no lot at this facade: the whole strip
+    const tv = fr.corner ? tOf(f, fr.corner[0]) : NaN, lo = Math.min(...t), hi = Math.max(...t)
+    if (!(Math.abs(tv - lo0) < 1e-6) && lo > lo0 + tol) out.push({ p: step(f, Math.max(lo0, lo - STEP), lo), gap: lo - lo0 })
+    if (!(Math.abs(tv - hi0) < 1e-6) && hi < hi0 - tol) out.push({ p: step(f, hi, Math.min(hi0, hi + STEP)), gap: hi0 - hi })
+  }
+  return out
 }
+export const frontCovered = (fr: Fronted, lots: LotOut[]): boolean => shortEnds(fr, lots).length === 0
 
 // ---------- R61.8 estate drives ----------
 
@@ -292,10 +299,10 @@ const inRoom = (p: Pt, room: Pt[]): boolean => (isConvex(room) ? leftOf(room, p)
 
 /**
  * can this drive polygon lie here: inside `piece` and `footprint` (0.05 m; an entry passes the footprint as its piece, so it may cross the setback band),
- * >= 1 m clear of every building, and no more than 0.5 m2 over any lot except within 3 m of `ends` (where it meets an aisle or the network).
+ * >= 1 m clear of every building, and no more than 0.5 m2 over any lot except within `cap` m of `ends` (3.1: a square cap of an axis-aligned drive; 4.35 covers a cap turned to any angle) (where it meets an aisle or the network).
  * An empty `piece` or `footprint` skips that room check.
  */
-export function driveOk(poly: Pt[], piece: Pt[], footprint: Pt[], buildings: Pt[][], lots: Pt[][], ends: Pt[]): boolean {
+export function driveOk(poly: Pt[], piece: Pt[], footprint: Pt[], buildings: Pt[][], lots: Pt[][], ends: Pt[], cap = 3.1): boolean {
   if (poly.length < 3) return false
   const P = [toRing(poly)], bx = boxOf(poly)
   const inside = (room: Pt[]) => room.length < 3 || (isConvex(room) ? poly.every((v) => leftOf(room, v) >= -0.05) : areaOf(difference(P, [toRing(room)])) <= 0.1)
@@ -304,7 +311,7 @@ export function driveOk(poly: Pt[], piece: Pt[], footprint: Pt[], buildings: Pt[
     if (!nearBox(bx, boxOf(b), 1)) continue
     if (areaOf(intersection(P, [toRing(b)])) > 0.01 || ringGap(poly, b) < 1 - 0.05) return false
   }
-  const caps = ends.map((e) => [toRing([{ x: e.x - 3.1, y: e.y - 3.1 }, { x: e.x + 3.1, y: e.y - 3.1 }, { x: e.x + 3.1, y: e.y + 3.1 }, { x: e.x - 3.1, y: e.y + 3.1 }])])
+  const caps = ends.map((e) => [toRing([{ x: e.x - cap, y: e.y - cap }, { x: e.x + cap, y: e.y - cap }, { x: e.x + cap, y: e.y + cap }, { x: e.x - cap, y: e.y + cap }])])
   for (const l of lots) {
     if (!nearBox(bx, boxOf(l), 0)) continue
     const o = intersection(P, [toRing(l)])
@@ -383,11 +390,16 @@ function straightWay(lot: { layout: ParkingLayout }, chords: Array<[Pt, Pt]>, va
 }
 
 /** the lots (indices into `net`, as "i: w > 2 l + 60") whose drive way is longer than R61.8f allows; rebuilt from the aisles and the drives' `path`s */
-export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][]): string[] {
+export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][], o: { footprint?: Pt[]; cap?: number } = {}): string[] {
   const w = wayLengths(net.map(wItem), streets, []), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: string[] = []
   net.forEach((n, i) => {
     if (n.layout.path || w[i] <= 60) return
-    const sw = straightWay(n, streets, (p, f) => (driveOk(drivePoly([f, p]), [], [], footprints, lotPolys, [p, f]) ? [f, p] : null))
+    // with `footprint` the way is judged as estateDrives does: out to the block outline, inside it, `cap` m caps
+    const sw = straightWay(n, streets, (p, f) => {
+      if (!o.footprint) return driveOk(drivePoly([f, p]), [], [], footprints, lotPolys, [p, f]) ? [f, p] : null
+      const S = rayHit(p, unit(p, f), o.footprint)
+      return S && driveOk(driveLot([S, p], o.footprint, true).poly, o.footprint, o.footprint, footprints, lotPolys, [S, p], o.cap) ? [S, p] : null
+    })
     if (sw && w[i] > 2 * sw.l + 60) out.push(`${i}: w ${w[i].toFixed(1)} > 2 * ${sw.l.toFixed(1)} + 60`)
   })
   return out
@@ -396,11 +408,11 @@ export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout 
 /**
  * R61.8: the drives of one block as one small road network. `piece` is the buildable piece, `footprint` (default `piece`) the block outline the entries reach and the drives are clipped to;
  * `seed` is a drive already on the ground (officepark): the first access, so only the further ones are drawn;
- * `strict` (zeilen estates only; the landmark and arcology grounds keep their old results until Task 20 re-pins them): a join may also bend in the block's chord frame (R61.8c), a path keeps all its vertices inside the room, and a drive ring is cleaned (T11) so the lot pass keeps it;
+ * `strict` (zeilen estates only; the landmark and arcology grounds keep their old results until Task 20 re-pins them): a join may also bend in the block's chord frame (R61.8c), a path keeps all its vertices inside the room, and a drive ring is cleaned (T11) so the lot pass keeps it, a drive cut in two keeps its lot-end part, a lot the straight extension cannot reach tries one bend to the street;
  * `keep` lots are never dropped: one the network cannot reach gets a stub from its entry's outward normal (the stub rule), and stays even when none fits. Draws on `rng` only in a: accesses (chances, sides, points).
  */
 export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildings: Pt[][], rng: Rng, o: { seed?: Pt[]; footprint?: Pt[]; keep?: LotOut[]; strict?: boolean } = {}): Estate {
-  const keep = new Set(o.keep ?? []), footprint = o.footprint ?? piece, out: Estate = { lots: [], drives: [], accesses: [], stubs: 0, dropped: [] }
+  const CAPH = o.strict ? 4.35 : 3.1, keep = new Set(o.keep ?? []), footprint = o.footprint ?? piece, out: Estate = { lots: [], drives: [], accesses: [], stubs: 0, dropped: [] }
   if (!lots.length) return out
   const streets = sides.filter((s) => s.setback >= 7), chords = streets.map((s) => s.chord), chordAng = streets.length ? Math.atan2(chords[0][1].y - chords[0][0].y, chords[0][1].x - chords[0][0].x) : 0, lotPolys = lots.map((l) => l.poly), sign = ringArea(piece) >= 0 ? 1 : -1
   const onStreetPt = (p: Pt) => streets.some((s) => distToPolyline(p, s.pts) <= STREET_TOL)
@@ -465,16 +477,18 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     for (const q of attach(a)) for (const path of [...shapes(a, q, ang), ...(o.strict ? shapes(a, q, chordAng).slice(1) : [])]) { // straight, then the one-bend orders in the lots' frame, then (zeilen) in the block's chord frame
       if (!lineFree(path) || (o.strict && !path.every((p) => inRoom(p, piece)))) continue
       const l = driveLot(path, piece)
-      if (driveOk(l.poly, piece, footprint, buildings, lotPolys, [a, q])) return l
+      if (driveOk(l.poly, piece, footprint, buildings, lotPolys, [a, q], CAPH)) return l
     }
     return null
   }
   /** keep a drive: cut out of the lots and the drives before it */
-  const commit = (l: LotOut): boolean => {
+  const commit = (l: LotOut, near?: Pt): boolean => {
     const bx = boxOf(l.poly), others = [...lotPolys, ...out.drives.map((d) => d.poly), ...cutters].filter((p) => nearBox(boxOf(p), bx, 0.01))
-    const cut = others.length ? outerOf(difference([toRing(l.poly)], ...others.map((p) => [toRing(p)]))) : l.poly
-    // the lot pass keeps a ring only when it is simple (T11): one with spikes would come out as green and cut the network, so clean it here
-    const poly = cut.length < 3 || !o.strict ? cut : simpleParts(ccw(cut)).reduce<Pt[]>((best, q) => (Math.abs(ringArea(q)) > Math.abs(ringArea(best)) ? q : best), [])
+    const diff = others.length ? difference([toRing(l.poly)], ...others.map((p) => [toRing(p)])) : null
+    // the lot pass keeps a ring only when it is simple (T11): one with spikes would come out as green and cut the network, so strict cleans it here;
+    // a drive another drive cuts in two keeps the part at its lot end (`near`), which the other drive joins to the network (the largest part otherwise)
+    const parts = !o.strict ? [diff ? outerOf(diff) : l.poly] : (diff ? diff.flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))) : simpleParts(ccw(l.poly))), at = (q: Pt[]) => (near ? (pointInRings(near, [q]) ? 0 : distToPolyline(near, [...q, q[0]])) : -Math.abs(ringArea(q)))
+    const poly = parts.reduce<Pt[]>((best, q) => (!best.length || at(q) < at(best) ? q : best), [])
     if (poly.length < 3) return false
     l.poly = poly; l.parking!.layout.aisles = [poly]; out.drives.push(l)
     return true
@@ -492,6 +506,8 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       if (!onlyKept) for (const e of endsOf([i])) {                // the straight aisle extension
         const hp = rayHit(e.p, e.dir, piece), S = hp && streets.some((s) => distToPolyline(hp, s.pts) <= 0.05) ? rayHit(e.p, e.dir, footprint) : null
         if (S) cands.push({ len: dist(S, e.p), S, at: e.p })
+        // strict (zeilen): else one bend round the neighbours to the nearest points of the block outline that lie on a street (within a setback band of a street side)
+        if (o.strict) for (const T of ringPts(footprint, 3).filter((t) => streets.some((s) => distToPolyline(t, s.pts) <= 12)).sort((x, y) => dist(x, e.p) - dist(y, e.p)).slice(0, 60)) for (const path of shapes(e.p, T, e.ang).slice(1)) cands.push({ len: pathLen(path), S: T, at: e.p, path: [...path].reverse() })
       }
       if (keep.has(lots[i])) for (const en of lay(lots[i])?.entries ?? []) {   // a kept lot: out of its entry edge, along the outward normal
         const cen = ringCentroid(en), ring = lots[i].poly
@@ -515,8 +531,8 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     for (const k of cands.slice(0, TRIES)) {
       const path = k.path ?? [k.S, k.at], l = driveLot(path, footprint, true)
       const clear = (!o.strict || path.every((p) => inRoom(p, footprint))) && path.slice(1).every((q, n) => buildings.every((b) => b.every((v, j) => segDist(path[n], q, v, b[(j + 1) % b.length]) >= 2 - 0.05)))
-      if (clear && driveOk(l.poly, footprint, footprint, buildings, lotPolys, [k.S, k.at]) && commit(l)) {
-        out.stubs++; served[ci] = true; addPath(l); c.forEach((i) => { addLines(aisleLines(lots[i])); order.push(lots[i]) })
+      if (clear && driveOk(l.poly, footprint, footprint, buildings, lotPolys, [k.S, k.at], CAPH) && commit(l, k.at)) {
+        out.stubs++; l.parking!.layout.stub = true; served[ci] = true; addPath(l); c.forEach((i) => { addLines(aisleLines(lots[i])); order.push(lots[i]) })
         return true
       }
     }
@@ -544,7 +560,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       const S = rayHit(pin, out_, footprint)
       if (!S || !lineFree([S, pin])) continue
       const l = driveLot([S, pin], footprint, true)
-      if (!driveOk(l.poly, footprint, footprint, buildings, lotPolys, [S, pin])) continue
+      if (!driveOk(l.poly, footprint, footprint, buildings, lotPolys, [S, pin], CAPH)) continue
       const e = { l, S, pin, ang: Math.atan2(-out_.y, -out_.x) }
       if (want(e)) return e
     }
@@ -597,7 +613,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
         if (wc < bw - 1e-6) { bw = wc; best = l }
       }
     }
-    if (!best || !commit(best)) { failed.add(pick.ci); continue }
+    if (!best || !commit(best, best.parking!.layout.path![0])) { failed.add(pick.ci); continue }
     addPath(best)
     served[pick.ci] = true; joins++
     for (const i of comps[pick.ci]) { addLines(aisleLines(lots[i])); order.push(lots[i]) }
@@ -616,7 +632,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   if (segs.length) for (const pk of picks) {
     const e = place(pk, (x) => !!connect(x.pin, x.ang), false), l = e ? connect(e.pin, e.ang) : null
     if (!e || !l || !commit(e.l)) continue
-    if (commit(l)) { segs.push({ a: e.S, b: e.pin, entry: true }); addPath(l); out.accesses.push({ kind: 'drawn', at: e.S }) } else out.drives.pop()
+    if (commit(l, l.parking!.layout.path![0])) { segs.push({ a: e.S, b: e.pin, entry: true }); addPath(l); out.accesses.push({ kind: 'drawn', at: e.S }) } else out.drives.pop()
   }
 
   // f: detour accesses
@@ -630,11 +646,11 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       const S = rayHit(p, unit(p, f), footprint)
       if (!S) return null
       const d = driveLot([S, p], footprint, true)
-      return driveOk(d.poly, footprint, footprint, buildings, lotPolys, [S, p]) ? [S, p] : null
+      return driveOk(d.poly, footprint, footprint, buildings, lotPolys, [S, p], CAPH) ? [S, p] : null
     })
     if (!sw || w[i] <= 2 * sw.l + 60) continue
     const d = driveLot(sw.path, footprint, true)
-    if (commit(d)) { out.accesses.push({ kind: 'detour', at: sw.path[0] }); w = ways() }
+    if (commit(d, sw.path[sw.path.length - 1])) { out.accesses.push({ kind: 'detour', at: sw.path[0] }); w = ways() }
   }
   return out
 }

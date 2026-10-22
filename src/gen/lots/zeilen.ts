@@ -1,10 +1,11 @@
 import { difference, intersection, type Geom } from '../clip'
-import { ringArea, type Pt } from '../geometry'
+import { ringArea, ringCentroid, type Pt } from '../geometry'
+import { distToPolyline } from '../terrain/rivers'
 import type { Rng } from '../rng'
 import { boxRing, fitBox, subBox, type FitBox } from './fitbox'
 import type { Bld, BlockCtx } from './layout'
-import { ringGap } from './parking'
-import { entranceEdge, entranceFacades, pairFacing, rayHit, type Fronted } from './entrance'
+import { PARK, ringGap } from './parking'
+import { CLEAR, MIN_OVERLAP, entranceEdge, entranceFacades, pairFacing, rayHit, type Fronted } from './entrance'
 import type { Side } from './setback'
 import { fitShape, lSlab, offsetSlab, placeBoxes } from './shapes'
 
@@ -136,8 +137,8 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
     else if (variant === 'parkTower') { if (ln === usable[0] || ln === usable[usable.length - 1]) { const L = lenOf(ln); add(i, ln, L, ln === usable[0] ? ln.a : ln.b - L) } else return }
     else {
       let L = ev(Math.min(cap, run)), x0 = ln.a + (run - L) / 2
-      // R51 D: a slab on the next line takes the previous A24's segments when they fit its run, so the two of an R61 pair keep an equal gap at every segment
-      if (variant === 'offset' && prev && prev.line === i - 1 && prev.x0 >= ln.a - 1e-9 && prev.x0 + prev.L <= ln.b + 1e-9) { L = prev.L; x0 = prev.x0 }
+      // R51 D: a slab on an odd line takes the previous A24's segments when they fit its run, so the two of an R61 pair (lines 0+1, 2+3, ...) keep an equal gap at every segment
+      if (variant === 'offset' && i % 2 === 1 && prev && prev.line === i - 1 && prev.x0 >= ln.a - 1e-9 && prev.x0 + prev.L <= ln.b + 1e-9) { L = prev.L; x0 = prev.x0 }
       prev = undefined
       if (variant === 'offset' && L >= A24_MIN) { // R51 D: an A24 for L >= 44 m, the band's low edge at the slab's
         prev = { line: i, x0, L }
@@ -187,23 +188,22 @@ export function slabDetails(fp: Pt[], shape: 'A3' | 'A24' | 'A25', entrance: num
   return pair(ks.map(own), ks.map(other))
 }
 
-const CLEAR: [number, number] = [16, 22], MIN_OVERLAP = 10, MIN_ROOM = 11 // R61.2
-
 /**
  * R61.1 / R61.2 for a zeilen estate; sets every `b.entrance` (A3 / A24 / A25 slabs, the A11 tower) and returns the buildings that get a lot, in slab order, with the pairs (indices into `fronts`).
  * Frame slabs on consecutive R14 lines pair 1+2, 3+4, ... or 2+3, 4+5, ... (the grouping with more kept pairs, a tie the first): a pair is kept when every facing facade pair is 16-22 m
  * clear the same at every segment of two stepped slabs, which must face segment for segment, and the overlap along x is >= 10 m; the lower line enters on +y, the upper on -y. Any other slab (off-frame head slab, a frame slab left lone) takes the long side with more clear
- * room in front of it, and no front (no lot) when that is under 11 m. A25 enter on the inner legs; two of them pair by `pairFacing`. The tower enters toward the nearest street-side chord midpoint.
+ * room in front of it (the least of the rays from both facade ends and the midpoint), and no front (no lot) when that is under 11 m. A25 enter on the inner legs; two of them pair by `pairFacing`. The tower enters toward the midpoint of the nearest street-side chord.
  * ponytail: an off-frame A3 (the `angled` head slab) never pairs: its long sides face along the rows, no frame slab's facade is parallel to them. No rng.
  */
 export function zeilenFronts(z: Zeilen, piece: Pt[], sides: Side[]): { fronts: Fronted[]; pairs: Array<[number, number]> } {
   const c = Math.cos(z.ang), s = Math.sin(z.ang), up: Pt = { x: -s, y: c }, down: Pt = { x: s, y: -c }
   const toward = (b: Bld, d: Pt) => entranceEdge(b.footprint, { x: b.footprint[0].x + d.x * 1e5, y: b.footprint[0].y + d.y * 1e5 })
-  const face = (b: Bld, d: Pt) => { b.entrance = toward(b, d); return entranceFacades(b) }
+  /** the facades `b` would enter toward `d`; `set` also stores the entrance (scoring a pairing must not) */
+  const face = (b: Bld, d: Pt, set = false) => { const e = toward(b, d); if (set) b.entrance = e; return { ...entranceFacades({ ...b, entrance: e }), b } }
   const fx = (p: Pt) => p.x * c + p.y * s, fy = (p: Pt) => -p.x * s + p.y * c
   const slabs = z.slabs, byLine = new Map(slabs.flatMap((x, i) => (x.line !== undefined && x.b.shape !== 'A11' ? [[x.line, i] as const] : [])))
   const kept = (lo: number, hi: number): boolean => {
-    const a = face(slabs[lo].b, up), b = face(slabs[hi].b, down)
+    const a = face(slabs[lo].b, up), b = face(slabs[hi].b, down) // lo: the lower line, enters +y
     let tot = 0, gap: number | undefined
     const met = new Set<unknown>()
     for (const fa of a.facades) for (const fb of b.facades) {
@@ -228,19 +228,18 @@ export function zeilenFronts(z: Zeilen, piece: Pt[], sides: Side[]): { fronts: F
     const b = sl.b
     if (b.shape === 'A25') { b.entrance = 2; done(i, entranceFacades(b)); return }
     if (b.shape === 'A11') {
-      const m = ringMid(b.footprint), near = cand.map((x) => ({ x: (x.chord[0].x + x.chord[1].x) / 2, y: (x.chord[0].y + x.chord[1].y) / 2 })).reduce((p, q) => (Math.hypot(q.x - m.x, q.y - m.y) < Math.hypot(p.x - m.x, p.y - m.y) ? q : p))
-      b.entrance = entranceEdge(b.footprint, near); done(i, entranceFacades(b)); return
+      const m = ringCentroid(b.footprint), chord = cand.map((x) => x.chord).reduce((p, q) => (distToPolyline(m, [...q]) < distToPolyline(m, [...p]) ? q : p))
+      b.entrance = entranceEdge(b.footprint, { x: (chord[0].x + chord[1].x) / 2, y: (chord[0].y + chord[1].y) / 2 }); done(i, entranceFacades(b)); return
     }
     const m = mate.get(i)
-    if (m !== undefined) { done(i, face(b, i < m ? up : down)); return }
-    // lone: the side with more room (the +y side on a tie)
+    if (m !== undefined) { done(i, face(b, (sl.line ?? 0) < (slabs[m].line ?? 0) ? up : down, true)); return }
+    // lone: the side with more room (the +y side on a tie); room = the least of the rays from both facade ends and the midpoint
     const room = (d: Pt) => {
       const f = face(b, d).facades[0], mid = { x: (f.a.x + f.b.x) / 2, y: (f.a.y + f.b.y) / 2 }
-      return Math.min(...others(i).map((r) => { const h = rayHit(mid, f.n, r); return h ? Math.hypot(h.x - mid.x, h.y - mid.y) : Infinity }))
+      return Math.min(...[f.a, mid, f.b].flatMap((p) => others(i).map((r) => { const h = rayHit(p, f.n, r); return h ? Math.hypot(h.x - p.x, h.y - p.y) : Infinity })))
     }
-    const ru = room(up), rd = room(down), best = rd > ru ? down : up
-    const f = face(b, best)
-    if (Math.max(ru, rd) >= MIN_ROOM) done(i, f)
+    const ru = room(up), rd = room(down), f = face(b, rd > ru ? down : up, true)
+    if (Math.max(ru, rd) >= PARK.single) done(i, f)
   })
   const ids = [...fronted.keys()].sort((p, q) => p - q), at = new Map(ids.map((i, k) => [i, k]))
   const fronts = ids.map((i) => fronted.get(i)!), pairs: Array<[number, number]> = []
@@ -249,4 +248,3 @@ export function zeilenFronts(z: Zeilen, piece: Pt[], sides: Side[]): { fronts: F
   for (const [p, q] of pairFacing(off.map((i) => fronted.get(i)!))) pairs.push([at.get(off[p])!, at.get(off[q])!])
   return { fronts, pairs }
 }
-const ringMid = (r: Pt[]): Pt => ({ x: r.reduce((t, p) => t + p.x, 0) / r.length, y: r.reduce((t, p) => t + p.y, 0) / r.length })

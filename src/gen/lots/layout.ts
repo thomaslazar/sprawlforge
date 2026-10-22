@@ -12,7 +12,7 @@ import { distToPolyline } from '../terrain/rivers'
 import { chooseShape, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
 import { STRIP_PARAMS, simpleParts, stripLots, type StripLot } from './strips'
 import { sidesOf, simplifyR1 } from './setback'
-import { estateDrives, frontCovered, frontLots } from './entrance'
+import { estateDrives, frontLots, shortEnds } from './entrance'
 import { drawZeilen, layZeilen, slabDetails, zeilenFronts } from './zeilen'
 import { insetOrLargest } from '../streets/lots'
 
@@ -22,7 +22,7 @@ import { insetOrLargest } from '../streets/lots'
  *   (villas only) the pool chance and up to 12 pool tries; a lot repeating its side neighbour's shape and width draws its shape once more; in dense/packed perimeter, terrace, shophouse and rows the interior leftover then draws per
  *   rear ring gap, depth and stripLots' draws (rearRings), its lots' shapes as `building`. Per lot, shapes: chooseShape, sizeShape, (fitShape mirror); composites: chance, then
  *   makeComposite's draws. A composite wins over the drawn shape.
- * - zeilen: fabric (a fresh stream per lay): variant, then t (drawZeilen); then layZeilen (zeilen.ts has the order): lots: twist sign, twist size (angled: none), offset shift sign, angled head end, first offset, one spacing per further line, parkTower's tower tries; shapes: fitShape per A3 and tower; lpair draws nothing. zeilenFronts draws nothing. With `ctx.park` (entrance form): park.rng: frontLots' layoutParking draws (pairs, then lone buildings by area), then estateDrives' accesses (its a: chances, sides, points).
+ * - zeilen: fabric (a fresh stream per lay): variant, then t (drawZeilen); then layZeilen (zeilen.ts has the order): lots: twist sign, twist size (angled: none), offset shift sign, angled head end, first offset, one spacing per further line, parkTower's tower tries; shapes: fitShape per A3 and tower; lpair draws nothing. zeilenFronts draws nothing. With `ctx.park` (entrance form): park.rng: frontLots' layoutParking draws (pairs, then lone buildings by area), then estateDrives' accesses (its a: chances, sides, points); a slab left with no lot lays the pair-less fronts again, up to twice: the same draws again, in the same order, after the first round's.
  * - tower-park / plaza: lots: n, then per try size (w, d), x, y; shapes: chooseShape on a successful placement, fitShape.
  * - podium: fabric (when set; a fresh stream per lay): one chance(0.8), blockform then draws no lots; blockform shapes: placeBoxes draws (per try kind, side), then fitShape per tower; box: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
  * - bigbox / sheds with `ctx.park`: park.rng: style, band side chance, g, offset, (industrial form only) the truck yard multiplier m = 1 + next() (once, before the attempts), then layoutBox's one next() per lot tried (an industrial side lot whose front entry misses the street tries its outer end: a second next()); lots/shapes/composites draw as above for each attempt's halls. Attempts: retail and deck front only, k0..1 modules deep (a deck attempt draws no layoutBox and never falls back to a surface lot); industrial the drawn style then the other, per depth the office end then the other end.
@@ -608,22 +608,20 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
       const z = layZeilen(piece, chord, ctx, ctx.rng.fabric ? drawZeilen(ctx.rng.fabric) : { variant: 'plain', t: 12 }), bs = z.slabs.map((x) => x.b), { fronts, pairs } = zeilenFronts(z, piece, sides)
       for (const x of z.slabs) if (x.b.shape !== 'A11') x.b.details = slabDetails(x.b.footprint, x.b.shape as 'A3' | 'A24' | 'A25', x.b.entrance!) // R52 on the entrance side
       if (ctx.park?.form.kind !== 'entrance') return whole(piece, fabric, ctx, bs)
-      // R61: full-front lots, then the estate's drives (a dropped lot vanishes, its slab parks underground); the drives may reach the block outline past the piece
-      // A building is served in full or not at all: one whose front the lots no longer cover (R61.9 trims) or whose lot the network dropped loses every lot, its pair's shared lot included
-      const fps = bs.map((b) => b.footprint), covered = (ls: LotOut[]) => {
-        for (let k = 0; k <= fronts.length; k++) {
-          const bad = new Set(fronts.filter((fr) => !frontCovered(fr, ls)).map((fr) => fr.b)), next = ls.filter((l) => !l.parking!.serves.some((b) => bad.has(b)))
-          if (next.length === ls.length) break
-          ls = next
-        }
-        return ls
+      // R61: full-front lots, then the estate's drives; the drives may reach the block outline past the piece
+      const fps = bs.map((b) => b.footprint)
+      // R61.9: a lot shortened against a building, an earlier lot or a drive stays (its slab stays served); one the network dropped (R61.8e) vanishes. A slab left with no lot at all
+      // is laid again as a lone front (its pair is undone), at most twice; whatever still has none parks underground
+      let ps = pairs, e = estateDrives(piece, sides, frontLots(fronts, ps, piece, sides, ctx.park.rng, fps), fps, ctx.park.rng, { footprint: ctx.footprint ?? piece, strict: true })
+      for (let k = 0; k < 2; k++) {
+        const none = new Set(fronts.filter((fr) => !e.lots.some((l) => l.parking!.serves.includes(fr.b))).map((fr) => fr.b)), next = ps.filter(([i, j]) => !none.has(fronts[i].b) && !none.has(fronts[j].b))
+        if (next.length === ps.length) break
+        ps = next
+        e = estateDrives(piece, sides, frontLots(fronts, ps, piece, sides, ctx.park.rng, fps), fps, ctx.park.rng, { footprint: ctx.footprint ?? piece, strict: true })
       }
-      let live = covered(frontLots(fronts, pairs, piece, sides, ctx.park.rng, fps)), e = estateDrives(piece, sides, live, fps, ctx.park.rng, { footprint: ctx.footprint ?? piece, strict: true })
-      for (let k = 0; k < 3 && e.dropped.length; k++) { // the drives are laid again for the lots that stay
-        const gone = new Set(e.dropped.flatMap((l) => l.parking!.serves))
-        live = covered(e.lots.filter((l) => !l.parking!.serves.some((b) => gone.has(b))))
-        e = estateDrives(piece, sides, live, fps, ctx.park.rng, { footprint: ctx.footprint ?? piece, strict: true })
-      }
+      // T26's exceptions: a row R61.8e dropped, or a whole facade (an A24 segment) R61.9 shortened away; the lots of that building say so
+      const lost = new Set(e.dropped.flatMap((l) => l.parking!.serves))
+      for (const fr of fronts) if (lost.has(fr.b) || shortEnds(fr, e.lots).some((x) => x.gap === Infinity)) for (const l of e.lots) if (l.parking!.serves.includes(fr.b)) l.parking!.layout.short = true
       return carve(piece, [...e.lots, ...e.drives], bs, fillerOf(fabric, ctx.zone, 'interior'))
     }
     case 'tower-park': {

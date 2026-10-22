@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { fitBox } from './fitbox'
-import { connectedOrStub, distToRing, insideRing, lShape, minWidth, nearFacade, pairOverlapMax, rectPoly, ringGap, streetSegs, stubDrives } from './fixtures'
-import { estateDrives, frontLots } from './entrance'
+import { connectedOrStub, distToRing, insideRing, lShape, minWidth, nearFacade, pairOverlapMax, obstructedAt, rectPoly, ringGap, streetSegs, stubDrives } from './fixtures'
+import { entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
 import { layZeilen, zeilenFronts, type ZeilenVariant } from './zeilen'
 import type { Rng } from '../rng'
 import { VACANT, buildLot, carve, courtyardLot, driveways, garageRow, layoutPiece, lotKind, type BlockCtx, type LotOut } from './layout'
@@ -564,29 +564,38 @@ describe('parking v2: tower-park', () => {
 describe('parking at the entrance: zeilen', () => {
   const pc = rectPoly(0, 0, 200, 150), sides = sidesOf(pc, pc.map(() => 7.5)), streets = streetSegs(sides)
   const addFabric = (c: BlockCtx, s: number, v?: ZeilenVariant): BlockCtx => ({ ...c, rng: { ...c.rng, fabric: v ? ({ ...mulberry32(s + 5000), weighted: () => v, pick: () => 12 } as unknown as Rng) : mulberry32(s + 5000) } })
-  const net = (out: LotOut[]) => out.filter((l) => l.parking && l.kind !== 'pool').map((l) => ({ poly: l.poly, drive: l.parking!.layout.path !== undefined, entry: l.parking!.layout.entries.length > 0, path: l.parking!.layout.path }))
+  const net = (out: LotOut[]) => out.filter((l) => l.parking && l.kind !== 'pool').map((l) => ({ poly: l.poly, drive: l.parking!.layout.path !== undefined, entry: l.parking!.layout.entries.length > 0, path: l.parking!.layout.path, stub: l.parking!.layout.stub === true }))
   it('every zeilen lot runs a full front and the block is one network', () => {   // T26/T34 unit
-    let total = 0, stubs = 0
     for (let s = 0; s < 140; s++) {                                     // the 'fabric' draw covers all seven variants over these seeds
       const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking'), drives = out.filter((l) => l.parking?.layout.kind === 'driveway')
       expect(pairOverlapMax(out.filter((l) => l.kind !== 'pool').map((l) => l.poly))).toBeLessThanOrEqual(0.5)
       for (const l of lots) for (const b of l.parking!.serves) expect(nearFacade(l.poly, b, l.parking!.serves.length === 2 ? 3.05 : 2.05), `${s}`).toBe(true)   // T34: single 2.05 m, shared 3.05 m
-      expect(connectedOrStub(net(out), streets), `${s}`).toBe(true); total += lots.length; stubs += stubDrives(net(out), streets).length
+      expect(connectedOrStub(net(out), streets), `${s}`).toBe(true)
       expect(out.flatMap((l) => l.buildings).filter((b) => b.shape !== 'A11').every((b) => b.details.length > 0)).toBe(true)
       expect(drives.every((d) => d.kind === 'plaza')).toBe(true)
+      // T26 / R61.9: a served slab's front is covered, except where a lot was shortened against a building, another lot or a drive, or the piece edge, or the rest was under 10 m, or R61.8e dropped a row
+      const builds = out.flatMap((l) => l.buildings.map((b) => b.footprint)), paved = out.filter((l) => l.parking).map((l) => l.poly)
+      for (const b of new Set(lots.flatMap((l) => l.parking!.serves))) {
+        if (lots.some((l) => l.parking!.serves.includes(b) && l.parking!.layout.short)) continue // R61.8e dropped a row of this front
+        for (const e of shortEnds(entranceFacades(b), lots)) expect(e.gap < 12.5 || obstructedAt(e.p, builds, paved, [pc]), `${s} short end unobstructed`).toBe(true) // a rest under R61.9's 10 m is dropped, a shortened lot stays
+      }
     }
-    expect(total).toBeGreaterThan(200); expect(stubs).toBeGreaterThan(0) // a real stub occurs: not vacuous
-    expect(stubs / total).toBeLessThanOrEqual(0.1)                      // T34: fallback stubs <= 10 % of lots
   }, 120000)
-  it('access shares on 40 synthetic blocks', () => {                     // T34 shares (controller ruling 20: synthetic blocks through the real estateDrives, +-0.08)
+  it('R61.8e stubs are at most 10 % of the lots, and a real stub occurs', () => { // T34
+    let total = 0, stubs = 0
+    for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length }
+    expect(total).toBeGreaterThan(200); expect(stubs, 'no stub at all: the stub path is untested').toBeGreaterThan(0)
+    expect(stubs / total, `${stubs} stubs of ${total} lots`).toBeLessThanOrEqual(0.1)                      // T34: fallback stubs <= 10 % of lots
+  }, 120000)
+  it('access shares on 400 synthetic blocks', () => {                     // T34 shares (controller ruling 20: synthetic blocks through the real estateDrives, +-0.08)
     const share = (w: number, d: number) => { const pc2 = rectPoly(0, 0, w, d), sd = sidesOf(pc2, pc2.map(() => 7.5)), extra: number[] = []
-      for (let s = 0; s < 40; s++) { const z = layZeilen(pc2, [pc2[0], pc2[1]], ctx(s, 'residential'), { variant: 'plain', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc2, sd)
+      for (let s = 0; s < 400; s++) { const z = layZeilen(pc2, [pc2[0], pc2[1]], ctx(s, 'residential'), { variant: 'plain', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc2, sd)
         const e = estateDrives(pc2, sd, frontLots(fronts, pairs, pc2, sd, mulberry32(s)), z.slabs.map((x) => x.b.footprint), mulberry32(s))
-        extra.push(e.accesses.filter((a) => a.kind === 'drawn').length - 1) }
+        extra.push(Math.max(0, e.accesses.filter((a) => a.kind === 'drawn').length - 1)) } // no -1 when the first entry served nothing and was removed
       return extra }
-    const mid = share(150, 100); expect(Math.abs(mid.filter((x) => x >= 1).length / 40 - 0.3)).toBeLessThanOrEqual(0.08); expect(Math.max(...mid)).toBeLessThanOrEqual(1)   // 1.5 ha: the 0.3 draw only
-    const big = share(200, 150); expect(Math.abs(big.reduce((a, x) => a + x, 0) / 40 - 0.4)).toBeLessThanOrEqual(0.08)                                           // 3 ha: 0.3 + 0.1 extra accesses on average
-  })
+    const mid = share(150, 100); expect(Math.abs(mid.filter((x) => x >= 1).length / 400 - 0.3)).toBeLessThanOrEqual(0.05); expect(Math.max(...mid)).toBeLessThanOrEqual(1)   // 1.5 ha: the 0.3 draw only
+    const big = share(200, 150); expect(Math.abs(big.reduce((a, x) => a + x, 0) / 400 - 0.4)).toBeLessThanOrEqual(0.05)                                           // 3 ha: 0.3 + 0.1 extra accesses on average
+  }, 300000)
 })
 
 describe('parking v2: garage rows', () => {

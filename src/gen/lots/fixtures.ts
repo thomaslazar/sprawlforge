@@ -9,7 +9,7 @@ import type { Side } from './setback'
 export { ringGap }
 // test helpers for the lot pass (not production code)
 import { boxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
-import { intersection } from '../clip'
+import { difference, intersection } from '../clip'
 import type { Terrain } from '../types'
 import { distToPolyline } from '../terrain/rivers'
 
@@ -164,7 +164,7 @@ export const nearFacade = (poly: Pt[], b: { shape: string; footprint: Pt[]; deta
 /** street edges of a piece's sides (setback >= 7) */
 export const streetSegs = (sides: Side[]): Array<[Pt, Pt]> => sides.filter((s) => s.setback >= 7).flatMap((s) => s.pts.slice(1).map((p, i): [Pt, Pt] => [s.pts[i], p]))
 /** a lot or drive of an estate network; `entry`: a drive with an entry mouth, `path`: its centreline */
-export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[] }
+export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[]; stub?: boolean }
 /** the polygon lies within 1.25 m of a street edge or is crossed by it (a drive from the block outline crosses the piece's street edge) */
 const reaches = (poly: Pt[], streets: Array<[Pt, Pt]>) => streets.some(([a, b]) => poly.some((p, i) => distToPolyline(p, [a, b]) <= 1.25 || segmentsIntersect(p, poly[(i + 1) % poly.length], a, b)))
 const touching = (a: Pt[], b: Pt[]) => ringGap(a, b) <= 0.05
@@ -175,16 +175,16 @@ const components = (net: NetLot[]): NetLot[][] => {
   net.forEach((l, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), l]))
   return [...groups.values()]
 }
-/** the drives that touch exactly one lot and a street side but no other drive: R61.8e's stubs, aisle extensions included */
-const strays = (net: NetLot[], streets: Array<[Pt, Pt]>): NetLot[] =>
-  net.filter((d) => d.drive && d.entry && reaches(d.poly, streets) && net.filter((o) => o !== d && !o.drive && touching(d.poly, o.poly)).length === 1 && !net.some((o) => o !== d && o.drive && touching(d.poly, o.poly)))
-/**
- * the fallback stubs (R61.8e) that are a drive of their own: strays that are not a near miss of R61.8d. A lot whose aisle ends a few metres short of the street (a slab's end
- * sits at the piece edge, the lot a stall grid or a twist inside it) gets one straight leg of <= 7 m (a drive width and its cap) as its access, not a detour.
- */
-export const stubDrives = (net: NetLot[], streets: Array<[Pt, Pt]>): NetLot[] =>
-  strays(net, streets).filter((d) => !(d.path && d.path.length === 2 && Math.hypot(d.path[1].x - d.path[0].x, d.path[1].y - d.path[0].y) <= 7))
-/** the drives that open the network on a street: entry drives that are not strays */
-export const accessDrives = (net: NetLot[], streets: Array<[Pt, Pt]>): NetLot[] => { const st = new Set(strays(net, streets)); return net.filter((l) => l.drive && l.entry && !st.has(l)) }
+/** every R61.8e fallback stub, straight legs included: the drives the estate marked `stub` (not detour accesses, not the first entry) */
+export const stubDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive && l.stub)
+/** the drives that open the network on a street: entry drives that are not stubs */
+export const accessDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive && l.entry && !l.stub)
 /** every component of the network (lots and drives touching) reaches a street side: through its drives, its stub, or a lot's own aisle end on the street (R61.8d) */
 export const connectedOrStub = (net: NetLot[], streets: Array<[Pt, Pt]>): boolean => components(net).every((g) => g.some((l) => reaches(l.poly, streets)))
+
+/** a short end of a front (entrance.ts `shortEnds`, the next stall step of a single row) is an R61.9 shortening when that step meets a building or another lot by more than 0.5 m2, or leaves the pieces */
+export const obstructedAt = (step: Pt[], buildings: Pt[][], lots: Pt[][], pieces: Pt[][]): boolean => {
+  const ring = (r: Pt[]) => r.map((q) => [q.x, q.y] as [number, number]), area = (g: ReturnType<typeof intersection>) => g.reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0), P = [ring(step)]
+  const hit = (r: Pt[]) => { const b = boxOf(r), c = boxOf(step); return b.x0 < c.x1 && c.x0 < b.x1 && b.y0 < c.y1 && c.y0 < b.y1 && area(intersection(P, [ring(r)])) > 0.5 }
+  return buildings.some(hit) || lots.some(hit) || area(difference(P, ...pieces.map((r) => [ring(r)]))) > 0.5
+}

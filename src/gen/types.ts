@@ -153,7 +153,7 @@ export type BlockStyle = 'arcology' | 'perimeter' | 'terrace' | 'shophouse' | 'r
 
 export type LotKind = 'building' | 'parking' | 'plaza' | 'yard' | 'green' | 'pool'
 /** a parking lot's drawn parts, meters (bay ring convention: see lots/parking.ts) */
-export interface ParkingLayout { stalls: number; angle: number; bays: Pt[][]; aisles: Pt[][]; lanes: Pt[][]; walkways: Pt[][]; islands: Pt[][]; entries: Pt[][]; servesIds: string[]; kind: 'lot' | 'driveway' | 'garages' | 'deck'; /** a drive's centreline, street end first (R61.8) */ path?: Pt[] }
+export interface ParkingLayout { stalls: number; angle: number; bays: Pt[][]; aisles: Pt[][]; lanes: Pt[][]; walkways: Pt[][]; islands: Pt[][]; entries: Pt[][]; servesIds: string[]; kind: 'lot' | 'driveway' | 'garages' | 'deck'; /** a drive's centreline, street end first (R61.8) */ path?: Pt[]; /** the drive is an R61.8e fallback stub */ stub?: true; /** a row (R61.8e) or a whole facade (R61.9) of this lot's building front is missing (T26's exception) */ short?: true }
 export interface Lot { id: string; blockId: string; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout; apron?: Pt[]; /** R47/R58: a park path or a C4 walkway (plaza lots), or the setback margin of a C4 park ground (green, no contents) */ role?: 'path' | 'walkway' | 'margin' }
 
 export interface Block {
