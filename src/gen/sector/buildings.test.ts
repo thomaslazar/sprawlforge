@@ -410,7 +410,7 @@ describe('buildings phase A', () => {
       it('residential rows and terraces mostly park on the street (T2)', () => { const rb = m.blocks.filter((b) => zoneOf(b) === 'residential' && ['rows', 'terrace'].includes(b.style)), s = rb.filter((b) => visible(b.id)).length / Math.max(1, rb.length); expect(s).toBeLessThanOrEqual(0.3); expect(s).toBeLessThanOrEqual(ROWRES_SHARE[name]) })
       it('expensive corp districts hide their parking (T2)', () => {
         for (const d of m.districts.filter((x) => x.zone === 'corp')) {
-          const bs = m.blocks.filter((b) => b.districtId === d.id && (b.landValue ?? 0) >= 3 && !(['plaza', 'arcology'].includes(b.style) && b.flags.arcology)) // an arcology ground's visitor lot is its R48 lot, not block parking
+          const bs = m.blocks.filter((b) => b.districtId === d.id && (b.landValue ?? 0) >= 3 && !(['plaza', 'arcology'].includes(b.style) && b.flags.arcology) && b.style !== 'officepark') // an arcology ground's visitor lot is its R48 lot, not block parking; R60: an office park's lot is its look, drawn at every land value
           if (!bs.length) continue
           expect(m.buildings.filter((b) => b.districtId === d.id && b.parking === 'garage').length).toBeLessThanOrEqual(3)
           expect(bs.filter((b) => (G.byBlock.get(b.id) ?? []).some((l) => l.layout?.kind === 'lot')).length / bs.length, d.id).toBeLessThanOrEqual(Math.min(0.1, CORP_SURF[name]))
@@ -516,7 +516,9 @@ describe('buildings phase A', () => {
         const lots = r61.reduce((t, b) => t + (G.byBlock.get(b.id) ?? []).filter((l) => l.kind === 'parking' && l.layout).length, 0), stubs = r61.reduce((t, b) => t + stubDrives(netOf(b.id)).length, 0)
         expect(stubs / Math.max(1, lots), `${stubs} stubs of ${lots} lots`).toBeLessThanOrEqual(0.1)
       })
+      const OFFICEPARKS: Record<string, number> = { P1: 3, S42: 4, S782: 10, S426: 0, S2268: 3 } // measured (Task 16 fix round): lower bounds, so the loop below cannot go vacuous
       it('officepark', () => { // T32
+        expect(m.blocks.filter((x) => x.style === 'officepark').length, 'officepark blocks').toBeGreaterThanOrEqual(OFFICEPARKS[name])
         // the drive crosses the setback band: its centreline passes within 1.25 m of a street edge of the piece (sampled every 0.5 m)
         const onPath = (l: Lot, es: Array<[Pt, Pt]>) => { const [p, q] = l.layout!.path!, n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 0.5); return Array.from({ length: n + 1 }, (_, k) => ({ x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n })).some((t) => es.some(([a, c]) => segDist(t, a, c) <= 1.25)) }
         for (const b of m.blocks.filter((x) => x.style === 'officepark')) {

@@ -6,7 +6,7 @@ import { connectedOrStub, distToRing, extensionFaults, insideRing, lShape, minWi
 import { entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
 import { layZeilen, zeilenFronts, type ZeilenVariant } from './zeilen'
 import type { Rng } from '../rng'
-import { VACANT, buildLot, carve, courtyardLot, driveways, garageRow, layoutPiece, lotKind, type BlockCtx, type LotOut } from './layout'
+import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, type BlockCtx, type LotOut } from './layout'
 import type { FitBox } from './fitbox'
 import { planFor, type ParkForm } from './parking'
 import { sidesOf } from './setback'
@@ -703,5 +703,42 @@ describe('officepark (R60, T32)', () => {
       for (const x of bs) expect(lots.some((l) => l.parking!.serves.includes(x) && nearFacade(l.poly, x, 3.05)), `seed ${s}`).toBe(true)          // T32 with R61: a lot at every office building's entrance
       expect(out.filter((l) => !l.buildings.length && !l.parking && l.kind !== 'plaza').every((l) => l.kind === 'green')).toBe(true)
     }
+  })
+  // R60: n = clamp(round(fit area / 2500), 2, 4); sizes on the 2 m grid, 15 m apart (a 100 x 75 piece has n = 3, 85 x 65 has n = 2)
+  it.each([[160, 110, 4], [100, 75, 3], [85, 65, 2]])('officepark %i x %i: at most %i buildings, one reaching it, sizes and spacing as R60', (w, d, n) => {
+    const op = rectPoly(0, 0, w, d), sd = sidesOf(op, [12, 7.5, 7.5, 7.5]); let most = 0
+    for (let s = 0; s < 60; s++) {
+      const bs = layoutPiece(op, sd, 'officepark', ctxF(s, 'corp', { kind: 'entrance' })).flatMap((l) => l.buildings)
+      expect(bs.length, `seed ${s}`).toBeLessThanOrEqual(n); most = Math.max(most, bs.length)
+      for (const b of bs) {
+        const bx = boxOf(b.footprint), lo = Math.min(bx.x1 - bx.x0, bx.y1 - bx.y0), hi = Math.max(bx.x1 - bx.x0, bx.y1 - bx.y0)
+        if (b.shape === 'A11') { expect(lo, `${s} A11`).toBeGreaterThanOrEqual(18 - 1e-6); expect(hi, `${s} A11`).toBeLessThanOrEqual(24 + 1e-6) }
+        else { expect(hi, `${s} A3`).toBeGreaterThanOrEqual(30 - 1e-6); expect(hi, `${s} A3`).toBeLessThanOrEqual(60 + 1e-6); expect(Math.round(hi) % 2, `${s} A3 grid`).toBe(0); expect(lo, `${s} A3`).toBeGreaterThanOrEqual(12 - 1e-6); expect(lo, `${s} A3`).toBeLessThanOrEqual(16 + 1e-6) }
+      }
+      bs.forEach((a, i) => bs.slice(i + 1).forEach((c) => expect(ringGap(a.footprint, c.footprint), `seed ${s}`).toBeGreaterThanOrEqual(15 - 1e-6)))
+    }
+    expect(most).toBe(n)
+  })
+  it('officeParkOk: fewer than two buildings, no drive, and an unclean estate each refuse a layout (the index lays rows)', () => {
+    const op = rectPoly(0, 0, 160, 110), sd = sidesOf(op, [12, 7.5, 7.5, 7.5]), good = layoutPiece(op, sd, 'officepark', ctxF(3, 'corp', { kind: 'entrance' }))
+    expect(officeParkOk(good, () => true, true)).toBe(true); expect(cleanEstate(good)).toBe(true)
+    // fewer than two kept buildings: the dry / accepted filter drops all but one
+    const first = good.flatMap((l) => l.buildings)[0]
+    expect(officeParkOk(good, (b) => b === first)).toBe(false)
+    // no drive: the drive's lot is gone
+    expect(officeParkOk(good.filter((l) => !l.parking?.layout.path))).toBe(false)
+    // unclean: a building outside its lot, a lot over another
+    const out = good.map((l) => (l.buildings.length ? { ...l, poly: rectPoly(0, 0, 5, 5) } : l))
+    expect(officeParkOk(out, () => true, true)).toBe(false); expect(officeParkOk(out)).toBe(true) // only a parking re-lay is judged strictly
+    expect(cleanEstate([good[0], good[0]])).toBe(false)
+  })
+  it('officepark: a long block can leave the drive no building to reach: no drive plaza, officeParkOk refuses', () => {
+    const op = rectPoly(0, 0, 400, 70), sd = sidesOf(op, [12, 7.5, 7.5, 7.5]); let none = 0
+    for (let s = 0; s < 60; s++) {
+      const out = layoutPiece(op, sd, 'officepark', ctxF(s, 'corp', { kind: 'entrance' })), has = out.some((l) => l.parking?.layout.path)
+      expect(officeParkOk(out), `seed ${s}`).toBe(has && out.flatMap((l) => l.buildings).length >= 2)
+      if (!has) none++
+    }
+    expect(none).toBeGreaterThan(0)
   })
 })

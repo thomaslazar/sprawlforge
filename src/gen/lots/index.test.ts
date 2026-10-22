@@ -191,5 +191,16 @@ describe('fillLots parking pass', () => {
     }
     expect(n).toBeGreaterThan(2)
   })
+  it('officepark (entrance form): served buildings park on the surface, the rest on the street; a failed office park becomes rows (R60)', () => {
+    let parks = 0, rows = 0
+    for (const w of [100, 130, 160]) for (let seed = 1; seed <= 25; seed++) {
+      const o = run({ kind: 'entrance' }, seed, 'officepark', w), ids = new Set(o.lots.flatMap((l) => l.layout?.servesIds ?? []))
+      if (o.blocks[0].style === 'rows') { rows++; continue }
+      expect(o.blocks[0].style).toBe('officepark'); parks++
+      expect(o.lots.some((l) => l.layout?.kind === 'driveway' && l.layout.path), `${w} ${seed}`).toBe(true)
+      for (const b of o.buildings) expect(b.parking, `${w} ${seed} ${b.id}`).toBe(ids.has(b.id) ? 'surface' : 'street')
+    }
+    expect(parks).toBeGreaterThan(0); expect(rows).toBeGreaterThan(0)
+  })
 })
 
