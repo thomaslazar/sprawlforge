@@ -164,7 +164,7 @@ export const nearFacade = (poly: Pt[], b: { shape: string; footprint: Pt[]; deta
 /** street edges of a piece's sides (setback >= 7) */
 export const streetSegs = (sides: Side[]): Array<[Pt, Pt]> => sides.filter((s) => s.setback >= 7).flatMap((s) => s.pts.slice(1).map((p, i): [Pt, Pt] => [s.pts[i], p]))
 /** a lot or drive of an estate network; `entry`: a drive with an entry mouth, `path`: its centreline */
-export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[]; stub?: boolean }
+export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[]; stub?: boolean; extension?: boolean }
 /** the polygon lies within 1.25 m of a street edge or is crossed by it (a drive from the block outline crosses the piece's street edge) */
 const reaches = (poly: Pt[], streets: Array<[Pt, Pt]>) => streets.some(([a, b]) => poly.some((p, i) => distToPolyline(p, [a, b]) <= 1.25 || segmentsIntersect(p, poly[(i + 1) % poly.length], a, b)))
 const touching = (a: Pt[], b: Pt[]) => ringGap(a, b) <= 0.05
@@ -177,8 +177,8 @@ const components = (net: NetLot[]): NetLot[][] => {
 }
 /** every R61.8e fallback stub, straight legs included: the drives the estate marked `stub` (not detour accesses, not the first entry) */
 export const stubDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive && l.stub)
-/** the drives that open the network on a street: entry drives that are not stubs */
-export const accessDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive && l.entry && !l.stub)
+/** the drive accesses of the T34 cap: entry drives that are neither stubs nor straight aisle extensions */
+export const accessDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive && l.entry && !l.stub && !l.extension)
 /** every component of the network (lots and drives touching) reaches a street side: through its drives, its stub, or a lot's own aisle end on the street (R61.8d) */
 export const connectedOrStub = (net: NetLot[], streets: Array<[Pt, Pt]>): boolean => components(net).every((g) => g.some((l) => reaches(l.poly, streets)))
 

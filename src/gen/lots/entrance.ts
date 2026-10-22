@@ -333,7 +333,7 @@ const wItem = (l: { poly: Pt[]; layout: ParkingLayout }): WItem => ({ poly: l.po
  * Touching items are joined at the nearest centreline points (<= 3.5 m), which become nodes of the line they lie on.
  * ponytail: O(n^2) Dijkstra over the nodes, fine for the few hundred of one block; a heap if blocks ever hold thousands.
  */
-function wayLengths(items: WItem[], chords: Array<[Pt, Pt]>, extra: Pt[]): number[] {
+function wayLengths(items: WItem[], chords: Pt[][], extra: Pt[]): number[] {
   const nodes: Pt[] = [], key = new Map<string, number>(), adj: Array<Array<[number, number]>> = [], mine: number[][] = items.map(() => [])
   const node = (p: Pt, i = -1): number => {
     const k = `${Math.round(p.x * 50)},${Math.round(p.y * 50)}`
@@ -391,8 +391,8 @@ function straightWay(lot: { layout: ParkingLayout }, chords: Array<[Pt, Pt]>, va
 }
 
 /** the lots (indices into `net`, as "i: w > 2 l + 60") whose drive way is longer than R61.8f allows; rebuilt from the aisles and the drives' `path`s */
-export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][], o: { footprint?: Pt[]; cap?: number } = {}): string[] {
-  const w = wayLengths(net.map(wItem), streets, []), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: string[] = []
+export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][], o: { footprint?: Pt[]; cap?: number; reach?: Pt[][] } = {}): string[] {
+  const w = wayLengths(net.map(wItem), o.reach ?? streets, []), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: string[] = []
   net.forEach((n, i) => {
     if (n.layout.path || w[i] <= 60) return
     // with `footprint` the way is judged as estateDrives does: out to the block outline, inside it, `cap` m caps
@@ -415,7 +415,8 @@ export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout 
 export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildings: Pt[][], rng: Rng, o: { seed?: Pt[]; footprint?: Pt[]; keep?: LotOut[]; strict?: boolean } = {}): Estate {
   const CAPH = o.strict ? 4.35 : 3.1, keep = new Set(o.keep ?? []), footprint = o.footprint ?? piece, out: Estate = { lots: [], drives: [], accesses: [], stubs: 0, dropped: [] }
   if (!lots.length) return out
-  const streets = sides.filter((s) => s.setback >= 7), chords = streets.map((s) => s.chord), chordAng = streets.length ? Math.atan2(chords[0][1].y - chords[0][0].y, chords[0][1].x - chords[0][0].x) : 0, lotPolys = lots.map((l) => l.poly), sign = ringArea(piece) >= 0 ? 1 : -1
+  const streets = sides.filter((s) => s.setback >= 7), chords = streets.map((s) => s.chord), reach: Pt[][] = o.strict ? streets.map((s) => s.pts) : chords, // strict: a way ends on the side's own edge line, as 'served' (d) reads it
+    chordAng = streets.length ? Math.atan2(chords[0][1].y - chords[0][0].y, chords[0][1].x - chords[0][0].x) : 0, lotPolys = lots.map((l) => l.poly), sign = ringArea(piece) >= 0 ? 1 : -1
   const onStreetPt = (p: Pt) => streets.some((s) => distToPolyline(p, s.pts) <= STREET_TOL)
   const lay = (l: LotOut): ParkingLayout | undefined => l.parking?.layout
   const aisleLines = (l: LotOut): Pt[][] => (lay(l) ? linesOf({ layout: lay(l)! }) : [])
@@ -538,7 +539,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       const path = k.path ?? [k.S, k.at], l = driveLot(path, footprint, true)
       const clear = (!o.strict || path.every((p) => inRoom(p, footprint))) && path.slice(1).every((q, n) => buildings.every((b) => b.every((v, j) => segDist(path[n], q, v, b[(j + 1) % b.length]) >= 2 - 0.05)))
       if (clear && driveOk(l.poly, footprint, footprint, buildings, lotPolys, [k.S, k.at], CAPH) && commit(l, k.at)) {
-        if (ext) out.accesses.push({ kind: 'extension', at: k.S }); else { out.stubs++; l.parking!.layout.stub = true }
+        if (ext) { out.accesses.push({ kind: 'extension', at: k.S }); l.parking!.layout.extension = true } else { out.stubs++; l.parking!.layout.stub = true }
         served[ci] = true; addPath(l); c.forEach((i) => { addLines(aisleLines(lots[i])); order.push(lots[i]) })
         return true
       }
@@ -616,7 +617,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       let bw = Infinity
       for (const l of joinsOf) {
         const base = [...comps.flatMap((c, ci) => (served[ci] ? c.map((i) => lots[i]) : [])), ...out.drives].map((x) => wItem({ poly: x.poly, layout: lay(x)! })), mine = comps[pick.ci].map((i) => wItem({ poly: lots[i].poly, layout: lay(lots[i])! }))
-        const w = wayLengths([...base, wItem({ poly: l.poly, layout: lay(l)! }), ...mine].concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), chords, o.seed ? [o.seed[0]] : [])
+        const w = wayLengths([...base, wItem({ poly: l.poly, layout: lay(l)! }), ...mine].concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [])
         const wc = Math.max(...w.slice(base.length + 1, base.length + 1 + mine.length))
         if (wc < bw - 1e-6) { bw = wc; best = l }
       }
@@ -644,10 +645,10 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   }
 
   // f: detour accesses
-  const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...out.drives].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), chords, o.seed ? [o.seed[0]] : [])
+  const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...out.drives].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [])
   let w = ways()
   for (const lot of [...order, ...kept.filter((l) => !order.includes(l))]) {
-    if (out.accesses.length >= 4) break
+    if (out.accesses.filter((a) => a.kind !== 'extension').length >= (o.strict ? 3 : 4)) break // extension accesses do not count (R61.8d)
     const i = kept.indexOf(lot)
     if (w[i] <= 60) continue
     const sw = straightWay({ layout: lay(lot)! }, chords, (p, f) => {
