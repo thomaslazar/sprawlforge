@@ -393,9 +393,9 @@ describe('buildings phase A', () => {
       })
       // an arcology ground's estate drives join over long grounds: a join has no entry mouth, its street reach is T34's check (other blocks keep the strict rule)
       const blockStyle = (id: string) => m.blocks.find((b) => b.id === id)?.style
-      // zeilen estates (R61) are out of this test: a lot's `entries` is the mouth toward the nearest street, its real way out is a join to another lot's aisle or a drive; T34 'parking at the entrance' checks that every network reaches a street
+      // zeilen and officepark estates (R61) are out of this test: a lot's `entries` is the mouth toward the nearest street, its real way out is a join to another lot's aisle or a drive; T34 'parking at the entrance' checks that every network reaches a street
       it('every lot has an entry on a street edge or its drive', () => {
-        none('no entry', parked().filter((l) => blockStyle(l.blockId) !== 'zeilen').filter((l) => !(l.layout!.kind === 'driveway' && !l.layout!.entries.length && blockStyle(l.blockId) === 'arcology')).filter((l) => !l.layout!.entries.some((e) => G.entryOk(e, l))).map((l) => l.id))
+        none('no entry', parked().filter((l) => !['zeilen', 'officepark'].includes(blockStyle(l.blockId) ?? '')).filter((l) => !(l.layout!.kind === 'driveway' && !l.layout!.entries.length && blockStyle(l.blockId) === 'arcology')).filter((l) => !l.layout!.entries.some((e) => G.entryOk(e, l))).map((l) => l.id))
       })
       // a single bay (one bay strip, user ruling 2026-10-17) is 11 x 10 m at least, a double module 16 x 13
       it('stalls = drawn stalls; one module at least', () => none('stalls', parked().filter((l) => ['lot', 'driveway'].includes(l.layout!.kind)).filter((l) => { const one = l.layout!.bays.length === 1; return l.layout!.stalls !== drawn(l.layout!) || (l.layout!.kind === 'lot' && ((one && l.layout!.stalls < 4) || !holds(fitBox(l.poly, longest(l.poly)), (one ? 10 : 13) - 1e-6, (one ? 11 : 16) - 1e-6))) }).map((l) => l.id)))
@@ -477,7 +477,7 @@ describe('buildings phase A', () => {
         for (const [id, n] of perD) expect(n, id).toBeLessThanOrEqual(Math.min(3, parkCount(area(m.districts.find((d) => d.id === id)!.poly) / 10000, sparseMost(id))))
       })
       // R53 / R61 on zeilen (Task 15)
-      const FACADE_STYLES = new Set(['zeilen'])
+      const FACADE_STYLES = new Set(['zeilen', 'officepark'])
       const driveOf = (l: Lot) => l.kind === 'plaza' && l.layout?.kind === 'driveway' && l.layout.path !== undefined
       const netOf = (id: string): NetLot[] => (G.byBlock.get(id) ?? []).filter((l) => l.layout).map((l) => ({ poly: l.poly, drive: driveOf(l), entry: driveOf(l) && l.layout!.entries.length > 0, path: l.layout!.path, stub: l.layout!.stub === true, extension: l.layout!.extension === true, aisles: l.layout!.aisles }))
       /** T26 with R61.9: a served slab's front is covered to within 2 m + 2.5 m of each end, except where the would-be lot over the uncovered stretch meets a building, another lot or a drive, or leaves the piece; measured here, never read from the generator's `short` */
@@ -516,6 +516,20 @@ describe('buildings phase A', () => {
         const lots = r61.reduce((t, b) => t + (G.byBlock.get(b.id) ?? []).filter((l) => l.kind === 'parking' && l.layout).length, 0), stubs = r61.reduce((t, b) => t + stubDrives(netOf(b.id)).length, 0)
         expect(stubs / Math.max(1, lots), `${stubs} stubs of ${lots} lots`).toBeLessThanOrEqual(0.1)
       })
+      it('officepark', () => { // T32
+        // the drive crosses the setback band: its centreline passes within 1.25 m of a street edge of the piece (sampled every 0.5 m)
+        const onPath = (l: Lot, es: Array<[Pt, Pt]>) => { const [p, q] = l.layout!.path!, n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 0.5); return Array.from({ length: n + 1 }, (_, k) => ({ x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n })).some((t) => es.some(([a, c]) => segDist(t, a, c) <= 1.25)) }
+        for (const b of m.blocks.filter((x) => x.style === 'officepark')) {
+          const bs = G.bldBy.get(b.id) ?? [], ls = G.byBlock.get(b.id) ?? []
+          expect(bs.length, b.id).toBeGreaterThanOrEqual(2); expect(bs.length, b.id).toBeLessThanOrEqual(4)
+          for (const x of bs) expect(['A3', 'A11'], b.id).toContain(x.shape)
+          // the drive from the front: a plaza drive on a street edge (1.25 m) that ends at a building (estate extensions and stubs end at lots)
+          expect(ls.filter((l) => driveOf(l) && onPath(l, G.streets.get(b.id) ?? []) && bs.some((x) => ringGap(l.poly, x.footprint) <= 0.05)).length, `${b.id} drive`).toBeGreaterThanOrEqual(1)
+          const lots = ls.filter((l) => l.kind === 'parking' && l.layout && l.layout.stalls > 0)
+          expect(lots.length, `${b.id} lots`).toBeGreaterThanOrEqual(1)
+          for (const x of bs) expect(lots.some((l) => l.layout!.servesIds.includes(x.id) && nearFacade(l.poly, x, 3.05)), `${b.id} ${x.id} lot at the entrance`).toBe(true)
+        }
+      })
       it('zeilen details', () => { // T25
         for (const b of m.blocks.filter((x) => x.style === 'zeilen')) for (const x of G.bldBy.get(b.id) ?? []) {
           if (x.shape === 'A11') { expect(x.details ?? []).toEqual([]); continue }
@@ -548,6 +562,7 @@ describe('buildings phase A', () => {
     // corp n=851 podium .14/.15 tower-park .13/.20 plaza .05/.10 shophouse .45/.45 blockfill .07/.10 (+137 rows)
     // corp packed n=466 podium .12/.15 tower-park .16/.20 plaza .03/.10 shophouse .33/.30 blockfill .21/.25 (+65 rows)
     // industrial n=643 bigbox .35/.50 sheds .42/.35 rows .23/.15; fringe n=15
+    // officepark (R60) is 10 / 5 of corp / corp packed: not asserted (weights under 20), its blocks are checked by the `officepark` test
     // (+rows: blocks the sparse-block guard re-laid as rows)
     // pooled rows (sheet zone x density) -> fabric counts
     const rows = new Map<string, { n: number; by: Map<string, number> }>()

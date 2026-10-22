@@ -16,7 +16,7 @@ import { compoundLots, megablockLots, outset } from './landmarks'
 import { pickClinic, pickLandmarks, pickParks, pickSupermarkets, type LocalOpts } from './landmark-sites'
 import { CONTENTS, LANDMARK_DEFS, landmarkLots } from './landmark-table'
 import { parkContents } from './parks'
-import { buildLot, fillerOf, garageFits, layoutPiece, solids, type BlockCtx, type Bld, type LotOut } from './layout'
+import { buildLot, cleanEstate, fillerOf, garageFits, layoutPiece, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
@@ -338,6 +338,8 @@ export function fillLots(
         const fp = ccw(b.footprint)
         return v + (!inWater(terrain, ringCentroid(fp)) && accepted(fp) ? Math.abs(ringArea(fp)) : 0)
       }, 0), 0)
+      /** the buildings emit will keep (dry, accepted): fewer than two make no office park */
+      const dryN = (out: LotOut[]) => out.reduce((u, l) => u + l.buildings.filter((b) => { const fp = ccw(b.footprint); return !inWater(terrain, ringCentroid(fp)) && accepted(fp) }).length, 0)
       /** every piece laid out with its drawn fabric, or `fb` for all of them (the sparse-block fallback) */
       const lay = (fb?: BlockStyle) => {
         let st: BlockStyle = 'rows', grounds = false
@@ -357,6 +359,8 @@ export function fillLots(
           let out = p.holes.length
             ? stripLots(p.poly, sides, STRIP_PARAMS[fabric]!(ctx.rng.lots), ctx.rng.lots, p.holes).map((l) => buildLot(l, fabric, ctx))
             : layoutPiece(p.poly, sides, fabric, ctx)
+          // R60: fewer than two office buildings, or none to drive to, is no office park: the piece is laid as rows
+          if (fabric === 'officepark' && (dryN(out) < 2 || !out.some((l) => l.parking?.layout.path))) { fabric = 'rows'; out = layoutPiece(p.poly, sides, fabric, ctx) }
           // a strip block never comes out empty: the strip layout, then lots on its longest side whatever its setback (no vacancy draw); a fallback piece takes the latter too
           const built = () => out.some((l) => l.buildings.length)
           if ((strip || fb) && !p.holes.length && !built()) {
@@ -421,7 +425,9 @@ export function fillLots(
         })
         // pass 1 replaces pass 0 only when it parks: a re-lay without a lot would re-roll the buildings for nothing (streams continue)
         const parks = !!again && again.some((l) => l.parking)
-        if (again && parks && sound && !gone && !(blockArea >= 5000 && (after + paved < Math.min(laid.area, 0.1 * blockArea) || after < 0.5 * Math.min(laid.area, 0.1 * blockArea)))) laid.res[main] = [f, again]
+        if (again && parks && sound && !gone && !(f === 'officepark' && (dryN(again) < 2 || !again.some((l) => l.parking?.layout.path) || !cleanEstate(again))) && !(blockArea >= 5000 && (after + paved < Math.min(laid.area, 0.1 * blockArea) || after < 0.5 * Math.min(laid.area, 0.1 * blockArea)))) laid.res[main] = [f, again]
+        // an office park whose parking re-lay fails is not kept bare (T32: a lot at every entrance): the piece is laid as rows
+        else if (f === 'officepark') { laid.res[main] = ['rows', layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), 'rows', ctx)]; if (main === 0) laid.st = 'rows' }
       }
       const b0 = buildings.length
       for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
@@ -432,7 +438,7 @@ export function fillLots(
         if (own.has(b.lotId)) continue
         // a deck form whose deck fits nowhere parks nothing on the surface: its buildings park hidden (lv 3-4 branch)
         if (form.kind === 'hidden' || (form.kind === 'deck' && !laid.res[main][1].some((l) => l.parking))) b.parking = 'underground'
-        else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'entrance' ? 'underground' : 'street'
+        else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'entrance' && laid.res[main][0] === 'zeilen' ? 'underground' : 'street'
       }
       outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
       })

@@ -28,7 +28,7 @@ const bigBlock = (id: string, x = 500, y = 500): Block => ({ id, districtId: 'D0
 const street = (x0: number, y0: number, x1: number, y1: number): Road => ({ id: `S${x0}`, class: 'street', points: [{ x: x0, y: y0 }, { x: x1, y: y1 }], width: 9, name: null })
 // first seed whose arcology-rim draw for `arcId` lands on the wanted side of the 0.08 threshold
 const rimSeed = (arcId: string, rim = true) => { for (let seed = 1; seed <= 1000; seed++) if ((mulberry32(hashSeed(seed, 'arcology-rim', arcId)).next() < 0.08) === rim) return seed; throw new Error('no seed') }
-const FABRICS: BlockStyle[] = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'blockfill']
+const FABRICS: BlockStyle[] = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'blockfill', 'officepark']
 
 describe('fillLots', () => {
   it('every building has a lot and every lot its block', () => {

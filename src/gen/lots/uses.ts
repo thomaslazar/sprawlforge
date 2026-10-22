@@ -16,6 +16,7 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
   strip: { _: ['roadside store', 'motel', 'drive-in', 'filling station'] },
   'tower-park': { _: ['residential tower'], corp: ['office tower'], entertainment: ['hotel tower'] },
   podium: { _: ['corporate headquarters', 'hotel tower'] },
+  officepark: { _: ['office block'] },
   blockfill: { _: ['courtyard block'], industrial: ['factory block'] },
   garage: { _: ['parking garage'] },
   plaza: { _: ['pavilion', 'kiosk'] },
@@ -28,7 +29,7 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
 
 /** plain-language use of a building, deterministic from its id (lowercase; capitalise for display) */
 export function useName(b: Building, block: Block, district: District): string {
-  const shape: string[] | undefined = b.shape === 'A19' ? ['corporate headquarters', 'hotel tower'] : b.shape === 'F14' ? ['parking garage'] : b.shape === 'A11' && block.style === 'zeilen' ? ['residential tower'] : b.shape === 'G1' ? ['garage row'] : b.shape === 'hive' ? ['hive cell'] : undefined
+  const shape: string[] | undefined = b.shape === 'A19' ? ['corporate headquarters', 'hotel tower'] : b.shape === 'F14' ? ['parking garage'] : b.shape === 'A11' && block.style === 'zeilen' ? ['residential tower'] : b.shape === 'A11' && block.style === 'officepark' ? ['office tower'] : b.shape === 'G1' ? ['garage row'] : b.shape === 'hive' ? ['hive cell'] : undefined
   const t = USES[block.style]
   const list = shape ?? t[district.zone] ?? t._!
   return mulberry32(hashSeed(0, 'use', b.id)).pick(list)

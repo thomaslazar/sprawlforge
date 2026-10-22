@@ -40,11 +40,13 @@ function outward(fp: Pt[], i: number): Pt {
 }
 const facadeOf = (fp: Pt[], i: number): Facade => ({ a: fp[i], b: fp[(i + 1) % fp.length], n: outward(fp, i) })
 
-/** R61.1: the edge whose outward normal points most at `access` (dot product with the unit vector from its midpoint); ties go to the longer edge */
-export function entranceEdge(fp: Pt[], access: Pt): number {
+/** R61.1: the edge whose outward normal points most at `access` (dot product with the unit vector from its midpoint); ties go to the longer edge; edges `skip` names never enter (officepark: chamfers and edges without room for a lot) */
+export function entranceEdge(fp: Pt[], access: Pt, skip?: (i: number) => boolean): number {
   let best = 0, bd = -Infinity, bl = 0
   fp.forEach((a, i) => {
-    const b = fp[(i + 1) % fp.length], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, n = outward(fp, i), l = Math.hypot(access.x - m.x, access.y - m.y) || 1
+    const b = fp[(i + 1) % fp.length]
+    if (skip?.(i)) return
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, n = outward(fp, i), l = Math.hypot(access.x - m.x, access.y - m.y) || 1
     const d = (n.x * (access.x - m.x) + n.y * (access.y - m.y)) / l, len = Math.hypot(b.x - a.x, b.y - a.y)
     if (d > bd + 1e-9 || (Math.abs(d - bd) <= 1e-9 && len > bl)) { best = i; bd = d; bl = len }
   })
@@ -459,6 +461,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     for (let k = 1; k < 3 && usedSides.has(s); k++) s = rng.weighted(items)
     return usedSides.has(s) ? (streets.find((x) => !usedSides.has(x)) ?? null) : s
   }
+  if (o.seed && streets.length) usedSides.add(streets.reduce((p, q) => (distToPolyline(o.seed![0], q.pts) < distToPolyline(o.seed![0], p.pts) ? q : p))) // the seed drive's side is taken: a further access draws another side
   for (let k = o.seed ? 1 : 0; k < n && streets.length; k++) { const side = drawSide(); if (side) { usedSides.add(side); picks.push({ side, f: 0.2 + 0.6 * rng.next() }) } }
 
   // the network: centreline segments; an entry leg joins only at its inner end

@@ -52,9 +52,9 @@ export function demandOf(footprintM2: number, buildings: number, fabric: BlockSt
 }
 
 export type ParkForm = { kind: 'retail'; mult: number } | { kind: 'deck' } | { kind: 'industrial' } | { kind: 'entrance' } | { kind: 'tower' } | { kind: 'garageRow' } | { kind: 'gap'; court: boolean } | { kind: 'driveway' } | { kind: 'hidden' } | { kind: 'street' } | { kind: 'none' }
-export type StrategyRow = 'retail' | 'industrial' | 'zeilen' | 'tower-park' | 'rows' | 'courtyard' | 'houses' | 'podium' | 'none'
+export type StrategyRow = 'retail' | 'industrial' | 'zeilen' | 'tower-park' | 'officepark' | 'rows' | 'courtyard' | 'houses' | 'podium' | 'none'
 
-const ROW_OF: Partial<Record<BlockStyle, StrategyRow>> = { strip: 'retail', sheds: 'industrial', terrace: 'rows', rows: 'rows', perimeter: 'courtyard', shophouse: 'courtyard', blockfill: 'courtyard', villas: 'houses', detached: 'houses', zeilen: 'zeilen', 'tower-park': 'tower-park', podium: 'podium' }
+const ROW_OF: Partial<Record<BlockStyle, StrategyRow>> = { strip: 'retail', sheds: 'industrial', terrace: 'rows', rows: 'rows', perimeter: 'courtyard', shophouse: 'courtyard', blockfill: 'courtyard', villas: 'houses', detached: 'houses', zeilen: 'zeilen', officepark: 'officepark', 'tower-park': 'tower-park', podium: 'podium' }
 export function strategyRow(fabric: BlockStyle, zone: ZoneType): StrategyRow {
   if (fabric === 'bigbox') return zone === 'industrial' || zone === 'docks' ? 'industrial' : 'retail'
   return ROW_OF[fabric] ?? 'none'
@@ -76,6 +76,7 @@ export const STRATEGY: Record<StrategyRow, readonly [Cell, Cell, Cell, Cell, Cel
   retail: five(retail(1, 3), retail(1, 3), retail(1, 2), DECK_OR_1X, DECK_OR_1X),
   industrial: all(c({ kind: 'industrial' }, { p: 0.9, alt: { kind: 'street' } })),
   zeilen: all(c({ kind: 'entrance' })), // R61: full-front lots at the entrances, whatever the land value
+  officepark: all(c({ kind: 'entrance' })), // R60: the same, no hidden share
   'tower-park': five(c({ kind: 'tower' }), c({ kind: 'tower' }), c({ kind: 'deck' }, { p: 0.5, alt: { kind: 'hidden' } }), HIDDEN, HIDDEN),
   rows: five(rowsCell(0.4), rowsCell(0.4), rowsCell(0.2), STREET, HIDDEN),
   courtyard: five(c({ kind: 'gap', court: false }, { courtP: 0.3 }), c({ kind: 'gap', court: false }, { courtP: 0.3 }), c({ kind: 'gap', court: false }), HIDDEN, HIDDEN),

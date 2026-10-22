@@ -189,7 +189,7 @@ describe('parking strategy', () => {
     }
   })
   it('every cell of the table is reachable and well-formed', () => {
-    const rep: Record<string, [BlockStyle, ZoneType]> = { retail: ['strip', 'residential'], industrial: ['sheds', 'industrial'], zeilen: ['zeilen', 'residential'], 'tower-park': ['tower-park', 'corp'], rows: ['rows', 'residential'], courtyard: ['perimeter', 'residential'], houses: ['villas', 'residential'], podium: ['podium', 'corp'], none: ['plaza', 'corp'] }
+    const rep: Record<string, [BlockStyle, ZoneType]> = { retail: ['strip', 'residential'], industrial: ['sheds', 'industrial'], zeilen: ['zeilen', 'residential'], officepark: ['officepark', 'corp'], 'tower-park': ['tower-park', 'corp'], rows: ['rows', 'residential'], courtyard: ['perimeter', 'residential'], houses: ['villas', 'residential'], podium: ['podium', 'corp'], none: ['plaza', 'corp'] }
     for (const [row, cells] of Object.entries(STRATEGY)) for (let v = 0; v < 5; v++) {
       const cell = cells[v], [f, z] = rep[row]
       expect(strategyRow(f, z), row).toBe(row)

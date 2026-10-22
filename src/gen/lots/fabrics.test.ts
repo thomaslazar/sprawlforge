@@ -9,13 +9,13 @@ describe('fabrics', () => {
     for (let i = 0; i < n; i++) { const f = chooseFabric('commerce', 'dense', (i * 0.6180339887) % 1, mulberry32(i), () => true); got.set(f, (got.get(f) ?? 0) + 1) }
     for (const [f, w] of FABRIC_WEIGHTS['commerce']) expect(Math.abs((got.get(f) ?? 0) / n - w / 100), f).toBeLessThan(0.015)
   })
-  it('blocks in one cell take the cell fabric at least 63 % of the time', () => {
-    // cell 0.7 -> shophouse (corp row: shophouse 45, from 45 to 90). Share = 0.4 (cell draw, the user review's coherence) + 0.6 * 0.45 (fresh draw lands on it) = 0.67
+  it('blocks in one cell take the cell fabric at least 59 % of the time', () => {
+    // cell 0.7 -> shophouse (corp row: shophouse 35 since R60, from 45 to 80). Share = 0.4 (cell draw, the user review's coherence) + 0.6 * 0.35 (fresh draw lands on it) = 0.61 (Task 16: floor 0.63 -> 0.59, the weight moved to officepark)
     let hit = 0; for (let i = 0; i < 2000; i++) hit += +(chooseFabric('corp', 'dense', 0.7, mulberry32(i), () => true) === 'shophouse')
-    expect(hit / 2000).toBeGreaterThanOrEqual(0.63)
+    expect(hit / 2000).toBeGreaterThanOrEqual(0.59)
   })
   it('fallback walks down the row, finally rows', () => {
-    expect(chooseFabric('corp', 'dense', 0.01, mulberry32(1), (f) => f !== 'podium')).toBe('plaza') // by weight: shophouse 45, tower-park 20, podium 15, plaza 10, blockfill 10
+    expect(chooseFabric('corp', 'dense', 0.01, mulberry32(1), (f) => f !== 'podium')).toBe('plaza') // by weight: shophouse 35, tower-park 20, podium 15, plaza 10, blockfill 10, officepark 10
     expect(chooseFabric('corp', 'dense', 0.01, mulberry32(1), (f) => f === 'rows')).toBe('rows')
   })
   it('sheet zones', () => {
@@ -29,5 +29,9 @@ describe('fabrics', () => {
       const row = FABRIC_WEIGHTS[fabricRow(z, dc)]
       expect(row.find(([f]) => f === 'blockfill')?.[1] ?? 0, `${z} ${dc}`).toBe(w)
     }
+  })
+  it('officepark weighs 10 in corp and 5 in corp packed, every row sums to 100 (R60)', () => {
+    for (const [k, w] of [['corp', 10], ['corp packed', 5]] as const) expect(FABRIC_WEIGHTS[k].find(([f]) => f === 'officepark')?.[1], k).toBe(w)
+    for (const [k, row] of Object.entries(FABRIC_WEIGHTS)) expect(row.reduce((t, [, w]) => t + w, 0), k).toBe(100)
   })
 })

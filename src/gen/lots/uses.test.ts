@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ZONE_TYPES, type Block, type BlockStyle, type Building, type District } from '../types'
 import { USES, useName } from './uses'
 
-const STYLES: BlockStyle[] = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'strip', 'megablock', 'compound', 'blockfill', 'arcology', 'landmark', 'park']
+const STYLES: BlockStyle[] = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'strip', 'megablock', 'compound', 'blockfill', 'officepark', 'arcology', 'landmark', 'park']
 const bld = (id: string, shape = 'A2') => ({ id, shape }) as Building
 const blk = (style: BlockStyle) => ({ style }) as Block
 const dis = (zone: District['zone']) => ({ zone }) as District
@@ -26,5 +26,8 @@ describe('use', () => {
   it('a G1 is a garage row', () => { expect(useName(bld('x', 'G1'), blk('rows'), dis('residential'))).toBe('garage row') })
   it('a zeilen A11 is a residential tower, any other zeilen shape apartment slabs', () => {
     for (const z of ZONE_TYPES) { expect(useName(bld('x', 'A11'), blk('zeilen'), dis(z))).toBe('residential tower'); expect(useName(bld('x', 'A3'), blk('zeilen'), dis(z))).toBe('apartment slabs') }
+  })
+  it('an officepark A11 is an office tower, A3 an office block', () => {
+    for (const z of ZONE_TYPES) { expect(useName(bld('x', 'A11'), blk('officepark'), dis(z))).toBe('office tower'); expect(useName(bld('x', 'A3'), blk('officepark'), dis(z))).toBe('office block') }
   })
 })

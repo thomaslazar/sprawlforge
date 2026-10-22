@@ -18,7 +18,7 @@ import type { DensityClass, SheetZone } from './shapes'
 const piece = rectPoly(0, 0, 160, 120)
 const sides = sidesOf(piece, piece.map(() => 7.5))
 const ctx = (seed: number, zone: SheetZone): BlockCtx => ({ zone, density: densityClass(0.5), rng: { lots: mulberry32(seed), shapes: mulberry32(seed + 1000), composites: mulberry32(seed + 2000) } })
-const FABRICS = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'strip', 'blockfill'] as const
+const FABRICS = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'strip', 'blockfill', 'officepark'] as const
 const gapBox = (a: Pt[], b: Pt[]) => { const p = boxOf(a), q = boxOf(b); return Math.hypot(Math.max(0, p.x0 - q.x1, q.x0 - p.x1), Math.max(0, p.y0 - q.y1, q.y0 - p.y1)) }
 
 describe('layoutPiece', () => {
@@ -686,5 +686,22 @@ describe('carve: the cutter wedge rule', () => {
     expect(insideRing(b.footprint, h.poly, 0.05)).toBe(true)
     for (const l of out.slice(1)) expect(simpleParts(ringArea(l.poly) < 0 ? [...l.poly].reverse() : l.poly)).toHaveLength(1)
     expect(holder(out, { x: 70, y: -0.3 })).toBeUndefined() // the wedge under the front edge is lost ground
+  })
+})
+
+describe('officepark (R60, T32)', () => {
+  it('officepark: 2-4 office buildings, one drive, entrance lots, green rest', () => {   // T32 unit
+    const op = rectPoly(0, 0, 160, 110), sd = sidesOf(op, [12, 7.5, 7.5, 7.5])                  // the arterial side is the front
+    for (let s = 0; s < 40; s++) {
+      const out = layoutPiece(op, sd, 'officepark', ctxF(s, 'corp', { kind: 'entrance' })), bs = out.flatMap((l) => l.buildings)
+      expect(bs.length).toBeGreaterThanOrEqual(2); expect(bs.length).toBeLessThanOrEqual(4); for (const b of bs) expect(['A3', 'A11']).toContain(b.shape)
+      const drive = out.filter((l) => l.kind === 'plaza' && l.parking?.layout.path && l.parking.layout.path[0].y <= 1e-6 && bs.some((x) => ringGap(l.poly, x.footprint) <= 0.05))          // the drive from the front that ends at a building (estate extensions and stubs to the front street end at lots)
+      expect(drive).toHaveLength(1); const [a, b] = drive[0].parking!.layout.path!; expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1e-6)          // straight inward (the front runs along x)
+      expect(bs.some((x) => ringGap(drive[0].poly, x.footprint) <= 0.05)).toBe(true)
+      const lots = out.filter((l) => l.kind === 'parking' && l.parking!.layout.stalls > 0); expect(lots.length).toBeGreaterThanOrEqual(1)
+      for (const l of lots) for (const x of l.parking!.serves) expect(nearFacade(l.poly, x, l.parking!.serves.length === 2 ? 3.05 : 2.05)).toBe(true)
+      for (const x of bs) expect(lots.some((l) => l.parking!.serves.includes(x) && nearFacade(l.poly, x, 3.05)), `seed ${s}`).toBe(true)          // T32 with R61: a lot at every office building's entrance
+      expect(out.filter((l) => !l.buildings.length && !l.parking && l.kind !== 'plaza').every((l) => l.kind === 'green')).toBe(true)
+    }
   })
 })
