@@ -6,6 +6,7 @@ import { distToRing, insideOrOn, insideRing, lShape, minWidth, pairOverlapMax, r
 import { densityClass } from './fabrics'
 import type { BlockCtx } from './layout'
 import type { SheetZone } from './shapes'
+import { offsetSlab, lSlab } from './shapes'
 import { ZEILEN_VARIANTS, drawZeilen, layZeilen, slabDetails } from './zeilen'
 
 const pc = rectPoly(0, 0, 200, 150), chord: [Pt, Pt] = [pc[0], pc[1]]
@@ -63,17 +64,20 @@ describe('zeilen', () => {
       const [a, b] = at('lpair', s).slabs.map((x) => boxOf(x.b.footprint))
       expect(a.x0).toBeCloseTo(6, 6); expect(a.y0).toBeCloseTo(6, 6); expect(a.x1 - a.x0).toBeCloseTo(80, 6); expect(a.y1 - a.y0).toBeCloseTo(50, 6)
       expect(b.x1).toBeCloseTo(194, 6); expect(b.y1).toBeCloseTo(144, 6)
+      // turned 180 degrees, not mirrored: the first L's wing is on the left / low y, so the second's is on the right / high y
+      const [f1, f2] = at('lpair', s).slabs.map((x) => x.b.footprint)
+      expect(f1[0]).toEqual({ x: 6, y: 6 }); expect(f2[0].x).toBeCloseTo(194, 6); expect(f2[0].y).toBeCloseTo(144, 6); expect(f1[4].x).toBeCloseTo(6 + 12, 6); expect(f1[4].y).toBeCloseTo(56, 6); expect(f2[4].x).toBeCloseTo(194 - 12, 6); expect(f2[4].y).toBeCloseTo(144 - 50, 6)
       // staggered: an even line's slab starts at its run's start (a corner on the piece edge), an odd line's ends at the run's end; the far end is clear of the edge
       const sz = at('staggered', s), st = sz.slabs.filter((x) => x.line !== undefined).sort((p, q) => p.line! - q.line!), c = Math.cos(sz.ang), sn = Math.sin(sz.ang)
       expect(st.length).toBeGreaterThan(1)
       st.forEach((x, i) => {
-        const at = (lo: boolean) => x.b.footprint.filter((p) => Math.abs(p.x * c + p.y * sn - (lo ? x.x0 : x.x1)) < 1e-6), start = i % 2 === 0
-        expect(Math.min(...at(start).map((p) => distToRing(p, pc))), `${s} line ${i} aligned end`).toBeLessThanOrEqual(0.05)
+        const ends = (lo: boolean) => x.b.footprint.filter((p) => Math.abs(p.x * c + p.y * sn - (lo ? x.x0 : x.x1)) < 1e-6), start = i % 2 === 0
+        expect(Math.min(...ends(start).map((p) => distToRing(p, pc))), `${s} line ${i} aligned end`).toBeLessThanOrEqual(0.05)
         if (i >= 1 && i + 2 < st.length) expect((start ? 1 : -1) * (st[i + 1].x0 - x.x0), `${s} line ${i} stagger`).toBeGreaterThan(50) // a full-width line: the next one is shifted by run - L >= 90 m (twist moves a run <= 10 m)
       })
       // parkTower: slabs only on the first and last line, the tower >= 20 m from both
       const pt = at('parkTower', s), tw = pt.slabs.find((x) => x.b.shape === 'A11')!
-      expect(pt.variant).toBe('parkTower'); expect(pt.slabs.filter((x) => x.line !== undefined).map((x) => x.line)).toEqual([0, 1])
+      expect(pt.variant).toBe('parkTower'); const ln = pt.slabs.filter((x) => x.line !== undefined).map((x) => x.line!); expect(ln).toHaveLength(2); expect(ln[1] - ln[0], `${s}`).toBeGreaterThanOrEqual(3) // first and last of >= 4 lines: the lines between carry no slab but count
       for (const x of pt.slabs) if (x !== tw) expect(ringGap(tw.b.footprint, x.b.footprint)).toBeGreaterThanOrEqual(20 - 1e-6)
       // angled: rows twisted exactly 15 deg, a head slab t x min(80, d - 12) = 80 along y, 6 m in from an end, rows 20 m clear of it
       const an = at('angled', s), head = an.slabs.find((x) => x.line === undefined)!, hb = boxOf(head.b.footprint)
@@ -109,5 +113,17 @@ describe('zeilen', () => {
     for (const r of e) for (const p of r) expect(insideOrOn(p, l, 0.05)).toBe(true)
     const b = boxOf(l) // bar 80, wing 50: 3 + 2 stairwells inside, 20 + 12 balconies outside
     expect(e).toHaveLength(Math.floor((80 - 12) / 20) + Math.floor((50 - 12) / 20) + 20 + 12); expect(b.x1 - b.x0).toBeCloseTo(80, 6)
+  })
+  it('slab details follow the entrance side (axis-aligned slabs)', () => {
+    const stairs = (rs: Pt[][]) => rs.map(boxOf).filter((x) => Math.abs(x.x1 - x.x0 - 3) < 1e-6) // 3 x 2 rings; balconies are 4 wide
+    const a = offsetSlab(60, 12, 3, 1), yo = [0, 3, 0] // segment bottoms: 0, 3, 0
+    const bottom = stairs(slabDetails(a, 'A24', 0)), top = stairs(slabDetails(a, 'A24', 10)) // n = 3: edge 2k = bottom of segment k, 10 = top of segment 0
+    expect(bottom).toHaveLength(3); expect(top).toHaveLength(3)
+    bottom.sort((p, q) => p.x0 - q.x0); top.sort((p, q) => p.x0 - q.x0)
+    yo.forEach((y, k) => { expect(bottom[k].y0).toBeCloseTo(y, 6); expect(bottom[k].y1).toBeCloseTo(y + 2, 6); expect(top[k].y1).toBeCloseTo(y + 12, 6); expect(top[k].y0).toBeCloseTo(y + 10, 6) })
+    const l = lSlab(60, 40, 12), inner = stairs(slabDetails(l, 'A25', 2)), outer = stairs(slabDetails(l, 'A25', 0))
+    expect(inner.some((x) => Math.abs(x.y1 - 12) < 1e-6)).toBe(true); expect(outer.some((x) => Math.abs(x.y0) < 1e-6 && x.y1 <= 2 + 1e-6)).toBe(true)
+    expect(inner.every((x) => x.y0 > 2 - 1e-6 || x.x1 <= 12 + 1e-6)).toBe(true) // inner stairs sit inside the corner of the L, not on the outer bar edge
+    const sg = offsetSlab(60, 12, 3, -1); expect(sg[0]).toEqual({ x: 0, y: 3 }); expect(sg).toContainEqual({ x: 20, y: 0 }) // the other shift
   })
 })

@@ -1,5 +1,5 @@
 import { difference, intersection, type Geom } from '../clip'
-import type { Pt } from '../geometry'
+import { ringArea, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import { boxRing, fitBox, subBox, type FitBox } from './fitbox'
 import type { Bld, BlockCtx } from './layout'
@@ -16,7 +16,7 @@ export function drawZeilen(rng: Rng, allowed?: ZeilenVariant[]): { variant: Zeil
   return { variant, t: rng.pick([11, 12, 13] as const) }
 }
 
-/** `b` with its box in the slab frame (x along the lines, y across); `line` = index of its line in y order, frame slabs only */
+/** `b` with its box in the slab frame (x along the lines, y across); `line` = index of its R14 line in y order over every line of the block (a dropped line keeps its index), frame slabs only */
 export interface Slab { b: Bld; line?: number; x0: number; x1: number; y0: number; y1: number }
 export interface Zeilen { variant: ZeilenVariant; t: number; ang: number; slabs: Slab[] }
 
@@ -65,6 +65,9 @@ function lines(geom: Geom, piece: Pt[], ang: number, need: number, r: Rng): Line
   return out
 }
 
+/** spec numbers: R51 corner / head inset, R50 offset shift (shapes.ts), R52 stairwell spacing, A24's minimum L, the A25 catalogue arm */
+const STAIR_EVERY = 20 // R52
+const INSET = 6, TOWER_CLEAR = 20, A24_MIN = 44
 const FIT_NEED: Partial<Record<ZeilenVariant, [number, number]>> = { lpair: [100, 80], angled: [120, 60], parkTower: [100, 80] }
 
 /**
@@ -94,8 +97,8 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
 
   if (variant === 'lpair') { // R51 F: two A25 in opposite fit-box corners, 6 m in; b is capped at 80 (R50 lengths)
     const b = Math.min(80, ev(0.6 * fit.w)), l = ev(Math.min(50, 0.6 * fit.d)), L = lSlab(b, l, t)
-    slab({ shape: 'A25', footprint: L.map((p) => world(fit, 6 + p.x, 6 + p.y)), details: [] })
-    slab({ shape: 'A25', footprint: L.map((p) => world(fit, fit.w - 6 - p.x, fit.d - 6 - p.y)), details: [] }) // turned 180 degrees
+    slab({ shape: 'A25', footprint: L.map((p) => world(fit, INSET + p.x, INSET + p.y)), details: [] })
+    slab({ shape: 'A25', footprint: L.map((p) => world(fit, fit.w - INSET - p.x, fit.d - INSET - p.y)), details: [] }) // turned 180 degrees
     return done(fit.angle)
   }
 
@@ -109,10 +112,10 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
 
   let geom: Geom = [ring(piece)], head: Bld | null = null
   if (variant === 'angled') { // the head slab t x min(80, d - 12) along the fit box's y, 6 m in from the drawn end; rows keep 20 m past it
-    const L = ev(Math.min(80, fit.d - 12)), x = headStart ? 6 : fit.w - 6 - t
+    const L = ev(Math.min(80, fit.d - 12)), x = headStart ? INSET : fit.w - INSET - t
     const q = (px: number, py: number) => world(fit, px, py)
-    head = { shape: 'A3', footprint: [q(x, 6), q(x + t, 6), q(x + t, 6 + L), q(x, 6 + L)], details: [] }
-    const k = headStart ? [-1e4, 6 + t + 20] : [fit.w - 6 - t - 20, 1e4]
+    head = { shape: 'A3', footprint: [q(x, INSET), q(x + t, INSET), q(x + t, INSET + L), q(x, INSET + L)], details: [] }
+    const k = headStart ? [-1e4, INSET + t + TOWER_CLEAR] : [fit.w - INSET - t - TOWER_CLEAR, 1e4]
     geom = difference(geom, [ring([q(k[0], -1e4), q(k[1], -1e4), q(k[1], 1e4), q(k[0], 1e4)])])
   }
   const ls = lines(geom, piece, ang, variant === 'offset' ? t + 3 : t, r)
@@ -123,27 +126,26 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
   }
   const lenOf = (ln: Line) => Math.min(ev(ln.b - ln.a), clampEv(0.5 * (ln.b - ln.a), 40, 80))
   const usable = ls.filter((ln) => lenOf(ln) >= 30) // parkTower: the first and last line that carries a slab
-  let k = 0
-  ls.forEach((ln) => {
+  ls.forEach((ln, i) => {
+    const k = out.length // slabs placed so far: staggered parity counts placed lines
     const run = ln.b - ln.a
-    if (variant === 'staggered') { const L = Math.min(ev(run), clampEv(0.6 * run, 40, 80)); add(k, ln, L, k % 2 ? ln.b - L : ln.a) }
-    else if (variant === 'parkTower') { if (ln === usable[0] || ln === usable[usable.length - 1]) { const L = lenOf(ln); add(k, ln, L, ln === usable[0] ? ln.a : ln.b - L) } else return }
+    if (variant === 'staggered') { const L = Math.min(ev(run), clampEv(0.6 * run, 40, 80)); add(i, ln, L, k % 2 ? ln.b - L : ln.a) }
+    else if (variant === 'parkTower') { if (ln === usable[0] || ln === usable[usable.length - 1]) { const L = lenOf(ln); add(i, ln, L, ln === usable[0] ? ln.a : ln.b - L) } else return }
     else {
       const L = ev(Math.min(cap, run)), x0 = ln.a + (run - L) / 2
-      if (variant === 'offset' && L >= 44) { // R51 D: an A24 for L >= 44 m, the band's low edge at the slab's
+      if (variant === 'offset' && L >= A24_MIN) { // R51 D: an A24 for L >= 44 m, the band's low edge at the slab's
         const n = L < 60 ? 2 : 3
-        slab({ shape: 'A24', footprint: offsetSlab(L, t, n, shift).map((p) => fromF(x0 + p.x, ln.y - (t + 3) / 2 + p.y)), details: [] }, k)
-      } else if (variant === 'offset') { if (L >= 30) slab({ shape: 'A3', ...fitShape('A3', { origin: fromF(x0, ln.y - (t + 3) / 2), angle: ang, w: L, d: t }, sh) }, k) }
-      else add(k, ln, L, x0)
+        slab({ shape: 'A24', footprint: offsetSlab(L, t, n, shift).map((p) => fromF(x0 + p.x, ln.y - (t + 3) / 2 + p.y)), details: [] }, i)
+      } else if (variant === 'offset') { if (L >= 30) slab({ shape: 'A3', ...fitShape('A3', { origin: fromF(x0, ln.y - (t + 3) / 2), angle: ang, w: L, d: t }, sh) }, i) }
+      else add(i, ln, L, x0)
     }
-    if (out.length && out[out.length - 1].line === k) k++
   })
   if (head) slab(head)
   if (variant === 'parkTower') {
     if (out.length < 2) return null
     const placed = out.map((x) => x.b.footprint)
     const base = [{ x: 0, y: 0 }, { x: fit.w, y: 0 }, { x: fit.w, y: fit.d }, { x: 0, y: fit.d }]
-    const [bx] = placeBoxes(base, 1, () => [20, 20], 6, 6, r, (x, y, w, d) => { const q = boxRing(subBox(fit, x, y, w, d)); return placed.every((p) => ringGap(q, p) >= 20) })
+    const [bx] = placeBoxes(base, 1, () => [20, 20], 6, 6, r, (x, y, w, d) => { const q = boxRing(subBox(fit, x, y, w, d)); return placed.every((p) => ringGap(q, p) >= TOWER_CLEAR) })
     if (!bx) return null
     slab({ shape: 'A11', ...fitShape('A11', subBox(fit, bx[0], bx[1], 20, 20), sh) })
   }
@@ -152,9 +154,10 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
 
 /** a 3 x 2 stairwell ring per 20 m of the edge, or a 4 x 1.5 balcony ring per whole 4 m, inside edge `i` of `fp` (stairs centred at L / n spacing, balconies centred as a row) */
 function strip(fp: Pt[], i: number, kind: 'stair' | 'balcony'): Pt[][] {
-  const a = fp[i], b = fp[(i + 1) % fp.length], L = Math.hypot(b.x - a.x, b.y - a.y), ccwSign = fp.reduce((t, p, j) => { const q = fp[(j + 1) % fp.length]; return t + p.x * q.y - q.x * p.y }, 0) >= 0 ? 1 : -1
+  const ccwSign = ringArea(fp) >= 0 ? 1 : -1
+  const a = fp[i], b = fp[(i + 1) % fp.length], L = Math.hypot(b.x - a.x, b.y - a.y)
   const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, n = { x: -ccwSign * u.y, y: ccwSign * u.x }
-  const [w, d] = kind === 'stair' ? [3, 2] : [4, 1.5], m = kind === 'stair' ? Math.floor(L / 20) : Math.floor(L / 4)
+  const [w, d] = kind === 'stair' ? [3, 2] : [4, 1.5], m = kind === 'stair' ? Math.floor(L / STAIR_EVERY) : Math.floor(L / 4)
   const at = (s: number, e: number): Pt => ({ x: a.x + u.x * s + n.x * e, y: a.y + u.y * s + n.y * e })
   return Array.from({ length: m }, (_, k) => {
     const s0 = kind === 'stair' ? ((k + 0.5) * L) / m - w / 2 : (L - 4 * m) / 2 + 4 * k
@@ -170,7 +173,7 @@ function strip(fp: Pt[], i: number, kind: 'stair' | 'balcony'): Pt[][] {
  */
 export function slabDetails(fp: Pt[], shape: 'A3' | 'A24' | 'A25', entrance: number): Pt[][] {
   const pair = (stairs: number[], balconies: number[]) => [...stairs.flatMap((i) => strip(fp, i, 'stair')), ...balconies.flatMap((i) => strip(fp, i, 'balcony'))]
-  if (shape === 'A3') return pair([entrance], [(entrance + 2) % fp.length])
+  if (shape === 'A3') return pair([entrance], [(entrance + 2) % 4]) // the A3 path: a 4-vertex rectangle, the opposite long side is two edges on
   if (shape === 'A25') return entrance === 2 || entrance === 3 ? pair([2, 3], [0, 5]) : pair([0, 5], [2, 3])
   const n = fp.length / 4, bottom = entrance < 2 * n, own = (k: number) => (bottom ? 2 * k : 4 * n - 2 - 2 * k), other = (k: number) => (bottom ? 4 * n - 2 - 2 * k : 2 * k)
   const ks = Array.from({ length: n }, (_, k) => k)

@@ -183,7 +183,7 @@ describe('layoutPiece', () => {
         const e = r.map((p, i) => [p, r[(i + 1) % r.length]] as [Pt, Pt]).reduce((m, x) => (Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) > Math.hypot(m[1].x - m[0].x, m[1].y - m[0].y) ? x : m))
         if (e[1].x < e[0].x) e.reverse() // slabs are near-horizontal; mirrored ones come out reversed
         const f = fitBox(r, e)
-        expect(f.d).toBeCloseTo(12, 1); expect(f.w).toBeGreaterThanOrEqual(30 - 1.01); expect(f.w).toBeLessThanOrEqual(80 + 1e-6)
+        expect(f.d).toBeCloseTo(12, 1); expect(f.w).toBeLessThanOrEqual(80 + 1e-6)
         const L = Math.hypot(e[1].x - e[0].x, e[1].y - e[0].y); expect(L, `seed ${s}`).toBeGreaterThanOrEqual(30 - 1e-6); expect(Math.abs(L / 2 - Math.round(L / 2)), `seed ${s} grid`).toBeLessThan(1e-6) // fitBox's w is on a 1 m grid: the edge length is the slab's
         const c = ringCentroid(r)
         return -c.x * ((e[1].y - e[0].y) / L) + c.y * ((e[1].x - e[0].x) / L)

@@ -78,9 +78,11 @@ const uShape = (w: number, d: number, l: number, b: number): Pt[] =>
 /** wall thickness of A9 / A10, hole at least 10 m */
 const wallOf = (w: number, d: number): number => Math.min(par(0.25 * Math.min(w, d), 8, 14), (Math.min(w, d) - 10) / 2)
 
+/** R50: the offset slab's shift across, and the t of the catalogue A25 */
+const SHIFT = 3, CATALOGUE_T = 12
 /** zeilen `offset` (R51 D): n segments of 2 x floor(L / 2n) m along x, each t deep, every second one shifted 3 m across (`sign` -1: the others); counter-clockwise from the box corner, box (n x segment) x (t + 3) */
 export function offsetSlab(L: number, t: number, n: 2 | 3, sign: 1 | -1): Pt[] {
-  const s = 2 * Math.floor(L / (2 * n)), yo = (i: number) => (i % 2 ? (sign > 0 ? 3 : 0) : sign > 0 ? 0 : 3), ks = Array.from({ length: n }, (_, i) => i)
+  const s = 2 * Math.floor(L / (2 * n)), yo = (i: number) => (i % 2 ? (sign > 0 ? SHIFT : 0) : sign > 0 ? 0 : SHIFT), ks = Array.from({ length: n }, (_, i) => i)
   return [...ks.flatMap((i) => [P(i * s, yo(i)), P((i + 1) * s, yo(i))]), ...[...ks].reverse().flatMap((i) => [P((i + 1) * s, yo(i) + t), P(i * s, yo(i) + t)])]
 }
 
@@ -140,8 +142,8 @@ function build(id: string, w: number, d: number, rng: Rng): Built {
       return { footprint: base.footprint, details: boxes.map(([x, y, bw, bd, k]) => build(kinds[k], bw, bd, rng).footprint.map((p) => P(p.x + x, p.y + y))) }
     }
     case 'A20': { const n = par(0.25 * Math.min(w, d), 6, 10); return plain([P(0, 0), P(w, 0), P(w, d - n), P(w - n, d - n), P(w - n, d), P(0, d)]) }
-    case 'A24': return plain(offsetSlab(w, d - 3, w < 60 ? 2 : 3, 1))
-    case 'A25': return plain(lSlab(w, d, 12))
+    case 'A24': return plain(offsetSlab(w, d - SHIFT, w < 60 ? 2 : 3, 1))
+    case 'A25': return plain(lSlab(w, d, CATALOGUE_T))
     case 'A21': { const r = d / 2; return plain([P(0, 0), ...arcPts(w - r, r, r, r, -90, 90, 12), P(0, d)]) }
     case 'A22': { const r = d / 2; return plain([...arcPts(w - r, r, r, r, -90, 90, 12), ...arcPts(r, r, r, r, 90, 270, 12)]) }
   }
