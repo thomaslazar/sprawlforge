@@ -333,7 +333,7 @@ const wItem = (l: { poly: Pt[]; layout: ParkingLayout }): WItem => ({ poly: l.po
  * Touching items are joined at the nearest centreline points (<= 3.5 m), which become nodes of the line they lie on.
  * ponytail: O(n^2) Dijkstra over the nodes, fine for the few hundred of one block; a heap if blocks ever hold thousands.
  */
-function wayLengths(items: WItem[], chords: Pt[][], extra: Pt[]): number[] {
+function wayLengths(items: WItem[], chords: Pt[][], extra: Pt[], touch = false): number[] {
   const nodes: Pt[] = [], key = new Map<string, number>(), adj: Array<Array<[number, number]>> = [], mine: number[][] = items.map(() => [])
   const node = (p: Pt, i = -1): number => {
     const k = `${Math.round(p.x * 50)},${Math.round(p.y * 50)}`
@@ -355,15 +355,32 @@ function wayLengths(items: WItem[], chords: Pt[][], extra: Pt[]): number[] {
       const k = `${b}:${hit.li}:${hit.si}`
       split.set(k, [...(split.get(k) ?? []), hit.q]); joins.push([v, a, hit.q, b, hit.d])
     }
+    if (!touch) continue
+    // `touch` (T34 harness): touching items are neighbours whatever their aisles' gap, the way runs through a touching point: every vertex within 0.05 m of the other ring (both ends of a shared edge), else the closest pair
+    const ts: Array<{ d: number; p: Pt }> = []
+    for (const [A, B] of [[items[i].poly, items[j].poly], [items[j].poly, items[i].poly]]) for (const v of A) {
+      const r = B.map((p, k) => onSeg(p, B[(k + 1) % B.length], v)).reduce((x, y) => (y.d < x.d ? y : x))
+      ts.push({ d: r.d, p: { x: (v.x + r.q.x) / 2, y: (v.y + r.q.y) / 2 } })
+    }
+    const close = ts.filter((x) => x.d <= 0.05)
+    for (const { p: t } of close.length ? close : [ts.reduce((x, y) => (y.d < x.d ? y : x))]) for (const a of [i, j]) {
+      let best: { d: number; q: Pt; li: number; si: number } | null = null
+      items[a].lines.forEach((l2, li) => l2.slice(1).forEach((p, si) => { const r = onSeg(l2[si], p, t); if (!best || r.d < best.d) best = { d: r.d, q: r.q, li, si } }))
+      const hit = best as { d: number; q: Pt; li: number; si: number } | null
+      if (!hit) continue
+      const k = `${a}:${hit.li}:${hit.si}`
+      split.set(k, [...(split.get(k) ?? []), hit.q]); joins.push([t, -1, hit.q, a, hit.d])
+    }
   }
   items.forEach((it, i) => it.lines.forEach((line, li) => {
     const pts: Pt[] = []
     line.forEach((p, si) => { pts.push(p); if (si + 1 < line.length) pts.push(...(split.get(`${i}:${li}:${si}`) ?? []).sort((x, y) => dist(x, p) - dist(y, p))) })
     pts.forEach((p, k) => { const id = node(p, i); if (k) link(node(pts[k - 1], i), id, dist(pts[k - 1], p)) })
   }))
-  for (const [v, a, q, b, d] of joins) link(node(v, a), node(q, b), d)
+  const mid = new Set<number>() // touching points are passages, not street nodes
+  for (const [v, a, q, b, d] of joins) { const n = node(v, a); if (a < 0 && !mine.some((m) => m.includes(n))) mid.add(n); link(n, node(q, b), d) }
   const d = nodes.map(() => Infinity), done = nodes.map(() => false)
-  nodes.forEach((p, id) => { if (chords.some((c) => distToPolyline(p, c) <= STREET_TOL)) d[id] = 0 })
+  nodes.forEach((p, id) => { if (!mid.has(id) && chords.some((c) => distToPolyline(p, c) <= STREET_TOL)) d[id] = 0 })
   for (const p of [...extra, ...items.flatMap((it) => (it.src ? [it.src] : []))]) d[node(p)] = 0
   for (let n = 0; n < nodes.length; n++) {
     let u = -1
@@ -392,7 +409,7 @@ function straightWay(lot: { layout: ParkingLayout }, chords: Array<[Pt, Pt]>, va
 
 /** the lots (indices into `net`, as "i: w > 2 l + 60") whose drive way is longer than R61.8f allows; rebuilt from the aisles and the drives' `path`s */
 export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][], o: { footprint?: Pt[]; cap?: number; reach?: Pt[][] } = {}): string[] {
-  const w = wayLengths(net.map(wItem), o.reach ?? streets, []), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: string[] = []
+  const w = wayLengths(net.map(wItem), o.reach ?? streets, [], true), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: string[] = []
   net.forEach((n, i) => {
     if (n.layout.path || w[i] <= 60) return
     // with `footprint` the way is judged as estateDrives does: out to the block outline, inside it, `cap` m caps
@@ -648,7 +665,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...out.drives].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [])
   let w = ways()
   for (const lot of [...order, ...kept.filter((l) => !order.includes(l))]) {
-    if (out.accesses.filter((a) => a.kind !== 'extension').length >= (o.strict ? 3 : 4)) break // extension accesses do not count (R61.8d)
+    if (out.accesses.filter((a) => a.kind !== 'extension').length >= 4) break // extension accesses do not count (R61.8d)
     const i = kept.indexOf(lot)
     if (w[i] <= 60) continue
     const sw = straightWay({ layout: lay(lot)! }, chords, (p, f) => {
