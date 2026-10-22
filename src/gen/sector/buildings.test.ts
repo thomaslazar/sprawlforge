@@ -10,7 +10,7 @@ import { ROW_FABRICS } from '../lots/parking'
 import { accessDrives, connectedOrStub, distToRing, insideOrOn, insideRing, interiorAngles, minNonArcEdge, minWidth, nearFacade, obstructedAt, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
 import { detourViolations, entranceFacades, shortEnds } from '../lots/entrance'
 import type { LotOut } from '../lots/layout'
-import { SETBACK, sidesOf, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
+import { SETBACK, sidesOf, simplifyR1, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 import { CURVED_OR_SLANTED } from '../lots/shapes'
 import { isStripBlock } from '../streets/lots'
 import { simplifyFace } from '../streets/graph'
@@ -19,8 +19,10 @@ import { FRONTAGE_ID_PREFIX, RoadIndex } from '../streets/trace'
 import { fractalNoise2D } from '../terrain/noise'
 import { R40_KINDS, type Block, type Building, type Lot, ParkingLayout, SectorModel, SectorParams } from '../types'
 import { distToPolyline } from '../terrain/rivers'
-import { difference, intersection } from '../clip'
+import { difference, intersection, type Geom } from '../clip'
 import { simpleParts } from '../lots/strips'
+import { cutPlazas } from '../lots/index'
+import { outset } from '../lots/landmarks'
 import { generateSector } from './generate'
 import { inWater } from './bridges'
 
@@ -311,18 +313,23 @@ describe('buildings phase A', () => {
         const pieces = new Map<string, Pt[][]>(), streets = new Map<string, Array<[Pt, Pt]>>(), chords = new Map<string, Array<[Pt, Pt]>>()
         for (const bl of m.blocks) {
           if (bl.style === 'plaza') continue
-          const fp = ccw(simplified(bl.footprint)), sb = edgeSetbacks(fp, ctx, simplifyFace(bl.footprint))
-          // the pieces as index.ts cuts them (setbacks, then road clearance), without plaza grounds
+          // the pieces exactly as index.ts piecesOf cuts them: plaza cuts, setbacks, ground holes (a ground the piece touches is cut out), road clearance
           const ps: Pt[][] = [], es: Array<[Pt, Pt]> = [], cs: Array<[Pt, Pt]> = []
-          for (const p0 of buildable(fp, sb)) {
-            const clear = roadClearance(p0, ctx)
-            const polys = clear.length ? difference([[...p0.map((q) => [q.x, q.y] as [number, number]), [p0[0].x, p0[0].y]]], ...clear.map((h) => [h.map((q) => [q.x, q.y] as [number, number])])) : [[[...p0.map((q) => [q.x, q.y] as [number, number]), [p0[0].x, p0[0].y]]]]
-            for (const pg of polys) for (const poly of simpleParts(ccw(pg[0].slice(0, -1).map(([x, y]) => ({ x, y }))))) {
-              if (area(poly) < 200) continue
-              ps.push(poly)
-              const psb = pieceSetbacks(poly, fp, sb)
-              psb.forEach((s, i) => { if (s >= 7) es.push([poly[i], poly[(i + 1) % poly.length]]) })
-              for (const sd of sidesOf(poly, psb)) if (sd.setback >= 7) cs.push(sd.chord) // R61.8f reads the side's chord
+          const rg = (r: Pt[]) => [...r.map((q) => [q.x, q.y] as [number, number]), [r[0].x, r[0].y] as [number, number]]
+          for (const cut of cutPlazas(ccw(simplifyR1(bl.footprint)), plazas)) {
+            const fp = ccw(cut), sb = edgeSetbacks(fp, ctx, simplifyFace(bl.footprint))
+            for (const poly0 of buildable(fp, sb)) {
+              const covered = (pl: Pt[], d: number) => difference([rg(ccw(outset(ccw(pl), d + 1.5)))], [rg(poly0)]).length === 0
+              const grounds = plazas.map((pl) => ccw(outset(ccw(pl), [SETBACK.ground, 4, 2, 0].find((d) => covered(pl, d)) ?? SETBACK.ground))).filter((h) => h.some((p) => pointInRings(p, [poly0])) || poly0.some((p) => pointInRings(p, [h])))
+              const clear = roadClearance(poly0, ctx)
+              const polys = grounds.length || clear.length ? difference([rg(poly0)], ...[...grounds, ...clear].map((h) => [rg(h)] as Geom)) : [[rg(poly0)]]
+              for (const pg of polys) for (const poly of simpleParts(ccw(pg[0].slice(0, -1).map(([x, y]) => ({ x, y }))))) {
+                if (area(poly) < 200) continue
+                ps.push(poly)
+                const psb = pieceSetbacks(poly, fp, sb)
+                psb.forEach((s, i) => { if (s >= 7) es.push([poly[i], poly[(i + 1) % poly.length]]) })
+                for (const sd of sidesOf(poly, psb)) if (sd.setback >= 7) cs.push(sd.chord) // R61.8f reads the side's chord
+              }
             }
           }
           pieces.set(bl.id, ps); streets.set(bl.id, es); chords.set(bl.id, cs)

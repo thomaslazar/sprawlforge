@@ -33,7 +33,8 @@ const PARK_MIN = 400
 const boxesMeet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 
 /** R22: the face minus the plazas that touch or cross its boundary (a plaza wholly inside stays a hole of the piece, see `holesIn`); outer rings only */
-function cutPlazas(fp: Pt[], plazas: Pt[][]): Pt[][] {
+/** a block outline cut by the plaza grounds that reach it (exported for the sector tests' piece model) */
+export function cutPlazas(fp: Pt[], plazas: Pt[][]): Pt[][] {
   const hit = plazas.filter((pl) => !inside(pl, fp) && (pl.some((p) => pointInRings(p, [fp])) || fp.some((p) => pointInRings(p, [pl])) || pointInRings(ringCentroid(pl), [fp])))
   return hit.length ? difference([toRing(fp)], ...hit.map((pl) => [toRing(pl)] as Geom)).map((pg) => fromRing(pg[0])) : [fp]
 }

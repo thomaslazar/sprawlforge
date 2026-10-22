@@ -222,6 +222,7 @@ const CAP = WIDTH / 2
 const TRIES = 40                    // per drive segment
 const STREET_TOL = 1.25             // v1 P7
 const MAX_BEND = (14.9 * Math.PI) / 180
+const COS15 = Math.cos((15 * Math.PI) / 180) // sin of 75 degrees: a leg within 15 degrees of the street's normal
 
 const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
 const unit = (a: Pt, b: Pt): Pt => { const l = dist(a, b) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
@@ -320,7 +321,7 @@ export function driveOk(poly: Pt[], piece: Pt[], footprint: Pt[], buildings: Pt[
   return true
 }
 
-export interface Access { kind: 'drawn' | 'detour'; at: Pt }
+export interface Access { kind: 'drawn' | 'detour' | 'extension'; at: Pt }
 /** `lots`: the kept lots; `drives`: every drive lot (entries, joins, stubs, detours) in creation order, cut out of the lots and of each other */
 export interface Estate { lots: LotOut[]; drives: LotOut[]; accesses: Access[]; stubs: number; dropped: LotOut[] }
 
@@ -428,7 +429,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   const comps = [...groups.values()]
   const endsOf = (c: number[]) => c.flatMap((i) => aisleLines(lots[i]).flatMap(([p, q]) => [{ p, dir: unit(q, p), ang: lay(lots[i])?.angle ?? 0 }, { p: q, dir: unit(p, q), ang: lay(lots[i])?.angle ?? 0 }]))
   const served = comps.map((c) => endsOf(c).some((e) => onStreetPt(e.p)))      // d: a lot on a street side is an access of its own
-  if (!o.seed && served.every(Boolean)) return { ...out, lots }
+  if (!o.seed && !o.strict && served.every(Boolean)) return { ...out, lots }
 
   // a: the draws
   const area = Math.abs(ringArea(piece)), n = 1 + (area >= 1e4 && rng.chance(0.3) ? 1 : 0) + (area >= 2e4 && rng.chance(0.1) ? 1 : 0)
@@ -497,7 +498,8 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   const order: LotOut[] = []
 
   /** a stub for component `ci`: the shortest candidate drive (6 m wide, 2 m off the buildings) from the lot to the footprint edge; `onlyKept`: from a kept lot's entries only */
-  const stubComp = (ci: number, onlyKept: boolean): boolean => {
+  /** `ext` (strict): only the straight aisle extension, <= 15 m, drawn as an access of its own (R61.8d); else R61.8e's stub */
+  const stubComp = (ci: number, onlyKept: boolean, ext = false): boolean => {
     const c = comps[ci]
     if (onlyKept && !c.some((i) => keep.has(lots[i]))) return false
     const cands: Array<{ len: number; S: Pt; at: Pt; path?: Pt[] }> = []
@@ -505,10 +507,14 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       if (onlyKept && !keep.has(lots[i])) continue
       if (!onlyKept) for (const e of endsOf([i])) {                // the straight aisle extension
         const hp = rayHit(e.p, e.dir, piece), S = hp && streets.some((s) => distToPolyline(hp, s.pts) <= 0.05) ? rayHit(e.p, e.dir, footprint) : null
-        if (S) cands.push({ len: dist(S, e.p), S, at: e.p })
+        // an extension is an access: <= 15 m and at 90 +- 15 degrees to the street side's chord (T34); a slanted one stays a stub
+        const side = hp && streets.find((s) => distToPolyline(hp, s.pts) <= 0.05), cu = side ? unit(side.chord[0], side.chord[1]) : e.dir, sq = Math.abs(e.dir.x * cu.y - e.dir.y * cu.x)
+        if (S && (!ext || (dist(S, e.p) <= 15 && sq >= COS15))) cands.push({ len: dist(S, e.p), S, at: e.p })
+        if (ext) continue
         // strict (zeilen): else one bend round the neighbours to the nearest points of the block outline that lie on a street (within a setback band of a street side)
         if (o.strict) for (const T of ringPts(footprint, 3).filter((t) => streets.some((s) => distToPolyline(t, s.pts) <= 12)).sort((x, y) => dist(x, e.p) - dist(y, e.p)).slice(0, 60)) for (const path of shapes(e.p, T, e.ang).slice(1)) cands.push({ len: pathLen(path), S: T, at: e.p, path: [...path].reverse() })
       }
+      if (ext) continue
       if (keep.has(lots[i])) for (const en of lay(lots[i])?.entries ?? []) {   // a kept lot: out of its entry edge, along the outward normal
         const cen = ringCentroid(en), ring = lots[i].poly
         const mids = en.map((p, j) => ({ x: (p.x + en[(j + 1) % en.length].x) / 2, y: (p.y + en[(j + 1) % en.length].y) / 2 }))
@@ -532,7 +538,8 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       const path = k.path ?? [k.S, k.at], l = driveLot(path, footprint, true)
       const clear = (!o.strict || path.every((p) => inRoom(p, footprint))) && path.slice(1).every((q, n) => buildings.every((b) => b.every((v, j) => segDist(path[n], q, v, b[(j + 1) % b.length]) >= 2 - 0.05)))
       if (clear && driveOk(l.poly, footprint, footprint, buildings, lotPolys, [k.S, k.at], CAPH) && commit(l, k.at)) {
-        out.stubs++; l.parking!.layout.stub = true; served[ci] = true; addPath(l); c.forEach((i) => { addLines(aisleLines(lots[i])); order.push(lots[i]) })
+        if (ext) out.accesses.push({ kind: 'extension', at: k.S }); else { out.stubs++; l.parking!.layout.stub = true }
+        served[ci] = true; addPath(l); c.forEach((i) => { addLines(aisleLines(lots[i])); order.push(lots[i]) })
         return true
       }
     }
@@ -540,6 +547,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   }
 
   // kept lots first: a stub of their own, then the network may join it
+  if (o.strict) { comps.forEach((_, ci) => { if (!served[ci]) stubComp(ci, false, true) }); if (!o.seed && served.every(Boolean)) return { ...out, lots } }
   comps.forEach((_, ci) => { if (!served[ci]) stubComp(ci, true) })
 
   // b: an entry: perpendicular to the piece edge at the point (<= 15 degrees off the chord's normal), 6 m inside the buildable edge, out to the street edge
