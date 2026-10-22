@@ -3,7 +3,7 @@ import { mulberry32 } from '../rng'
 import { ringArea, type Pt } from '../geometry'
 import { ccwEntrance, detourViolations, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, type Facade } from './entrance'
 import type { Bld, LotOut } from './layout'
-import { connected, distToRing, insideRing, pairOverlapMax, rectPoly, ringGap } from './fixtures'
+import { connected, distToRing, extensionFaults, insideRing, pairOverlapMax, rectPoly, ringGap } from './fixtures'
 import { onStreet } from './parking'
 import { distToPolyline } from '../terrain/rivers'
 import { sidesOf } from './setback'
@@ -128,6 +128,21 @@ describe('estate drives', () => {
     const e = estateDrives(pc, sd, frontLots([entranceFacades(b)], [], pc, sd, mulberry32(1), walls), [b.footprint, ...walls], mulberry32(5))
     expect(e.lots).toHaveLength(1); expect(e.stubs + e.drives.length).toBeGreaterThanOrEqual(1); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
     for (const d of e.drives) for (const w of walls) expect(ringGap(d.poly, w)).toBeGreaterThanOrEqual(1 - 0.05)
+  })
+  it('an extension survives an entry that served nothing, and no ghost access stays', () => { // strict: lot A's aisle ends 5 m off the west side, lot B is walled in (dropped)
+    const pc = rectPoly(0, 0, 200, 150), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 215, 165)
+    const walls = [rectPoly(90, 50, 9.5, 40), rectPoly(160.5, 50, 10, 40), rectPoly(95, 39.5, 70, 10), rectPoly(95, 77.5, 70, 10)]
+    let pruned = 0
+    for (let seed = 1; seed <= 10; seed++) {
+      const A = parkLot({ origin: { x: 5, y: 60 }, angle: 0, w: 40, d: 16 }, 'back', 'front', 'none', [], mulberry32(seed))!, B = parkLot({ origin: { x: 100, y: 50 }, angle: 0, w: 60, d: 27 }, 'back', 'front', 'none', [], mulberry32(seed))!
+      const e = estateDrives(pc, sd, [A, B], walls, mulberry32(seed), { footprint: fp, strict: true })
+      expect(e.dropped, `seed ${seed}`).toEqual([B])
+      expect(e.accesses.filter((a) => a.kind === 'extension'), `seed ${seed}`).toHaveLength(1); expect(e.drives.filter((d) => d.parking!.layout.extension), `seed ${seed}`).toHaveLength(1)
+      for (const a of e.accesses) expect(e.drives.some((d) => dist(d.parking!.layout.path![0], a.at) <= 0.05), `seed ${seed} ${a.kind}`).toBe(true) // every access has its drive
+      expect(extensionFaults([...e.lots, ...e.drives].map((l) => ({ poly: l.poly, drive: !!l.parking!.layout.path, path: l.parking!.layout.path, extension: l.parking!.layout.extension })), sd.map((x) => x.chord), walls), `seed ${seed}`).toEqual([])
+      if (e.drives.length === 1) pruned++
+    }
+    expect(pruned).toBeGreaterThan(0)                                                         // the case occurs: the drawn entry was pruned
   })
   it('a kept lot the network cannot reach gets a stub and stays', () => {
     const pc = rectPoly(0, 0, 300, 300), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 315, 315)

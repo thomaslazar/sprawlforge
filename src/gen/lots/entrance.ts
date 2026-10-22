@@ -198,18 +198,18 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
 
 /**
  * T26 / R61.3: where the lots serving `fr.b` stop short of an end of a facade by more than 2 m + the 2.5 m grid (an A25's inner corner end excepted): one probe per short end (the next 2.5 m stall step of a single row, 1-12 m off the facade) with the uncovered length.
- * A facade no lot serves gives its whole strip, gap Infinity.
+ * A facade no lot serves gives its whole strip, gap Infinity. `rest`: the would-be lot rectangle over the whole uncovered stretch (1-12 m off the facade).
  */
-export function shortEnds(fr: Fronted, lots: LotOut[]): Array<{ p: Pt[]; gap: number }> {
-  const tol = 2 + STEP + 0.05, out: Array<{ p: Pt[]; gap: number }> = []
+export function shortEnds(fr: Fronted, lots: LotOut[]): Array<{ p: Pt[]; gap: number; rest: Pt[] }> {
+  const tol = 2 + STEP + 0.05, out: Array<{ p: Pt[]; gap: number; rest: Pt[] }> = []
   const step = (f: Facade, t0: number, t1: number) => [ptAt(f, t0, 1), ptAt(f, t1, 1), ptAt(f, t1, 12), ptAt(f, t0, 12)]
   for (const f of fr.facades) {
     const tb = tOf(f, f.b), lo0 = Math.min(0, tb), hi0 = Math.max(0, tb)
     const t = lots.filter((l) => l.parking?.serves.includes(fr.b)).flatMap((l) => l.poly.filter((p) => distToPolyline(p, [f.a, f.b]) <= 3.5).map((p) => tOf(f, p)))
-    if (!t.length) { out.push({ p: step(f, lo0, hi0), gap: Infinity }); continue } // no lot at this facade: the whole strip
+    if (!t.length) { out.push({ p: step(f, lo0, hi0), gap: Infinity, rest: step(f, lo0, hi0) }); continue } // no lot at this facade: the whole strip
     const tv = fr.corner ? tOf(f, fr.corner[0]) : NaN, lo = Math.min(...t), hi = Math.max(...t)
-    if (!(Math.abs(tv - lo0) < 1e-6) && lo > lo0 + tol) out.push({ p: step(f, Math.max(lo0, lo - STEP), lo), gap: lo - lo0 })
-    if (!(Math.abs(tv - hi0) < 1e-6) && hi < hi0 - tol) out.push({ p: step(f, hi, Math.min(hi0, hi + STEP)), gap: hi0 - hi })
+    if (!(Math.abs(tv - lo0) < 1e-6) && lo > lo0 + tol) out.push({ p: step(f, Math.max(lo0, lo - STEP), lo), gap: lo - lo0, rest: step(f, lo0, lo) })
+    if (!(Math.abs(tv - hi0) < 1e-6) && hi < hi0 - tol) out.push({ p: step(f, hi, Math.min(hi0, hi + STEP)), gap: hi0 - hi, rest: step(f, hi, hi0) })
   }
   return out
 }
@@ -224,7 +224,7 @@ const STREET_TOL = 1.25             // v1 P7
 const MAX_BEND = (14.9 * Math.PI) / 180
 const COS15 = Math.cos((15 * Math.PI) / 180) // sin of 75 degrees: a leg within 15 degrees of the street's normal
 
-const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
+export const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
 const unit = (a: Pt, b: Pt): Pt => { const l = dist(a, b) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
 const along = (p: Pt, u: Pt, s: number): Pt => ({ x: p.x + u.x * s, y: p.y + u.y * s })
 const ccw = (r: Pt[]): Pt[] => (ringArea(r) < 0 ? [...r].reverse() : r)
@@ -247,7 +247,7 @@ export function rayHit(p: Pt, u: Pt, ring: Pt[]): Pt | null {
   return best < Infinity ? along(p, u, best) : null
 }
 /** the centreline of an aisle polygon (a rectangle: between the midpoints of its short edges) */
-function axisOf(r: Pt[]): [Pt, Pt] {
+export function axisOf(r: Pt[]): [Pt, Pt] {
   if (r.length === 4) {
     const mid = (i: number): Pt => ({ x: (r[i].x + r[(i + 1) % 4].x) / 2, y: (r[i].y + r[(i + 1) % 4].y) / 2 })
     return dist(r[0], r[1]) >= dist(r[1], r[2]) ? [mid(1), mid(3)] : [mid(0), mid(2)]
@@ -408,8 +408,8 @@ function straightWay(lot: { layout: ParkingLayout }, chords: Array<[Pt, Pt]>, va
 }
 
 /** the lots (indices into `net`, as "i: w > 2 l + 60") whose drive way is longer than R61.8f allows; rebuilt from the aisles and the drives' `path`s */
-export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][], o: { footprint?: Pt[]; cap?: number; reach?: Pt[][] } = {}): string[] {
-  const w = wayLengths(net.map(wItem), o.reach ?? streets, [], true), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: string[] = []
+export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][], o: { footprint?: Pt[]; cap?: number; reach?: Pt[][]; touch?: boolean } = {}): string[] {
+  const w = wayLengths(net.map(wItem), o.reach ?? streets, [], o.touch ?? false), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: string[] = []
   net.forEach((n, i) => {
     if (n.layout.path || w[i] <= 60) return
     // with `footprint` the way is judged as estateDrives does: out to the block outline, inside it, `cap` m caps
@@ -426,11 +426,12 @@ export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout 
 /**
  * R61.8: the drives of one block as one small road network. `piece` is the buildable piece, `footprint` (default `piece`) the block outline the entries reach and the drives are clipped to;
  * `seed` is a drive already on the ground (officepark): the first access, so only the further ones are drawn;
- * `strict` (zeilen estates only; the landmark and arcology grounds keep their old results until Task 20 re-pins them): a join may also bend in the block's chord frame (R61.8c), a path keeps all its vertices inside the room, and a drive ring is cleaned (T11) so the lot pass keeps it, a drive cut in two keeps its lot-end part, a lot the straight extension cannot reach tries one bend to the street;
+ * `strict` (zeilen estates only; the landmark and arcology grounds keep their old results until Task 20 re-pins them): a join may also bend in the block's chord frame (R61.8c), a path keeps all its vertices inside the room, and a drive ring is cleaned (T11) so the lot pass keeps it, a drive cut in two keeps its lot-end part, a lot the straight extension cannot reach tries one bend to the street, and drives may overlap a lot within 4.35 m of their ends (a 3 m square cap turned to any angle: 3 * sqrt 2 = 4.24, + 0.1) instead of 3.1;
  * `keep` lots are never dropped: one the network cannot reach gets a stub from its entry's outward normal (the stub rule), and stays even when none fits. Draws on `rng` only in a: accesses (chances, sides, points).
  */
 export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildings: Pt[][], rng: Rng, o: { seed?: Pt[]; footprint?: Pt[]; keep?: LotOut[]; strict?: boolean } = {}): Estate {
-  const CAPH = o.strict ? 4.35 : 3.1, keep = new Set(o.keep ?? []), footprint = o.footprint ?? piece, out: Estate = { lots: [], drives: [], accesses: [], stubs: 0, dropped: [] }
+  const CAPH = o.strict ? 4.35 : 3.1, // drive-end cap half-size for driveOk: 3.1 fits an axis-aligned 3 m cap; strict 4.35 = the 3 m cap's half-diagonal 4.24 + 0.1, any angle
+    keep = new Set(o.keep ?? []), footprint = o.footprint ?? piece, out: Estate = { lots: [], drives: [], accesses: [], stubs: 0, dropped: [] }
   if (!lots.length) return out
   const streets = sides.filter((s) => s.setback >= 7), chords = streets.map((s) => s.chord), reach: Pt[][] = o.strict ? streets.map((s) => s.pts) : chords, // strict: a way ends on the side's own edge line, as 'served' (d) reads it
     chordAng = streets.length ? Math.atan2(chords[0][1].y - chords[0][0].y, chords[0][1].x - chords[0][0].x) : 0, lotPolys = lots.map((l) => l.poly), sign = ringArea(piece) >= 0 ? 1 : -1
@@ -530,6 +531,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
         if (S && (!ext || (dist(S, e.p) <= 15 && sq >= COS15))) cands.push({ len: dist(S, e.p), S, at: e.p })
         if (ext) continue
         // strict (zeilen): else one bend round the neighbours to the nearest points of the block outline that lie on a street (within a setback band of a street side)
+        // R61.8e (amended): a strict stub may bend once round its neighbours
         if (o.strict) for (const T of ringPts(footprint, 3).filter((t) => streets.some((s) => distToPolyline(t, s.pts) <= 12)).sort((x, y) => dist(x, e.p) - dist(y, e.p)).slice(0, 60)) for (const path of shapes(e.p, T, e.ang).slice(1)) cands.push({ len: pathLen(path), S: T, at: e.p, path: [...path].reverse() })
       }
       if (ext) continue
@@ -646,7 +648,8 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   }
   if (firstOk && joins === 0) {                                     // the entry served nothing: no drive for it
     const l = first!.l
-    out.drives.splice(out.drives.indexOf(l), 1); out.accesses.shift(); segs.splice(segs.findIndex((x) => x.entry), 1)
+    // its own records only: an extension access may come first (R61.8d)
+    out.drives.splice(out.drives.indexOf(l), 1); out.accesses.splice(out.accesses.findIndex((a) => a.kind === 'drawn' && a.at === first!.S), 1); segs.splice(segs.findIndex((x) => x.entry && x.a === first!.S), 1)
   }
 
   // e: stubs, else dropped

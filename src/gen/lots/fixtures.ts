@@ -3,7 +3,7 @@ import { COMPOSITES, makeComposite } from './composites'
 import { mulberry32 } from '../rng'
 import { arcEdges, fitBox } from './fitbox'
 import { ringGap } from './parking'
-import { entranceFacades } from './entrance'
+import { axisOf, entranceFacades } from './entrance'
 import type { Bld } from './layout'
 import type { Side } from './setback'
 export { ringGap }
@@ -163,10 +163,12 @@ export const nearFacade = (poly: Pt[], b: { shape: string; footprint: Pt[]; deta
 
 /** street edges of a piece's sides (setback >= 7) */
 export const streetSegs = (sides: Side[]): Array<[Pt, Pt]> => sides.filter((s) => s.setback >= 7).flatMap((s) => s.pts.slice(1).map((p, i): [Pt, Pt] => [s.pts[i], p]))
-/** a lot or drive of an estate network; `entry`: a drive with an entry mouth, `path`: its centreline */
-export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[]; stub?: boolean; extension?: boolean }
-/** the polygon lies within 1.25 m of a street edge or is crossed by it (a drive from the block outline crosses the piece's street edge) */
-const reaches = (poly: Pt[], streets: Array<[Pt, Pt]>) => streets.some(([a, b]) => poly.some((p, i) => distToPolyline(p, [a, b]) <= 1.25 || segmentsIntersect(p, poly[(i + 1) % poly.length], a, b)))
+/** a lot or drive of an estate network; `entry`: a drive with an entry mouth, `path`: its centreline; `aisles`: a lot's aisle rectangles */
+export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[]; stub?: boolean; extension?: boolean; aisles?: Pt[][] }
+/** a drive lies within 1.25 m of a street edge or is crossed by it (a drive from the block outline crosses the piece's street edge); a lot only by an aisle end within 1.25 m (R61.8d) */
+const reaches = (l: NetLot, streets: Array<[Pt, Pt]>) => l.drive
+  ? streets.some(([a, b]) => l.poly.some((p, i) => distToPolyline(p, [a, b]) <= 1.25 || segmentsIntersect(p, l.poly[(i + 1) % l.poly.length], a, b)))
+  : (l.aisles ?? []).flatMap(axisOf).some((p) => streets.some(([a, b]) => distToPolyline(p, [a, b]) <= 1.25))
 const touching = (a: Pt[], b: Pt[]) => ringGap(a, b) <= 0.05
 const components = (net: NetLot[]): NetLot[][] => {
   const comp = net.map((_, i) => i), find = (i: number): number => (comp[i] === i ? i : (comp[i] = find(comp[i])))
@@ -180,7 +182,7 @@ export const stubDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive
 /** the drive accesses of the T34 cap: entry drives that are neither stubs nor straight aisle extensions */
 export const accessDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive && l.entry && !l.stub && !l.extension)
 /** every component of the network (lots and drives touching) reaches a street side: through its drives, its stub, or a lot's own aisle end on the street (R61.8d) */
-export const connectedOrStub = (net: NetLot[], streets: Array<[Pt, Pt]>): boolean => components(net).every((g) => g.some((l) => reaches(l.poly, streets)))
+export const connectedOrStub = (net: NetLot[], streets: Array<[Pt, Pt]>): boolean => components(net).every((g) => g.some((l) => reaches(l, streets)))
 
 /** a short end of a front (entrance.ts `shortEnds`, the next stall step of a single row) is an R61.9 shortening when that step meets a building or another lot by more than 0.5 m2, or leaves the pieces */
 export const obstructedAt = (step: Pt[], buildings: Pt[][], lots: Pt[][], pieces: Pt[][]): boolean => {
@@ -188,3 +190,23 @@ export const obstructedAt = (step: Pt[], buildings: Pt[][], lots: Pt[][], pieces
   const hit = (r: Pt[]) => { const b = boxOf(r), c = boxOf(step); return b.x0 < c.x1 && c.x0 < b.x1 && b.y0 < c.y1 && c.y0 < b.y1 && area(intersection(P, [ring(r)])) > 0.5 }
   return buildings.some(hit) || lots.some(hit) || area(difference(P, ...pieces.map((r) => [ring(r)]))) > 0.5
 }
+
+/** the least distance from segment a-b to a ring (0 when they cross or the segment starts inside) */
+const segRing = (a: Pt, b: Pt, ring: Pt[]): number =>
+  pointInRings(a, [ring]) || ring.some((p, i) => segmentsIntersect(a, b, p, ring[(i + 1) % ring.length])) ? 0 : Math.min(distToRing(a, ring), distToRing(b, ring), ...ring.map((p) => distToPolyline(p, [a, b])))
+/**
+ * T34 / R61.8d: every straight aisle extension (`extension` drive) is one leg, <= 15 m, its centreline >= 2 m clear of the buildings and of the lots
+ * other than those at its inner end, and within 90 +- 15 degrees of the chord of the street side nearest its mouth (path[0])
+ */
+export const extensionFaults = (net: NetLot[], chords: Array<[Pt, Pt]>, buildings: Pt[][]): string[] => net.filter((l) => l.drive && l.extension).flatMap((l, k) => {
+  const p = l.path ?? [], out: string[] = []
+  if (p.length !== 2) return [`${k}: ${p.length - 1} legs`]
+  const [a, b] = p, len = Math.hypot(b.x - a.x, b.y - a.y)
+  if (len > 15 + 1e-6) out.push(`${k}: ${len.toFixed(1)} m long`)
+  const lots = net.filter((x) => !x.drive && !insideOrOn(b, x.poly, 0.05)).map((x) => x.poly), gap = Math.min(Infinity, ...[...buildings, ...lots].map((r) => segRing(a, b, r)))
+  if (gap < 2 - 0.05) out.push(`${k}: ${gap.toFixed(2)} m clear`)
+  const [c0, c1] = chords.reduce((q, w) => (distToPolyline(a, [w[0], w[1]]) < distToPolyline(a, [q[0], q[1]]) ? w : q))
+  const sin = Math.abs((b.x - a.x) * (c1.y - c0.y) - (b.y - a.y) * (c1.x - c0.x)) / (len * Math.hypot(c1.x - c0.x, c1.y - c0.y)), deg = (Math.asin(Math.min(1, sin)) * 180) / Math.PI
+  if (deg < 75 - 1e-6) out.push(`${k}: ${deg.toFixed(1)} deg to its street`)
+  return out
+})

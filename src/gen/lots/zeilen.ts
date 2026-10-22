@@ -5,7 +5,7 @@ import type { Rng } from '../rng'
 import { boxRing, fitBox, subBox, type FitBox } from './fitbox'
 import type { Bld, BlockCtx } from './layout'
 import { PARK, ringGap } from './parking'
-import { CLEAR, MIN_OVERLAP, entranceEdge, entranceFacades, pairFacing, rayHit, type Fronted } from './entrance'
+import { CLEAR, MIN_OVERLAP, dist, entranceEdge, entranceFacades, pairFacing, rayHit, type Fronted } from './entrance'
 import type { Side } from './setback'
 import { fitShape, lSlab, offsetSlab, placeBoxes } from './shapes'
 
@@ -163,7 +163,7 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
 /** a 3 x 2 stairwell ring per 20 m of the edge, or a 4 x 1.5 balcony ring per whole 4 m, inside edge `i` of `fp` (stairs centred at L / n spacing, balconies centred as a row) */
 function strip(fp: Pt[], i: number, kind: 'stair' | 'balcony'): Pt[][] {
   const ccwSign = ringArea(fp) >= 0 ? 1 : -1
-  const a = fp[i], b = fp[(i + 1) % fp.length], L = Math.hypot(b.x - a.x, b.y - a.y)
+  const a = fp[i], b = fp[(i + 1) % fp.length], L = dist(a, b)
   const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, n = { x: -ccwSign * u.y, y: ccwSign * u.x }
   const [w, d] = kind === 'stair' ? [3, 2] : [4, 1.5], m = kind === 'stair' ? Math.floor(L / STAIR_EVERY) : Math.floor(L / 4)
   const at = (s: number, e: number): Pt => ({ x: a.x + u.x * s + n.x * e, y: a.y + u.y * s + n.y * e })
@@ -233,11 +233,8 @@ export function zeilenFronts(z: Zeilen, piece: Pt[], sides: Side[]): { fronts: F
     }
     const m = mate.get(i)
     if (m !== undefined) { done(i, face(b, (sl.line ?? 0) < (slabs[m].line ?? 0) ? up : down, true)); return }
-    // lone: the side with more room (the +y side on a tie); room = the least of the rays from both facade ends and the midpoint
-    const room = (d: Pt) => {
-      const f = face(b, d).facades[0], mid = { x: (f.a.x + f.b.x) / 2, y: (f.a.y + f.b.y) / 2 }
-      return Math.min(...[f.a, mid, f.b].flatMap((p) => others(i).map((r) => { const h = rayHit(p, f.n, r); return h ? Math.hypot(h.x - p.x, h.y - p.y) : Infinity })))
-    }
+    // lone: the side with more room (the +y side on a tie); room = the least of the rays from both ends and the midpoint of every facade (each segment of an A24)
+    const room = (d: Pt) => Math.min(...face(b, d).facades.flatMap((f) => [f.a, { x: (f.a.x + f.b.x) / 2, y: (f.a.y + f.b.y) / 2 }, f.b].flatMap((p) => others(i).map((r) => { const h = rayHit(p, f.n, r); return h ? dist(h, p) : Infinity }))))
     const ru = room(up), rd = room(down), f = face(b, rd > ru ? down : up, true)
     if (Math.max(ru, rd) >= PARK.single) done(i, f)
   })
