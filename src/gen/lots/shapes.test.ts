@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { boxOf, ringArea } from '../geometry'
 import { boxRing, widthOk } from './fitbox'
-import { CURVED_OR_SLANTED, closeShortEdges, PODIUM_BASES, SHAPES, chooseShape, cornerShape, fitShape, podiumBase, sizeShape } from './shapes'
+import { CURVED_OR_SLANTED, closeShortEdges, lSlab, offsetSlab, PODIUM_BASES, SHAPES, chooseShape, cornerShape, fitShape, podiumBase, sizeShape } from './shapes'
 import { distToRing, insideOrOn, insideRing, interiorAngles, minNonArcEdge, q40, q65, q90 } from './fixtures'
 
 describe('shapes', () => {
@@ -26,6 +26,12 @@ describe('shapes', () => {
         expect(ringArea(f), id).toBeGreaterThan(0); expect(minNonArcEdge(f), id).toBeGreaterThanOrEqual(3); expect(widthOk(f, 6), id).toBe(true)
       }
     }
+  })
+  it('A24 and A25 are laid by the zeilen pass, never chosen; offsetSlab and lSlab give the R50 shapes', () => {
+    for (const id of ['A24', 'A25']) expect(chooseShape([id], 'residential', 'dense', { origin: { x: 0, y: 0 }, angle: 0, w: 90, d: 60 }, mulberry32(1)), id).toBeNull()
+    const a = offsetSlab(62, 12, 3, 1), b = offsetSlab(62, 12, 3, -1) // 3 segments of 20 m: the middle one 3 m across
+    expect(boxOf(a)).toEqual({ x0: 0, y0: 0, x1: 60, y1: 15 }); expect(a).toContainEqual({ x: 20, y: 3 }); expect(a).toContainEqual({ x: 40, y: 15 }); expect(b).toContainEqual({ x: 20, y: 0 }); expect(b[0]).toEqual({ x: 0, y: 3 })
+    expect(ringArea(a)).toBeCloseTo(60 * 12, 6); expect(lSlab(60, 40, 12)).toEqual([{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 12 }, { x: 12, y: 12 }, { x: 12, y: 40 }, { x: 0, y: 40 }])
   })
   it('arcs use 24 segments per circle', () => {
     expect(fitShape('A12', { origin: { x: 0, y: 0 }, angle: 0, w: 20, d: 20 }, mulberry32(1)).footprint).toHaveLength(24)

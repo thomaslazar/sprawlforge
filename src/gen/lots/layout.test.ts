@@ -174,7 +174,7 @@ describe('layoutPiece', () => {
       expect(out.some((l) => l.kind === 'green')).toBe(true)
     }
   })
-  it('zeilen slabs are 12 m deep, 40-80 m long, 25-35 m apart', () => {
+  it('zeilen slabs are 12 m deep, 30-80 m long on the 2 m grid, 25-35 m apart', () => {
     for (let s = 0; s < 10; s++) {
       const slabs = layoutPiece(piece, sides, 'zeilen', ctx(s, 'residential')).flatMap((l) => l.buildings)
       expect(slabs.length, `seed ${s}`).toBeGreaterThan(1)
@@ -183,8 +183,9 @@ describe('layoutPiece', () => {
         const e = r.map((p, i) => [p, r[(i + 1) % r.length]] as [Pt, Pt]).reduce((m, x) => (Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) > Math.hypot(m[1].x - m[0].x, m[1].y - m[0].y) ? x : m))
         if (e[1].x < e[0].x) e.reverse() // slabs are near-horizontal; mirrored ones come out reversed
         const f = fitBox(r, e)
-        expect(f.d).toBeCloseTo(12, 1); expect(f.w).toBeGreaterThanOrEqual(40 - 1e-6); expect(f.w).toBeLessThanOrEqual(80 + 1e-6)
-        const c = ringCentroid(r), L = Math.hypot(e[1].x - e[0].x, e[1].y - e[0].y)
+        expect(f.d).toBeCloseTo(12, 1); expect(f.w).toBeGreaterThanOrEqual(30 - 1.01); expect(f.w).toBeLessThanOrEqual(80 + 1e-6)
+        const L = Math.hypot(e[1].x - e[0].x, e[1].y - e[0].y); expect(L, `seed ${s}`).toBeGreaterThanOrEqual(30 - 1e-6); expect(Math.abs(L / 2 - Math.round(L / 2)), `seed ${s} grid`).toBeLessThan(1e-6) // fitBox's w is on a 1 m grid: the edge length is the slab's
+        const c = ringCentroid(r)
         return -c.x * ((e[1].y - e[0].y) / L) + c.y * ((e[1].x - e[0].x) / L)
       }).sort((a, b) => a - b)
       for (let i = 1; i < rows.length; i++) { expect(rows[i] - rows[i - 1], `seed ${s}`).toBeGreaterThanOrEqual(25 - 0.01); expect(rows[i] - rows[i - 1]).toBeLessThanOrEqual(35 + 0.01) }

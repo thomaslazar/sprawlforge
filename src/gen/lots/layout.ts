@@ -12,6 +12,7 @@ import { distToPolyline } from '../terrain/rivers'
 import { chooseShape, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
 import { STRIP_PARAMS, simpleParts, stripLots, type StripLot } from './strips'
 import { sidesOf, simplifyR1 } from './setback'
+import { drawZeilen, layZeilen, type Zeilen } from './zeilen'
 import { insetOrLargest } from '../streets/lots'
 
 /*
@@ -20,7 +21,7 @@ import { insetOrLargest } from '../streets/lots'
  *   (villas only) the pool chance and up to 12 pool tries; a lot repeating its side neighbour's shape and width draws its shape once more; in dense/packed perimeter, terrace, shophouse and rows the interior leftover then draws per
  *   rear ring gap, depth and stripLots' draws (rearRings), its lots' shapes as `building`. Per lot, shapes: chooseShape, sizeShape, (fitShape mirror); composites: chance, then
  *   makeComposite's draws. A composite wins over the drawn shape.
- * - zeilen: lots: twist sign, twist size, first offset, one spacing per further line; shapes: fitShape per slab. With `ctx.park` (zeilen form): park.rng: layoutBox's one next() per lot tried, in gap order (first margin, gaps, last margin; per gap depth 16 then 11, ends start then end).
+ * - zeilen: fabric (a fresh stream per lay): variant, then t (drawZeilen); then layZeilen (zeilen.ts has the order): lots: twist sign, twist size (angled: none), offset shift sign, angled head end, first offset, one spacing per further line, parkTower's tower tries; shapes: fitShape per A3 and tower; lpair draws nothing. With `ctx.park` (zeilen form): park.rng: layoutBox's one next() per lot tried, in gap order (first margin, gaps, last margin; per gap depth 16 then 11, ends start then end).
  * - tower-park / plaza: lots: n, then per try size (w, d), x, y; shapes: chooseShape on a successful placement, fitShape.
  * - podium: fabric (when set; a fresh stream per lay): one chance(0.8), blockform then draws no lots; blockform shapes: placeBoxes draws (per try kind, side), then fitShape per tower; box: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
  * - bigbox / sheds with `ctx.park`: park.rng: style, band side chance, g, offset, (industrial form only) the truck yard multiplier m = 1 + next() (once, before the attempts), then layoutBox's one next() per lot tried (an industrial side lot whose front entry misses the street tries its outer end: a second next()); lots/shapes/composites draw as above for each attempt's halls. Attempts: retail and deck front only, k0..1 modules deep (a deck attempt draws no layoutBox and never falls back to a surface lot); industrial the drawn style then the other, per depth the office end then the other end.
@@ -217,49 +218,6 @@ function scatter(fit: FitBox, n: number, size: () => [number, number] | null, al
   return out
 }
 
-/** R14 */
-function zeilen(piece: Pt[], chord: [Pt, Pt], ctx: BlockCtx): { bs: Bld[]; ang: number; rows: Array<{ y: number; a: number; b: number }>; ymin: number; ymax: number } {
-  const r = ctx.rng.lots
-  const ang = Math.atan2(chord[1].y - chord[0].y, chord[1].x - chord[0].x) + (r.chance(0.5) ? 1 : -1) * r.next() * (15 * Math.PI) / 180
-  const c = Math.cos(ang), s = Math.sin(ang)
-  const toF = (p: Pt): Pt => ({ x: p.x * c + p.y * s, y: -p.x * s + p.y * c })
-  const fromF = (x: number, y: number): Pt => ({ x: x * c - y * s, y: x * s + y * c })
-  const F = piece.map(toF), ymin = Math.min(...F.map((p) => p.y)), ymax = Math.max(...F.map((p) => p.y))
-  const out: Bld[] = [], rows: Array<{ y: number; a: number; b: number }> = []
-  let y = ymin + 6 + r.next() * 10
-  for (; y + 6 <= ymax; y += r.int(25, 35)) {
-    const band = intersection([ring(piece)], [ring([fromF(-1e5, y - 6), fromF(1e5, y - 6), fromF(1e5, y + 6), fromF(-1e5, y + 6)])])
-    let best: [number, number] | null = null
-    for (const pg of band) {
-      const P = unring(pg[0]).map(toF)
-      const len = (x: number) => {
-        const ys: number[] = []
-        P.forEach((a, i) => { const b = P[(i + 1) % P.length]; if (a.x <= x !== b.x <= x) ys.push(a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y)) })
-        ys.sort((p, q) => p - q)
-        let l = 0
-        for (let i = 0; i + 1 < ys.length; i += 2) l += ys[i + 1] - ys[i]
-        return l
-      }
-      const xs = [...new Set([...P.map((p) => p.x), ...Array.from({ length: Math.ceil(Math.max(...P.map((p) => p.x))) - Math.floor(Math.min(...P.map((p) => p.x))) + 1 }, (_, k) => Math.floor(Math.min(...P.map((p) => p.x))) + k)])].sort((a, b) => a - b)
-      let run: [number, number] | null = null
-      const close = () => { if (run && (!best || run[1] - run[0] > best[1] - best[0])) best = run; run = null }
-      for (let i = 0; i + 1 < xs.length; i++) {
-        if (xs[i + 1] - xs[i] < 1e-6) continue
-        if (len(xs[i] + 1e-6) >= 12 - 1e-3 && len(xs[i + 1] - 1e-6) >= 12 - 1e-3) run = run ? [run[0], xs[i + 1]] : [xs[i], xs[i + 1]]
-        else close()
-      }
-      close()
-    }
-    if (!best) continue
-    const [a, b] = best as [number, number], L = Math.floor(Math.min(80, b - a))
-    if (L < 40) continue
-    const x0 = a + (b - a - L) / 2
-    out.push({ shape: 'A3', ...fitShape('A3', { origin: fromF(x0, y - 6), angle: ang, w: L, d: 12 }, ctx.rng.shapes) })
-    rows.push({ y, a: x0, b: x0 + L })
-  }
-  return { bs: out, ang, rows, ymin, ymax }
-}
-
 /** a hall (or shed) with its box in the fit frame of the piece */
 interface Placed { b: Bld; x: number; y: number; w: number; d: number }
 type HallAt = 'centre' | 'start' | 'end'
@@ -397,16 +355,25 @@ function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[])
   return (rear ? tryRear() : null) ?? trySide() ?? { park: null, rest: fit }
 }
 
+/** a slab estate as zeilenPark reads it: `bs` row by row (one slab per row), then the off-frame ones; `rows` carry the band edges. ponytail: Task 15 reads Zeilen directly */
+export interface ParkRows { bs: Bld[]; ang: number; rows: Array<{ y: number; a: number; b: number; y0?: number; y1?: number }>; ymin: number; ymax: number }
+const parkRows = (piece: Pt[], z: Zeilen): ParkRows => {
+  const c = Math.cos(z.ang), s = Math.sin(z.ang), ys = piece.map((p) => -p.x * s + p.y * c)
+  const rows = z.slabs.filter((x) => x.line !== undefined).sort((p, q) => p.line! - q.line!)
+  return { bs: [...rows, ...z.slabs.filter((x) => x.line === undefined)].map((x) => x.b), ang: z.ang, rows: rows.map((x) => ({ y: (x.y0 + x.y1) / 2, a: x.x0, b: x.x1, y0: x.y0, y1: x.y1 })), ymin: Math.min(...ys), ymax: Math.max(...ys) }
+}
+
 /**
  * V9: the gaps of a slab estate in the slab frame (first margin, between the slabs, last margin). A gap 18 m clear takes a double module 16 deep, one 13 m clear a
  * single bay 11 deep, flush to the slab below it (the first margin: the slab above), running along the slabs from the gap's end on a street (both ends tried, `start` first) and as long as the remaining
  * `share` of the slabs' footprint allows (>= 13 x 16 or 10 x 11 left). The lot serves the slab it touches. ponytail: the box keeps its full length, so a gap
  * narrower than that at the piece's rim gets no lot; shrink it in steps if that shows.
  */
-export function zeilenPark(piece: Pt[], sides: Side[], z: ReturnType<typeof zeilen>, plan: ParkPlan, form: { share: number }): LotOut[] {
+export function zeilenPark(piece: Pt[], sides: Side[], z: ParkRows, plan: ParkPlan, form: { share: number }): LotOut[] {
+  if (!z.rows.length) return [] // off-frame slabs only (lpair): no gaps to park in (Task 15)
   const c = Math.cos(z.ang), s = Math.sin(z.ang)
   const xs = piece.map((p) => p.x * c + p.y * s), x0 = Math.floor(Math.min(...xs)), x1 = Math.ceil(Math.max(...xs))
-  const edge = [z.ymin, ...z.rows.flatMap((r) => [r.y - 6, r.y + 6]), z.ymax]
+  const edge = [z.ymin, ...z.rows.flatMap((r) => [r.y0 ?? r.y - 6, r.y1 ?? r.y + 6]), z.ymax]
   const inside = (poly: Pt[]) => poly.every((p) => pointInRings(p, [piece]) || distToPolyline(p, [...piece, piece[0]]) <= 0.05) && difference([ring(poly)], [ring(piece)]).every((pg) => Math.abs(ringArea(unring(pg[0]))) < 1e-3)
   let left = form.share * z.bs.reduce((t, b) => t + Math.abs(ringArea(b.footprint)), 0)
   const out: LotOut[] = [], at: Array<{ x: number; w: number; end: 'start' | 'end' } | undefined> = []
@@ -679,8 +646,8 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
   const fit = () => fitBox(piece, chord), r = ctx.rng.lots
   switch (fabric) {
     case 'zeilen': {
-      const z = zeilen(piece, chord, ctx), f = ctx.park?.form
-      return f?.kind === 'zeilen' ? carve(piece, zeilenPark(piece, sides, z, ctx.park!, f), z.bs, fillerOf(fabric, ctx.zone, 'interior')) : whole(piece, fabric, ctx, z.bs)
+      const z = layZeilen(piece, chord, ctx, ctx.rng.fabric ? drawZeilen(ctx.rng.fabric) : { variant: 'plain', t: 12 }), bs = z.slabs.map((x) => x.b), f = ctx.park?.form
+      return f?.kind === 'zeilen' ? carve(piece, zeilenPark(piece, sides, parkRows(piece, z), ctx.park!, f), bs, fillerOf(fabric, ctx.zone, 'interior')) : whole(piece, fabric, ctx, bs)
     }
     case 'tower-park': {
       const run = (f: FitBox) => { const cap = Math.floor(Math.min(f.w, f.d)); return scatter(f, Math.min(8, Math.max(2, Math.round(f.w * f.d / 3000))), () => { const s = Math.min(r.int(24, 36), cap); return [s, s] }, ['A2', 'A11', 'A12', 'A13', 'A14'], ctx, 12) }

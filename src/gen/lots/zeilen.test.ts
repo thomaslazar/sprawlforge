@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest'
+import { boxOf, ringArea, type Pt } from '../geometry'
+import { mulberry32 } from '../rng'
+import { accepted } from './fitbox'
+import { distToRing, insideOrOn, insideRing, lShape, minWidth, pairOverlapMax, rectPoly, ringGap } from './fixtures'
+import { densityClass } from './fabrics'
+import type { BlockCtx } from './layout'
+import type { SheetZone } from './shapes'
+import { ZEILEN_VARIANTS, drawZeilen, layZeilen, slabDetails } from './zeilen'
+
+const pc = rectPoly(0, 0, 200, 150), chord: [Pt, Pt] = [pc[0], pc[1]]
+const ctx = (seed: number, zone: SheetZone): BlockCtx => ({ zone, density: densityClass(0.5), rng: { lots: mulberry32(seed), shapes: mulberry32(seed + 1000), composites: mulberry32(seed + 2000) } })
+const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
+const edges = (r: Pt[]) => r.map((p, i): [Pt, Pt] => [p, r[(i + 1) % r.length]])
+const len = ([a, b]: [Pt, Pt]) => Math.hypot(b.x - a.x, b.y - a.y)
+const longest = (r: Pt[]) => edges(r).reduce((b, e) => (len(e) > len(b) ? e : b))
+/** A3: the longest edge; A24: the extent along it (the sum of its segments); A25: the shorter arm's outer edge (the longer is checked by the caller) */
+const longSide = (r: Pt[], shape: string): number => {
+  if (shape === 'A25') return edges(r).map(len).sort((p, q) => q - p)[1]
+  const [a, b] = longest(r), L = len([a, b]), u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, xs = r.map((p) => p.x * u.x + p.y * u.y)
+  return Math.max(...xs) - Math.min(...xs)
+}
+/** the A24 extent across its long axis */
+const across = (r: Pt[]): number => { const [a, b] = longest(r), L = len([a, b]), ys = r.map((p) => -p.x * (b.y - a.y) / L + p.y * (b.x - a.x) / L); return Math.max(...ys) - Math.min(...ys) }
+const rightAngled = (r: Pt[], tol: number) => r.every((p, i) => { const a = r[(i + r.length - 1) % r.length], b = r[(i + 1) % r.length], t = Math.abs(Math.atan2((p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x), (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y))) * 180 / Math.PI; return Math.abs(t - 90) <= tol })
+/** the sign of the second segment's shift across the slab frame (angle `ang`): the first segment's lower edge sits at the footprint's frame minimum or not */
+const shiftSign = (r: Pt[], ang: number): number => { const ys = r.map((p) => -p.x * Math.sin(ang) + p.y * Math.cos(ang)); return Math.abs(ys[0] - Math.min(...ys)) < 1e-6 ? 1 : -1 }
+const onGrid = (L: number) => Math.abs(L / 2 - Math.round(L / 2)) < 1e-6
+
+describe('zeilen', () => {
+  it('zeilen variant draw', () => { // T23
+    const n: Record<string, number> = {}, t: Record<number, number> = {}
+    const rng = mulberry32(7); for (let i = 0; i < 2000; i++) { const d = drawZeilen(rng); n[d.variant] = (n[d.variant] ?? 0) + 1; t[d.t] = (t[d.t] ?? 0) + 1 }
+    for (const [v, w] of ZEILEN_VARIANTS) expect(Math.abs(n[v] / 2000 - w / 100), v).toBeLessThanOrEqual(0.02)
+    for (const k of [11, 12, 13]) expect(Math.abs(t[k] / 2000 - 1 / 3)).toBeLessThanOrEqual(0.04)
+    const sub = ['plain', 'offset', 'across'] as const, m: Record<string, number> = {}, r2 = mulberry32(8) // T23 subset clause: 15 / 15 / 10 spread to 0.375 / 0.375 / 0.25
+    for (let i = 0; i < 2000; i++) { const d = drawZeilen(r2, [...sub]); m[d.variant] = (m[d.variant] ?? 0) + 1 }
+    expect(Object.keys(m).sort()).toEqual([...sub].sort()); for (const [v, w] of [['plain', 0.375], ['offset', 0.375], ['across', 0.25]] as const) expect(Math.abs(m[v] / 2000 - w), v).toBeLessThanOrEqual(0.03)
+  })
+  it('zeilen variants', () => { // T24
+    for (const [v] of ZEILEN_VARIANTS) for (let s = 0; s < 40; s++) for (const t of [11, 12, 13]) {
+      const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: v, t }), bs = z.slabs.map((x) => x.b)
+      expect(z.variant, `${v} ${s}`).toBe(v) // a 200 x 150 m piece passes every fit test
+      expect(bs.length, v).toBeGreaterThanOrEqual(1); expect(pairOverlapMax(bs.map((b) => b.footprint))).toBeLessThanOrEqual(0.5)
+      for (const b of bs) {
+        expect(insideRing(b.footprint, pc, 0.05), `${v} ${s}`).toBe(true); expect(accepted(ccw(b.footprint)), `${v} ${s}`).toBe(true)
+        if (b.shape === 'A11') { const x = boxOf(b.footprint); expect(x.x1 - x.x0).toBeCloseTo(20, 0); expect(x.y1 - x.y0).toBeCloseTo(20, 0); continue }
+        const L = longSide(b.footprint, b.shape)
+        expect(L).toBeGreaterThanOrEqual(30 - 1e-6); expect(L).toBeLessThanOrEqual(80 + 1e-6)
+        if (b.shape === 'A25') { const [p, q] = edges(b.footprint).map(len).sort((x, y) => y - x); expect(p).toBeLessThanOrEqual(80 + 1e-6); expect(q).toBeGreaterThanOrEqual(30 - 1e-6); expect(minWidth(b.footprint)).toBeCloseTo(t, 2) } // arm = t (R50)
+        else if (b.shape === 'A24') { expect(L).toBeGreaterThanOrEqual(44 - 1e-6); expect(rightAngled(b.footprint, 1)).toBe(true); expect(across(b.footprint)).toBeCloseTo(t + 3, 6); expect(edges(b.footprint).filter((e) => Math.abs(len(e) - t) < 1e-6)).toHaveLength(2) } // t per segment, 3 m shift: t + 3 across (fitBox's minWidth reads the common band for 2 segments, t - 3)
+        else { expect(minWidth(b.footprint)).toBeCloseTo(t, 2); if (v === 'offset') expect(L, `${s}`).toBeLessThan(44) } // offset: every A3 is a short slab
+        if (b.shape === 'A3') expect(onGrid(L), `the 2 m grid ${L}`).toBe(true)
+      }
+      if (v === 'offset') { const signs = new Set(z.slabs.filter((x) => x.b.shape === 'A24').map((x) => shiftSign(x.b.footprint, z.ang))); expect(signs.size).toBeLessThanOrEqual(1) } // one sign per block (R51)
+      if (v === 'lpair') { expect(bs).toHaveLength(2); expect(ringGap(bs[0].footprint, bs[1].footprint)).toBeGreaterThan(0) }
+    }
+  }, 60000)
+  it('zeilen variants sit where R51 puts them', () => {
+    const at = (v: Parameters<typeof layZeilen>[3]['variant'], s: number) => layZeilen(pc, chord, ctx(s, 'residential'), { variant: v, t: 12 })
+    for (let s = 0; s < 20; s++) {
+      // lpair: opposite fit-box corners 6 m in, bar 0.6 w capped 80 (w = 200), wing 0.6 d capped 50 (d = 150)
+      const [a, b] = at('lpair', s).slabs.map((x) => boxOf(x.b.footprint))
+      expect(a.x0).toBeCloseTo(6, 6); expect(a.y0).toBeCloseTo(6, 6); expect(a.x1 - a.x0).toBeCloseTo(80, 6); expect(a.y1 - a.y0).toBeCloseTo(50, 6)
+      expect(b.x1).toBeCloseTo(194, 6); expect(b.y1).toBeCloseTo(144, 6)
+      // staggered: an even line's slab starts at its run's start (a corner on the piece edge), an odd line's ends at the run's end; the far end is clear of the edge
+      const sz = at('staggered', s), st = sz.slabs.filter((x) => x.line !== undefined).sort((p, q) => p.line! - q.line!), c = Math.cos(sz.ang), sn = Math.sin(sz.ang)
+      expect(st.length).toBeGreaterThan(1)
+      st.forEach((x, i) => {
+        const at = (lo: boolean) => x.b.footprint.filter((p) => Math.abs(p.x * c + p.y * sn - (lo ? x.x0 : x.x1)) < 1e-6), start = i % 2 === 0
+        expect(Math.min(...at(start).map((p) => distToRing(p, pc))), `${s} line ${i} aligned end`).toBeLessThanOrEqual(0.05)
+        if (i >= 1 && i + 2 < st.length) expect((start ? 1 : -1) * (st[i + 1].x0 - x.x0), `${s} line ${i} stagger`).toBeGreaterThan(50) // a full-width line: the next one is shifted by run - L >= 90 m (twist moves a run <= 10 m)
+      })
+      // parkTower: slabs only on the first and last line, the tower >= 20 m from both
+      const pt = at('parkTower', s), tw = pt.slabs.find((x) => x.b.shape === 'A11')!
+      expect(pt.variant).toBe('parkTower'); expect(pt.slabs.filter((x) => x.line !== undefined).map((x) => x.line)).toEqual([0, 1])
+      for (const x of pt.slabs) if (x !== tw) expect(ringGap(tw.b.footprint, x.b.footprint)).toBeGreaterThanOrEqual(20 - 1e-6)
+      // angled: rows twisted exactly 15 deg, a head slab t x min(80, d - 12) = 80 along y, 6 m in from an end, rows 20 m clear of it
+      const an = at('angled', s), head = an.slabs.find((x) => x.line === undefined)!, hb = boxOf(head.b.footprint)
+      expect(Math.abs(Math.abs(an.ang) - (15 * Math.PI) / 180)).toBeLessThan(1e-9); expect(hb.x1 - hb.x0).toBeCloseTo(12, 6); expect(hb.y1 - hb.y0).toBeCloseTo(80, 6); expect(hb.y0).toBeCloseTo(6, 6)
+      expect(Math.min(hb.x0, 200 - hb.x1)).toBeCloseTo(6, 6)
+      for (const x of an.slabs) if (x !== head) { expect(ringGap(head.b.footprint, x.b.footprint)).toBeGreaterThanOrEqual(20 - 1e-6); expect(longSide(x.b.footprint, 'A3')).toBeLessThanOrEqual(60 + 1e-6) }
+      // across: the slabs run along y (the chord runs along x), twist 0-15 deg
+      for (const x of at('across', s).slabs) { const [p, q] = longest(x.b.footprint), ang = Math.abs(Math.atan2(q.y - p.y, q.x - p.x)); expect(Math.abs(ang - Math.PI / 2), `${s}`).toBeLessThanOrEqual((15 * Math.PI) / 180 + 1e-9) }
+      // offset: a slab of L >= 44 is an A24 whose segments are equal (2 m grid)
+      for (const x of at('offset', s).slabs.filter((q) => q.b.shape === 'A24')) { const f = x.b.footprint, n = f.length / 4, seg = edges(f).filter((_, i) => i % 2 === 0 && i < 2 * n).map(len); expect(Math.max(...seg) - Math.min(...seg)).toBeLessThan(1e-6); expect(onGrid(seg[0])).toBe(true) }
+    }
+  })
+  it('a piece under a variant fit test is laid plain', () => {
+    const small = rectPoly(0, 0, 90, 70)
+    for (const v of ['lpair', 'angled', 'parkTower'] as const) expect(layZeilen(small, [small[0], small[1]], ctx(3, 'residential'), { variant: v, t: 12 }).slabs).toEqual(layZeilen(small, [small[0], small[1]], ctx(3, 'residential'), { variant: 'plain', t: 12 }).slabs)
+  })
+  it('zeilen variants on an L-shaped piece stay inside it', () => {
+    const L = lShape(200, 150, 80)
+    for (const [v] of ZEILEN_VARIANTS) for (let s = 0; s < 20; s++) for (const x of layZeilen(L, [L[0], L[1]], ctx(s, 'residential'), { variant: v, t: 12 }).slabs) expect(insideRing(x.b.footprint, L, 0.05), `${v} ${s}`).toBe(true)
+  })
+  it('slab details: stairwells on the entrance side, balconies opposite', () => { // T25 unit
+    const fp = rectPoly(0, 0, 60, 12), d = slabDetails(fp, 'A3', 2) // entrance north (y = 12); both ring kinds are 6 m2: tell them apart by side
+    const stair = d.filter((r) => r.every((p) => p.y >= 6)), balc = d.filter((r) => r.every((p) => p.y < 6))
+    expect(stair).toHaveLength(3); expect(balc).toHaveLength(15)
+    for (const r of stair) for (const p of r) { expect(p.y).toBeGreaterThanOrEqual(10 - 1e-6); expect(insideOrOn(p, fp, 0.05)).toBe(true) }
+    for (const r of balc) for (const p of r) expect(p.y).toBeLessThanOrEqual(1.5 + 1e-6)
+  })
+  it('slab details: A24 per segment, A25 on both arms', () => {
+    const z = layZeilen(pc, chord, ctx(1, 'residential'), { variant: 'offset', t: 12 }), a24 = z.slabs.find((x) => x.b.shape === 'A24')!.b.footprint, n = a24.length / 4
+    const d = slabDetails(a24, 'A24', 0)
+    expect(d.length).toBeGreaterThan(n); for (const r of d) for (const p of r) expect(insideOrOn(p, a24, 0.05)).toBe(true)
+    const l = layZeilen(pc, chord, ctx(1, 'residential'), { variant: 'lpair', t: 12 }).slabs[0].b.footprint, e = slabDetails(l, 'A25', 2)
+    for (const r of e) for (const p of r) expect(insideOrOn(p, l, 0.05)).toBe(true)
+    const b = boxOf(l) // bar 80, wing 50: 3 + 2 stairwells inside, 20 + 12 balconies outside
+    expect(e).toHaveLength(Math.floor((80 - 12) / 20) + Math.floor((50 - 12) / 20) + 20 + 12); expect(b.x1 - b.x0).toBeCloseTo(80, 6)
+  })
+})
