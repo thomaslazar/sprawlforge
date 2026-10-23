@@ -24,7 +24,7 @@ import { insetOrLargest } from '../streets/lots'
  *   makeComposite's draws. A composite wins over the drawn shape.
  * - zeilen: fabric (a fresh stream per lay): variant, then t (drawZeilen); then layZeilen (zeilen.ts has the order): lots: twist sign, twist size (angled: none), offset shift sign, angled head end, first offset, one spacing per further line, parkTower's tower tries; shapes: fitShape per A3 and tower; lpair draws nothing. zeilenFronts draws nothing. With `ctx.park` (entrance form): park.rng: frontLots' layoutParking draws (pairs, then lone buildings by area), then estateDrives' accesses (its a: chances, sides, points); a slab left with no lot lays the pair-less fronts again, up to twice: the same draws again, in the same order, after the first round's.
  * - tower-park / plaza: lots: n, then per try size (w, d), x, y; shapes: chooseShape on a successful placement, fitShape.
- * - podium: fabric (when set; a fresh stream per lay, read once): one chance(0.8), then (blockform) the form weighted full 40 / strip 30 / corner 30, then strip: depth fraction 0.55 + 0.2 * next(), chance(0.5) plaza or green; corner: int(0, 3) over the street corners of the fit box (any corner when none), then 0.3 + 0.1 * next() for w and again for d (a part under 40 x 40 falls back to full, the draws spent); blockform then draws no lots; blockform shapes: placeBoxes draws (per try kind, side), then fitShape per tower; box: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
+ * - podium: fabric (when set; a fresh stream per lay, read once): one chance(0.8), then (blockform) the form weighted full 40 / strip 30 / corner 30, then strip: depth fraction 0.55 + 0.2 * next(), chance(0.5) plaza or green; corner: int(0, 3) over the street corners of the fit box (any corner when none), then 0.3 + 0.1 * next() for w and again for d (a part under 40 x 40 falls back to full, the draws spent); then organicEdge on the same stream: per edge >= 30 m (while under 3 notches) chance(0.5), then width 0.2 + 0.2 * next(), depth 6 + 6 * next(), position 0.3 + 0.4 * next(); per convex corner with both edges >= 24 m the treatment weighted none 40 / chamfer 30 / round 30, then one next() (chamfer 4 + 6u; round radius 12 + 4u, or a chamfer when an edge is under 32 m); blockform then draws no lots; blockform shapes: placeBoxes draws (per try kind, side), then fitShape per tower; box: lots: width and depth fractions, x, y; shapes: fitShape (mirror, base template, turn, then per tower kind, size, x, y). bigbox (fit box up to 171 m; longer ones as sheds): lots: hall fraction; then as `building`. sheds: lots: n, gap, per hall w, d.
  * - bigbox / sheds with `ctx.park`: park.rng: style, band side chance, g, offset, (industrial form only) the truck yard multiplier m = 1 + next() (once, before the attempts), then layoutBox's one next() per lot tried (an industrial side lot whose front entry misses the street tries its outer end: a second next()); lots/shapes/composites draw as above for each attempt's halls. Attempts: retail and deck front only, k0..1 modules deep (a deck attempt draws no layoutBox and never falls back to a surface lot); industrial the drawn style then the other, per depth the office end then the other end.
  * - strip with `ctx.park` (before the lots): park.rng: front chance 0.6, side end chance, g, offset; the first non-corner, non-vacant lot on the strip's longest street side (setback 7.5) where the reservation works takes it; retail form only, a deck form draws but parks nothing (a failed try already drew its slab). Then layoutBox's one next().
  * - tower-park with `ctx.park` (before the lots): park.rng: rear chance 0.6, side end chance, offset, then layoutBox's one next() (none for a deck form); rear -> side -> no lot, geometry checked before any building draw. podium draws nothing on park.rng.
@@ -957,24 +957,28 @@ function cutPodium(form: 'strip' | 'corner', fp: Pt[], piece: Pt[], chord: [Pt, 
   return accepted(q) && holds(fitBox(q, chord), fit, fit) ? { fp: q, podium: pod[0], rest: rst[0], kind } : null
 }
 
-/** R45 organic edge constants: notch edge >= 30 m, chance 0.5, at most 3; width 0.2 + 0.2u of the edge, depth 6 + 6u (2 m grid), centre 0.3 + 0.4u; corner edges >= 24 m, none 40 / chamfer 30 / round 30; chamfer 4 + 6u, round radius 6 + 6u (2 m grid), 6 arc points */
-const ORGANIC = { notchEdge: 30, notches: 3, cornerEdge: 24, arc: 6 } as const
+/**
+ * R45 organic edge constants: notch: edge >= 30 m, chance 0.5, at most 3, width 0.2 + 0.2u of the edge, depth 6 + 6u (2 m grid), centre 0.3 + 0.4u;
+ * corner: both edges >= 24 m, none 40 / chamfer 30 / round 30, chamfer 4 + 6u; a round has radius 12 + 4u (2 m grid), 7 points (15 degree steps: chords >= 3.1 m pass accepted()) and needs both edges >= 32 m, else it takes a chamfer (same draw)
+ */
+const ORGANIC = { notchEdge: 30, notches: 3, notchChance: 0.5, notchW: [0.2, 0.2], notchD: [6, 6], notchAt: [0.3, 0.4], cornerEdge: 24, roundEdge: 32, corners: [['none', 40], ['chamfer', 30], ['round', 30]], chamfer: [4, 6], radius: [12, 4], arc: 7, eps: 1e-6 } as const
 
 /** tower side range (m) for a podium of area a (R45) */
 const towerSide = (a: number): [number, number] => (a < 4000 ? [20, 26] : a < 8000 ? [24, 32] : [28, 40])
 
 /**
  * R45: notches cut into the edges, then chamfered or rounded convex corners. Draws on `fab` in ring order: per edge >= 30 m chance(0.5) (while under 3 notches) then width, depth, position;
- * per convex corner with both edges >= 24 m the treatment, then (chamfer, round) its size. The draws never depend on whether the result is kept.
- * Not one simple ring or a fit box under 40 x 40: `ring` itself
+ * per convex corner of the notched ring with both edges >= 24 m the treatment, then (chamfer, round) its size. The notch draws never depend on the result; the corner draws walk the notched ring,
+ * or the plain ring when the notches fail (an island), so only then does their count differ.
+ * Not one simple ring, not accepted() or a fit box under 40 x 40: `poly` itself
  */
 export function organicEdge(poly: Pt[], chord: [Pt, Pt], fab: Rng): Pt[] {
-  const { notchEdge, notches, cornerEdge, arc } = ORGANIC, base = cleanRing(ccw(poly)), n = base.length
+  const { notchEdge, notches, notchChance, notchW, notchD, notchAt, cornerEdge, roundEdge, corners, chamfer, radius, arc, eps } = ORGANIC, base = cleanRing(ccw(poly)), n = base.length
   const rects: Array<[number, number][]> = []
   base.forEach((a, i) => {
     const b = base[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y)
-    if (l < notchEdge || rects.length >= notches || !fab.chance(0.5)) return
-    const w = (0.2 + 0.2 * fab.next()) * l, d = 2 * Math.round((6 + 6 * fab.next()) / 2), m = (0.3 + 0.4 * fab.next()) * l
+    if (l < notchEdge || rects.length >= notches || !fab.chance(notchChance)) return
+    const w = (notchW[0] + notchW[1] * fab.next()) * l, d = 2 * Math.round((notchD[0] + notchD[1] * fab.next()) / 2), m = (notchAt[0] + notchAt[1] * fab.next()) * l
     const u = { x: (b.x - a.x) / l, y: (b.y - a.y) / l }, at = (t: number, k: number): [number, number] => [a.x + u.x * t - u.y * k, a.y + u.y * t + u.x * k] // k inward (left of a ccw edge)
     rects.push([at(m - w / 2, -1), at(m + w / 2, -1), at(m + w / 2, d), at(m - w / 2, d)])
   })
@@ -983,14 +987,14 @@ export function organicEdge(poly: Pt[], chord: [Pt, Pt], fab: Rng): Pt[] {
   const m = notched.length, out: Pt[] = []
   notched.forEach((p, i) => {
     const a = notched[(i + m - 1) % m], c = notched[(i + 1) % m], la = Math.hypot(p.x - a.x, p.y - a.y), lc = Math.hypot(c.x - p.x, c.y - p.y)
-    const convex = (p.x - a.x) * (c.y - p.y) - (p.y - a.y) * (c.x - p.x) > 1e-6
+    const convex = (p.x - a.x) * (c.y - p.y) - (p.y - a.y) * (c.x - p.x) > eps
     if (!convex || la < cornerEdge || lc < cornerEdge) { out.push(p); return }
-    const kind = fab.weighted([['none', 40], ['chamfer', 30], ['round', 30]] as const)
+    const drawn = fab.weighted(corners), kind = drawn === 'round' && Math.min(la, lc) < roundEdge ? 'chamfer' : drawn
     if (kind === 'none') { out.push(p); return }
     const ua = { x: (a.x - p.x) / la, y: (a.y - p.y) / la }, uc = { x: (c.x - p.x) / lc, y: (c.y - p.y) / lc }
-    if (kind === 'chamfer') { const t = 4 + 6 * fab.next(); out.push({ x: p.x + ua.x * t, y: p.y + ua.y * t }, { x: p.x + uc.x * t, y: p.y + uc.y * t }); return }
-    // quarter circle of radius r tangent to both edges: tangent points t = r / tan(theta / 2) from the corner, centre on the bisector
-    const r = 2 * Math.round((6 + 6 * fab.next()) / 2), theta = Math.acos(Math.max(-1, Math.min(1, ua.x * uc.x + ua.y * uc.y))), t = r / Math.tan(theta / 2)
+    if (kind === 'chamfer') { const t = chamfer[0] + chamfer[1] * fab.next(); out.push({ x: p.x + ua.x * t, y: p.y + ua.y * t }, { x: p.x + uc.x * t, y: p.y + uc.y * t }); return }
+    // arc of radius r tangent to both edges (a quarter circle at 90 degrees): tangent points t = r / tan(theta / 2) from the corner, centre on the bisector
+    const r = 2 * Math.round((radius[0] + radius[1] * fab.next()) / 2), theta = Math.acos(Math.max(-1, Math.min(1, ua.x * uc.x + ua.y * uc.y))), t = r / Math.tan(theta / 2)
     const bx = ua.x + uc.x, by = ua.y + uc.y, bl = Math.hypot(bx, by) || 1, h = r / Math.sin(theta / 2), o = { x: p.x + (bx / bl) * h, y: p.y + (by / bl) * h }
     const a0 = Math.atan2(p.y + ua.y * t - o.y, p.x + ua.x * t - o.x) // ccw ring, convex corner: the arc turns left, the angle round the centre grows by pi - theta
     for (let j = 0; j < arc; j++) { const g = a0 + (j / (arc - 1)) * (Math.PI - theta); out.push({ x: o.x + r * Math.cos(g), y: o.y + r * Math.sin(g) }) }
@@ -1019,7 +1023,7 @@ function blockFormPodium(piece: Pt[], f: FitBox, chord: [Pt, Pt], sides: Side[],
   const local = fp.map((p) => ({ x: c * (p.x - f.origin.x) + s * (p.y - f.origin.y), y: -s * (p.x - f.origin.x) + c * (p.y - f.origin.y) })) // the fit-box frame
   const [lo, hi] = towerSide(area), kinds: string[] = []
   const boxes = placeBoxes(local, Math.max(1, Math.min(3, Math.round(area / 4000))), () => {
-    const k = (['A11', 'A12', 'A13'] as const)[r.int(0, 2)], side = r.int(lo, hi)
+    const k = (['A11', 'A12', 'A13'] as const)[r.int(0, 2)], side = lo + 2 * r.int(0, (hi - lo) / 2)
     kinds.push(k)
     return [side, k === 'A13' ? Math.round(0.65 * side) : side]
   }, 4, 6, r)

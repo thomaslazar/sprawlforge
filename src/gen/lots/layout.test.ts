@@ -122,20 +122,29 @@ describe('layoutPiece', () => {
   it('organicEdge: notches, chamfers and rounds on a rectangle (R45, user 2026-10-23)', () => {
     const rc = rectPoly(0, 0, 100, 80), chord: [Pt, Pt] = [{ x: 0, y: 0 }, { x: 100, y: 0 }]
     const reflex = (q: Pt[]) => q.filter((p, i) => { const a = q[(i + q.length - 1) % q.length], b = q[(i + 1) % q.length]; return (p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x) < -1e-6 })
-    let differ = 0, rounded = 0
+    const lineD = (p: Pt, a: Pt, b: Pt) => Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / Math.hypot(b.x - a.x, b.y - a.y)
+    const offLines = (p: Pt) => rc.every((a, i) => lineD(p, a, rc[(i + 1) % 4]) > 0.05)
+    let differ = 0, rounded = 0, chamfered = 0
     for (let s = 0; s < 60; s++) {
-      const q = organicEdge(rc, chord, mulberry32(s))
-      if (q.length !== 4) differ++
+      const q = organicEdge(rc, chord, mulberry32(s)), k = q.length
+      if (k !== 4) differ++
       expect(insideRing(q, rc, 0.05), `seed ${s}`).toBe(true)
       const fb = fitBox(q, chord); expect(fb.w, `seed ${s}`).toBeGreaterThanOrEqual(40 - 1e-6); expect(fb.d).toBeGreaterThanOrEqual(40 - 1e-6)
       const rx = reflex(q); expect(rx.length % 2, `seed ${s}`).toBe(0); expect(rx.length, `seed ${s}`).toBeLessThanOrEqual(6)
       for (const p of rx) { expect(distToRing(p, rc), `seed ${s}`).toBeGreaterThanOrEqual(6 - 0.05); expect(distToRing(p, rc)).toBeLessThanOrEqual(12 + 0.05) }
       expect(Math.max(...q.map((p) => distToRing(p, rc))), `seed ${s}`).toBeLessThanOrEqual(12 + 0.05)
-      if (q.length > 4 + 4 * (rx.length / 2)) rounded++
+      // an arc vertex: on no input edge line and not next to a notch wall (a reflex vertex)
+      const arc = q.filter((p, i) => offLines(p) && !rx.includes(q[(i + k - 1) % k]) && !rx.includes(q[(i + 1) % k]) && !rx.includes(p))
+      if (arc.length) { rounded++; for (const p of arc) for (const o of q) if (o !== p) expect(Math.hypot(p.x - o.x, p.y - o.y), `seed ${s}`).toBeGreaterThanOrEqual(3 - 1e-6) }
+      // a chamfer: a new edge from one input edge to another, 4-10 m along both sides
+      const onEdge = (p: Pt) => rc.findIndex((a, i) => lineD(p, a, rc[(i + 1) % 4]) < 0.05)
+      if (q.some((p, i) => { const o = q[(i + 1) % k], l = Math.hypot(o.x - p.x, o.y - p.y); return onEdge(p) >= 0 && onEdge(o) >= 0 && onEdge(p) !== onEdge(o) && l >= 4 * Math.SQRT2 - 0.05 && l <= 10 * Math.SQRT2 + 0.05 })) chamfered++
     }
-    expect(differ).toBeGreaterThanOrEqual(40); expect(rounded).toBeGreaterThan(0)
-    const tiny = rectPoly(0, 0, 30, 30)
-    for (let s = 0; s < 20; s++) expect(organicEdge(tiny, [{ x: 0, y: 0 }, { x: 30, y: 0 }], mulberry32(s))).toEqual(tiny)
+    expect(differ).toBeGreaterThanOrEqual(40); expect(rounded).toBeGreaterThanOrEqual(5); expect(chamfered).toBeGreaterThanOrEqual(10)
+    for (const side of [30, 42]) {
+      const tiny = rectPoly(0, 0, side, side)
+      for (let s = 0; s < 20; s++) expect(organicEdge(tiny, [{ x: 0, y: 0 }, { x: side, y: 0 }], mulberry32(s))).toEqual(tiny)
+    }
   })
   it('podium towers are sized to the podium (R45)', () => {
     const withFabric = (s: number): BlockCtx => ({ ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, fabric: mulberry32(s + 5000) } })
@@ -149,6 +158,7 @@ describe('layoutPiece', () => {
         const bx = boxOf(t), side = Math.max(bx.x1 - bx.x0, bx.y1 - bx.y0); seen++
         expect(side, `seed ${s} area ${a}`).toBeGreaterThanOrEqual(lo - 0.05); expect(side, `seed ${s} area ${a}`).toBeLessThanOrEqual(hi + 0.05)
         if (side >= 28) big++
+        expect((side - lo) % 2, `seed ${s}`).toBe(0)
       }
     }
     expect(seen).toBeGreaterThan(0); expect(big).toBeGreaterThan(0)
