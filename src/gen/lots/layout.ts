@@ -9,7 +9,7 @@ import { PARK, band, frontSide, layoutBox, nearestEdge, onStreet, opposite, ring
 import type { ParkingLayout } from '../types'
 import type { Side } from './setback'
 import { distToPolyline } from '../terrain/rivers'
-import { chooseShape, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
+import { chooseShape, cleanRing, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
 import { STRIP_PARAMS, simpleParts, stripLots, type StripLot } from './strips'
 import { sidesOf, simplifyR1 } from './setback'
 import { driveLot, driveOk, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, shortEnds } from './entrance'
@@ -957,8 +957,50 @@ function cutPodium(form: 'strip' | 'corner', fp: Pt[], piece: Pt[], chord: [Pt, 
   return accepted(q) && holds(fitBox(q, chord), fit, fit) ? { fp: q, podium: pod[0], rest: rst[0], kind } : null
 }
 
+/** R45 organic edge constants: notch edge >= 30 m, chance 0.5, at most 3; width 0.2 + 0.2u of the edge, depth 6 + 6u (2 m grid), centre 0.3 + 0.4u; corner edges >= 24 m, none 40 / chamfer 30 / round 30; chamfer 4 + 6u, round radius 6 + 6u (2 m grid), 6 arc points */
+const ORGANIC = { notchEdge: 30, notches: 3, cornerEdge: 24, arc: 6 } as const
+
+/** tower side range (m) for a podium of area a (R45) */
+const towerSide = (a: number): [number, number] => (a < 4000 ? [20, 26] : a < 8000 ? [24, 32] : [28, 40])
+
 /**
- * R45: the podium (piece inset 2 m, simplified) is the whole block, a strip of it on the frontage side or the block less a corner rectangle; 1-3 towers of 20-30 m inside it.
+ * R45: notches cut into the edges, then chamfered or rounded convex corners. Draws on `fab` in ring order: per edge >= 30 m chance(0.5) (while under 3 notches) then width, depth, position;
+ * per convex corner with both edges >= 24 m the treatment, then (chamfer, round) its size. The draws never depend on whether the result is kept.
+ * Not one simple ring or a fit box under 40 x 40: `ring` itself
+ */
+export function organicEdge(poly: Pt[], chord: [Pt, Pt], fab: Rng): Pt[] {
+  const { notchEdge, notches, cornerEdge, arc } = ORGANIC, base = cleanRing(ccw(poly)), n = base.length
+  const rects: Array<[number, number][]> = []
+  base.forEach((a, i) => {
+    const b = base[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y)
+    if (l < notchEdge || rects.length >= notches || !fab.chance(0.5)) return
+    const w = (0.2 + 0.2 * fab.next()) * l, d = 2 * Math.round((6 + 6 * fab.next()) / 2), m = (0.3 + 0.4 * fab.next()) * l
+    const u = { x: (b.x - a.x) / l, y: (b.y - a.y) / l }, at = (t: number, k: number): [number, number] => [a.x + u.x * t - u.y * k, a.y + u.y * t + u.x * k] // k inward (left of a ccw edge)
+    rects.push([at(m - w / 2, -1), at(m + w / 2, -1), at(m + w / 2, d), at(m - w / 2, d)])
+  })
+  const one = (g: Array<[number, number][][]>) => { const q = solids(g); return q.length === 1 ? cleanRing(q[0]) : null }
+  const notched = (rects.length && one(difference([ring(base)], rects))) || base
+  const m = notched.length, out: Pt[] = []
+  notched.forEach((p, i) => {
+    const a = notched[(i + m - 1) % m], c = notched[(i + 1) % m], la = Math.hypot(p.x - a.x, p.y - a.y), lc = Math.hypot(c.x - p.x, c.y - p.y)
+    const convex = (p.x - a.x) * (c.y - p.y) - (p.y - a.y) * (c.x - p.x) > 1e-6
+    if (!convex || la < cornerEdge || lc < cornerEdge) { out.push(p); return }
+    const kind = fab.weighted([['none', 40], ['chamfer', 30], ['round', 30]] as const)
+    if (kind === 'none') { out.push(p); return }
+    const ua = { x: (a.x - p.x) / la, y: (a.y - p.y) / la }, uc = { x: (c.x - p.x) / lc, y: (c.y - p.y) / lc }
+    if (kind === 'chamfer') { const t = 4 + 6 * fab.next(); out.push({ x: p.x + ua.x * t, y: p.y + ua.y * t }, { x: p.x + uc.x * t, y: p.y + uc.y * t }); return }
+    // quarter circle of radius r tangent to both edges: tangent points t = r / tan(theta / 2) from the corner, centre on the bisector
+    const r = 2 * Math.round((6 + 6 * fab.next()) / 2), theta = Math.acos(Math.max(-1, Math.min(1, ua.x * uc.x + ua.y * uc.y))), t = r / Math.tan(theta / 2)
+    const bx = ua.x + uc.x, by = ua.y + uc.y, bl = Math.hypot(bx, by) || 1, h = r / Math.sin(theta / 2), o = { x: p.x + (bx / bl) * h, y: p.y + (by / bl) * h }
+    const a0 = Math.atan2(p.y + ua.y * t - o.y, p.x + ua.x * t - o.x) // ccw ring, convex corner: the arc turns left, the angle round the centre grows by pi - theta
+    for (let j = 0; j < arc; j++) { const g = a0 + (j / (arc - 1)) * (Math.PI - theta); out.push({ x: o.x + r * Math.cos(g), y: o.y + r * Math.sin(g) }) }
+  })
+  const q = one(intersection([ring(base)], [ring(cleanRing(out))]))
+  return q && accepted(q) && holds(fitBox(q, chord), PODIUM_FORM.fit, PODIUM_FORM.fit) ? q : poly
+}
+
+/**
+ * R45: the podium (piece inset 2 m, simplified) is the whole block, a strip of it on the frontage side or the block less a corner rectangle; 1-3 towers sized to its area inside it, its edge made organic.
  * The strip / corner rest is a plaza or park lot of its own. null when the fit box tops 120 m or the footprint 2 ha, fails accepted(), or no tower fits
  */
 function blockFormPodium(piece: Pt[], f: FitBox, chord: [Pt, Pt], sides: Side[], fab: Rng, ctx: BlockCtx): { b: Bld; podium: Pt[]; rest?: Pt[]; restKind: LotKind } | null {
@@ -972,11 +1014,12 @@ function blockFormPodium(piece: Pt[], f: FitBox, chord: [Pt, Pt], sides: Side[],
     const cut = cutPodium(form, fp, piece, chord, sides, fab)
     if (cut) ({ fp, podium, rest, kind: restKind } = cut)
   }
+  fp = organicEdge(fp, chord, fab)
   const area = Math.abs(ringArea(fp)), r = ctx.rng.shapes, c = Math.cos(f.angle), s = Math.sin(f.angle)
   const local = fp.map((p) => ({ x: c * (p.x - f.origin.x) + s * (p.y - f.origin.y), y: -s * (p.x - f.origin.x) + c * (p.y - f.origin.y) })) // the fit-box frame
-  const kinds: string[] = []
+  const [lo, hi] = towerSide(area), kinds: string[] = []
   const boxes = placeBoxes(local, Math.max(1, Math.min(3, Math.round(area / 4000))), () => {
-    const k = (['A11', 'A12', 'A13'] as const)[r.int(0, 2)], side = r.int(20, 30)
+    const k = (['A11', 'A12', 'A13'] as const)[r.int(0, 2)], side = r.int(lo, hi)
     kinds.push(k)
     return [side, k === 'A13' ? Math.round(0.65 * side) : side]
   }, 4, 6, r)

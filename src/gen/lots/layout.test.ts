@@ -6,7 +6,7 @@ import { connectedOrStub, distToRing, extensionFaults, insideRing, lShape, minWi
 import { entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
 import { layZeilen, zeilenFronts, type ZeilenVariant } from './zeilen'
 import type { Rng } from '../rng'
-import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, type BlockCtx, type LotOut } from './layout'
+import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, organicEdge, type BlockCtx, type LotOut } from './layout'
 import type { FitBox } from './fitbox'
 import { frontSide, planFor, type ParkForm } from './parking'
 import { sidesOf } from './setback'
@@ -70,7 +70,7 @@ describe('layoutPiece', () => {
     for (let s = 0; s < 200; s++) {
       const out = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'podium', withFabric(s, 'corp')), b = out[0].buildings[0]
       expect(b.shape).toBe('A19')
-      if (out.length === 1 && Math.abs(ringArea(b.footprint)) < 0.95 * area) continue // the box variant: one lot, a small podium
+      if (out.length === 1 && Math.abs(ringArea(b.footprint)) < 0.6 * area) continue // the box variant: one lot, a small podium (a notched full form keeps well over 0.6)
       form++; expect(insideRing(b.footprint, pc, 0.05)).toBe(true)
       expect(b.details.length).toBeGreaterThanOrEqual(1); expect(b.details.length).toBeLessThanOrEqual(2)
       for (const t of b.details) for (const p of t) expect(distToRing(p, b.footprint)).toBeGreaterThanOrEqual(4 - 0.05)
@@ -118,6 +118,40 @@ describe('layoutPiece', () => {
     expect(n.full).toBeGreaterThan(0); expect(n.strip).toBeGreaterThan(0); expect(n.corner).toBeGreaterThan(0)
     const small = rectPoly(0, 0, 50, 50)
     for (let s = 0; s < 30; s++) expect(layoutPiece(small, sidesOf(small, small.map(() => 7.5)), 'podium', withFabric(s)), `seed ${s}`).toHaveLength(1)
+  })
+  it('organicEdge: notches, chamfers and rounds on a rectangle (R45, user 2026-10-23)', () => {
+    const rc = rectPoly(0, 0, 100, 80), chord: [Pt, Pt] = [{ x: 0, y: 0 }, { x: 100, y: 0 }]
+    const reflex = (q: Pt[]) => q.filter((p, i) => { const a = q[(i + q.length - 1) % q.length], b = q[(i + 1) % q.length]; return (p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x) < -1e-6 })
+    let differ = 0, rounded = 0
+    for (let s = 0; s < 60; s++) {
+      const q = organicEdge(rc, chord, mulberry32(s))
+      if (q.length !== 4) differ++
+      expect(insideRing(q, rc, 0.05), `seed ${s}`).toBe(true)
+      const fb = fitBox(q, chord); expect(fb.w, `seed ${s}`).toBeGreaterThanOrEqual(40 - 1e-6); expect(fb.d).toBeGreaterThanOrEqual(40 - 1e-6)
+      const rx = reflex(q); expect(rx.length % 2, `seed ${s}`).toBe(0); expect(rx.length, `seed ${s}`).toBeLessThanOrEqual(6)
+      for (const p of rx) { expect(distToRing(p, rc), `seed ${s}`).toBeGreaterThanOrEqual(6 - 0.05); expect(distToRing(p, rc)).toBeLessThanOrEqual(12 + 0.05) }
+      expect(Math.max(...q.map((p) => distToRing(p, rc))), `seed ${s}`).toBeLessThanOrEqual(12 + 0.05)
+      if (q.length > 4 + 4 * (rx.length / 2)) rounded++
+    }
+    expect(differ).toBeGreaterThanOrEqual(40); expect(rounded).toBeGreaterThan(0)
+    const tiny = rectPoly(0, 0, 30, 30)
+    for (let s = 0; s < 20; s++) expect(organicEdge(tiny, [{ x: 0, y: 0 }, { x: 30, y: 0 }], mulberry32(s))).toEqual(tiny)
+  })
+  it('podium towers are sized to the podium (R45)', () => {
+    const withFabric = (s: number): BlockCtx => ({ ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, fabric: mulberry32(s + 5000) } })
+    const pc = rectPoly(0, 0, 120, 110), sd = sidesOf(pc, pc.map(() => 7.5)) // inset fit box 116 x 106: a podium of 8000+ m2 when full
+    let big = 0, seen = 0
+    for (let s = 0; s < 60; s++) {
+      const out = layoutPiece(pc, sd, 'podium', withFabric(s)), b = out[0].buildings[0], a = Math.abs(ringArea(b.footprint)), [lo, hi] = a < 4000 ? [20, 26] : a < 8000 ? [24, 32] : [28, 40]
+      if (out.length === 1 && a < 0.6 * 116 * 106) continue // the box variant: a template podium with its own 20-30 m towers
+      for (const t of b.details) {
+        expect(insideRing(t, b.footprint, 0.05), `seed ${s}`).toBe(true)
+        const bx = boxOf(t), side = Math.max(bx.x1 - bx.x0, bx.y1 - bx.y0); seen++
+        expect(side, `seed ${s} area ${a}`).toBeGreaterThanOrEqual(lo - 0.05); expect(side, `seed ${s} area ${a}`).toBeLessThanOrEqual(hi + 0.05)
+        if (side >= 28) big++
+      }
+    }
+    expect(seen).toBeGreaterThan(0); expect(big).toBeGreaterThan(0)
   })
   it('the same block lays the same podium form every time', () => {
     const pc = rectPoly(0, 0, 100, 80), mk = (s: number): BlockCtx => ({ ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, get fabric() { return mulberry32(s + 5000) } } })
