@@ -68,14 +68,47 @@ describe('layoutPiece', () => {
     const pc = rectPoly(0, 0, 100, 80), area = 96 * 76 // inset 2 m: 2 towers
     let form = 0
     for (let s = 0; s < 200; s++) {
-      const b = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'podium', withFabric(s, 'corp'))[0].buildings[0]
+      const out = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'podium', withFabric(s, 'corp')), b = out[0].buildings[0]
       expect(b.shape).toBe('A19')
-      if (Math.abs(ringArea(b.footprint)) < 0.95 * area) continue
+      if (out.length === 1 && Math.abs(ringArea(b.footprint)) < 0.95 * area) continue // the box variant: one lot, a small podium
       form++; expect(insideRing(b.footprint, pc, 0.05)).toBe(true)
       expect(b.details.length).toBeGreaterThanOrEqual(1); expect(b.details.length).toBeLessThanOrEqual(2)
       for (const t of b.details) for (const p of t) expect(distToRing(p, b.footprint)).toBeGreaterThanOrEqual(4 - 0.05)
     }
     expect(Math.abs(form / 200 - 0.8)).toBeLessThanOrEqual(0.06)
+  })
+  it('podium blockform: full, strip or corner, the rest a plaza or park (R45, user 2026-10-23)', () => {
+    const withFabric = (s: number): BlockCtx => ({ ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, fabric: mulberry32(s + 5000) } })
+    const pc = rectPoly(0, 0, 120, 100), sd = sidesOf(pc, pc.map(() => 7.5)), chord: [Pt, Pt] = [{ x: 0, y: 0 }, { x: 120, y: 0 }]
+    const n = { full: 0, strip: 0, corner: 0 }
+    for (let s = 0; s < 60; s++) {
+      const out = layoutPiece(pc, sd, 'podium', withFabric(s)), b = out[0].buildings[0], fp = boxOf(b.footprint)
+      expect(b.shape).toBe('A19')
+      for (const t of b.details) expect(insideRing(t, b.footprint, 0.05), `seed ${s}`).toBe(true)
+      for (const l of out) expect(insideRing(l.poly, pc, 0.05), `seed ${s}`).toBe(true)
+      if (out.length === 1) { n.full++; continue }
+      expect(out, `seed ${s}`).toHaveLength(2)
+      const rest = out[1], r = boxOf(rest.poly), fb = fitBox(b.footprint, chord)
+      expect(rest.buildings, `seed ${s}`).toHaveLength(0)
+      expect(fb.w, `seed ${s}`).toBeGreaterThanOrEqual(40 - 1e-6); expect(fb.d).toBeGreaterThanOrEqual(40 - 1e-6)
+      if (r.x1 - r.x0 > 119) { // strip: full width, on the far side of the frontage (y = 0)
+        n.strip++
+        expect(['plaza', 'green'], `seed ${s}`).toContain(rest.kind)
+        expect(r.x0, `seed ${s}`).toBeLessThan(0.05); expect(r.y1).toBeGreaterThan(99.95)
+        expect(fp.y1 / 100, `seed ${s}`).toBeGreaterThanOrEqual(0.55 - 0.02); expect(fp.y1 / 100).toBeLessThanOrEqual(0.75 + 0.02)
+        expect(Math.abs(r.y0 - fp.y1), `seed ${s}`).toBeLessThan(0.1)
+      } else { // corner: a plaza in a corner of the piece, 0.3-0.4 of the fit box (116 x 96) a side
+        n.corner++
+        expect(rest.kind, `seed ${s}`).toBe('plaza')
+        expect(r.x0 < 0.05 || r.x1 > 119.95, `seed ${s}`).toBe(true); expect(r.y0 < 0.05 || r.y1 > 99.95).toBe(true)
+        const w = r.x1 - r.x0 - 2, d = r.y1 - r.y0 - 2 // the 2 m inset ring lies in the rest too
+        expect(w, `seed ${s}`).toBeGreaterThanOrEqual(0.3 * 116 - 2); expect(w).toBeLessThanOrEqual(0.4 * 116 + 2)
+        expect(d, `seed ${s}`).toBeGreaterThanOrEqual(0.3 * 96 - 2); expect(d).toBeLessThanOrEqual(0.4 * 96 + 2)
+      }
+    }
+    expect(n.full).toBeGreaterThan(0); expect(n.strip).toBeGreaterThan(0); expect(n.corner).toBeGreaterThan(0)
+    const small = rectPoly(0, 0, 50, 50)
+    for (let s = 0; s < 30; s++) expect(layoutPiece(small, sidesOf(small, small.map(() => 7.5)), 'podium', withFabric(s)), `seed ${s}`).toHaveLength(1)
   })
   it('the same block lays the same podium form every time', () => {
     const pc = rectPoly(0, 0, 100, 80), mk = (s: number): BlockCtx => ({ ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, get fabric() { return mulberry32(s + 5000) } } })
