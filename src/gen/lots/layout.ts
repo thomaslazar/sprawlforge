@@ -644,8 +644,7 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
       if (fab?.chance(0.8)) { // R45
         const bf = blockFormPodium(piece, f, chord, sides, fab, ctx), where = ctx.zone === 'residential' ? 'interior' : 'margin'
         if (bf) {
-          const lots = whole(piece, fabric, ctx, [bf.b], where)
-          if (!bf.rest) return lots
+          if (!bf.rest) return whole(piece, fabric, ctx, [bf.b], where)
           const fill = fillerOf(fabric, ctx.zone, where)
           return [{ poly: bf.podium, kind: lotKind(bf.podium, [bf.b.footprint], fill), buildings: [bf.b] }, { poly: bf.rest, kind: bf.restKind, buildings: [] }]
         }
@@ -930,6 +929,34 @@ function layOfficePark(piece: Pt[], sides: Side[], f: FitBox, ctx: BlockCtx): Lo
   return last
 }
 
+/** R45 podium forms: strip depth 0.55 + 0.2u of the frontage fit box; corner cut 0.3 + 0.1u of the fit box a side; the podium part keeps a 40 x 40 fit box; the cut region runs 2000 m past the piece;
+ * 7 = the street setback class (a side with setback >= 7 is a street side); 2.5 m = how far a fit-box corner may stand from a street side (the 2 m inset plus slack) to count as a street corner */
+const PODIUM_FORM = { depth: [0.55, 0.2], corner: [0.3, 0.1], fit: 40, far: 2000, street: 7, cornerTol: 2.5 } as const
+
+/**
+ * R45: cut the inset podium `fp` into the part on the street side of the strip line (strip) or less a corner rectangle (corner); the piece splits the same way, the rest being the plaza or park lot.
+ * Draws on `fab`: strip: depth, plaza-or-green chance; corner: corner index, w, d. null (draws spent) when a part is not one ring, fails accepted() or has no 40 x 40 fit box: the caller keeps the full form
+ */
+function cutPodium(form: 'strip' | 'corner', fp: Pt[], piece: Pt[], chord: [Pt, Pt], sides: Side[], fab: Rng): { fp: Pt[]; podium: Pt[]; rest: Pt[]; kind: LotKind } | null {
+  const { depth, corner, fit, far, street, cornerTol } = PODIUM_FORM
+  const at = (g: FitBox, x0: number, x1: number, y0: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([a, b]) => ({ x: g.origin.x + Math.cos(g.angle) * a - Math.sin(g.angle) * b, y: g.origin.y + Math.sin(g.angle) * a + Math.cos(g.angle) * b }))
+  let cut: Pt[], kind: LotKind = 'plaza'
+  if (form === 'strip') {
+    const g = fitBox(fp, frontSide(sides).chord), line = (depth[0] + depth[1] * fab.next()) * g.d
+    kind = fab.chance(0.5) ? 'plaza' : 'green'
+    cut = at(g, -far, far, line, far)
+  } else {
+    const g = fitBox(fp, chord), corners = [[0, 0], [g.w, 0], [g.w, g.d], [0, g.d]], c = Math.cos(g.angle), sn = Math.sin(g.angle)
+    const onStreetSide = corners.filter(([a, b]) => { const p = { x: g.origin.x + c * a - sn * b, y: g.origin.y + sn * a + c * b }; return sides.some((sd) => sd.setback >= street && distToPolyline(p, sd.pts) <= cornerTol) })
+    const [cx, cy] = (onStreetSide.length ? onStreetSide : corners)[fab.int(0, 3) % (onStreetSide.length || 4)], w = (corner[0] + corner[1] * fab.next()) * g.w, d = (corner[0] + corner[1] * fab.next()) * g.d
+    cut = at(g, cx === 0 ? -far : g.w - w, cx === 0 ? w : far, cy === 0 ? -far : g.d - d, cy === 0 ? d : far)
+  }
+  const part = solids(difference([ring(fp)], [ring(cut)])), pod = solids(difference([ring(piece)], [ring(cut)])), rst = solids(intersection([ring(piece)], [ring(cut)]))
+  if (part.length !== 1 || pod.length !== 1 || rst.length !== 1) return null
+  const q = ccw(simplifyR1(part[0]))
+  return accepted(q) && holds(fitBox(q, chord), fit, fit) ? { fp: q, podium: pod[0], rest: rst[0], kind } : null
+}
+
 /**
  * R45: the podium (piece inset 2 m, simplified) is the whole block, a strip of it on the frontage side or the block less a corner rectangle; 1-3 towers of 20-30 m inside it.
  * The strip / corner rest is a plaza or park lot of its own. null when the fit box tops 120 m or the footprint 2 ha, fails accepted(), or no tower fits
@@ -939,28 +966,11 @@ function blockFormPodium(piece: Pt[], f: FitBox, chord: [Pt, Pt], sides: Side[],
   const inner = insetOrLargest(piece, 2)
   if (!inner) return null
   let fp = ccw(simplifyR1(ccw(inner))), podium = piece, rest: Pt[] | undefined, restKind: LotKind = 'plaza'
-  const area0 = Math.abs(ringArea(fp))
-  if (area0 > 20000 || !accepted(fp)) return null
+  if (Math.abs(ringArea(fp)) > 20000 || !accepted(fp)) return null
   const form = fab.weighted([['full', 40], ['strip', 30], ['corner', 30]] as const)
   if (form !== 'full') {
-    const B = 2000 // a region of g's frame running far past the piece
-    const at = (g: FitBox, x0: number, x1: number, y0: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([a, b]) => ({ x: g.origin.x + Math.cos(g.angle) * a - Math.sin(g.angle) * b, y: g.origin.y + Math.sin(g.angle) * a + Math.cos(g.angle) * b }))
-    let cut: Pt[]
-    if (form === 'strip') {
-      const g = fitBox(fp, frontSide(sides).chord), line = (0.55 + 0.2 * fab.next()) * g.d
-      restKind = fab.chance(0.5) ? 'plaza' : 'green'
-      cut = at(g, -B, B, line, B)
-    } else {
-      const g = fitBox(fp, chord), corners = [[0, 0], [g.w, 0], [g.w, g.d], [0, g.d]], c = Math.cos(g.angle), sn = Math.sin(g.angle)
-      const street = corners.filter(([a, b]) => { const p = { x: g.origin.x + c * a - sn * b, y: g.origin.y + sn * a + c * b }; return sides.some((sd) => sd.setback >= 7 && distToPolyline(p, sd.pts) <= 2.5) })
-      const [cx, cy] = (street.length ? street : corners)[fab.int(0, 3) % (street.length || 4)], w = (0.3 + 0.1 * fab.next()) * g.w, d = (0.3 + 0.1 * fab.next()) * g.d
-      cut = at(g, cx === 0 ? -B : g.w - w, cx === 0 ? w : B, cy === 0 ? -B : g.d - d, cy === 0 ? d : B)
-    }
-    const part = solids(difference([ring(fp)], [ring(cut)])), pod = solids(difference([ring(piece)], [ring(cut)])), rst = solids(intersection([ring(piece)], [ring(cut)]))
-    if (part.length === 1 && pod.length === 1 && rst.length === 1) {
-      const q = ccw(simplifyR1(part[0]))
-      if (accepted(q) && holds(fitBox(q, chord), 40, 40)) { fp = q; podium = pod[0]; rest = rst[0] }
-    }
+    const cut = cutPodium(form, fp, piece, chord, sides, fab)
+    if (cut) ({ fp, podium, rest, kind: restKind } = cut)
   }
   const area = Math.abs(ringArea(fp)), r = ctx.rng.shapes, c = Math.cos(f.angle), s = Math.sin(f.angle)
   const local = fp.map((p) => ({ x: c * (p.x - f.origin.x) + s * (p.y - f.origin.y), y: -s * (p.x - f.origin.x) + c * (p.y - f.origin.y) })) // the fit-box frame

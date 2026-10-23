@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
-import { fitBox } from './fitbox'
+import { boxRing, fitBox } from './fitbox'
 import { connectedOrStub, distToRing, extensionFaults, insideRing, lShape, minWidth, nearFacade, pairOverlapMax, obstructedAt, rectPoly, ringGap, streetSegs, stubDrives } from './fixtures'
 import { entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
 import { layZeilen, zeilenFronts, type ZeilenVariant } from './zeilen'
 import type { Rng } from '../rng'
 import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, type BlockCtx, type LotOut } from './layout'
 import type { FitBox } from './fitbox'
-import { planFor, type ParkForm } from './parking'
+import { frontSide, planFor, type ParkForm } from './parking'
 import { sidesOf } from './setback'
 import { simpleParts } from './strips'
 import { onStreet } from './parking'
@@ -80,9 +80,14 @@ describe('layoutPiece', () => {
   it('podium blockform: full, strip or corner, the rest a plaza or park (R45, user 2026-10-23)', () => {
     const withFabric = (s: number): BlockCtx => ({ ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, fabric: mulberry32(s + 5000) } })
     const pc = rectPoly(0, 0, 120, 100), sd = sidesOf(pc, pc.map(() => 7.5)), chord: [Pt, Pt] = [{ x: 0, y: 0 }, { x: 120, y: 0 }]
-    const n = { full: 0, strip: 0, corner: 0 }
+    const fc = frontSide(sd).chord, L = Math.hypot(fc[1].x - fc[0].x, fc[1].y - fc[0].y), u = { x: (fc[1].x - fc[0].x) / L, y: (fc[1].y - fc[0].y) / L }, inward = ringCentroid(pc)
+    const nrm = { x: -u.y, y: u.x }, sgn = (inward.x - fc[0].x) * nrm.x + (inward.y - fc[0].y) * nrm.y < 0 ? -1 : 1
+    const along = (p: Pt) => (p.x - fc[0].x) * u.x + (p.y - fc[0].y) * u.y, deep = (p: Pt) => sgn * ((p.x - fc[0].x) * nrm.x + (p.y - fc[0].y) * nrm.y) // frontage frame of frontSide's chord
+    const span = (q: Pt[], f: (p: Pt) => number) => [Math.min(...q.map(f)), Math.max(...q.map(f))]
+    const n = { full: 0, strip: 0, corner: 0, plaza: 0, green: 0 }
+    const fitCorners = boxRing(fitBox(rectPoly(2, 2, 116, 96), chord))
     for (let s = 0; s < 60; s++) {
-      const out = layoutPiece(pc, sd, 'podium', withFabric(s)), b = out[0].buildings[0], fp = boxOf(b.footprint)
+      const out = layoutPiece(pc, sd, 'podium', withFabric(s)), b = out[0].buildings[0]
       expect(b.shape).toBe('A19')
       for (const t of b.details) expect(insideRing(t, b.footprint, 0.05), `seed ${s}`).toBe(true)
       for (const l of out) expect(insideRing(l.poly, pc, 0.05), `seed ${s}`).toBe(true)
@@ -91,21 +96,25 @@ describe('layoutPiece', () => {
       const rest = out[1], r = boxOf(rest.poly), fb = fitBox(b.footprint, chord)
       expect(rest.buildings, `seed ${s}`).toHaveLength(0)
       expect(fb.w, `seed ${s}`).toBeGreaterThanOrEqual(40 - 1e-6); expect(fb.d).toBeGreaterThanOrEqual(40 - 1e-6)
-      if (r.x1 - r.x0 > 119) { // strip: full width, on the far side of the frontage (y = 0)
+      const [a0, a1] = span(rest.poly, along), [d0, d1] = span(rest.poly, deep), far = span(b.footprint, deep)[1]
+      if (a1 - a0 > 119) { // strip: the rest spans the frontage and lies on the far side of it
         n.strip++
-        expect(['plaza', 'green'], `seed ${s}`).toContain(rest.kind)
-        expect(r.x0, `seed ${s}`).toBeLessThan(0.05); expect(r.y1).toBeGreaterThan(99.95)
-        expect(fp.y1 / 100, `seed ${s}`).toBeGreaterThanOrEqual(0.55 - 0.02); expect(fp.y1 / 100).toBeLessThanOrEqual(0.75 + 0.02)
-        expect(Math.abs(r.y0 - fp.y1), `seed ${s}`).toBeLessThan(0.1)
-      } else { // corner: a plaza in a corner of the piece, 0.3-0.4 of the fit box (116 x 96) a side
+        expect(['plaza', 'green'], `seed ${s}`).toContain(rest.kind); n[rest.kind as 'plaza' | 'green']++
+        expect(d1, `seed ${s}`).toBeGreaterThan(99.95)
+        expect(far / 100, `seed ${s}`).toBeGreaterThanOrEqual(0.55 - 0.02); expect(far / 100).toBeLessThanOrEqual(0.75 + 0.02)
+        expect(Math.abs(d0 - far), `seed ${s}`).toBeLessThan(0.1)
+      } else { // corner: a plaza in a corner of the piece, 0.3-0.4 of the fit box (116 x 96) a side, at a fit-box corner standing on two street sides
         n.corner++
         expect(rest.kind, `seed ${s}`).toBe('plaza')
-        expect(r.x0 < 0.05 || r.x1 > 119.95, `seed ${s}`).toBe(true); expect(r.y0 < 0.05 || r.y1 > 99.95).toBe(true)
+        const hit = fitCorners.filter((p) => p.x >= r.x0 - 0.1 && p.x <= r.x1 + 0.1 && p.y >= r.y0 - 0.1 && p.y <= r.y1 + 0.1)
+        expect(hit, `seed ${s}`).toHaveLength(1)
+        expect(Math.min(hit[0].x, 120 - hit[0].x), `seed ${s}`).toBeLessThanOrEqual(2.5); expect(Math.min(hit[0].y, 100 - hit[0].y)).toBeLessThanOrEqual(2.5)
         const w = r.x1 - r.x0 - 2, d = r.y1 - r.y0 - 2 // the 2 m inset ring lies in the rest too
         expect(w, `seed ${s}`).toBeGreaterThanOrEqual(0.3 * 116 - 2); expect(w).toBeLessThanOrEqual(0.4 * 116 + 2)
         expect(d, `seed ${s}`).toBeGreaterThanOrEqual(0.3 * 96 - 2); expect(d).toBeLessThanOrEqual(0.4 * 96 + 2)
       }
     }
+    expect(n.plaza).toBeGreaterThan(0); expect(n.green).toBeGreaterThan(0)
     expect(n.full).toBeGreaterThan(0); expect(n.strip).toBeGreaterThan(0); expect(n.corner).toBeGreaterThan(0)
     const small = rectPoly(0, 0, 50, 50)
     for (let s = 0; s < 30; s++) expect(layoutPiece(small, sidesOf(small, small.map(() => 7.5)), 'podium', withFabric(s)), `seed ${s}`).toHaveLength(1)
