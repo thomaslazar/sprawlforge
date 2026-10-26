@@ -66,6 +66,11 @@ describe('entrance and full-front lots', () => {
     expect(lots.map((l) => Math.min(off(l, f.facades[0])[0], off(l, f.facades[1])[0])).every((d) => d <= 2)).toBe(true)
     expect(pairOverlapMax(out.map((l) => l.poly))).toBeLessThanOrEqual(0.5); for (const l of out) expect(pairOverlapMax([l.poly, fp])).toBeLessThanOrEqual(0.5)
   })
+  it('a lot whose corner leaves the piece by a sliver under 0.5 m2 is shortened too', () => { // the piece's chamfer x + y = 91.3 clips the lot corner (60, 32) by 0.49 m, 0.25 m2
+    const pc: Pt[] = [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 11.3 }, { x: 41.3, y: 50 }, { x: 0, y: 50 }]
+    const l = frontLots([entranceFacades({ ...A3(10, 8, 50, 12), entrance: 2 })], [], pc, sidesOf(pc, pc.map(() => 7.5)), mulberry32(1))
+    expect(l).toHaveLength(1); expect(insideRing(l[0].poly, pc, 0.05)).toBe(true)
+  })
   it('a lot that hits a building is shortened in 2.5 m steps, then dropped', () => {
     const s = entranceFacades({ ...A3(0, 0, 60, 12), entrance: 2 })
     expect(xs(frontLots([s], [], piece, sides, mulberry32(1), [rectPoly(55, 13, 20, 20)])[0])).toEqual([0, 55])

@@ -1,4 +1,5 @@
-import { ringArea, ringCentroid, type Pt } from '../geometry'
+import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
+import { distToPolyline } from '../terrain/rivers'
 import type { Rng } from '../rng'
 import type { Block, District, LandmarkKind, ZoneType } from '../types'
 import type { DensityClass } from './shapes'
@@ -97,7 +98,7 @@ export function frontGround(piece: Pt[], side: Side, gw: number, gd: number): Fi
   const outside = (g: FitBox) => difference([ring(boxRing(g))], [ring(piece)]).reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
   for (const x of [(l - gw) / 2, 0, l - gw]) {
     const g: FitBox = { origin: { x: from.x + u.x * x, y: from.y + u.y * x }, angle: Math.atan2(u.y, u.x), w: gw, d: gd }
-    if (outside(g) <= 1) return g
+    if (outside(g) <= 1 && boxRing(g).every((q) => pointInRings(q, [piece]) || distToPolyline(q, [...piece, piece[0]]) <= 0.05)) return g // and every corner on the piece (T4's 0.05 m)
   }
   return null
 }

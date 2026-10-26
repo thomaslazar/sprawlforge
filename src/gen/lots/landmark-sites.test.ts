@@ -111,6 +111,9 @@ describe('landmark sites', () => {
     // a clockwise piece with its chord walked the other way round
     const cw = [...piece].reverse(), gc = frontGround(cw, { pts: [], chord: [{ x: 100, y: 0 }, { x: 0, y: 0 }], setback: 12 }, 70, 90)!
     expect(gc).toMatchObject({ w: 70, d: 90 }); expect(insideRing(boxRing(gc), piece, 0.05)).toBe(true); expect(frontOn(gc, { chord: [{ x: 0, y: 0 }, { x: 100, y: 0 }] })).toBe(true)
+    // a chamfer x + y = 174.8 clips the centred ground's corner (85, 90) by 0.14 m (0.02 m2): every corner keeps within 0.05 m of the piece
+    const ch = at([[0, 0], [100, 0], [100, 74.8], [54.8, 120], [0, 120]]), gch = frontGround(ch, { pts: [], chord, setback: 7.5 }, 70, 90)!
+    expect(insideRing(boxRing(gch), ch, 0.05)).toBe(true)
     expect(frontGround(piece, side, 70, 130)).toBeNull(); expect(frontGround(rectPoly(0, 0, 60, 120), sidesOf(rectPoly(0, 0, 60, 120), [12, 7.5, 7.5, 7.5])[0], 70, 90)).toBeNull()
   })
   it('the clinic is the eligible block nearest the residential and slum centroid, 300 m clear', () => {

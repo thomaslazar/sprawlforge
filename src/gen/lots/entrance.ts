@@ -120,7 +120,7 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
     const e = side ? nearestEdge(box, side.m) : 'back'
     return e === 'front' ? 'back' : e
   }
-  /** centroid of the largest overlap (> 0.5 m2) with a building, obstacle, earlier lot or the outside of the piece */
+  /** centroid of the largest overlap (> 0.5 m2) with a building, obstacle, earlier lot or the outside of the piece; else a corner off the piece */
   const hit = (ring: Pt[]): Pt | null => {
     let best = 0.5, at: Pt | null = null
     const bx = boxOf(ring), consider = (g: MultiPolygon) => { for (const pg of g) { const r = fromRing(pg[0]), a = Math.abs(ringArea(r)); if (a > best) { best = a; at = ringCentroid(r) } } }
@@ -129,7 +129,8 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
       if (bx.x0 < ob.x1 && ob.x0 < bx.x1 && bx.y0 < ob.y1 && ob.y0 < bx.y1) consider(intersection([toRing(ring)], [toRing(o)]))
     }
     consider(difference([toRing(ring)], [toRing(piece)]))
-    return at
+    // a corner off the piece by more than the 0.05 m T4 tolerance is a hit too, whatever the sliver's area
+    return at ?? ring.find((p) => !pointInRings(p, [piece]) && distToPolyline(p, [...piece, piece[0]]) > 0.04) ?? null
   }
   /** R61.3: the longest whole number of stalls in [lo, hi], centred (or against the end `abut` names) */
   const fit = (lo: number, hi: number, abut?: 'lo' | 'hi'): [number, number] => {
