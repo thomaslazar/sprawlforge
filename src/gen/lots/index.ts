@@ -442,6 +442,12 @@ export function fillLots(
         if (form.kind === 'hidden' || (form.kind === 'deck' && !laid.res[main][1].some((l) => l.parking))) b.parking = 'underground'
         else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'entrance' && laid.res[main][0] === 'zeilen' ? 'underground' : 'street'
       }
+      // T26 (amended 2026-10-23): a zeilen block parks all or none, here too: where emit dropped a lot after the layout (a ring it could not mend, a lot under MIN_LOT_AREA) the block flips as a whole
+      const mine = buildings.slice(b0)
+      if (main >= 0 && form.kind === 'entrance' && laid.res[main][0] === 'zeilen' && mine.some((b) => b.parking === 'underground') && mine.some((b) => b.parking === 'surface')) {
+        for (const b of mine) b.parking = 'underground'
+        for (const l of lots) if (l.blockId === block.id && l.layout) { l.kind = fillerOf('zeilen', ctx.zone, 'interior'); delete l.layout }
+      }
       outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
       })
     }

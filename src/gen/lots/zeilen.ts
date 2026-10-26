@@ -37,7 +37,8 @@ interface Line { y: number; a: number; b: number; /** the gap before this line i
  * R50 (amended 2026-10-23): the gaps alternate, front-to-front 16-22 m clear (a shared lot, R61.1) and back-to-back 10-14 m clear, the first gap's kind by chance 0.5; centre spacing = slab depth `t` + gap.
  * Fix round 1: an end slab that does not pair takes its row in the margin to the block edge; where no row fits there, the other alternation is laid, else front-to-front first with the gap before
  * the last slab flipped to front-to-front (re-spaced) until it pairs; a two-slab block always pairs.
- * Draws: the first line's offset, the first gap's kind, then one per gap (where R14 drew its 25-35 m spacing; every pattern tried reads the same draws).
+ * Draws: the first line's offset, the first gap's kind, then one per gap (where R14 drew its 25-35 m spacing; every pattern tried reads the same draws, so the count drawn is the most gaps
+ * any pattern tried laid: deterministic, but more patterns tried consume more draws before the variant's later ones).
  */
 function lines(geom: Geom, piece: Pt[], ang: number, need: number, t: number, r: Rng): Line[] {
   const c = Math.cos(ang), s = Math.sin(ang), h = need / 2
@@ -74,7 +75,7 @@ function lines(geom: Geom, piece: Pt[], ang: number, need: number, t: number, r:
   const y0 = ymin + h + r.next() * 10, pref = r.chance(0.5), us: number[] = []
   const u = (k: number): number => { while (us.length <= k) us.push(r.next()); return us[k] } // one draw per gap, shared by every kind pattern tried
   /** the lines for a gap pattern (`front(k)`: gap k front-to-front); a line carries a slab when its run is >= 30 m */
-  const lay = (front: (k: number) => boolean) => {
+  const stepsFor = (front: (k: number) => boolean) => {
     const steps: Array<{ y: number; run: [number, number] | null }> = []
     for (let y = y0, k = 0; y + h <= ymax && k < 100; y += t + (front(k) ? 16 + 6 * u(k) : 10 + 4 * u(k)), k++) steps.push({ y, run: runAt(y, need) }) // ponytail: 100 lines bound the loop; a block is a few hundred metres
     return steps
@@ -86,32 +87,33 @@ function lines(geom: Geom, piece: Pt[], ang: number, need: number, t: number, r:
     return !!row && row[0] <= a + 0.5 && row[1] >= b - 0.5
   }
   /** every end slab either pairs across a front-to-front gap or has its row in the margin; a two-slab block pairs */
-  const ok = (steps: ReturnType<typeof lay>, front: (k: number) => boolean): boolean => {
+  const ok = (steps: ReturnType<typeof stepsFor>, front: (k: number) => boolean): boolean => {
     const idx = steps.map((x, k) => (slab(x) ? k : -1)).filter((k) => k >= 0)
     if (!idx.length) return true
     const i0 = idx[0], i1 = idx[idx.length - 1], paired = (k: number) => front(k) && slab(steps[k]) && !!steps[k + 1] && slab(steps[k + 1])
+    if (idx.length === 1) return rowFits(steps[i0], -1) || rowFits(steps[i0], 1) // a lone slab: its row in either margin
     if (idx.length === 2 && !(i1 === i0 + 1 && front(i0))) return false
     return (paired(i0) || rowFits(steps[i0], -1)) && (paired(i1 - 1) || rowFits(steps[i1], 1))
   }
   // R50 (amended 2026-10-23, fix round 1): the drawn alternation, else the other one; else front-to-front first and every end gap that leaves its slab without a row flipped to front-to-front (re-spaced)
   const alt = (first: boolean) => (k: number) => (k % 2 === 0) === first
-  let front = alt(pref), steps = lay(front)
+  let front = alt(pref), steps = stepsFor(front)
   if (!ok(steps, front)) {
-    const other = alt(!pref), s2 = lay(other)
+    const other = alt(!pref), s2 = stepsFor(other)
     if (ok(s2, other)) { front = other; steps = s2 }
     else {
       // the alternation in phase with the first slab (its gap front-to-front), then the gap before the last slab flipped to front-to-front where it does not pair
       const flip = new Set<number>()
       let phase = 0
       front = (k) => flip.has(k) || (k - phase) % 2 === 0
-      steps = lay(front)
+      steps = stepsFor(front)
       for (let n = 0; n < 8 && !ok(steps, front); n++) { // 8 passes bound it
         const idx = steps.map((x, k) => (slab(x) ? k : -1)).filter((k) => k >= 0), i0 = idx[0], i1 = idx[idx.length - 1]
         if (idx.length < 2) break
         if (!front(i0)) phase = i0
         else if (!front(i1 - 1)) flip.add(i1 - 1)
         else break
-        steps = lay(front)
+        steps = stepsFor(front)
       }
     }
   }

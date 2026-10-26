@@ -492,9 +492,11 @@ describe('buildings phase A', () => {
           expect(ls.filter((l) => l.layout?.kind === 'garages')).toEqual([])
           for (const s of (G.bldBy.get(b.id) ?? []).filter((x) => x.parking === 'surface' && x.entrance !== undefined)) miss.push(...frontMisses(s, ls, ls)) }
         expect(miss, 'T26: short ends no building, lot, drive or piece edge explains').toEqual([])
-        // T26 (amended 2026-10-23): a zeilen block parks all or none
-        const zb = m.blocks.filter((x) => x.style === 'zeilen'), mixed = zb.filter((b) => (G.bldBy.get(b.id) ?? []).some((x) => x.parking === 'underground') && (G.byBlock.get(b.id) ?? []).some((l) => l.kind === 'parking'))
-        expect(mixed.map((b) => b.id), 'T26: zeilen blocks with an underground slab and a lot').toEqual([])
+      })
+      it('zeilen all or none', () => { // T26 (amended 2026-10-23): a zeilen block parks all or none; at most 20 % of a seed's zeilen blocks park all underground (controller target, fix round 1)
+        const zb = m.blocks.filter((x) => x.style === 'zeilen'), under = (b: Block) => (G.bldBy.get(b.id) ?? []).some((x) => x.parking === 'underground')
+        expect(zb.filter((b) => under(b) && (G.byBlock.get(b.id) ?? []).some((l) => l.kind === 'parking')).map((b) => b.id), 'T26: zeilen blocks with an underground slab and a lot').toEqual([])
+        expect(zb.filter(under).length, `all-underground zeilen blocks of ${zb.length}`).toBeLessThanOrEqual(0.2 * zb.length)
       })
       it('parking at the entrance', () => { // T34: facade clause on zeilen (+ officepark, Task 16) lots; network clauses on EVERY block with drive lots (ruling 21)
         const facadeLots = m.blocks.filter((b) => FACADE_STYLES.has(b.style)).flatMap((b) => (G.byBlock.get(b.id) ?? []).filter((l) => l.kind === 'parking' && l.layout))
@@ -523,7 +525,7 @@ describe('buildings phase A', () => {
           ds.forEach((d, i) => {
             if (Math.abs(ringArea(d.poly)) < 12) bad.push(`${d.id} ${Math.abs(ringArea(d.poly)).toFixed(1)} m2`)
             if (ds.some((x, j) => j > i && ringGap(d.poly, x.poly) <= 0.05 && edgeContact(d.poly, x.poly) >= 1)) bad.push(`${d.id} touches another drive lot along an edge`) // a corner point is no seam
-            for (const p of d.layout!.paths ?? [d.layout!.path!]) if (p.length > 4 || (p.length === 4 && d.layout!.legs !== 3)) bad.push(`${d.id} ${p.length - 1} legs`)
+            for (const [pi, p] of (d.layout!.paths ?? [d.layout!.path!]).entries()) if (p.length > 4 || (p.length === 4 && (d.layout!.pathLegs ? d.layout!.pathLegs[pi] : d.layout!.legs) !== 3)) bad.push(`${d.id} ${p.length - 1} legs`) // per path
           })
         }
         expect(bad).toEqual([]); expect(drives).toBeGreaterThan(0)
