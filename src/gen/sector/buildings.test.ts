@@ -487,11 +487,16 @@ describe('buildings phase A', () => {
       const FACADE_STYLES = new Set(['zeilen', 'officepark'])
       const driveOf = (l: Lot) => l.kind === 'plaza' && l.layout?.kind === 'driveway' && l.layout.path !== undefined
       const netOf = (id: string): NetLot[] => (G.byBlock.get(id) ?? []).filter((l) => l.layout).map((l) => ({ poly: l.poly, drive: driveOf(l), entry: driveOf(l) && l.layout!.entries.length > 0, path: l.layout!.path, paths: l.layout!.paths, pathKinds: l.layout!.pathKinds, entries: l.layout!.entries, stub: l.layout!.stub === true, extension: l.layout!.extension === true, aisles: l.layout!.aisles }))
-      /** T26 with R61.9: a served slab's front is covered to within 2 m + 2.5 m of each end, except where the would-be lot over the uncovered stretch meets a building, another lot or a drive, or leaves the piece; measured here, never read from the generator's `short` */
+      /**
+       * T26 with R61.9 (ruling, Task 15 round 5): a served slab's front is covered to within 2 m + 2.5 m of each end, except where the uncovered stretch is under R61.9's 10 m floor,
+       * where the would-be lot over it (1-12 m off the facade, 1-16 m for a slab of a pair) meets a building, another lot or a drive, or leaves the piece (measured here), or where R61.8e dropped
+       * a row of the slab (the generator's `short`, counted with the stubs)
+       */
       const frontMisses = (b: Building, ls: Lot[], all: Lot[]): string[] => {
-        const bo = { shape: b.shape, footprint: b.footprint, details: [] as Pt[][], entrance: b.entrance }, mine = ls.filter((l) => l.layout?.servesIds.includes(b.id)).map((l) => ({ poly: l.poly, parking: { serves: [bo] } })) as unknown as LotOut[]
-        const ends = shortEnds(entranceFacades(bo), mine)
-        return ends.filter((e) => !obstructedAt(e.rest, (G.bldBy.get(b.blockId) ?? []).filter((x) => x !== b).map((x) => x.footprint), all.filter((l) => l.layout).map((l) => l.poly), G.pieces.get(b.blockId) ?? [])).map((e) => `${b.blockId} ${b.id} gap ${e.gap.toFixed(1)}`)
+        const bo = { shape: b.shape, footprint: b.footprint, details: [] as Pt[][], entrance: b.entrance }, own = ls.filter((l) => l.layout?.servesIds.includes(b.id)), mine = own.map((l) => ({ poly: l.poly, parking: { serves: [bo] } })) as unknown as LotOut[]
+        if (own.some((l) => l.layout!.short)) return []
+        const ends = shortEnds(entranceFacades(bo), mine, own.some((l) => l.layout!.servesIds.length === 2) ? 16 : 12)
+        return ends.filter((e) => Math.hypot(e.rest[1].x - e.rest[0].x, e.rest[1].y - e.rest[0].y) >= 10 - 1e-6 && !obstructedAt(e.rest, (G.bldBy.get(b.blockId) ?? []).filter((x) => x !== b).map((x) => x.footprint), all.filter((l) => l.layout).map((l) => l.poly), G.pieces.get(b.blockId) ?? [])).map((e) => `${b.blockId} ${b.id} gap ${e.gap.toFixed(1)}`)
       }
       it('zeilen parking', () => { // T26
         const miss: string[] = []
@@ -545,7 +550,9 @@ describe('buildings phase A', () => {
       it('zeilen R61.8e stubs are at most 10 % of the lots', () => {
         const r61 = m.blocks.filter((b) => FACADE_STYLES.has(b.style) && (G.byBlock.get(b.id) ?? []).some((l) => l.layout))
         const lots = r61.reduce((t, b) => t + (G.byBlock.get(b.id) ?? []).filter((l) => l.kind === 'parking' && l.layout).length, 0), stubs = r61.reduce((t, b) => t + stubDrives(netOf(b.id)).length, 0)
-        expect(stubs / Math.max(1, lots), `${stubs} stubs of ${lots} lots`).toBeLessThanOrEqual(0.1)
+        // a row R61.8e dropped (`dropped`) counts with the stubs (ruling, Task 15 round 5)
+        const dropped = r61.reduce((t, b) => t + (G.byBlock.get(b.id) ?? []).reduce((u, l) => u + (l.layout?.dropped ?? 0), 0), 0)
+        expect((stubs + dropped) / Math.max(1, lots), `${stubs} stubs and ${dropped} dropped rows of ${lots} lots`).toBeLessThanOrEqual(0.1)
       })
       const OFFICEPARKS: Record<string, number> = { P1: 3, S42: 4, S782: 10, S426: 0, S2268: 3 } // measured (Task 16 fix round): lower bounds, so the loop below cannot go vacuous
       it('officepark', () => { // T32

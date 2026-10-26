@@ -203,11 +203,11 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
 
 /**
  * T26 / R61.3: where the lots serving `fr.b` stop short of an end of a facade by more than 2 m + the 2.5 m grid (an A25's inner corner end excepted): one probe per short end (the next 2.5 m stall step of a single row, 1-12 m off the facade) with the uncovered length.
- * A facade no lot serves gives its whole strip, gap Infinity. `rest`: the would-be lot rectangle over the whole uncovered stretch (1-12 m off the facade).
+ * A facade no lot serves gives its whole strip, gap Infinity. `rest`: the would-be lot rectangle over the whole uncovered stretch (1 m to `outer` off the facade: 12 a single row, 16 a pair's double row).
  */
-export function shortEnds(fr: Fronted, lots: LotOut[]): Array<{ p: Pt[]; gap: number; rest: Pt[] }> {
+export function shortEnds(fr: Fronted, lots: LotOut[], outer = 12): Array<{ p: Pt[]; gap: number; rest: Pt[] }> {
   const tol = 2 + STEP + 0.05, out: Array<{ p: Pt[]; gap: number; rest: Pt[] }> = []
-  const step = (f: Facade, t0: number, t1: number) => [ptAt(f, t0, 1), ptAt(f, t1, 1), ptAt(f, t1, 12), ptAt(f, t0, 12)]
+  const step = (f: Facade, t0: number, t1: number) => [ptAt(f, t0, 1), ptAt(f, t1, 1), ptAt(f, t1, outer), ptAt(f, t0, outer)]
   for (const f of fr.facades) {
     const tb = tOf(f, f.b), lo0 = Math.min(0, tb), hi0 = Math.max(0, tb)
     const t = lots.filter((l) => l.parking?.serves.includes(fr.b)).flatMap((l) => l.poly.filter((p) => distToPolyline(p, [f.a, f.b]) <= 3.5).map((p) => tOf(f, p)))

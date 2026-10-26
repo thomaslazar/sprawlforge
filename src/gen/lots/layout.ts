@@ -12,7 +12,7 @@ import { distToPolyline } from '../terrain/rivers'
 import { chooseShape, cleanRing, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
 import { STRIP_PARAMS, simpleParts, stripLots, type StripLot } from './strips'
 import { sidesOf, simplifyR1 } from './setback'
-import { driveLot, driveOk, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, shortEnds, unionDrives } from './entrance'
+import { driveLot, driveOk, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, unionDrives } from './entrance'
 import { drawZeilen, layZeilen, serveFacing, slabDetails, zeilenFronts } from './zeilen'
 import { insetOrLargest } from '../streets/lots'
 
@@ -621,9 +621,12 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
       }
       // T26 (amended 2026-10-23): a slab facing a lot in its gap is served by it; a slab still unserved and the block parks all underground: no lot, no drive
       if (!serveFacing(fronts, bs, e.lots)) return whole(piece, fabric, ctx, bs)
-      // T26's exceptions: a row R61.8e dropped, or a whole facade (an A24 segment) R61.9 shortened away; the lots of that building say so
-      const lost = new Set(e.dropped.flatMap((l) => l.parking!.serves))
-      for (const fr of fronts) if (lost.has(fr.b) || shortEnds(fr, e.lots).some((x) => x.gap === Infinity)) for (const l of e.lots) if (l.parking!.serves.includes(fr.b)) l.parking!.layout.short = true
+      // T26's exception the harness cannot measure: a row R61.8e dropped; the lots of its buildings say so (`short`), the first of them counts it (`dropped`, T34 counts it with the stubs)
+      for (const d of e.dropped) {
+        const ls = e.lots.filter((l) => l.parking!.serves.some((b) => d.parking!.serves.includes(b)))
+        for (const l of ls) l.parking!.layout.short = true
+        if (ls.length) ls[0].parking!.layout.dropped = (ls[0].parking!.layout.dropped ?? 0) + 1
+      }
       return carve(piece, [...e.lots, ...e.drives], bs, fillerOf(fabric, ctx.zone, 'interior'))
     }
     case 'officepark': return layOfficePark(piece, sides, fit(), ctx)

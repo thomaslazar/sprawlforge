@@ -674,15 +674,18 @@ describe('parking at the entrance: zeilen', () => {
       expect(drives.every((d) => d.kind === 'plaza')).toBe(true)
       // T26 / R61.9: a served slab's front is covered, except where the would-be lot over the uncovered stretch meets a building, another lot or a drive, or leaves the piece; measured here, never read from the generator's `short`
       const builds = out.flatMap((l) => l.buildings.map((b) => b.footprint)), paved = out.filter((l) => l.parking).map((l) => l.poly)
+      // (ruling, Task 15 round 5) or the stretch is under R61.9's 10 m floor, or R61.8e dropped a row of the slab (`short`, counted with the stubs); the would-be lot of a pair's slab is 16 m deep
       for (const b of new Set(lots.flatMap((l) => l.parking!.serves))) {
-        for (const e of shortEnds(entranceFacades(b), lots)) if (!obstructedAt(e.rest, builds, paved, [pc])) miss.push(`${s} ${b.shape} gap ${e.gap.toFixed(1)}`)
+        const own = lots.filter((l) => l.parking!.serves.includes(b))
+        if (own.some((l) => l.parking!.layout.short)) continue
+        for (const e of shortEnds(entranceFacades(b), lots, own.some((l) => l.parking!.serves.length === 2) ? 16 : 12)) if (Math.hypot(e.rest[1].x - e.rest[0].x, e.rest[1].y - e.rest[0].y) >= 10 - 1e-6 && !obstructedAt(e.rest, builds, paved, [pc])) miss.push(`${s} ${b.shape} gap ${e.gap.toFixed(1)}`)
       }
     }
     expect(miss, 'T26: short ends no building, lot, drive or piece edge explains').toEqual([])
   }, 120000)
   it('R61.8e stubs are at most 10 % of the lots, and a real stub occurs', () => { // T34
     let total = 0, stubs = 0
-    for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length }
+    for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length + out.reduce((t, l) => t + (l.parking?.layout.dropped ?? 0), 0) } // a dropped row counts with the stubs
     expect(total).toBeGreaterThan(200); expect(stubs, 'no stub at all: the stub path is untested').toBeGreaterThan(0)
     expect(stubs / total, `${stubs} stubs of ${total} lots`).toBeLessThanOrEqual(0.1)                      // T34: fallback stubs <= 10 % of lots
   }, 120000)
