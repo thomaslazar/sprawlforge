@@ -32,14 +32,20 @@ const rad = (deg: number) => (deg * Math.PI) / 180
 /** a line of the estate: its centre y and its longest x-run where a band of full depth fits (all in the slab frame) */
 interface Line { y: number; a: number; b: number }
 
-/** R14's line pass (clipper snaps the band to 1 mm: a full-depth section may measure 2 mm short, so 2 cm slack, inside T4's 5 cm): lines from `ymin + need / 2 + 0..10 m`, 25-35 m apart, one run each (>= `need` m deep over the whole run) */
-function lines(geom: Geom, piece: Pt[], ang: number, need: number, r: Rng): Line[] {
+/**
+ * R14's line pass (clipper snaps the band to 1 mm: a full-depth section may measure 2 mm short, so 2 cm slack, inside T4's 5 cm): lines from `ymin + need / 2 + 0..10 m`, one run each (>= `need` m deep over the whole run).
+ * R50 (amended 2026-10-23): the gaps alternate, front-to-front 16-22 m clear (a shared lot, R61.1) and back-to-back 10-14 m clear, the first gap's kind by chance 0.5; centre spacing = slab depth `t` + gap.
+ * Draws: the first line's offset, the first gap's kind, then one per gap (where R14 drew its 25-35 m spacing).
+ */
+function lines(geom: Geom, piece: Pt[], ang: number, need: number, t: number, r: Rng): Line[] {
   const c = Math.cos(ang), s = Math.sin(ang), h = need / 2
   const toF = (p: Pt): Pt => ({ x: p.x * c + p.y * s, y: -p.x * s + p.y * c })
   const fromF = (x: number, y: number): Pt => ({ x: x * c - y * s, y: x * s + y * c })
   const F = piece.map(toF), ymin = Math.min(...F.map((p) => p.y)), ymax = Math.max(...F.map((p) => p.y))
   const out: Line[] = []
-  for (let y = ymin + h + r.next() * 10; y + h <= ymax; y += r.int(25, 35)) {
+  const y0 = ymin + h + r.next() * 10
+  let front = r.chance(0.5)
+  for (let y = y0; y + h <= ymax; y += t + (front ? 16 + 6 * r.next() : 10 + 4 * r.next()), front = !front) {
     const band = intersection(geom, [ring([fromF(-1e5, y - h), fromF(1e5, y - h), fromF(1e5, y + h), fromF(-1e5, y + h)])])
     let best: [number, number] | null = null
     for (const pg of band) {
@@ -75,7 +81,7 @@ const FIT_NEED: Partial<Record<ZeilenVariant, [number, number]>> = { lpair: [100
 
 /**
  * R50 / R51. Draws, all on `ctx.rng.lots` unless noted, in order: (a variant failing its own fit test is laid `plain` before any draw) twist sign, twist size
- * (not `angled`: exactly 15 deg), `offset` shift sign, `angled` head end, first line offset, one spacing per further line; `shapes`: fitShape per A3 and
+ * (not `angled`: exactly 15 deg), `offset` shift sign, `angled` head end, first line offset, the first gap's kind (chance 0.5), one gap per further line (R50: front-to-front 16-22 m, back-to-back 10-14 m, alternating); `shapes`: fitShape per A3 and
  * the A11 tower; `parkTower` then the tower's placeBoxes draws (a miss lays `plain` on the streams as they stand). `lpair` draws nothing.
  */
 export function layZeilen(piece: Pt[], chord: [Pt, Pt], ctx: BlockCtx, v: { variant: ZeilenVariant; t: number }): Zeilen {
@@ -121,7 +127,7 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
     const k = headStart ? [-1e4, INSET + t + TOWER_CLEAR] : [fit.w - INSET - t - TOWER_CLEAR, 1e4]
     geom = difference(geom, [ring([q(k[0], -1e4), q(k[1], -1e4), q(k[1], 1e4), q(k[0], 1e4)])])
   }
-  const ls = lines(geom, piece, ang, variant === 'offset' ? t + 3 : t, r)
+  const ls = lines(geom, piece, ang, variant === 'offset' ? t + 3 : t, t, r)
   const cap = variant === 'angled' ? 60 : 80
   const add = (i: number, ln: Line, L: number, x0: number) => {
     if (L < 30) return

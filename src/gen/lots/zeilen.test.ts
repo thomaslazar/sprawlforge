@@ -140,6 +140,45 @@ describe('zeilen', () => {
         expect(clear).toBeGreaterThanOrEqual(16 - 1e-6); expect(clear).toBeLessThanOrEqual(22 + 1e-6); expect(a.n.x * b.n.x + a.n.y * b.n.y).toBeLessThanOrEqual(-0.99) }
       for (const f of fronts) expect(f.b.entrance).toBeDefined() }
   })
+  it('zeilen line gaps alternate front-to-front 16-22 m and back-to-back 10-14 m', () => { // Task 15b (g): R50 amended 2026-10-23
+    let gaps = 0, turns = 0, firstFront = 0, firsts = 0
+    for (let s = 0; s < 140; s++) {
+      const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: 'plain', t: 12 }), byLine = new Map(z.slabs.filter((x) => x.line !== undefined).map((x) => [x.line!, x]))
+      const kind = new Map<number, 'front' | 'back'>()
+      for (const [k, a] of byLine) {
+        const b = byLine.get(k + 1)
+        if (!b) continue
+        const clear = b.y0 - a.y1, front = clear >= 16 - 0.01 && clear <= 22 + 0.01, back = clear >= 10 - 0.01 && clear <= 14 + 0.01
+        expect(front || back, `seed ${s} line ${k}: ${clear.toFixed(2)} m clear`).toBe(true)
+        kind.set(k, front ? 'front' : 'back'); gaps++
+      }
+      for (const [k, v] of kind) if (kind.has(k + 1)) { expect(kind.get(k + 1), `seed ${s} gaps ${k}, ${k + 1}`).not.toBe(v); turns++ }
+      if (kind.has(0)) { firsts++; if (kind.get(0) === 'front') firstFront++ }
+    }
+    expect(gaps).toBeGreaterThan(300); expect(turns).toBeGreaterThan(100)
+    expect(firstFront / firsts, `${firstFront} of ${firsts} first gaps front-to-front`).toBeGreaterThan(0.35); expect(firstFront / firsts).toBeLessThan(0.65) // the first gap's kind: chance 0.5
+  })
+  it('zeilenFronts pairs the slabs facing across a front-to-front gap', () => { // Task 15b (h): >= 80 % of the frame slabs with a facing neighbour at a 16-22 m gap pair
+    const share = (v?: ZeilenVariant) => {
+      let want = 0, got = 0
+      for (let s = 0; s < 140; s++) {
+        const c = addFabric(ctx(s, 'residential'), s), z = layZeilen(pc, chord, c, v ? { variant: v, t: 12 } : drawZeilen(c.rng.fabric!)), { fronts, pairs } = zeilenFronts(z, pc, sidesOf(pc, pc.map(() => 7.5)))
+        const frame = z.slabs.filter((x) => x.line !== undefined && x.b.shape !== 'A11'), paired = new Set(pairs.flatMap(([i, j]) => [fronts[i].b, fronts[j].b]))
+        for (const a of frame) {
+          for (const n of [frame.find((x) => x.line === a.line! + 1), frame.find((x) => x.line === a.line! - 1)]) {
+            if (!n) continue
+            const [lo, hi] = n.line! > a.line! ? [a, n] : [n, a], clear = hi.y0 - lo.y1, ov = Math.min(lo.x1, hi.x1) - Math.max(lo.x0, hi.x0)
+            if (clear >= 16 - 0.01 && clear <= 22 + 0.01 && ov >= 10) { want++; if (paired.has(a.b)) got++; break }
+          }
+        }
+      }
+      return { want, got }
+    }
+    const plain = share('plain'), all = share()
+    console.log(`Task 15b (h): plain ${plain.got} of ${plain.want} paired, all variants ${all.got} of ${all.want}`)
+    expect(plain.want).toBeGreaterThan(100); expect(plain.got / plain.want).toBeGreaterThanOrEqual(0.8)
+    expect(all.got / all.want).toBeGreaterThanOrEqual(0.8)
+  })
   it('the pairing keeps the grouping with more kept pairs', () => {
     // lines at y-centres 0, 18, 46, 64 (t 12): 1+2 and 3+4 are 6 m and 6 m clear (too close), 2+3 is 16 m: the 2+3 grouping keeps 1 pair, the 1+2 grouping 0
     const z: Zeilen = { variant: 'plain', t: 12, ang: 0, slabs: [0, 18, 46, 64].map((y, k) => ({ b: { shape: 'A3', footprint: rectPoly(0, y, 60, 12), details: [] }, line: k, x0: 0, x1: 60, y0: y, y1: y + 12 })) }

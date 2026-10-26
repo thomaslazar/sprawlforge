@@ -331,7 +331,8 @@ export function driveOk(poly: Pt[], piece: Pt[], footprint: Pt[], buildings: Pt[
  * rings that touch as one simple ring, or null. commit's cuts leave touching rings a few mm apart (the clipper's 1 mm grid), so the union would keep them apart: first every vertex
  * within SNAP of an earlier ring moves onto it, then every ring takes the other rings' vertices that lie on its edges, so both sides of a seam share the same points
  */
-function mergeRings(rs: Pt[][]): Pt[] | null {
+function mergeRings(rs0: Pt[][]): Pt[] | null {
+  const rs = rs0.map(unspike)
   const one = (ps: Pt[][]): Pt[] | null => { const parts = solids(union([toRing(ccw(ps[0]))], ...ps.slice(1).map((r) => [toRing(ccw(r))]))), ring = parts.length === 1 ? simpleParts(ccw(cleanRing(parts[0]))) : []; return ring.length === 1 ? ring[0] : null }
   const raw = one(rs)
   if (raw) return raw // rings that already meet stay exactly as they are (a lot cut against them keeps its edge)
@@ -350,14 +351,28 @@ function mergeRings(rs: Pt[][]): Pt[] | null {
   }))
   return one(tied)
 }
+/** a ring without its spikes: a vertex where the ring turns back on itself (within 1 degree) goes, until none is left */
+const unspike = (r0: Pt[]): Pt[] => {
+  const r = r0.slice()
+  for (let i = 0, quiet = 0; r.length > 3 && quiet < r.length; i = (i + 1) % r.length) {
+    const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length], ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y
+    if (Math.hypot(ux, uy) < 1e-6 || Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > Math.PI - Math.PI / 180) { r.splice(i, 1); i = Math.max(-1, i - 2); quiet = 0 } else quiet++
+  }
+  return r
+}
+/** how far two rings run along each other (0.05 m), m: the area of `b` within 0.05 m of `a`'s edges over 0.05 (two drives meeting at a corner point give ~0) */
+export function edgeContact(a: Pt[], b: Pt[]): number {
+  const rects = a.flatMap((p, k) => { const q = a[(k + 1) % a.length], l = dist(p, q); if (l < 1e-6) return []; const u = unit(p, q), r = (s: number, w: number) => ({ x: p.x + u.x * s - u.y * w, y: p.y + u.y * s + u.x * w }); return [[toRing([r(0, -0.05), r(l, -0.05), r(l, 0.05), r(0, 0.05)])]] })
+  return rects.length ? areaOf(intersection(union(rects[0], ...rects.slice(1)), [toRing(b)])) / 0.05 : 0
+}
 /**
- * R61.8 (ruling 2026-10-23): one outline per network. Drives that touch (0.05 m) become one `plaza` driveway lot: `paths` holds every drive's centreline (`path` the first, `pathKinds` which were stubs and extensions),
+ * R61.8 (ruling 2026-10-23): one outline per network. Drives that touch (0.05 m) along >= 1 m become one `plaza` driveway lot (two that meet at a corner point stay apart: no one ring holds them): `paths` holds every drive's centreline (`path` the first, `pathKinds` which were stubs and extensions),
  * `entries` and `servesIds` all of theirs, `stub` / `extension` only when every drive was one, `legs` 3 when one was a two-bend join. A drive that touches no other stays as it is;
  * a component whose union is not one simple ring keeps its drives.
  */
 export function unionDrives(drives: LotOut[]): LotOut[] {
   const root = drives.map((_, i) => i), find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i]))), boxes = drives.map((d) => boxOf(d.poly))
-  for (let i = 0; i < drives.length; i++) for (let j = i + 1; j < drives.length; j++) if (nearBox(boxes[i], boxes[j], 0.05) && ringGap(drives[i].poly, drives[j].poly) <= 0.05) root[find(j)] = find(i)
+  for (let i = 0; i < drives.length; i++) for (let j = i + 1; j < drives.length; j++) if (nearBox(boxes[i], boxes[j], 0.05) && ringGap(drives[i].poly, drives[j].poly) <= 0.05 && edgeContact(drives[i].poly, drives[j].poly) >= 1) root[find(j)] = find(i)
   const groups = new Map<number, LotOut[]>()
   drives.forEach((d, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), d]))
   return [...groups.values()].flatMap((g) => {

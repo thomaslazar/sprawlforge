@@ -3,7 +3,7 @@ import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { boxRing, fitBox } from './fitbox'
 import { connectedOrStub, distToRing, extensionFaults, insideRing, lShape, minWidth, nearFacade, pairOverlapMax, obstructedAt, rectPoly, ringGap, streetSegs, stubDrives } from './fixtures'
-import { axisOf, entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
+import { axisOf, edgeContact, entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
 import { layZeilen, zeilenFronts, type ZeilenVariant } from './zeilen'
 import type { Rng } from '../rng'
 import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, organicEdge, type BlockCtx, type LotOut } from './layout'
@@ -263,7 +263,7 @@ describe('layoutPiece', () => {
       expect(out.some((l) => l.kind === 'green')).toBe(true)
     }
   })
-  it('zeilen slabs are 12 m deep, 30-80 m long on the 2 m grid, 25-35 m apart', () => {
+  it('zeilen slabs are 12 m deep, 30-80 m long on the 2 m grid, 22-26 or 28-34 m apart (R50: 12 m + a 10-14 or 16-22 m gap)', () => {
     for (let s = 0; s < 10; s++) {
       const slabs = layoutPiece(piece, sides, 'zeilen', ctx(s, 'residential')).flatMap((l) => l.buildings)
       expect(slabs.length, `seed ${s}`).toBeGreaterThan(1)
@@ -277,7 +277,7 @@ describe('layoutPiece', () => {
         const c = ringCentroid(r)
         return -c.x * ((e[1].y - e[0].y) / L) + c.y * ((e[1].x - e[0].x) / L)
       }).sort((a, b) => a - b)
-      for (let i = 1; i < rows.length; i++) { expect(rows[i] - rows[i - 1], `seed ${s}`).toBeGreaterThanOrEqual(25 - 0.01); expect(rows[i] - rows[i - 1]).toBeLessThanOrEqual(35 + 0.01) }
+      for (let i = 1; i < rows.length; i++) { const d = rows[i] - rows[i - 1]; expect((d >= 22 - 0.01 && d <= 26 + 0.01) || (d >= 28 - 0.01 && d <= 34 + 0.01), `seed ${s}: ${d.toFixed(2)} m`).toBe(true) } // a dropped line between two slabs would show as a wider spacing; none on this piece
     }
   })
   it('bigbox without a plan has a yard front and a yard rear', () => {
@@ -684,7 +684,7 @@ describe('parking at the entrance: zeilen', () => {
       drives.forEach((x, i) => {
         const L = x.parking!.layout, paths = L.paths ?? [L.path!]
         if (Math.abs(ringArea(x.poly)) < 12) bad.push(`${s} sliver ${Math.abs(ringArea(x.poly)).toFixed(1)} m2`)
-        if (drives.some((y, j) => j > i && ringGap(x.poly, y.poly) <= 0.05)) bad.push(`${s} two drive lots touch`)
+        if (drives.some((y, j) => j > i && ringGap(x.poly, y.poly) <= 0.05 && edgeContact(x.poly, y.poly) >= 1)) bad.push(`${s} two drive lots touch along an edge`) // a corner point is no seam
         if (paths.length > 1) nets++
         for (const p of paths) {
           if (p.length > 4) bad.push(`${s} ${p.length - 1} legs`)

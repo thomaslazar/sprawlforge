@@ -8,7 +8,7 @@ import { fitBox, holds, widthOk } from '../lots/fitbox'
 import { parkCount, slotsFor, supermarketCount } from '../lots/landmark-sites'
 import { ROW_FABRICS } from '../lots/parking'
 import { accessPaths, connectedOrStub, distToRing, extensionFaults, insideOrOn, insideRing, interiorAngles, minNonArcEdge, minWidth, nearFacade, obstructedAt, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
-import { detourViolations, entranceFacades, shortEnds } from '../lots/entrance'
+import { detourViolations, edgeContact, entranceFacades, shortEnds } from '../lots/entrance'
 import type { LotOut } from '../lots/layout'
 import { SETBACK, sidesOf, simplifyR1, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 import { CURVED_OR_SLANTED } from '../lots/shapes'
@@ -519,12 +519,18 @@ describe('buildings phase A', () => {
           drives += ds.length
           ds.forEach((d, i) => {
             if (Math.abs(ringArea(d.poly)) < 12) bad.push(`${d.id} ${Math.abs(ringArea(d.poly)).toFixed(1)} m2`)
-            if (ds.some((x, j) => j > i && ringGap(d.poly, x.poly) <= 0.05)) bad.push(`${d.id} touches another drive lot`)
+            if (ds.some((x, j) => j > i && ringGap(d.poly, x.poly) <= 0.05 && edgeContact(d.poly, x.poly) >= 1)) bad.push(`${d.id} touches another drive lot along an edge`) // a corner point is no seam
             for (const p of d.layout!.paths ?? [d.layout!.path!]) if (p.length > 4 || (p.length === 4 && d.layout!.legs !== 3)) bad.push(`${d.id} ${p.length - 1} legs`)
           })
         }
         expect(bad).toEqual([]); expect(drives).toBeGreaterThan(0)
         if (name === 'P1') { const ds = (G.byBlock.get('B0527') ?? []).filter(driveOf); expect(m.blocks.find((x) => x.id === 'B0527')!.style).toBe('zeilen'); expect(ds.length).toBeGreaterThan(0) }
+      })
+      it('zeilen shared lot in B0527 (P1)', () => { // Task 15b (i): the user's block; R50 gaps alternate, so its facing slabs share one 16 m lot
+        if (name !== 'P1') return
+        const shared = (G.byBlock.get('B0527') ?? []).filter((l) => l.kind === 'parking' && l.layout?.servesIds.length === 2)
+        expect(m.blocks.find((x) => x.id === 'B0527')!.style).toBe('zeilen')
+        expect(shared.some((l) => Math.abs(minWidth(l.poly) - 16) <= 0.1), shared.map((l) => `${l.id} ${minWidth(l.poly).toFixed(1)}`).join(' ')).toBe(true)
       })
       it('zeilen R61.8e stubs are at most 10 % of the lots', () => {
         const r61 = m.blocks.filter((b) => FACADE_STYLES.has(b.style) && (G.byBlock.get(b.id) ?? []).some((l) => l.layout))
