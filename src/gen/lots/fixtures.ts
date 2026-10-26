@@ -163,8 +163,10 @@ export const nearFacade = (poly: Pt[], b: { shape: string; footprint: Pt[]; deta
 
 /** street edges of a piece's sides (setback >= 7) */
 export const streetSegs = (sides: Side[]): Array<[Pt, Pt]> => sides.filter((s) => s.setback >= 7).flatMap((s) => s.pts.slice(1).map((p, i): [Pt, Pt] => [s.pts[i], p]))
-/** a lot or drive of an estate network; `entry`: a drive with an entry mouth, `path`: its centreline; `aisles`: a lot's aisle rectangles */
-export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[]; stub?: boolean; extension?: boolean; aisles?: Pt[][] }
+/** a lot or drive of an estate network; `entry`: a drive with an entry mouth, `path`: its centreline (`paths`: every drive's of a network lot, `entries` their mouths); `aisles`: a lot's aisle rectangles */
+export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[]; paths?: Pt[][]; pathKinds?: Array<'drive' | 'stub' | 'extension'>; entries?: Pt[][]; stub?: boolean; extension?: boolean; aisles?: Pt[][] }
+/** a drive lot's drives: its path, or a network lot's paths, each with its kind */
+const drivesOf = (l: NetLot): Array<{ p: Pt[]; kind: 'drive' | 'stub' | 'extension' }> => (!l.drive ? [] : l.paths ? l.paths.map((p, i) => ({ p, kind: l.pathKinds?.[i] ?? 'drive' })) : [{ p: l.path ?? [], kind: l.stub ? 'stub' : l.extension ? 'extension' : 'drive' }])
 /** a drive lies within 1.25 m of a street edge or is crossed by it (a drive from the block outline crosses the piece's street edge); a lot only by an aisle end within 1.25 m (R61.8d) */
 const reaches = (l: NetLot, streets: Array<[Pt, Pt]>) => l.drive
   ? streets.some(([a, b]) => l.poly.some((p, i) => distToPolyline(p, [a, b]) <= 1.25 || segmentsIntersect(p, l.poly[(i + 1) % l.poly.length], a, b)))
@@ -177,10 +179,12 @@ const components = (net: NetLot[]): NetLot[][] => {
   net.forEach((l, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), l]))
   return [...groups.values()]
 }
-/** every R61.8e fallback stub, straight legs included: the drives the estate marked `stub` (not detour accesses, not the first entry) */
-export const stubDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive && l.stub)
+/** every R61.8e fallback stub, straight legs included: the drives the estate marked `stub` (not detour accesses, not the first entry); a network lot once per stub it holds */
+export const stubDrives = (net: NetLot[]): NetLot[] => net.flatMap((l) => drivesOf(l).filter((d) => d.kind === 'stub').map(() => l))
 /** the drive accesses of the T34 cap: entry drives that are neither stubs nor straight aisle extensions */
 export const accessDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive && l.entry && !l.stub && !l.extension)
+/** the access legs' centrelines of `accessDrives`: a drive's path; of a network lot (Task 15b, one outline per network) every path that starts at one of its entry mouths (0.05 m) */
+export const accessPaths = (net: NetLot[]): Pt[][] => net.flatMap((l) => (!l.paths ? (accessDrives([l]).length ? [l.path!] : []) : drivesOf(l).filter((d) => d.kind === 'drive' && (l.entries ?? []).some((e) => insideOrOn(d.p[0], e, 0.05))).map((d) => d.p)))
 /** every component of the network (lots and drives touching) reaches a street side: through its drives, its stub, or a lot's own aisle end on the street (R61.8d) */
 export const connectedOrStub = (net: NetLot[], streets: Array<[Pt, Pt]>): boolean => components(net).every((g) => g.some((l) => reaches(l, streets)))
 
@@ -198,8 +202,8 @@ const segRing = (a: Pt, b: Pt, ring: Pt[]): number =>
  * T34 / R61.8d: every straight aisle extension (`extension` drive) is one leg, <= 15 m, its centreline >= 2 m clear of the buildings and of the lots
  * other than those at its inner end, and within 90 +- 15 degrees of the chord of the street side nearest its mouth (path[0])
  */
-export const extensionFaults = (net: NetLot[], chords: Array<[Pt, Pt]>, buildings: Pt[][]): string[] => net.filter((l) => l.drive && l.extension).flatMap((l, k) => {
-  const p = l.path ?? [], out: string[] = []
+export const extensionFaults = (net: NetLot[], chords: Array<[Pt, Pt]>, buildings: Pt[][]): string[] => net.flatMap((l) => drivesOf(l).filter((d) => d.kind === 'extension').map((d) => d.p)).flatMap((p, k) => {
+  const out: string[] = []
   if (p.length !== 2) return [`${k}: ${p.length - 1} legs`]
   const [a, b] = p, len = Math.hypot(b.x - a.x, b.y - a.y)
   if (len > 15 + 1e-6) out.push(`${k}: ${len.toFixed(1)} m long`)

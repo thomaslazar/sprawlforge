@@ -7,7 +7,7 @@ import { FABRIC_WEIGHTS, densityClass, fabricRow, sheetZone } from '../lots/fabr
 import { fitBox, holds, widthOk } from '../lots/fitbox'
 import { parkCount, slotsFor, supermarketCount } from '../lots/landmark-sites'
 import { ROW_FABRICS } from '../lots/parking'
-import { accessDrives, connectedOrStub, distToRing, extensionFaults, insideOrOn, insideRing, interiorAngles, minNonArcEdge, minWidth, nearFacade, obstructedAt, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
+import { accessPaths, connectedOrStub, distToRing, extensionFaults, insideOrOn, insideRing, interiorAngles, minNonArcEdge, minWidth, nearFacade, obstructedAt, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
 import { detourViolations, entranceFacades, shortEnds } from '../lots/entrance'
 import type { LotOut } from '../lots/layout'
 import { SETBACK, sidesOf, simplifyR1, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
@@ -479,7 +479,7 @@ describe('buildings phase A', () => {
       // R53 / R61 on zeilen (Task 15)
       const FACADE_STYLES = new Set(['zeilen', 'officepark'])
       const driveOf = (l: Lot) => l.kind === 'plaza' && l.layout?.kind === 'driveway' && l.layout.path !== undefined
-      const netOf = (id: string): NetLot[] => (G.byBlock.get(id) ?? []).filter((l) => l.layout).map((l) => ({ poly: l.poly, drive: driveOf(l), entry: driveOf(l) && l.layout!.entries.length > 0, path: l.layout!.path, stub: l.layout!.stub === true, extension: l.layout!.extension === true, aisles: l.layout!.aisles }))
+      const netOf = (id: string): NetLot[] => (G.byBlock.get(id) ?? []).filter((l) => l.layout).map((l) => ({ poly: l.poly, drive: driveOf(l), entry: driveOf(l) && l.layout!.entries.length > 0, path: l.layout!.path, paths: l.layout!.paths, pathKinds: l.layout!.pathKinds, entries: l.layout!.entries, stub: l.layout!.stub === true, extension: l.layout!.extension === true, aisles: l.layout!.aisles }))
       /** T26 with R61.9: a served slab's front is covered to within 2 m + 2.5 m of each end, except where the would-be lot over the uncovered stretch meets a building, another lot or a drive, or leaves the piece; measured here, never read from the generator's `short` */
       const frontMisses = (b: Building, ls: Lot[], all: Lot[]): string[] => {
         const bo = { shape: b.shape, footprint: b.footprint, details: [] as Pt[][], entrance: b.entrance }, mine = ls.filter((l) => l.layout?.servesIds.includes(b.id)).map((l) => ({ poly: l.poly, parking: { serves: [bo] } })) as unknown as LotOut[]
@@ -502,14 +502,29 @@ describe('buildings phase A', () => {
           expect(detourViolations(net.map((l) => ({ poly: l.poly, layout: l.layout! })), G.chords.get(b.id)!, (G.bldBy.get(b.id) ?? []).map((x) => x.footprint), { footprint: b.footprint, cap: 4.35, reach: G.reach.get(b.id)!, touch: true }), `${b.id} ${b.style}`).toEqual([])
           expect(connectedOrStub(netOf(b.id), G.streets.get(b.id)!), `${b.id} ${b.style}`).toBe(true)
           expect(extensionFaults(netOf(b.id), G.chords.get(b.id)!, (G.bldBy.get(b.id) ?? []).map((x) => x.footprint)), `${b.id} ${b.style}`).toEqual([])
-          const acc = accessDrives(netOf(b.id))
+          const acc = accessPaths(netOf(b.id))   // Task 15b: counted by entry paths (a network lot holds several drives)
           // an access leg's street side: the side chord nearest its mouth
-          const legs = acc.map((l) => { const p = l.path!, [a, c] = G.chords.get(b.id)!.reduce((q, w) => (distToPolyline(p[0], [w[0], w[1]]) < distToPolyline(p[0], [q[0], q[1]]) ? w : q))
+          const legs = acc.map((p) => { const [a, c] = G.chords.get(b.id)!.reduce((q, w) => (distToPolyline(p[0], [w[0], w[1]]) < distToPolyline(p[0], [q[0], q[1]]) ? w : q))
             const d = Math.abs(Math.atan2((p[1].x - p[0].x) * (c.y - a.y) - (p[1].y - p[0].y) * (c.x - a.x), (p[1].x - p[0].x) * (c.x - a.x) + (p[1].y - p[0].y) * (c.y - a.y))) * 180 / Math.PI
             return Math.min(d, 180 - d) })
           expect(legs.every((a) => a >= 75 && a <= 105), `${b.id} ${b.style} ${legs}`).toBe(true)
           const n = acc.length; expect(n, b.id).toBeLessThanOrEqual(4); // a block of lots on the street, or of stubs alone, has no access of its own: connectedOrStub above says every network reaches a street
           for (const d of net.filter((l) => l.kind === 'plaza')) for (const x of G.bldBy.get(b.id) ?? []) expect(pairOverlapMax([d.poly, x.footprint])).toBeLessThanOrEqual(0.5) }
+      })
+      it('zeilen drive outlines', () => { // Task 15b (f): one driveway lot per network (no two touch), none under 12 m2, two bends only where the search recorded why; P1 B0527 (the user's block)
+        const bad: string[] = []
+        let drives = 0
+        for (const b of m.blocks.filter((x) => FACADE_STYLES.has(x.style))) {
+          const ds = (G.byBlock.get(b.id) ?? []).filter(driveOf)
+          drives += ds.length
+          ds.forEach((d, i) => {
+            if (Math.abs(ringArea(d.poly)) < 12) bad.push(`${d.id} ${Math.abs(ringArea(d.poly)).toFixed(1)} m2`)
+            if (ds.some((x, j) => j > i && ringGap(d.poly, x.poly) <= 0.05)) bad.push(`${d.id} touches another drive lot`)
+            for (const p of d.layout!.paths ?? [d.layout!.path!]) if (p.length > 4 || (p.length === 4 && d.layout!.legs !== 3)) bad.push(`${d.id} ${p.length - 1} legs`)
+          })
+        }
+        expect(bad).toEqual([]); expect(drives).toBeGreaterThan(0)
+        if (name === 'P1') { const ds = (G.byBlock.get('B0527') ?? []).filter(driveOf); expect(m.blocks.find((x) => x.id === 'B0527')!.style).toBe('zeilen'); expect(ds.length).toBeGreaterThan(0) }
       })
       it('zeilen R61.8e stubs are at most 10 % of the lots', () => {
         const r61 = m.blocks.filter((b) => FACADE_STYLES.has(b.style) && (G.byBlock.get(b.id) ?? []).some((l) => l.layout))

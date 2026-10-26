@@ -3,7 +3,7 @@ import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { boxRing, fitBox } from './fitbox'
 import { connectedOrStub, distToRing, extensionFaults, insideRing, lShape, minWidth, nearFacade, pairOverlapMax, obstructedAt, rectPoly, ringGap, streetSegs, stubDrives } from './fixtures'
-import { entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
+import { axisOf, entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
 import { layZeilen, zeilenFronts, type ZeilenVariant } from './zeilen'
 import type { Rng } from '../rng'
 import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, organicEdge, type BlockCtx, type LotOut } from './layout'
@@ -650,7 +650,7 @@ describe('parking v2: tower-park', () => {
 describe('parking at the entrance: zeilen', () => {
   const pc = rectPoly(0, 0, 200, 150), sides = sidesOf(pc, pc.map(() => 7.5)), streets = streetSegs(sides)
   const addFabric = (c: BlockCtx, s: number, v?: ZeilenVariant): BlockCtx => ({ ...c, rng: { ...c.rng, fabric: v ? ({ ...mulberry32(s + 5000), weighted: () => v, pick: () => 12 } as unknown as Rng) : mulberry32(s + 5000) } })
-  const net = (out: LotOut[]) => out.filter((l) => l.parking && l.kind !== 'pool').map((l) => ({ poly: l.poly, drive: l.parking!.layout.path !== undefined, entry: l.parking!.layout.entries.length > 0, path: l.parking!.layout.path, stub: l.parking!.layout.stub === true, extension: l.parking!.layout.extension === true, aisles: l.parking!.layout.aisles }))
+  const net = (out: LotOut[]) => out.filter((l) => l.parking && l.kind !== 'pool').map((l) => ({ poly: l.poly, drive: l.parking!.layout.path !== undefined, entry: l.parking!.layout.entries.length > 0, path: l.parking!.layout.path, paths: l.parking!.layout.paths, pathKinds: l.parking!.layout.pathKinds, stub: l.parking!.layout.stub === true, extension: l.parking!.layout.extension === true, aisles: l.parking!.layout.aisles }))
   it('every zeilen lot runs a full front and the block is one network', () => {   // T26/T34 unit
     const miss: string[] = []
     for (let s = 0; s < 140; s++) {                                     // the 'fabric' draw covers all seven variants over these seeds
@@ -674,6 +674,33 @@ describe('parking at the entrance: zeilen', () => {
     for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length }
     expect(total).toBeGreaterThan(200); expect(stubs, 'no stub at all: the stub path is untested').toBeGreaterThan(0)
     expect(stubs / total, `${stubs} stubs of ${total} lots`).toBeLessThanOrEqual(0.1)                      // T34: fallback stubs <= 10 % of lots
+  }, 120000)
+  it('estate drives: one outline per network, no sliver, square joins, two bends only where the search says why', () => { // Task 15b (a)(b)(d)(e) over the sweep
+    const d = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y), bad: string[] = []
+    let joins = 0, three = 0, nets = 0
+    for (let s = 0; s < 140; s++) {
+      const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking')
+      const drives = out.filter((l) => l.parking?.layout.kind === 'driveway' && l.parking.layout.path)          // the A25 corner square has no path
+      drives.forEach((x, i) => {
+        const L = x.parking!.layout, paths = L.paths ?? [L.path!]
+        if (Math.abs(ringArea(x.poly)) < 12) bad.push(`${s} sliver ${Math.abs(ringArea(x.poly)).toFixed(1)} m2`)
+        if (drives.some((y, j) => j > i && ringGap(x.poly, y.poly) <= 0.05)) bad.push(`${s} two drive lots touch`)
+        if (paths.length > 1) nets++
+        for (const p of paths) {
+          if (p.length > 4) bad.push(`${s} ${p.length - 1} legs`)
+          if (p.length === 4) { three++; if (L.legs !== 3) bad.push(`${s} three legs, no reason`) }
+          // a join starts at a lot's aisle mouth and leaves it along the aisle (90 +- 15 to the mouth)
+          const ax = lots.flatMap((l) => l.parking!.layout.aisles.map(axisOf)).find(([a, b]) => d(a, p[0]) <= 0.05 || d(b, p[0]) <= 0.05)
+          if (!ax) continue
+          joins++
+          const [o, m] = d(ax[1], p[0]) <= 0.05 ? ax : [ax[1], ax[0]], u = { x: (m.x - o.x) / d(o, m), y: (m.y - o.y) / d(o, m) }, v = { x: (p[1].x - p[0].x) / d(p[0], p[1]), y: (p[1].y - p[0].y) / d(p[0], p[1]) }
+          if (u.x * v.x + u.y * v.y < Math.cos((15 * Math.PI) / 180) - 1e-9) bad.push(`${s} join leaves its aisle at ${(Math.acos(Math.min(1, u.x * v.x + u.y * v.y)) * 180 / Math.PI).toFixed(1)} deg`)
+        }
+      })
+    }
+    expect(bad).toEqual([])
+    expect(joins, 'no join at all: the square clause is untested').toBeGreaterThan(0); expect(nets, 'no network lot at all: the union is untested').toBeGreaterThan(0)
+    console.log(`Task 15b sweep: ${joins} joins, ${nets} network lots, ${three} two-bend paths`)
   }, 120000)
   it('access shares on 400 synthetic blocks', () => {                     // T34 shares (controller ruling 20: synthetic blocks through the real estateDrives; +-0.075 = 3 sd of a 0.3 share at 400 draws)
     const share = (w: number, d: number) => { const pc2 = rectPoly(0, 0, w, d), sd = sidesOf(pc2, pc2.map(() => 7.5)), extra: number[] = []

@@ -12,7 +12,7 @@ import { distToPolyline } from '../terrain/rivers'
 import { chooseShape, cleanRing, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
 import { STRIP_PARAMS, simpleParts, stripLots, type StripLot } from './strips'
 import { sidesOf, simplifyR1 } from './setback'
-import { driveLot, driveOk, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, shortEnds } from './entrance'
+import { driveLot, driveOk, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, shortEnds, unionDrives } from './entrance'
 import { drawZeilen, layZeilen, slabDetails, zeilenFronts } from './zeilen'
 import { insetOrLargest } from '../streets/lots'
 
@@ -75,7 +75,7 @@ const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
  * 1 mm off it after clipper's 1 mm snap; cutting with the lot itself leaves that sliver, which clipper closes into a
  * self-touching ring that `emit` drops. Edges inside the outline stay flush, so the lot's neighbours keep their ground.
  */
-const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, avoid: Pt[][] = []): [number, number][] => {
+const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, avoid: Pt[][] = [], inner = 0): [number, number][] => {
   const r = ccw(r0), n = r.length, rim = outline && [...outline, outline[0]]
   const off = r.map((a, i) => {
     const b = r[(i + 1) % n], l = dist(a, b) || 1, nx = (b.y - a.y) / l, ny = -(b.x - a.x) / l
@@ -83,7 +83,7 @@ const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, avoid: Pt[][] = []): [number
     // the edge moves out by its far end's gap too (up to 1.5 m; the wedge is lost ground)
     const da = rim ? distToPolyline(a, rim) : 0, db = rim ? distToPolyline(b, rim) : 0, dm = rim ? distToPolyline({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, rim) : 0
     // (an edge with both ends on the rim but its midpoint off it spans a narrow piece from rim to rim: it stays)
-    let d = !rim || dm <= 0.01 || outline!.some((v) => distToPolyline(v, [a, b]) <= 0.01) ? g : Math.min(da, db) <= 0.05 && Math.max(da, db) <= 1.5 && !(Math.max(da, db) <= 0.05 && dm > 0.05) ? Math.max(da, db) + g : 0
+    let d = !rim || dm <= 0.01 || outline!.some((v) => distToPolyline(v, [a, b]) <= 0.01) ? g : Math.min(da, db) <= 0.05 && Math.max(da, db) <= 1.5 && !(Math.max(da, db) <= 0.05 && dm > 0.05) ? Math.max(da, db) + g : inner
     // the wedge must not cut into a building beside this edge (`avoid`, e.g. a strip lot's slab): then this edge alone stays flush
     if (d > g && avoid.some((f) => overlap([a, b, { x: b.x + nx * d, y: b.y + ny * d }, { x: a.x + nx * d, y: a.y + ny * d }], f) > 0.01)) d = 0
     return { x: a.x + nx * d, y: a.y + ny * d, ux: (b.x - a.x) / l, uy: (b.y - a.y) / l, nx: nx * d, ny: ny * d }
@@ -302,9 +302,9 @@ function flushFront(fit: FitBox, piece: Pt[], x: number, w: number, d: number): 
 }
 
 /** R30: the parks, then what is left of the piece, each part holding the buildings whose centroid it contains (the rest `filler`) */
-export function carve(piece: Pt[], parks: LotOut[], bs: Bld[], filler: LotKind): LotOut[] {
+export function carve(piece: Pt[], parks: LotOut[], bs: Bld[], filler: LotKind, seam = 0): LotOut[] {
   const out = [...parks]
-  for (const poly of solids(difference([ring(piece)], ...parks.map((p) => [cutter(p.poly, piece, 0.05, bs.map((b) => b.footprint))])))) {
+  for (const poly of solids(difference([ring(piece)], ...parks.map((p) => [cutter(p.poly, piece, 0.05, bs.map((b) => b.footprint), seam)])))) {
     if (Math.abs(ringArea(poly)) < 1) continue
     const mine = bs.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
     out.push({ poly, kind: mine.length ? lotKind(poly, mine.map((b) => b.footprint), filler) : filler, buildings: mine })
@@ -838,6 +838,7 @@ const OP = {
   steps: 40, step: 2,                            // R60: chord points 2 m, 4 m, ... from the midpoint, at most 40
   longEdge: 0.6, room: 12, pairClear: [16, 22] as const, twoLots: 23, // R61.1: entrance edge at least 0.6 of the longest, 12 m in front (1 m gap + 11 m single row); facing buildings 16-22 m (shared lot) or 23 m (two lots)
   rounds: 2, draws: 4,                           // entrance retries for a building without a lot; estate draws (the first plus 3)
+  seam: 0.01,                                    // carve: the estate cutters' inner edges grow 1 cm (Task 15b)
 } as const
 
 /** an office-park layout the index keeps: `keep` buildings (dry, accepted) at least two, a drive to them, and (`strict`, a parking re-lay) lots as emit keeps them */
@@ -922,7 +923,10 @@ function layOfficePark(piece: Pt[], sides: Side[], f: FitBox, ctx: BlockCtx): Lo
       for (const k of none) { banned[k].add(bs[k].entrance!); if (!enter(k)) banned[k].delete(bs[k].entrance!) }
       e = lay()
     }
-    const out = carve(piece, [drive.lot, ...e.lots, ...e.drives], bs, filler)
+    // the front drive and the estate's drives: one outline per network (R61.8, Task 15b), the front drive's network first; where that outline leaves the rest unclean, the front drive stays apart
+    // (the cutters' inner edges grow 1 cm: the mm seams between drives and lots leave no slit of green that would pinch the rest)
+    const [front, ...drives] = unionDrives([drive.lot, ...e.drives]), joint = carve(piece, [front, ...e.lots, ...drives], bs, filler, OP.seam)
+    const out = cleanEstate(joint) ? joint : carve(piece, [drive.lot, ...e.lots, ...e.drives], bs, filler, OP.seam)
     last = out
     if (cleanEstate(out)) break
   }

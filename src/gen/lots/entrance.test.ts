@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ringArea, type Pt } from '../geometry'
-import { ccwEntrance, detourViolations, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, type Facade } from './entrance'
+import { axisOf, ccwEntrance, detourViolations, driveLot, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, unionDrives, type Facade } from './entrance'
+import { intersection } from '../clip'
 import type { Bld, LotOut } from './layout'
 import { connected, distToRing, extensionFaults, insideRing, pairOverlapMax, rectPoly, ringGap } from './fixtures'
 import { onStreet } from './parking'
@@ -72,13 +73,61 @@ describe('entrance and full-front lots', () => {
   })
 })
 
+/** every drive's centreline (a network lot holds several) */
+const pathsOf = (ds: LotOut[]): Pt[][] => ds.flatMap((d) => d.parking!.layout.paths ?? [d.parking!.layout.path!])
+const ringAreaOf = (g: ReturnType<typeof intersection>) => g.reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
+const overlap = (a: Pt[], b: Pt[]) => ringAreaOf(intersection([a.map((p) => [p.x, p.y] as [number, number])], [b.map((p) => [p.x, p.y] as [number, number])]))
+/** the least width across a ring: from points every 0.5 m along each edge (0.2 m clear of its ends), the inward normal's run to the far side */
+const leastWidth = (r: Pt[]): number => {
+  const s = ringArea(r) >= 0 ? 1 : -1
+  let w = Infinity
+  r.forEach((a, i) => {
+    const b = r[(i + 1) % r.length], l = dist(a, b), u = { x: (b.x - a.x) / l, y: (b.y - a.y) / l }, n = { x: -s * u.y, y: s * u.x }
+    for (let t = 0.2; t <= l - 0.2; t += 0.5) { const p = { x: a.x + u.x * t + n.x * 1e-3, y: a.y + u.y * t + n.y * 1e-3 }, h = rayHit(p, n, r); if (h) w = Math.min(w, dist(p, h) + 1e-3) }
+  })
+  return w
+}
+
 describe('estate drives', () => {
+  it('drives that touch become one outline: area = sum - overlaps, 6 m wide everywhere; a lone drive stays', () => { // Task 15b (a)
+    const fp = rectPoly(-7.5, -7.5, 215, 165)
+    const entry = driveLot([{ x: 100, y: -7.5 }, { x: 100, y: 30 }], fp, true), join = driveLot([{ x: 40, y: 30 }, { x: 100, y: 30 }], fp)
+    const ell = driveLot([{ x: 100, y: 30 }, { x: 160, y: 30 }, { x: 160, y: 80 }], fp), lone = driveLot([{ x: 20, y: 120 }, { x: 60, y: 120 }], fp)
+    const pieces = [entry, join, ell], out = unionDrives([entry, join, ell, lone])
+    expect(out).toHaveLength(2); expect(out[1]).toBe(lone)
+    const net = out[0], L = net.parking!.layout
+    const tri = ringAreaOf(intersection([entry.poly.map((p) => [p.x, p.y] as [number, number])], [join.poly.map((p) => [p.x, p.y] as [number, number])], [ell.poly.map((p) => [p.x, p.y] as [number, number])]))
+    const want = pieces.reduce((t, d) => t + Math.abs(ringArea(d.poly)), 0) - overlap(entry.poly, join.poly) - overlap(entry.poly, ell.poly) - overlap(join.poly, ell.poly) + tri
+    expect(Math.abs(Math.abs(ringArea(net.poly)) - want)).toBeLessThanOrEqual(1)
+    expect(leastWidth(net.poly)).toBeGreaterThanOrEqual(6 - 0.1)
+    expect(net.kind).toBe('plaza'); expect(L.kind).toBe('driveway'); expect(L.paths).toEqual([entry, join, ell].map((d) => d.parking!.layout.path)); expect(L.path).toEqual(entry.parking!.layout.path)
+    expect(L.entries).toEqual(entry.parking!.layout.entries); expect(L.stub).toBeUndefined(); expect(L.extension).toBeUndefined()
+  })
+  it('a lot that touches the network gets no join', () => {                 // Task 15b (c): its aisle end abuts the seed drive (x 57-63)
+    const pc = rectPoly(0, 0, 120, 80), sd = sidesOf(pc, pc.map(() => 7.5))
+    const B = parkLot({ origin: { x: 63, y: 20 }, angle: 0, w: 40, d: 16 }, 'back', 'front', 'none', [], mulberry32(1))!
+    expect(B.parking!.layout.aisles.map(axisOf).flat().some((p) => Math.abs(p.x - 63) <= 1e-6)).toBe(true)
+    const e = estateDrives(pc, sd, [B], [], mulberry32(1), { seed: [{ x: 60, y: 0 }, { x: 60, y: 40 }], strict: true })
+    expect(e.lots).toEqual([B]); expect(e.drives).toEqual([]); expect(e.stubs).toBe(0)
+  })
+  it('a join takes two bends only when no straight or one-bend way passes, and leaves the aisle square', () => { // Task 15b (d)(e)
+    const pc = rectPoly(0, 0, 120, 80), sd = sidesOf(pc, pc.map(() => 7.5)), seed = [{ x: 80, y: 0 }, { x: 80, y: 10 }]
+    const lot = () => parkLot({ origin: { x: 20, y: 22 }, angle: 0, w: 20, d: 16 }, 'back', 'front', 'none', [], mulberry32(1))!
+    const block = rectPoly(52, 24, 18, 12)                                          // stands in the aisle's line east of the lot
+    const A = lot(), e = estateDrives(pc, sd, [A], [block], mulberry32(1), { seed })
+    expect(e.lots).toEqual([A]); expect(e.stubs).toBe(0); expect(e.drives).toHaveLength(1)
+    const L = e.drives[0].parking!.layout, path = L.path!, [m0, m1] = axisOf(A.parking!.layout.aisles[0]), mouth = dist(path[0], m0) <= 0.05 ? [m1, m0] : [m0, m1]
+    expect(path).toHaveLength(4); expect(L.legs).toBe(3)
+    expect(dist(path[0], mouth[1])).toBeLessThanOrEqual(0.05); expect(angleDeg(mouth[0], mouth[1], path[0], path[1])).toBeLessThanOrEqual(15)   // out of the aisle mouth, along the aisle
+    const B = lot(), f = estateDrives(pc, sd, [B], [], mulberry32(1), { seed })      // no building: one bend does it
+    expect(f.drives).toHaveLength(1); expect(f.drives[0].parking!.layout.path).toHaveLength(3); expect(f.drives[0].parking!.layout.legs).toBeUndefined()
+  })
   it('three lots in an H layout get one access and one connected drive network', () => {   // T34 unit
     const pc = rectPoly(0, 0, 95, 100), sd = sidesOf(pc, pc.map(() => 7.5))                 // 0.95 ha: one access only
     const bs = [{ ...A3(10, 10, 12, 80), entrance: 1 }, { ...A3(73, 10, 12, 80), entrance: 3 }, { ...A3(38, 44, 20, 12), entrance: 2 }]
     for (let s = 0; s < 20; s++) { const fs = bs.map(entranceFacades), lots = frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s))
       const fp = rectPoly(-7.5, -7.5, 110, 115), e = estateDrives(pc, sd, lots, bs.map((b) => b.footprint), mulberry32(s), { footprint: fp })
-      expect(e.accesses).toHaveLength(1); expect(e.lots).toHaveLength(lots.length); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
+      expect(e.accesses.filter((a) => a.kind === 'drawn')).toHaveLength(1); expect(e.lots).toHaveLength(lots.length)   // a detour access (R61.8f) may come on top since joins leave their aisles square (Task 15b; seed 18); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
       expect(e.drives.some((d) => d.poly.some((p) => distToRing(p, fp) <= 0.05))).toBe(true)                    // the entry reaches the street edge
       for (const d of e.drives) { expect(insideRing(d.poly, fp, 0.05)).toBe(true); for (const b of bs) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5) } }
   })
@@ -87,7 +136,7 @@ describe('estate drives', () => {
     const bs = [{ ...A3(30, 20, 12, 110), entrance: 1 }, { ...A3(158, 20, 12, 110), entrance: 3 }, { ...A3(80, 60, 40, 12), entrance: 2 }]
     for (let s = 0; s < 40; s++) { const fs = bs.map(entranceFacades), e = estateDrives(pc, sd, frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s)), bs.map((b) => b.footprint), mulberry32(s), { footprint: fp })
       expect(e.accesses.length).toBeGreaterThanOrEqual(1); expect(e.accesses.length).toBeLessThanOrEqual(4)
-      for (const a of e.accesses) { const d = e.drives.find((x) => dist(x.parking!.layout.path![0], a.at) <= 0.05)!, [p0, p1] = d.parking!.layout.path!
+      for (const a of e.accesses) { const [p0, p1] = pathsOf(e.drives).find((p) => dist(p[0], a.at) <= 0.05)!
         const side = sd.reduce((b, x) => (distToPolyline(a.at, x.chord) < distToPolyline(a.at, b.chord) ? x : b)), ang = angleDeg(p0, p1, side.chord[0], side.chord[1])   // 0-180
         expect(ang, `seed ${s}`).toBeGreaterThanOrEqual(75); expect(ang, `seed ${s}`).toBeLessThanOrEqual(105) } }
   })
@@ -137,9 +186,10 @@ describe('estate drives', () => {
       const A = parkLot({ origin: { x: 5, y: 60 }, angle: 0, w: 40, d: 16 }, 'back', 'front', 'none', [], mulberry32(seed))!, B = parkLot({ origin: { x: 100, y: 50 }, angle: 0, w: 60, d: 27 }, 'back', 'front', 'none', [], mulberry32(seed))!
       const e = estateDrives(pc, sd, [A, B], walls, mulberry32(seed), { footprint: fp, strict: true })
       expect(e.dropped, `seed ${seed}`).toEqual([B])
-      expect(e.accesses.filter((a) => a.kind === 'extension'), `seed ${seed}`).toHaveLength(1); expect(e.drives.filter((d) => d.parking!.layout.extension), `seed ${seed}`).toHaveLength(1)
-      for (const a of e.accesses) expect(e.drives.some((d) => dist(d.parking!.layout.path![0], a.at) <= 0.05), `seed ${seed} ${a.kind}`).toBe(true) // every access has its drive
-      expect(extensionFaults([...e.lots, ...e.drives].map((l) => ({ poly: l.poly, drive: !!l.parking!.layout.path, path: l.parking!.layout.path, extension: l.parking!.layout.extension })), sd.map((x) => x.chord), walls), `seed ${seed}`).toEqual([])
+      const ext = e.accesses.filter((a) => a.kind === 'extension')
+      expect(ext, `seed ${seed}`).toHaveLength(1); expect(pathsOf(e.drives).filter((p) => dist(p[0], ext[0].at) <= 0.05), `seed ${seed}`).toHaveLength(1) // its drive: on its own, or one path of the network a further access joined (Task 15b: one outline per network)
+      for (const a of e.accesses) expect(pathsOf(e.drives).some((p) => dist(p[0], a.at) <= 0.05), `seed ${seed} ${a.kind}`).toBe(true) // every access has its drive
+      expect(extensionFaults([...e.lots, ...e.drives].map((l) => ({ poly: l.poly, drive: !!l.parking!.layout.path, path: l.parking!.layout.path, paths: l.parking!.layout.paths, pathKinds: l.parking!.layout.pathKinds, extension: l.parking!.layout.extension })), sd.map((x) => x.chord), walls), `seed ${seed}`).toEqual([])
       if (e.drives.length === 1) pruned++
     }
     expect(pruned).toBeGreaterThan(0)                                                         // the case occurs: the drawn entry was pruned
