@@ -3,7 +3,7 @@ import { ringArea, ringCentroid, type Pt } from '../geometry'
 import { distToPolyline } from '../terrain/rivers'
 import type { Rng } from '../rng'
 import { boxRing, fitBox, subBox, type FitBox } from './fitbox'
-import type { Bld, BlockCtx } from './layout'
+import type { Bld, BlockCtx, LotOut } from './layout'
 import { PARK, ringGap } from './parking'
 import { CLEAR, MIN_OVERLAP, dist, entranceEdge, entranceFacades, pairFacing, rayHit, type Fronted } from './entrance'
 import type { Side } from './setback'
@@ -30,23 +30,23 @@ const clampEv = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo,
 const rad = (deg: number) => (deg * Math.PI) / 180
 
 /** a line of the estate: its centre y and its longest x-run where a band of full depth fits (all in the slab frame) */
-interface Line { y: number; a: number; b: number }
+interface Line { y: number; a: number; b: number; /** the gap before this line is front-to-front (R50) */ ff: boolean }
 
 /**
  * R14's line pass (clipper snaps the band to 1 mm: a full-depth section may measure 2 mm short, so 2 cm slack, inside T4's 5 cm): lines from `ymin + need / 2 + 0..10 m`, one run each (>= `need` m deep over the whole run).
  * R50 (amended 2026-10-23): the gaps alternate, front-to-front 16-22 m clear (a shared lot, R61.1) and back-to-back 10-14 m clear, the first gap's kind by chance 0.5; centre spacing = slab depth `t` + gap.
- * Draws: the first line's offset, the first gap's kind, then one per gap (where R14 drew its 25-35 m spacing).
+ * Fix round 1: an end slab that does not pair takes its row in the margin to the block edge; where no row fits there, the other alternation is laid, else front-to-front first with the gap before
+ * the last slab flipped to front-to-front (re-spaced) until it pairs; a two-slab block always pairs.
+ * Draws: the first line's offset, the first gap's kind, then one per gap (where R14 drew its 25-35 m spacing; every pattern tried reads the same draws).
  */
 function lines(geom: Geom, piece: Pt[], ang: number, need: number, t: number, r: Rng): Line[] {
   const c = Math.cos(ang), s = Math.sin(ang), h = need / 2
   const toF = (p: Pt): Pt => ({ x: p.x * c + p.y * s, y: -p.x * s + p.y * c })
   const fromF = (x: number, y: number): Pt => ({ x: x * c - y * s, y: x * s + y * c })
   const F = piece.map(toF), ymin = Math.min(...F.map((p) => p.y)), ymax = Math.max(...F.map((p) => p.y))
-  const out: Line[] = []
-  const y0 = ymin + h + r.next() * 10
-  let front = r.chance(0.5)
-  for (let y = y0; y + h <= ymax; y += t + (front ? 16 + 6 * r.next() : 10 + 4 * r.next()), front = !front) {
-    const band = intersection(geom, [ring([fromF(-1e5, y - h), fromF(1e5, y - h), fromF(1e5, y + h), fromF(-1e5, y + h)])])
+  /** the longest x-run where a band `depth` deep centred on `y` lies in the piece */
+  const runAt = (y: number, depth: number): [number, number] | null => {
+    const band = intersection(geom, [ring([fromF(-1e5, y - depth / 2), fromF(1e5, y - depth / 2), fromF(1e5, y + depth / 2), fromF(-1e5, y + depth / 2)])])
     let best: [number, number] | null = null
     for (const pg of band) {
       const P = unring(pg[0]).map(toF)
@@ -64,19 +64,65 @@ function lines(geom: Geom, piece: Pt[], ang: number, need: number, t: number, r:
       const close = () => { if (run && (!best || run[1] - run[0] > best[1] - best[0])) best = run; run = null }
       for (let i = 0; i + 1 < xs.length; i++) {
         if (xs[i + 1] - xs[i] < 1e-6) continue
-        if (len(xs[i] + 1e-6) >= need - 0.02 && len(xs[i + 1] - 1e-6) >= need - 0.02) run = run ? [run[0], xs[i + 1]] : [xs[i], xs[i + 1]]
+        if (len(xs[i] + 1e-6) >= depth - 0.02 && len(xs[i + 1] - 1e-6) >= depth - 0.02) run = run ? [run[0], xs[i + 1]] : [xs[i], xs[i + 1]]
         else close()
       }
       close()
     }
-    if (best) out.push({ y, a: (best as [number, number])[0], b: (best as [number, number])[1] })
+    return best
   }
-  return out
+  const y0 = ymin + h + r.next() * 10, pref = r.chance(0.5), us: number[] = []
+  const u = (k: number): number => { while (us.length <= k) us.push(r.next()); return us[k] } // one draw per gap, shared by every kind pattern tried
+  /** the lines for a gap pattern (`front(k)`: gap k front-to-front); a line carries a slab when its run is >= 30 m */
+  const lay = (front: (k: number) => boolean) => {
+    const steps: Array<{ y: number; run: [number, number] | null }> = []
+    for (let y = y0, k = 0; y + h <= ymax && k < 100; y += t + (front(k) ? 16 + 6 * u(k) : 10 + 4 * u(k)), k++) steps.push({ y, run: runAt(y, need) }) // ponytail: 100 lines bound the loop; a block is a few hundred metres
+    return steps
+  }
+  const slab = (x: { run: [number, number] | null }) => !!x.run && x.run[1] - x.run[0] >= 30
+  /** a single row (1 + 11 m) fits between the line's band and the block edge on side `dir` (-1 below, +1 above) over the whole run (wherever the variant puts the slab on it) */
+  const rowFits = (x: { y: number; run: [number, number] | null }, dir: number): boolean => {
+    const [a, b] = x.run!, row = runAt(x.y + dir * (h + ROW / 2), ROW)
+    return !!row && row[0] <= a + 0.5 && row[1] >= b - 0.5
+  }
+  /** every end slab either pairs across a front-to-front gap or has its row in the margin; a two-slab block pairs */
+  const ok = (steps: ReturnType<typeof lay>, front: (k: number) => boolean): boolean => {
+    const idx = steps.map((x, k) => (slab(x) ? k : -1)).filter((k) => k >= 0)
+    if (!idx.length) return true
+    const i0 = idx[0], i1 = idx[idx.length - 1], paired = (k: number) => front(k) && slab(steps[k]) && !!steps[k + 1] && slab(steps[k + 1])
+    if (idx.length === 2 && !(i1 === i0 + 1 && front(i0))) return false
+    return (paired(i0) || rowFits(steps[i0], -1)) && (paired(i1 - 1) || rowFits(steps[i1], 1))
+  }
+  // R50 (amended 2026-10-23, fix round 1): the drawn alternation, else the other one; else front-to-front first and every end gap that leaves its slab without a row flipped to front-to-front (re-spaced)
+  const alt = (first: boolean) => (k: number) => (k % 2 === 0) === first
+  let front = alt(pref), steps = lay(front)
+  if (!ok(steps, front)) {
+    const other = alt(!pref), s2 = lay(other)
+    if (ok(s2, other)) { front = other; steps = s2 }
+    else {
+      // the alternation in phase with the first slab (its gap front-to-front), then the gap before the last slab flipped to front-to-front where it does not pair
+      const flip = new Set<number>()
+      let phase = 0
+      front = (k) => flip.has(k) || (k - phase) % 2 === 0
+      steps = lay(front)
+      for (let n = 0; n < 8 && !ok(steps, front); n++) { // 8 passes bound it
+        const idx = steps.map((x, k) => (slab(x) ? k : -1)).filter((k) => k >= 0), i0 = idx[0], i1 = idx[idx.length - 1]
+        if (idx.length < 2) break
+        if (!front(i0)) phase = i0
+        else if (!front(i1 - 1)) flip.add(i1 - 1)
+        else break
+        steps = lay(front)
+      }
+    }
+  }
+  return steps.flatMap((x, k) => (x.run ? [{ y: x.y, a: x.run[0], b: x.run[1], ff: k > 0 && front(k - 1) }] : []))
 }
 
 /** spec numbers: R51 corner / head inset, R50 offset shift (shapes.ts), R52 stairwell spacing, A24's minimum L, the A25 catalogue arm */
 const STAIR_EVERY = 20 // R52
 const INSET = 6, TOWER_CLEAR = 20, A24_MIN = 44
+const FACING = 3 // T26: a lot this close in front of a slab's entrance side serves it
+const ROW = 12   // a single row and its 1 m gap (R61.3 / PARK.single + 1)
 const FIT_NEED: Partial<Record<ZeilenVariant, [number, number]>> = { lpair: [100, 80], angled: [120, 60], parkTower: [100, 80] }
 
 /**
@@ -143,8 +189,8 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
     else if (variant === 'parkTower') { if (ln === usable[0] || ln === usable[usable.length - 1]) { const L = lenOf(ln); add(i, ln, L, ln === usable[0] ? ln.a : ln.b - L) } else return }
     else {
       let L = ev(Math.min(cap, run)), x0 = ln.a + (run - L) / 2
-      // R51 D: a slab on an odd line takes the previous A24's segments when they fit its run, so the two of an R61 pair (lines 0+1, 2+3, ...) keep an equal gap at every segment
-      if (variant === 'offset' && i % 2 === 1 && prev && prev.line === i - 1 && prev.x0 >= ln.a - 1e-9 && prev.x0 + prev.L <= ln.b + 1e-9) { L = prev.L; x0 = prev.x0 }
+      // R51 D: a slab across a front-to-front gap takes the previous A24's segments when they fit its run, so the two of an R61 pair keep an equal gap at every segment
+      if (variant === 'offset' && ln.ff && prev && prev.line === i - 1 && prev.x0 >= ln.a - 1e-9 && prev.x0 + prev.L <= ln.b + 1e-9) { L = prev.L; x0 = prev.x0 }
       prev = undefined
       if (variant === 'offset' && L >= A24_MIN) { // R51 D: an A24 for L >= 44 m, the band's low edge at the slab's
         prev = { line: i, x0, L }
@@ -239,8 +285,13 @@ export function zeilenFronts(z: Zeilen, piece: Pt[], sides: Side[]): { fronts: F
     }
     const m = mate.get(i)
     if (m !== undefined) { done(i, face(b, (sl.line ?? 0) < (slabs[m].line ?? 0) ? up : down, true)); return }
-    // lone: the side with more room (the +y side on a tie); room = the least of the rays from both ends and the midpoint of every facade (each segment of an A24)
-    const room = (d: Pt) => Math.min(...face(b, d).facades.flatMap((f) => [f.a, { x: (f.a.x + f.b.x) / 2, y: (f.a.y + f.b.y) / 2 }, f.b].flatMap((p) => others(i).map((r) => { const h = rayHit(p, f.n, r); return h ? dist(h, p) : Infinity }))))
+    // lone: the side with more room (the +y side on a tie); room = the least of the rays from 4 m in from both ends and the midpoint of every facade (each segment of an A24).
+    // No front faces a back-to-back gap (R50, fix round 1): a side where another slab stands closer than the 16 m pair clear has no room
+    // (the end rays start 4 m in from the facade's ends: a slab whose corner touches a slanted piece edge loses only its row's end to R61.9)
+    const room = (d: Pt) => Math.min(...face(b, d).facades.flatMap((f) => {
+      const L = dist(f.a, f.b), q = Math.min(4, L / 2) / (L || 1), at = (k: number): Pt => ({ x: f.a.x + (f.b.x - f.a.x) * k, y: f.a.y + (f.b.y - f.a.y) * k })
+      return [at(q), at(0.5), at(1 - q)].flatMap((p) => others(i).map((r, k) => { const h = rayHit(p, f.n, r), l = h ? dist(h, p) : Infinity; return k > 0 && l < CLEAR[0] - 0.05 ? 0 : l }))
+    }))
     const ru = room(up), rd = room(down), f = face(b, rd > ru ? down : up, true)
     if (Math.max(ru, rd) >= PARK.single) done(i, f)
   })
@@ -250,4 +301,21 @@ export function zeilenFronts(z: Zeilen, piece: Pt[], sides: Side[]): { fronts: F
   const off = ids.filter((i) => slabs[i].b.shape === 'A25')
   for (const [p, q] of pairFacing(off.map((i) => fronted.get(i)!))) pairs.push([at.get(off[p])!, at.get(off[q])!])
   return { fronts, pairs }
+}
+
+/**
+ * T26 (amended 2026-10-23, user: "underground for all or none at all"): a slab with no lot of its own whose entrance front faces a lot of the block within 3 m (the lot lies in its gap,
+ * over >= 10 m of the front) is served by that lot (`serves` gains it); true when every slab of `bs` is served then, else the block parks all underground (the caller drops its lots and drives).
+ */
+export function serveFacing(fronts: Fronted[], bs: Bld[], lots: LotOut[]): boolean {
+  const served = (b: Bld) => lots.some((l) => l.parking?.serves.includes(b))
+  for (const fr of fronts) {
+    if (served(fr.b)) continue
+    const l = lots.find((x) => x.parking && fr.facades.some((f) => {
+      const L = dist(f.a, f.b), u = { x: (f.b.x - f.a.x) / L, y: (f.b.y - f.a.y) / L }, s = x.poly.map((p) => (p.x - f.a.x) * f.n.x + (p.y - f.a.y) * f.n.y), t = x.poly.map((p) => (p.x - f.a.x) * u.x + (p.y - f.a.y) * u.y)
+      return Math.min(...s) >= -0.05 && Math.min(...s) <= FACING + 0.05 && Math.min(L, Math.max(...t)) - Math.max(0, Math.min(...t)) >= MIN_OVERLAP - 1e-9
+    }))
+    if (l) l.parking!.serves.push(fr.b)
+  }
+  return bs.every(served)
 }

@@ -7,12 +7,12 @@ import { densityClass } from './fabrics'
 import type { BlockCtx } from './layout'
 import type { SheetZone } from './shapes'
 import { offsetSlab, lSlab } from './shapes'
-import { entranceFacades } from './entrance'
+import { entranceFacades, frontLots } from './entrance'
 import { layoutPiece } from './layout'
 import { sidesOf } from './setback'
 import { distToPolyline } from '../terrain/rivers'
 import type { Rng } from '../rng'
-import { ZEILEN_VARIANTS, drawZeilen, layZeilen, slabDetails, zeilenFronts, type Zeilen, type ZeilenVariant } from './zeilen'
+import { ZEILEN_VARIANTS, drawZeilen, layZeilen, serveFacing, slabDetails, zeilenFronts, type Zeilen, type ZeilenVariant } from './zeilen'
 
 const pc = rectPoly(0, 0, 200, 150), chord: [Pt, Pt] = [pc[0], pc[1]]
 const ctx = (seed: number, zone: SheetZone): BlockCtx => ({ zone, density: densityClass(0.5), rng: { lots: mulberry32(seed), shapes: mulberry32(seed + 1000), composites: mulberry32(seed + 2000) } })
@@ -140,7 +140,7 @@ describe('zeilen', () => {
         expect(clear).toBeGreaterThanOrEqual(16 - 1e-6); expect(clear).toBeLessThanOrEqual(22 + 1e-6); expect(a.n.x * b.n.x + a.n.y * b.n.y).toBeLessThanOrEqual(-0.99) }
       for (const f of fronts) expect(f.b.entrance).toBeDefined() }
   })
-  it('zeilen line gaps alternate front-to-front 16-22 m and back-to-back 10-14 m', () => { // Task 15b (g): R50 amended 2026-10-23
+  it('zeilen line gaps alternate front-to-front 16-22 m and back-to-back 10-14 m', () => { // Task 15b (g): R50 amended 2026-10-23 (and fix round 1)
     let gaps = 0, turns = 0, firstFront = 0, firsts = 0
     for (let s = 0; s < 140; s++) {
       const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: 'plain', t: 12 }), byLine = new Map(z.slabs.filter((x) => x.line !== undefined).map((x) => [x.line!, x]))
@@ -152,11 +152,14 @@ describe('zeilen', () => {
         expect(front || back, `seed ${s} line ${k}: ${clear.toFixed(2)} m clear`).toBe(true)
         kind.set(k, front ? 'front' : 'back'); gaps++
       }
-      for (const [k, v] of kind) if (kind.has(k + 1)) { expect(kind.get(k + 1), `seed ${s} gaps ${k}, ${k + 1}`).not.toBe(v); turns++ }
+      // fix round 1: the kinds alternate, except that the gap before the last slab may flip to front-to-front so that slab pairs; two back-to-back gaps never meet (a slab between them would face one)
+      const last = Math.max(...kind.keys())
+      for (const [k, v] of kind) if (kind.has(k + 1)) { expect(kind.get(k + 1) !== v || (v === 'front' && k + 1 === last), `seed ${s} gaps ${k}, ${k + 1}: ${v}, ${kind.get(k + 1)}`).toBe(true); turns++ }
       if (kind.has(0)) { firsts++; if (kind.get(0) === 'front') firstFront++ }
     }
     expect(gaps).toBeGreaterThan(300); expect(turns).toBeGreaterThan(100)
-    expect(firstFront / firsts, `${firstFront} of ${firsts} first gaps front-to-front`).toBeGreaterThan(0.35); expect(firstFront / firsts).toBeLessThan(0.65) // the first gap's kind: chance 0.5
+    // the first gap's kind is drawn (chance 0.5), but an end slab without room for its row pairs instead (fix round 1): on this 150 m deep piece the first gap comes out front-to-front
+    expect(firstFront, `${firstFront} of ${firsts} first gaps front-to-front`).toBeGreaterThan(firsts / 2)
   })
   it('zeilenFronts pairs the slabs facing across a front-to-front gap', () => { // Task 15b (h): >= 80 % of the frame slabs with a facing neighbour at a 16-22 m gap pair
     const share = (v?: ZeilenVariant) => {
@@ -178,6 +181,18 @@ describe('zeilen', () => {
     console.log(`Task 15b (h): plain ${plain.got} of ${plain.want} paired, all variants ${all.got} of ${all.want}`)
     expect(plain.want).toBeGreaterThan(100); expect(plain.got / plain.want).toBeGreaterThanOrEqual(0.8)
     expect(all.got / all.want).toBeGreaterThanOrEqual(0.8)
+  })
+  it('a slab facing a lot in its gap is served by it; one left unserved parks the block underground', () => { // Task 15b part 3 (T26 amended 2026-10-23)
+    // A (y 0-12) enters on +y and has its single row 1-12 m off; B (y 26-38) enters on -y, 14 m clear of A: the row lies 2 m in front of B
+    const A = { shape: 'A3', footprint: rectPoly(0, 0, 60, 12), details: [], entrance: 2 }, B = { shape: 'A3', footprint: rectPoly(0, 26, 60, 12), details: [], entrance: 0 }
+    const pc2 = rectPoly(-30, -30, 120, 100), sd = sidesOf(pc2, pc2.map(() => 7.5)), fa = entranceFacades(A), fb = entranceFacades(B)
+    const lots = frontLots([fa], [], pc2, sd, mulberry32(1))
+    expect(lots).toHaveLength(1); expect(lots[0].parking!.serves).toEqual([A])
+    expect(serveFacing([fa, fb], [A, B], lots)).toBe(true)
+    expect(lots[0].parking!.serves).toEqual([A, B])
+    // C (y 60-72) faces nothing within 3 m: the block cannot park all, so none
+    const C = { shape: 'A3', footprint: rectPoly(0, 60, 60, 12), details: [], entrance: 0 }, l2 = frontLots([fa], [], pc2, sd, mulberry32(1))
+    expect(serveFacing([fa, fb, entranceFacades(C)], [A, B, C], l2)).toBe(false)
   })
   it('the pairing keeps the grouping with more kept pairs', () => {
     // lines at y-centres 0, 18, 46, 64 (t 12): 1+2 and 3+4 are 6 m and 6 m clear (too close), 2+3 is 16 m: the 2+3 grouping keeps 1 pair, the 1+2 grouping 0

@@ -13,7 +13,7 @@ import { chooseShape, cleanRing, cornerShape, fitShape, placeBoxes, sizeShape, t
 import { STRIP_PARAMS, simpleParts, stripLots, type StripLot } from './strips'
 import { sidesOf, simplifyR1 } from './setback'
 import { driveLot, driveOk, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, shortEnds, unionDrives } from './entrance'
-import { drawZeilen, layZeilen, slabDetails, zeilenFronts } from './zeilen'
+import { drawZeilen, layZeilen, serveFacing, slabDetails, zeilenFronts } from './zeilen'
 import { insetOrLargest } from '../streets/lots'
 
 /*
@@ -611,7 +611,7 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
       // R61: full-front lots, then the estate's drives; the drives may reach the block outline past the piece
       const fps = bs.map((b) => b.footprint)
       // R61.9: a lot shortened against a building, an earlier lot or a drive stays (its slab stays served); one the network dropped (R61.8e) vanishes. A slab left with no lot at all
-      // is laid again as a lone front (its pair is undone), at most twice; whatever still has none parks underground
+      // is laid again as a lone front (its pair is undone), at most twice; then T26's all or none
       let ps = pairs, e = estateDrives(piece, sides, frontLots(fronts, ps, piece, sides, ctx.park.rng, fps), fps, ctx.park.rng, { footprint: ctx.footprint ?? piece, strict: true })
       for (let k = 0; k < 2; k++) {
         const none = new Set(fronts.filter((fr) => !e.lots.some((l) => l.parking!.serves.includes(fr.b))).map((fr) => fr.b)), next = ps.filter(([i, j]) => !none.has(fronts[i].b) && !none.has(fronts[j].b))
@@ -619,6 +619,8 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
         ps = next
         e = estateDrives(piece, sides, frontLots(fronts, ps, piece, sides, ctx.park.rng, fps), fps, ctx.park.rng, { footprint: ctx.footprint ?? piece, strict: true })
       }
+      // T26 (amended 2026-10-23): a slab facing a lot in its gap is served by it; a slab still unserved and the block parks all underground: no lot, no drive
+      if (!serveFacing(fronts, bs, e.lots)) return whole(piece, fabric, ctx, bs)
       // T26's exceptions: a row R61.8e dropped, or a whole facade (an A24 segment) R61.9 shortened away; the lots of that building say so
       const lost = new Set(e.dropped.flatMap((l) => l.parking!.serves))
       for (const fr of fronts) if (lost.has(fr.b) || shortEnds(fr, e.lots).some((x) => x.gap === Infinity)) for (const l of e.lots) if (l.parking!.serves.includes(fr.b)) l.parking!.layout.short = true

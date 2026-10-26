@@ -702,6 +702,18 @@ describe('parking at the entrance: zeilen', () => {
     expect(joins, 'no join at all: the square clause is untested').toBeGreaterThan(0); expect(nets, 'no network lot at all: the union is untested').toBeGreaterThan(0)
     console.log(`Task 15b sweep: ${joins} joins, ${nets} network lots, ${three} two-bend paths`)
   }, 120000)
+  it('a zeilen block parks all or none', () => {                      // Task 15b part 3 (T26 amended 2026-10-23): no block with a slab no lot serves and a lot
+    let none = 0, all = 0
+    for (let s = 0; s < 140; s++) {
+      const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking'), bs = out.flatMap((l) => l.buildings)
+      const unserved = bs.filter((b) => !lots.some((l) => l.parking!.serves.includes(b)))
+      expect(lots.length === 0 || unserved.length === 0, `seed ${s}: ${unserved.length} of ${bs.length} slabs unserved beside ${lots.length} lots`).toBe(true)
+      if (lots.length) all++; else none++
+      expect(out.some((l) => l.parking?.layout.kind === 'driveway' && l.parking.layout.path) && !lots.length, `seed ${s}: a drive without a lot`).toBe(false)
+    }
+    console.log(`Task 15b part 3 sweep: ${all} blocks park all, ${none} none`)
+    expect(all).toBeGreaterThan(0)
+  }, 120000)
   it('access shares on 400 synthetic blocks', () => {                     // T34 shares (controller ruling 20: synthetic blocks through the real estateDrives; +-0.075 = 3 sd of a 0.3 share at 400 draws)
     const share = (w: number, d: number) => { const pc2 = rectPoly(0, 0, w, d), sd = sidesOf(pc2, pc2.map(() => 7.5)), extra: number[] = []
       for (let s = 0; s < 400; s++) { const z = layZeilen(pc2, [pc2[0], pc2[1]], ctx(s, 'residential'), { variant: 'plain', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc2, sd)

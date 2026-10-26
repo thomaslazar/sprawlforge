@@ -492,6 +492,9 @@ describe('buildings phase A', () => {
           expect(ls.filter((l) => l.layout?.kind === 'garages')).toEqual([])
           for (const s of (G.bldBy.get(b.id) ?? []).filter((x) => x.parking === 'surface' && x.entrance !== undefined)) miss.push(...frontMisses(s, ls, ls)) }
         expect(miss, 'T26: short ends no building, lot, drive or piece edge explains').toEqual([])
+        // T26 (amended 2026-10-23): a zeilen block parks all or none
+        const zb = m.blocks.filter((x) => x.style === 'zeilen'), mixed = zb.filter((b) => (G.bldBy.get(b.id) ?? []).some((x) => x.parking === 'underground') && (G.byBlock.get(b.id) ?? []).some((l) => l.kind === 'parking'))
+        expect(mixed.map((b) => b.id), 'T26: zeilen blocks with an underground slab and a lot').toEqual([])
       })
       it('parking at the entrance', () => { // T34: facade clause on zeilen (+ officepark, Task 16) lots; network clauses on EVERY block with drive lots (ruling 21)
         const facadeLots = m.blocks.filter((b) => FACADE_STYLES.has(b.style)).flatMap((b) => (G.byBlock.get(b.id) ?? []).filter((l) => l.kind === 'parking' && l.layout))
