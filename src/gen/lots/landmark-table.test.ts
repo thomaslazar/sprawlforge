@@ -190,7 +190,7 @@ describe('landmark table', () => {
       if (c.variant === 'discounter') { disc++; expect(a).toBe(1000) }
       // Task 15c (R55 amended 2026-10-23): 16 m per module (two supermarket, one discounter), 4 m walkway, the hall, 4 m rear margin
       const big = a === 1350, lotEnd = big ? 32 : 16, y1 = lotEnd + 4 + (big ? 30 : 25) + 4
-      near(bb(c.buildings[0].footprint), big ? [12.5, lotEnd + 4, 57.5, y1 - 4] : [15, lotEnd + 4, 55, y1 - 4]); expect(c.depth).toBe(big ? 70 : 49); expect(y1).toBe(c.depth)
+      near(bb(c.buildings[0].footprint), big ? [12.5, lotEnd + 4, 57.5, y1 - 4] : [15, lotEnd + 4, 55, y1 - 4]); expect(c.depth).toBe(big ? LANDMARK_DEFS.supermarket.ground[1] : 49); expect(y1).toBe(c.depth)
       near(bb(c.subs[0].poly), [0, lotEnd, 70, lotEnd + 4]); expect(c.subs.map((x) => x.kind)).toEqual(['plaza']); expect(c.filler).toBe('yard')
       expect(c.lots![0]).toEqual({ box: [0, 0, 70, lotEnd], front: 'back', street: 'front' })
       if (s >= 40) continue // the stall count on a spread of draws

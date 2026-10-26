@@ -4,8 +4,8 @@ import type { Block, BlockStyle, District, Road, SectorParams } from '../types'
 import { buildable } from './setback'
 import { dryTerrain, pairOverlapMax, rectPoly, circleRing, distToRing } from './fixtures'
 import { ringArea, pointInRings } from '../geometry'
-import { difference, intersection } from '../clip'
-import { fillLots } from './index'
+import { difference, intersection, type Geom } from '../clip'
+import { cutGround, fillLots } from './index'
 import { hashSeed, mulberry32 } from '../rng'
 import type { ParkForm } from './parking'
 
@@ -204,3 +204,21 @@ describe('fillLots parking pass', () => {
   })
 })
 
+
+describe('cutGround (R55 amended: the F24 ground leaves the block pieces)', () => {
+  const ground = rectPoly(40, 40, 70, 70)
+  const area = (r: Pt[]) => Math.abs(ringArea(r))
+  const overlap = (p: { poly: Pt[]; holes: Pt[][] }) => intersection([p.poly, ...p.holes].map((r) => r.map((q) => [q.x, q.y] as [number, number])) as Geom, [ground.map((q) => [q.x, q.y] as [number, number])] as Geom).reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
+  it('a plain piece is cut', () => {
+    const r = cutGround({ poly: rectPoly(0, 0, 200, 200), setbacks: [7.5, 7.5, 7.5, 7.5], holes: [] }, ground)
+    expect(r.length).toBeGreaterThan(0); for (const p of r) expect(overlap(p)).toBeLessThanOrEqual(0.5)
+  })
+  it('a holed piece is cut too: no fabric piece overlaps the ground, its hole stays', () => {
+    const hole = rectPoly(140, 140, 30, 30)
+    const r = cutGround({ poly: rectPoly(0, 0, 200, 200), setbacks: [7.5, 7.5, 7.5, 7.5], holes: [hole] }, ground)
+    expect(r.length).toBeGreaterThan(0)
+    for (const p of r) expect(overlap(p)).toBeLessThanOrEqual(0.5)
+    expect(r.reduce((t, p) => t + area(p.poly) - p.holes.reduce((u, h) => u + area(h), 0), 0)).toBeCloseTo(200 * 200 - 900 - 4900, 0)
+    expect(r.some((p) => p.holes.length > 0)).toBe(true)
+  })
+})

@@ -39,17 +39,15 @@ export function cutPlazas(fp: Pt[], plazas: Pt[][]): Pt[][] {
   return hit.length ? difference([toRing(fp)], ...hit.map((pl) => [toRing(pl)] as Geom)).map((pg) => fromRing(pg[0])) : [fp]
 }
 /** R55 (amended 2026-10-23): a piece less the landmark ground, as pieces; an edge on the ground has setback SETBACK.ground, any other keeps the setback of the piece edge it lies on */
-function cutGround(p: { poly: Pt[]; setbacks: number[]; holes: Pt[][] }, ground: Pt[]): Array<{ poly: Pt[]; setbacks: number[]; holes: Pt[][] }> {
-  if (p.holes.length) return [p]
-  const onEdge = (m: Pt) => p.poly.findIndex((a, i) => distToSeg(m, a, p.poly[(i + 1) % p.poly.length]) <= 0.05)
-  // a ground clear of the piece edge stays a hole of the piece, as a plaza does (piecesOf)
-  return difference([toRing(p.poly)], [toRing(ccw(ground))]).flatMap((pg) => {
+export function cutGround(p: { poly: Pt[]; setbacks: number[]; holes: Pt[][] }, ground: Pt[]): Array<{ poly: Pt[]; setbacks: number[]; holes: Pt[][] }> {
+  const onEdge = (m: Pt) => p.poly.findIndex((a, i) => distToPolyline(m, [a, p.poly[(i + 1) % p.poly.length]]) <= 0.05)
+  // a ground clear of the piece edge stays a hole of the piece, as a plaza does (piecesOf); the piece's own holes stay holes
+  return difference([toRing(p.poly), ...p.holes.map(toRing)] as Geom, [toRing(ccw(ground))] as Geom).flatMap((pg) => {
     const poly = ccw(fromRing(pg[0])), holes = pg.slice(1).map((r) => ccw(fromRing(r)))
     if (Math.abs(ringArea(poly)) < 200) return []
     return [{ poly, holes, setbacks: poly.map((a, j) => { const b = poly[(j + 1) % poly.length], k = onEdge({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); return k < 0 ? SETBACK.ground : p.setbacks[k] }) }]
   })
 }
-const distToSeg = (m: Pt, a: Pt, b: Pt) => distToPolyline(m, [a, b])
 const inside = (inner: Pt[], outer: Pt[]) => inner.every((p) => pointInRings(p, [outer]))
 
 export function fillLots(
@@ -310,7 +308,8 @@ export function fillLots(
       const def = LANDMARK_DEFS[site.kind], cr = stream('landmark-contents', block), [gw, gd] = def.ground
       const c = CONTENTS[site.kind]!(gw, gd, cr), ground = c.depth ? { ...site.ground, d: c.depth } : site.ground
       const f24 = site.kind === 'supermarket'
-      const out = landmarkLots(def.id, c, ground, f24 ? [] : site.pieces, cr)
+      if (f24) rest = piecesOf(block).flatMap((p) => cutGround(p, boxRing(ground)))
+      const out = landmarkLots(def.id, c, ground, rest?.length ? [] : site.pieces, cr) // no rest piece: the remnants stay yard lots
       const main = piecesOf(block).find((p) => p.poly === site.pieces[0])!, parked = out.lots.filter((l) => l.parking)
       const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint, keep: parked }) : null // a landmark's R48 lots are part of its design: never dropped
       const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
@@ -319,7 +318,6 @@ export function fillLots(
         return solids(difference([toRing(ccw(l.poly))], ...drives)).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly) => ({ ...l, poly, buildings: l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) }))
       }), ...(est ? [...est.lots, ...est.drives] : parked)]
       landmarksOut.push({ id: site.id, kind: site.kind, ...(c.variant ? { variant: c.variant } : {}), name: '', blockId: block.id, districtId: district.id, center: ringCentroid(boxRing(ground)), angle: ground.angle, ground: boxRing(ground), details: out.details })
-      if (f24) rest = piecesOf(block).flatMap((p) => cutGround(p, boxRing(ground)))
       if (rest?.length) {
         finish.push(() => {
           const b0 = lots.length
