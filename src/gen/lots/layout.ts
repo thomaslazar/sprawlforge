@@ -628,11 +628,10 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
       }
       // T26 (amended 2026-10-23): a slab facing a lot in its gap is served by it; a slab still unserved and the block parks all underground: no lot, no drive
       if (!serveFacing(fronts, bs, e.lots)) return whole(piece, fabric, ctx, bs)
-      // T26's exception the harness cannot measure: a row R61.8e dropped; the lots of its buildings say so (`short`), the first of them counts it (`dropped`, T34 counts it with the stubs)
+      // T26's exception the harness cannot measure: a row R61.8e dropped; one kept lot of its buildings carries its ring (`droppedRows`; T26 exempts only the ends over it at its own facade, T34 counts it with the stubs)
       for (const d of e.dropped) {
-        const ls = e.lots.filter((l) => l.parking!.serves.some((b) => d.parking!.serves.includes(b)))
-        for (const l of ls) l.parking!.layout.short = true
-        if (ls.length) ls[0].parking!.layout.dropped = (ls[0].parking!.layout.dropped ?? 0) + 1
+        const l = e.lots.find((x) => x.parking!.serves.some((b) => d.parking!.serves.includes(b)))
+        if (l) l.parking!.layout.droppedRows = [...(l.parking!.layout.droppedRows ?? []), d.poly]
       }
       return carve(piece, [...e.lots, ...e.drives], bs, fillerOf(fabric, ctx.zone, 'interior'))
     }

@@ -225,3 +225,7 @@ export const extensionFaults = (net: NetLot[], chords: Array<[Pt, Pt]>, building
   if (deg < 75 - 1e-6) out.push(`${k}: ${deg.toFixed(1)} deg to its street`)
   return out
 })
+
+/** T26 (ruling, Task 15 round 5): an uncovered end is a dropped row's when its would-be lot overlaps (> 0.5 m2) a ring R61.8e dropped in front of that building's own entrance facade (`nearFacade`, 3.05 m) */
+export const droppedEnd = (rest: Pt[], rows: Pt[][], b: { shape: string; footprint: Pt[]; entrance?: number }): boolean =>
+  rows.some((r) => nearFacade(r, b, 3.05) && pairOverlapMax([rest, r]) > 0.5)

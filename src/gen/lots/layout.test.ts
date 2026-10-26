@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { boxRing, fitBox } from './fitbox'
-import { connectedOrStub, distToRing, extensionFaults, insideRing, lShape, minWidth, nearFacade, pairOverlapMax, obstructedAt, rectPoly, ringGap, streetSegs, stubDrives } from './fixtures'
+import { connectedOrStub, distToRing, droppedEnd, extensionFaults, insideRing, lShape, minWidth, nearFacade, pairOverlapMax, obstructedAt, rectPoly, ringGap, streetSegs, stubDrives } from './fixtures'
 import { axisOf, edgeContact, entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
 import { layZeilen, zeilenFronts, type ZeilenVariant } from './zeilen'
 import type { Rng } from '../rng'
@@ -672,13 +672,12 @@ describe('parking at the entrance: zeilen', () => {
       expect(extensionFaults(net(out), sides.filter((x) => x.setback >= 7).map((x) => x.chord), out.flatMap((l) => l.buildings.map((b) => b.footprint))), `${s}`).toEqual([])
       expect(out.flatMap((l) => l.buildings).filter((b) => b.shape !== 'A11').every((b) => b.details.length > 0)).toBe(true)
       expect(drives.every((d) => d.kind === 'plaza')).toBe(true)
-      // T26 / R61.9: a served slab's front is covered, except where the would-be lot over the uncovered stretch meets a building, another lot or a drive, or leaves the piece; measured here, never read from the generator's `short`
+      // T26 / R61.9: a served slab's front is covered, except where the would-be lot over the uncovered stretch meets a building, another lot or a drive, or leaves the piece; measured here (the generator's `droppedRows` only says which row R61.8e dropped)
       const builds = out.flatMap((l) => l.buildings.map((b) => b.footprint)), paved = out.filter((l) => l.parking).map((l) => l.poly)
-      // (ruling, Task 15 round 5) or the stretch is under R61.9's 10 m floor, or R61.8e dropped a row of the slab (`short`, counted with the stubs); the would-be lot of a pair's slab is 16 m deep
+      // (ruling, Task 15 round 5) or the stretch is under R61.9's 10 m floor, or the would-be lot lies over a row R61.8e dropped at that facade (`droppedRows`, counted with the stubs); the would-be lot of a pair's slab is 16 m deep
       for (const b of new Set(lots.flatMap((l) => l.parking!.serves))) {
-        const own = lots.filter((l) => l.parking!.serves.includes(b))
-        if (own.some((l) => l.parking!.layout.short)) continue
-        for (const e of shortEnds(entranceFacades(b), lots, own.some((l) => l.parking!.serves.length === 2) ? 16 : 12)) if (Math.hypot(e.rest[1].x - e.rest[0].x, e.rest[1].y - e.rest[0].y) >= 10 - 1e-6 && !obstructedAt(e.rest, builds, paved, [pc])) miss.push(`${s} ${b.shape} gap ${e.gap.toFixed(1)}`)
+        const own = lots.filter((l) => l.parking!.serves.includes(b)), rows = lots.flatMap((l) => l.parking!.layout.droppedRows ?? [])
+        for (const e of shortEnds(entranceFacades(b), lots, own.some((l) => l.parking!.serves.length === 2) ? 16 : 12)) if (!droppedEnd(e.rest, rows, b) && Math.hypot(e.rest[1].x - e.rest[0].x, e.rest[1].y - e.rest[0].y) >= 10 - 1e-6 && !obstructedAt(e.rest, builds, paved, [pc])) miss.push(`${s} ${b.shape} gap ${e.gap.toFixed(1)}`)
       }
     }
     expect(miss, 'T26: short ends no building, lot, drive or piece edge explains').toEqual([])
@@ -686,9 +685,14 @@ describe('parking at the entrance: zeilen', () => {
   it('a lot whose join failed is tried again once the network has grown', () => { // gap-fix class 3: seeds 11, 30, 31 drew stubs for lots a later join brought within reach
     for (const s of [11, 30, 31]) expect(stubDrives(net(layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)))), `seed ${s}`).toEqual([])
   })
+  it('a dropped row exempts only the ends over it at its own facade (T26 ruling)', () => { // review I2
+    const A = { shape: 'A3', footprint: rectPoly(0, 0, 60, 12), entrance: 2 }, B = { shape: 'A3', footprint: rectPoly(0, 40, 60, 12), entrance: 0 } // facades at y = 12 and y = 40, 28 m apart
+    const row = rectPoly(10, 13, 30, 11), restA = rectPoly(10, 13, 30, 11), restB = rectPoly(10, 28, 30, 11)                     // the row dropped 1-12 m off A; B's would-be lot 1-12 m off B overlaps it too
+    expect(droppedEnd(restA, [row], A)).toBe(true); expect(droppedEnd(restB, [row], B)).toBe(false); expect(droppedEnd(rectPoly(45, 13, 10, 11), [row], A)).toBe(false)
+  })
   it('R61.8e stubs are at most 10 % of the lots, and a real stub occurs', () => { // T34
     let total = 0, stubs = 0
-    for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length + out.reduce((t, l) => t + (l.parking?.layout.dropped ?? 0), 0) } // a dropped row counts with the stubs
+    for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length + out.reduce((t, l) => t + (l.parking?.layout.droppedRows?.length ?? 0), 0) } // a dropped row counts with the stubs
     expect(total).toBeGreaterThan(200); expect(stubs, 'no stub at all: the stub path is untested').toBeGreaterThan(0)
     expect(stubs / total, `${stubs} stubs of ${total} lots`).toBeLessThanOrEqual(0.1)                      // T34: fallback stubs <= 10 % of lots
   }, 120000)
