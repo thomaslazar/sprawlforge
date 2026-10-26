@@ -107,8 +107,8 @@ export function pairFacing(fs: Fronted[]): Array<[number, number]> {
 const toRing = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const fromRing = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
 
-/** R61.3-R61.7 and R61.9: the lots of the fronted buildings; pairs first (nearest first), then lone buildings by footprint area, each lot shortened from its ends until it clears buildings, `obstacles`, earlier lots and the piece's edge */
-export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: Pt[], sides: Side[], rng: Rng, obstacles: Pt[][] = []): LotOut[] {
+/** R61.3-R61.7 and R61.9: the lots of the fronted buildings; pairs first (nearest first), then lone buildings by footprint area (`late` ones last), each lot shortened from its ends until it clears buildings, `obstacles`, earlier lots and the piece's edge */
+export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: Pt[], sides: Side[], rng: Rng, obstacles: Pt[][] = [], late?: Set<Bld>): LotOut[] {
   const out: LotOut[] = []
   const streets = sides.filter((s) => s.setback >= 7)
   const streetFor = (box: FitBox): BoxEdge => {
@@ -189,7 +189,7 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
     }))
     singles(fs[i], cov[0], gap[0]); singles(fs[j], cov[1], gap[1])
   }
-  const lone = fs.map((_, i) => i).filter((i) => !done.has(i)).sort((p, q) => Math.abs(ringArea(fs[q].b.footprint)) - Math.abs(ringArea(fs[p].b.footprint)) || p - q)
+  const lone = fs.map((_, i) => i).filter((i) => !done.has(i)).sort((p, q) => Number(!!late?.has(fs[p].b)) - Number(!!late?.has(fs[q].b)) || Math.abs(ringArea(fs[q].b.footprint)) - Math.abs(ringArea(fs[p].b.footprint)) || p - q)
   for (const i of lone) {
     const fr = fs[i]
     corner(fr)

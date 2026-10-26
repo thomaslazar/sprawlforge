@@ -619,6 +619,13 @@ function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCt
         ps = next
         e = estateDrives(piece, sides, frontLots(fronts, ps, piece, sides, ctx.park.rng, fps), fps, ctx.park.rng, { footprint: ctx.footprint ?? piece, strict: true })
       }
+      // R61.9 then R61.8e: a lone slab whose lot the network dropped lays last, once, so the fronts its lot had shortened keep their rows (kept when no slab loses its last lot)
+      const late = new Set(e.dropped.flatMap((l) => l.parking!.serves))
+      if (late.size) {
+        const again = estateDrives(piece, sides, frontLots(fronts, ps, piece, sides, ctx.park.rng, fps, late), fps, ctx.park.rng, { footprint: ctx.footprint ?? piece, strict: true })
+        const served = (x: typeof e) => fronts.filter((fr) => x.lots.some((l) => l.parking!.serves.includes(fr.b))).length
+        if (served(again) >= served(e)) e = again
+      }
       // T26 (amended 2026-10-23): a slab facing a lot in its gap is served by it; a slab still unserved and the block parks all underground: no lot, no drive
       if (!serveFacing(fronts, bs, e.lots)) return whole(piece, fabric, ctx, bs)
       // T26's exception the harness cannot measure: a row R61.8e dropped; the lots of its buildings say so (`short`), the first of them counts it (`dropped`, T34 counts it with the stubs)
