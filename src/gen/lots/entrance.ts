@@ -800,7 +800,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   }
 
   // f: detour accesses
-  const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...out.drives].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [], true) // touching items linked, as T34 measures (gap-fix 2026-10-26)
+  const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...unionDrives(out.drives)].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [], true) // touching items linked, as T34 measures (gap-fix 2026-10-26)
   let w = ways()
   // the lot whose way overshoots 2 l + 60 the most first, w recomputed after each (R61.8f as amended 2026-10-26: with the 4-access cap the nearest-first order of c spent the detours on small overshoots)
   const tried = new Set<LotOut>()
