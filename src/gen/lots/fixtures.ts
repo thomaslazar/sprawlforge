@@ -3,7 +3,8 @@ import { COMPOSITES, makeComposite } from './composites'
 import { mulberry32 } from '../rng'
 import { arcEdges, fitBox } from './fitbox'
 import { ringGap } from './parking'
-import { axisOf, entranceFacades } from './entrance'
+import { axisOf, detourOvershoots, drivePoly, entranceFacades } from './entrance'
+import type { ParkingLayout } from '../types'
 import type { Bld } from './layout'
 import type { Side } from './setback'
 export { ringGap }
@@ -164,9 +165,9 @@ export const nearFacade = (poly: Pt[], b: { shape: string; footprint: Pt[]; deta
 /** street edges of a piece's sides (setback >= 7) */
 export const streetSegs = (sides: Side[]): Array<[Pt, Pt]> => sides.filter((s) => s.setback >= 7).flatMap((s) => s.pts.slice(1).map((p, i): [Pt, Pt] => [s.pts[i], p]))
 /** a lot or drive of an estate network; `entry`: a drive with an entry mouth, `path`: its centreline (`paths`: every drive's of a network lot, `entries` their mouths); `aisles`: a lot's aisle rectangles */
-export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[]; paths?: Pt[][]; pathKinds?: Array<'drive' | 'stub' | 'extension'>; entries?: Pt[][]; stub?: boolean; extension?: boolean; aisles?: Pt[][] }
+export interface NetLot { poly: Pt[]; drive: boolean; entry?: boolean; path?: Pt[]; paths?: Pt[][]; pathKinds?: Array<'drive' | 'stub' | 'extension' | 'detour'>; entries?: Pt[][]; stub?: boolean; extension?: boolean; aisles?: Pt[][] }
 /** a drive lot's drives: its path, or a network lot's paths, each with its kind */
-const drivesOf = (l: NetLot): Array<{ p: Pt[]; kind: 'drive' | 'stub' | 'extension' }> => (!l.drive ? [] : l.paths ? l.paths.map((p, i) => ({ p, kind: l.pathKinds?.[i] ?? 'drive' })) : [{ p: l.path ?? [], kind: l.stub ? 'stub' : l.extension ? 'extension' : 'drive' }])
+const drivesOf = (l: NetLot): Array<{ p: Pt[]; kind: 'drive' | 'stub' | 'extension' | 'detour' }> => (!l.drive ? [] : l.paths ? l.paths.map((p, i) => ({ p, kind: l.pathKinds?.[i] ?? 'drive' })) : [{ p: l.path ?? [], kind: l.stub ? 'stub' : l.extension ? 'extension' : 'drive' }])
 /** a drive lies within 1.25 m of a street edge or is crossed by it (a drive from the block outline crosses the piece's street edge); a lot only by an aisle end within 1.25 m (R61.8d) */
 const reaches = (l: NetLot, streets: Array<[Pt, Pt]>) => l.drive
   ? streets.some(([a, b]) => l.poly.some((p, i) => distToPolyline(p, [a, b]) <= 1.25 || segmentsIntersect(p, l.poly[(i + 1) % l.poly.length], a, b)))
@@ -184,7 +185,7 @@ export const stubDrives = (net: NetLot[]): NetLot[] => net.flatMap((l) => drives
 /** the drive accesses of the T34 cap: entry drives that are neither stubs nor straight aisle extensions */
 export const accessDrives = (net: NetLot[]): NetLot[] => net.filter((l) => l.drive && l.entry && !l.stub && !l.extension)
 /** the access legs' centrelines of `accessDrives`: a drive's path; of a network lot (Task 15b, one outline per network) every path that starts at one of its entry mouths (0.05 m) */
-export const accessPaths = (net: NetLot[]): Pt[][] => net.flatMap((l) => (!l.paths ? (accessDrives([l]).length ? [l.path!] : []) : drivesOf(l).filter((d) => d.kind === 'drive' && (l.entries ?? []).some((e) => insideOrOn(d.p[0], e, 0.05))).map((d) => d.p)))
+export const accessPaths = (net: NetLot[]): Pt[][] => net.flatMap((l) => (!l.paths ? (accessDrives([l]).length ? [l.path!] : []) : drivesOf(l).filter((d) => (d.kind === 'drive' || d.kind === 'detour') && (l.entries ?? []).some((e) => insideOrOn(d.p[0], e, 0.05))).map((d) => d.p)))
 /** every component of the network (lots and drives touching) reaches a street side: through its drives, its stub, or a lot's own aisle end on the street (R61.8d) */
 export const connectedOrStub = (net: NetLot[], streets: Array<[Pt, Pt]>): boolean => components(net).every((g) => g.some((l) => reaches(l, streets)))
 
@@ -229,3 +230,32 @@ export const extensionFaults = (net: NetLot[], chords: Array<[Pt, Pt]>, building
 /** T26 (ruling, Task 15 round 5): an uncovered end is a dropped row's when its would-be lot overlaps (> 0.5 m2) a ring R61.8e dropped in front of that building's own entrance facade (`nearFacade`, 3.05 m) */
 export const droppedEnd = (rest: Pt[], rows: Pt[][], b: { shape: string; footprint: Pt[]; entrance?: number }): boolean =>
   rows.some((r) => nearFacade(r, b, 3.05) && pairOverlapMax([rest, r]) > 0.5)
+
+/**
+ * T34 / R61.8f as written (ruling 2026-10-26, S782 B15702): a lot's way may exceed 2 l + 60 only when the block's 4 accesses (drawn and detour; extensions and stubs aside) are spent
+ * and every detoured lot's overshoot was at least the uncovered lot's. A detoured lot's overshoot is measured with its detour taken out (path and ring), the other detours kept.
+ */
+export const detourFaults = (net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][], o: Parameters<typeof detourOvershoots>[3] = {}): string[] => {
+  const over = detourOvershoots(net, streets, footprints, o)
+  if (!over.length) return []
+  const kinds = (l: ParkingLayout) => l.pathKinds ?? [l.stub ? 'stub' : l.extension ? 'extension' : 'drive']
+  const all = net.flatMap((n) => (n.layout.path ? (n.layout.paths ?? [n.layout.path]).map((p, k) => ({ n, p, k, kind: kinds(n.layout)[k] ?? 'drive' })) : []))
+  const acc = all.filter((x) => (x.kind === 'drive' || x.kind === 'detour') && x.n.layout.entries.some((e) => insideOrOn(x.p[0], e, 0.05)))
+  if (acc.length < 4) return over.map((x) => `${x.msg} with ${acc.length} accesses`)
+  const worst = Math.max(...over.map((x) => x.over)), out: string[] = []
+  for (const d of all.filter((x) => x.kind === 'detour')) {
+    const end = d.p[d.p.length - 1], lot = net.find((n) => !n.layout.path && insideOrOn(end, n.poly, 0.5))
+    if (!lot) continue
+    const without = net.flatMap((n) => {
+      if (n !== d.n) return [n]
+      const ps = n.layout.paths ?? [n.layout.path!], rest = ps.filter((_, k) => k !== d.k)
+      if (!rest.length) return []
+      const cut = difference([n.poly.map((q) => [q.x, q.y] as [number, number])], [drivePoly(d.p).map((q) => [q.x, q.y] as [number, number])]).map((pg) => pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))
+      const poly = cut.reduce((b, r) => (Math.abs(ringArea(r)) > Math.abs(ringArea(b)) ? r : b), [] as Pt[])
+      return poly.length < 3 ? [] : [{ poly, layout: { ...n.layout, path: rest[0], paths: rest, pathKinds: n.layout.pathKinds?.filter((_, k) => k !== d.k) } }]
+    })
+    const mine = detourOvershoots(without, streets, footprints, o).find((x) => without[x.i] === lot)?.over ?? 0
+    if (mine < worst - 1e-6) out.push(`detour to a lot with overshoot ${mine.toFixed(1)} while one of ${worst.toFixed(1)} is uncovered`)
+  }
+  return out
+}

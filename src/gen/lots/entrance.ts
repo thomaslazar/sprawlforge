@@ -488,7 +488,11 @@ function straightWay(lot: { layout: ParkingLayout }, chords: Array<[Pt, Pt]>, va
 
 /** the lots (indices into `net`, as "i: w > 2 l + 60") whose drive way is longer than R61.8f allows; rebuilt from the aisles and the drives' `path`s */
 export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][], o: { footprint?: Pt[]; cap?: number; reach?: Pt[][]; touch?: boolean } = {}): string[] {
-  const w = wayLengths(net.map(wItem), o.reach ?? streets, [], o.touch ?? false), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: string[] = []
+  return detourOvershoots(net, streets, footprints, o).map((x) => x.msg)
+}
+/** detourViolations with the numbers: the lot's index into `net` and its overshoot w - (2 l + 60) */
+export function detourOvershoots(net: Array<{ poly: Pt[]; layout: ParkingLayout }>, streets: Array<[Pt, Pt]>, footprints: Pt[][], o: { footprint?: Pt[]; cap?: number; reach?: Pt[][]; touch?: boolean } = {}): Array<{ i: number; over: number; msg: string }> {
+  const w = wayLengths(net.map(wItem), o.reach ?? streets, [], o.touch ?? false), lotPolys = net.filter((n) => !n.layout.path).map((n) => n.poly), out: Array<{ i: number; over: number; msg: string }> = []
   net.forEach((n, i) => {
     if (n.layout.path || w[i] <= 60) return
     // with `footprint` the way is judged as estateDrives does: out to the block outline, inside it, `cap` m caps
@@ -497,7 +501,7 @@ export function detourViolations(net: Array<{ poly: Pt[]; layout: ParkingLayout 
       const S = rayHit(p, unit(p, f), o.footprint)
       return S && driveOk(driveLot([S, p], o.footprint, true).poly, o.footprint, o.footprint, footprints, lotPolys, [S, p], o.cap) ? [S, p] : null
     })
-    if (sw && w[i] > 2 * sw.l + 60) out.push(`${i}: w ${w[i].toFixed(1)} > 2 * ${sw.l.toFixed(1)} + 60`)
+    if (sw && w[i] > 2 * sw.l + 60) out.push({ i, over: w[i] - 2 * sw.l - 60, msg: `${i}: w ${w[i].toFixed(1)} > 2 * ${sw.l.toFixed(1)} + 60` })
   })
   return out
 }
@@ -811,7 +815,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     if (!pick) break
     tried.add(pick.lot)
     const d = driveLot(pick.sw.path, footprint, true)
-    if (commit(d, pick.sw.path[pick.sw.path.length - 1])) { out.accesses.push({ kind: 'detour', at: pick.sw.path[0] }); w = ways() }
+    if (commit(d, pick.sw.path[pick.sw.path.length - 1])) { out.accesses.push({ kind: 'detour', at: pick.sw.path[0] }); d.parking!.layout.paths = [d.parking!.layout.path!]; d.parking!.layout.pathKinds = ['detour']; w = ways() } // marked, so T34 can tell a detour from a drawn access
   }
   out.drives = unionDrives(out.drives)
   return out

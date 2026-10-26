@@ -4,7 +4,7 @@ import { ringArea, type Pt } from '../geometry'
 import { axisOf, ccwEntrance, detourViolations, driveLot, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, unionDrives, type Facade } from './entrance'
 import { intersection } from '../clip'
 import type { Bld, LotOut } from './layout'
-import { connected, distToRing, extensionFaults, insideRing, legAngle, pairOverlapMax, rectPoly, ringGap } from './fixtures'
+import { connected, detourFaults, distToRing, extensionFaults, insideRing, legAngle, pairOverlapMax, rectPoly, ringGap } from './fixtures'
 import { onStreet } from './parking'
 import { distToPolyline } from '../terrain/rivers'
 import { sidesOf } from './setback'
@@ -130,12 +130,14 @@ describe('estate drives', () => {
   it('three lots in an H layout get one access and one connected drive network', () => {   // T34 unit; R61.8f detours come on top only where a way is over the cap (ruling 2026-10-26)
     const pc = rectPoly(0, 0, 95, 100), sd = sidesOf(pc, pc.map(() => 7.5))                 // 0.95 ha: one access only
     const bs = [{ ...A3(10, 10, 12, 80), entrance: 1 }, { ...A3(73, 10, 12, 80), entrance: 3 }, { ...A3(38, 44, 20, 12), entrance: 2 }]
+    let capSpent = 0
     for (let s = 0; s < 20; s++) { const fs = bs.map(entranceFacades), lots = frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s))
       const fp = rectPoly(-7.5, -7.5, 110, 115), e = estateDrives(pc, sd, lots, bs.map((b) => b.footprint), mulberry32(s), { footprint: fp })
       expect(e.accesses.filter((a) => a.kind !== 'detour'), `seed ${s}`).toHaveLength(1); expect(e.lots).toHaveLength(lots.length); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
       // R61.8f: every detour is justified (without it some lot's way is over 2 l + 60), and with all of them no lot's way is
       const net = [...e.lots, ...e.drives].map((l) => ({ poly: l.poly, layout: l.parking!.layout })), chords = sd.map((x) => x.chord), walls = bs.map((b) => b.footprint), opt = { footprint: fp, cap: 3.1 }
-      expect(detourViolations(net, chords, walls, opt), `seed ${s}`).toEqual([])
+      expect(detourFaults(net, chords, walls, opt), `seed ${s}`).toEqual([])                                  // R61.8f as written: a way over the cap only once the 4 accesses are spent on larger overshoots
+      if (e.accesses.filter((a) => a.kind !== 'extension').length === 4) capSpent++
       for (const a of e.accesses.filter((x) => x.kind === 'detour')) {
         const without = net.flatMap((n) => {
           const ps = n.layout.paths ?? (n.layout.path ? [n.layout.path] : null)
@@ -147,6 +149,7 @@ describe('estate drives', () => {
       }
       expect(e.drives.some((d) => d.poly.some((p) => distToRing(p, fp) <= 0.05))).toBe(true)                    // the entry reaches the street edge
       for (const d of e.drives) { expect(insideRing(d.poly, fp, 0.05)).toBe(true); for (const b of bs) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5) } }
+    console.log(`H layout: the 4 accesses spent on ${capSpent} of 20 seeds`)
   })
   it('two lots that touch share their way: no detour for the lot whose aisle lies 6 m off the other', () => { // R61.8f measured as T34 (touching lots linked; gap-fix class 4)
     const pc = rectPoly(0, 0, 140, 80), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 155, 95)
