@@ -745,10 +745,10 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   /** ruling 2026-10-23 (no sliver joins): a lot that already touches a drive (0.05 m) is on the network, it gets no join */
   const absorb = (): void => comps.forEach((c, ci) => {
     if (served[ci] || !c.some((i) => [...out.drives.map((d) => d.poly), ...cutters].some((p) => nearBox(boxes[i], boxOf(p), 0.05) && ringGap(lots[i].poly, p) <= 0.05))) return
-    served[ci] = true; joins++
+    served[ci] = true; joins++; failed.clear()
     for (const i of c) { addLines(aisleLines(lots[i])); order.push(lots[i]) }
   })
-  for (let r = 0; r < comps.length && segs.length; r++) {
+  for (let r = 0; r < comps.length * (comps.length + 1) && segs.length; r++) { // a failed lot is tried again after each join (the network grew): at most comps + 1 rounds per join
     absorb()
     let pick: { ci: number; es: Array<ReturnType<typeof endsOf>[number]> } | null = null, bd = Infinity
     for (let ci = 0; ci < comps.length; ci++) {
@@ -774,7 +774,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     if (!best || !commit(best.l, best.l.parking!.layout.path![0], best.i)) { failed.add(pick.ci); continue }
     const joined = best.l
     addPath(joined)
-    served[pick.ci] = true; joins++
+    served[pick.ci] = true; joins++; failed.clear()
     for (const i of comps[pick.ci]) { addLines(aisleLines(lots[i])); order.push(lots[i]) }
   }
   if (firstOk && joins === 0) {                                     // the entry served nothing: no drive for it

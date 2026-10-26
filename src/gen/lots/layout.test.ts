@@ -683,6 +683,9 @@ describe('parking at the entrance: zeilen', () => {
     }
     expect(miss, 'T26: short ends no building, lot, drive or piece edge explains').toEqual([])
   }, 120000)
+  it('a lot whose join failed is tried again once the network has grown', () => { // gap-fix class 3: seeds 11, 30, 31 drew stubs for lots a later join brought within reach
+    for (const s of [11, 30, 31]) expect(stubDrives(net(layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)))), `seed ${s}`).toEqual([])
+  })
   it('R61.8e stubs are at most 10 % of the lots, and a real stub occurs', () => { // T34
     let total = 0, stubs = 0
     for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length + out.reduce((t, l) => t + (l.parking?.layout.dropped ?? 0), 0) } // a dropped row counts with the stubs
