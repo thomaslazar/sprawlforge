@@ -629,6 +629,7 @@ describe('buildings phase A', () => {
     const b = generateSector(S426)
     expect(a.buildings).toEqual(b.buildings)
     expect(a.lots).toEqual(b.lots)
+    expect(a.landmarks).toEqual(b.landmarks)
     expect(a.lots.some((l) => l.layout)).toBe(true)
   }, 300000)
 
@@ -691,6 +692,16 @@ describe('buildings phase B', () => {
       }
       none('3-vertex footprints within 50 m of a ground', tri); none('buildings within 5.5 m of a ground', near)
     })
+    it('landmark POIs and names', () => { // T21, T30
+      expect(m.landmarks.filter((l) => R40_KINDS.includes(l.kind)).length, 'slots').toBe(slotsFor(params.size * 1000)) // short of the slots: report the seed and the missing count
+      const blockOf = new Map(m.buildings.map((b) => [b.id, b.blockId])), lbIds = new Set(m.landmarks.map((l) => l.blockId))
+      for (const l of m.landmarks) {
+        expect(l.name.length).toBeGreaterThan(0)
+        expect(m.pois.filter((p) => p.type === l.kind && p.name === l.name)).toHaveLength(1)
+        expect(m.pois.filter((p) => p.buildingId && blockOf.get(p.buildingId) === l.blockId && p.type !== l.kind)).toEqual([])
+      }
+      expect(m.pois.filter((p) => p.buildingId && lbIds.has(blockOf.get(p.buildingId)!) && !m.landmarks.some((l) => l.kind === p.type && l.name === p.name))).toEqual([])
+    })
     it('landmarks', () => { // T21 part
       const r40 = m.landmarks.filter((l) => R40_KINDS.includes(l.kind)), bad: string[] = []
       expect(r40.length).toBeGreaterThan(0); expect(r40.length).toBeLessThanOrEqual(slotsFor(params.size * 1000)); expect(new Set(r40.map((l) => l.kind)).size).toBe(r40.length)
@@ -706,6 +717,14 @@ describe('buildings phase B', () => {
       }
       none('landmark defects', bad)
     })
+  })
+  it('landmark names and POIs in shadowrunish', { timeout: 300000 }, () => { // T21, T30
+    const m = gen({ ...S426, pack: 'shadowrunish' })
+    expect(m.landmarks.length).toBeGreaterThan(0)
+    for (const l of m.landmarks) {
+      expect(l.name.length).toBeGreaterThan(0)
+      expect(m.pois.filter((p) => p.type === l.kind && p.name === l.name)).toHaveLength(1)
+    }
   })
   it('district ground', () => { // T19
     const m = gen(C3), a = m.arcologies.find((x) => x.ground === 'district' && !x.groundFallback)!, bl = m.blocks.find((b) => b.style === 'arcology')!

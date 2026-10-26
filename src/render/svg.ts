@@ -264,7 +264,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const isTower = (b: { shape: string }) => b.shape === 'A19' || b.shape === 'E3' || b.shape === 'E5' || b.shape === 'B1T'
   const ringsD = (bs: typeof model.buildings) => bs.flatMap((b) => (b.details ?? []).map(ringD)).join(' ')
   const towerD = ringsD(model.buildings.filter(isTower))
-  const detailD = ringsD(model.buildings.filter((b) => !isTower(b)))
+  const detailD = [ringsD(model.buildings.filter((b) => !isTower(b))), ...model.landmarks.flatMap((l) => l.details).map(ringD), ...model.arcologies.flatMap((a) => a.details ?? []).map(ringD)].filter(Boolean).join(' ')
   if (towerD)
     out.push(`<path data-towers="1" d="${towerD}" fill="${theme.building.fill}" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
   if (detailD)

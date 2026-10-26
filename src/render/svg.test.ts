@@ -396,6 +396,16 @@ describe('lots and details', () => {
 })
 
 describe('landmarks', () => {
+  it('landmark details are drawn', { timeout: 300000 }, () => {
+    const m = generateSector({ ...base, seed: 426750495, size: 2, landform: 'inland', density: 0.7, river: true, pack: 'generic', theme: 'print' })
+    const l = m.landmarks.find((x) => x.details.length > 0)!
+    expect(l).toBeDefined()
+    const ia = renderSector(m, getTheme('print'), { interactive: true })
+    const d = ia.match(/<path data-details="1" d="([^"]*)"/)![1]
+    expect(d).toContain(`M${Math.round(l.details[0][0].x * 100) / 100},${Math.round(l.details[0][0].y * 100) / 100}L`)
+    const sum = [...ia.matchAll(/<path data-buildings="1" data-count="(\d+)"/g)].reduce((a, x) => a + Number(x[1]), 0)
+    expect(sum + frontageCount(ia) + podiumCount(ia) + (ia.match(/<polygon points=[^>]*stroke-width="0.5"/g) ?? []).length).toBe(m.buildings.length)
+  })
   const corp = generateSector({ ...base, landform: 'inland', corpDominance: 0.85 })
   const fringe = generateSector({ ...base, seed: 7, landform: 'bay', corpDominance: 0.15 })
   it('landmark names print once as text (no duplicate POI label)', { timeout: 90000 }, () => {

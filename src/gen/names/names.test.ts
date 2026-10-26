@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { generateName } from './names'
 import { getPack, packs } from './packs'
+import { LANDMARK_KINDS } from '../types'
 
 describe('generateName', () => {
   const tables = { adj: ['Neon', 'Iron'], noun: ['Heights', 'Row'] }
@@ -40,6 +41,7 @@ describe('flavor packs', () => {
         ...pack.megablockPatterns,
         ...pack.compoundPatterns,
         ...pack.poiTypes.flatMap((p) => p.namePatterns),
+        ...[...LANDMARK_KINDS, 'discounter' as const].flatMap((k) => pack.landmarkPatterns[k]),
       ]
       for (const pattern of allPatterns) {
         expect(() => generateName(pattern, pack.tables, rng)).not.toThrow()
@@ -53,6 +55,9 @@ describe('flavor packs', () => {
       expect(types).toContain('megablock')
       expect(types).toContain('corp_campus')
       expect(pack.compoundPatterns.length).toBeGreaterThanOrEqual(3)
+    })
+    it(`${pack.id}: every landmark kind has two name patterns`, () => {
+      for (const k of [...LANDMARK_KINDS, 'discounter' as const]) expect(pack.landmarkPatterns[k].length, k).toBeGreaterThanOrEqual(2)
     })
     it(`${pack.id}: every zone type has at least one poi type`, () => {
       const zones = new Set(pack.poiTypes.flatMap((p) => p.zones))

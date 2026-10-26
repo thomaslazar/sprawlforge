@@ -496,9 +496,16 @@ export function generateSector(params: SectorParams): SectorModel {
   const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks, arcologyDetails } = fillLots(namedDistricts, rawBlocks, params, terrain, roads, { arcologies: arcs, megablocks }, hw[0], frontageRoads, compoundPicks)
   const names = compoundNames(compounds.length)
   const compoundsOut = compounds.map((c, i) => ({ ...c, name: names[i] }))
+  // R59: a POI is found by kind and name, so a repeated name gets a number (parks and supermarkets outnumber the pattern combinations)
+  const seen = new Map<string, number>()
+  const landmarksOut = landmarks.map((l) => {
+    const name = generateName(nameRng.pick(pack.landmarkPatterns[l.variant ?? l.kind]), pack.tables, nameRng), k = (seen.get(`${l.kind}|${name}`) ?? 0) + 1
+    seen.set(`${l.kind}|${name}`, k)
+    return { ...l, name: k > 1 ? `${name} ${k}` : name }
+  })
   const megablocksOut = namedMegablocks.map((m) => ({ ...m, core: cores.get(m.id) ?? m.core, footprint: cores.get(m.id) ?? [] }))
   const finalDistricts = deriveDistricts(namedDistricts, blocks)
-  const pois = placePois(finalDistricts, buildings, pack, params, { arcologies: namedArcologies, megablocks: megablocksOut }, compoundsOut)
+  const pois = placePois(finalDistricts, buildings, pack, params, { arcologies: namedArcologies, megablocks: megablocksOut }, compoundsOut, landmarksOut)
   const piers = placePiers(finalDistricts, terrain, params)
 
   return {
@@ -520,6 +527,6 @@ export function generateSector(params: SectorParams): SectorModel {
     arcologies: namedArcologies.map((a) => (arcologyDetails.has(a.id) ? { ...a, details: arcologyDetails.get(a.id) } : a)),
     megablocks: megablocksOut,
     compounds: compoundsOut,
-    landmarks,
+    landmarks: landmarksOut,
   }
 }

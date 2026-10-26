@@ -1,5 +1,5 @@
 import type { Rng } from '../rng'
-import type { ArcologyDesign, ZoneType } from '../types'
+import type { ArcologyDesign, LandmarkKind, ZoneType } from '../types'
 
 export interface PoiTypeDef {
   type: string
@@ -18,6 +18,8 @@ export interface FlavorPack {
   arcologyPatternsByDesign: Partial<Record<ArcologyDesign, string[]>>
   megablockPatterns: string[]
   compoundPatterns: string[]
+  /** R44/R59: one list per landmark kind; the F24 discounter has its own */
+  landmarkPatterns: Record<LandmarkKind | 'discounter', string[]>
   poiTypes: PoiTypeDef[]
 }
 
