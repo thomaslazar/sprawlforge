@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
-import { generateName } from './names'
+import { generateName, nameLandmarks } from './names'
 import { getPack, packs } from './packs'
 import { LANDMARK_KINDS } from '../types'
 
@@ -18,6 +18,14 @@ describe('generateName', () => {
   })
   it('throws on unknown key', () => {
     expect(() => generateName('{nope}', tables, mulberry32(1))).toThrow()
+  })
+})
+
+describe('nameLandmarks', () => {
+  it('a single pattern gives equal names, no suffix', () => {
+    const pack = { ...getPack('generic'), tables: { x: ['A'] }, landmarkPatterns: { ...getPack('generic').landmarkPatterns, park: ['{x} Park'] } }
+    const names = nameLandmarks([{ kind: 'park' as const }, { kind: 'park' as const }, { kind: 'park' as const }], pack, mulberry32(1)).map((l) => l.name)
+    expect(names).toEqual(['A Park', 'A Park', 'A Park'])
   })
 })
 

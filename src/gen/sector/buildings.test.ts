@@ -697,7 +697,9 @@ describe('buildings phase B', () => {
       const blockOf = new Map(m.buildings.map((b) => [b.id, b.blockId])), lbIds = new Set(m.landmarks.map((l) => l.blockId))
       for (const l of m.landmarks) {
         expect(l.name.length).toBeGreaterThan(0)
-        expect(m.pois.filter((p) => p.type === l.kind && p.name === l.name)).toHaveLength(1)
+        const main = m.buildings.filter((b) => b.blockId === l.blockId && /^F\d+$/.test(b.shape) && b.shape !== 'F14').sort((a, b) => Math.abs(ringArea(b.footprint)) - Math.abs(ringArea(a.footprint)))[0]
+        const own = m.pois.filter((p) => p.type === l.kind && p.name === l.name && p.buildingId === (main?.id ?? '') && (main || (p.at.x === l.center.x && p.at.y === l.center.y)))
+        expect(own, `${l.id} ${l.kind} ${l.name}`).toHaveLength(1)
         expect(m.pois.filter((p) => p.buildingId && blockOf.get(p.buildingId) === l.blockId && p.type !== l.kind)).toEqual([])
       }
       expect(m.pois.filter((p) => p.buildingId && lbIds.has(blockOf.get(p.buildingId)!) && !m.landmarks.some((l) => l.kind === p.type && l.name === p.name))).toEqual([])
@@ -723,7 +725,8 @@ describe('buildings phase B', () => {
     expect(m.landmarks.length).toBeGreaterThan(0)
     for (const l of m.landmarks) {
       expect(l.name.length).toBeGreaterThan(0)
-      expect(m.pois.filter((p) => p.type === l.kind && p.name === l.name)).toHaveLength(1)
+      const main = m.buildings.filter((b) => b.blockId === l.blockId && /^F\d+$/.test(b.shape) && b.shape !== 'F14').sort((a, b) => Math.abs(ringArea(b.footprint)) - Math.abs(ringArea(a.footprint)))[0]
+      expect(m.pois.filter((p) => p.type === l.kind && p.name === l.name && p.buildingId === (main?.id ?? '') && (main || (p.at.x === l.center.x && p.at.y === l.center.y))), `${l.id} ${l.name}`).toHaveLength(1)
     }
   })
   it('district ground', () => { // T19
