@@ -148,6 +148,19 @@ describe('estate drives', () => {
       expect(e.drives.some((d) => d.poly.some((p) => distToRing(p, fp) <= 0.05))).toBe(true)                    // the entry reaches the street edge
       for (const d of e.drives) { expect(insideRing(d.poly, fp, 0.05)).toBe(true); for (const b of bs) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5) } }
   })
+  it('two lots that touch share their way: no detour for the lot whose aisle lies 6 m off the other', () => { // R61.8f measured as T34 (touching lots linked; gap-fix class 4)
+    const pc = rectPoly(0, 0, 140, 80), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 155, 95)
+    const bs = [{ ...A3(40, 8, 60, 12), entrance: 2 }, { ...A3(40, 44, 60, 12), entrance: 0 }] // 40 m off the side streets (l = 40, cap 140); 24 m clear: two lone single rows whose aisle sides touch at y = 32
+    let n = 0
+    for (let s = 0; s < 20; s++) {
+      const fs = bs.map(entranceFacades), lots = frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s), bs.map((b) => b.footprint))
+      expect(lots).toHaveLength(2); expect(ringGap(lots[0].poly, lots[1].poly)).toBeLessThanOrEqual(0.05)
+      const e = estateDrives(pc, sd, lots, bs.map((b) => b.footprint), mulberry32(s), { footprint: fp, strict: true })
+      if (e.lots.length === 2) n++
+      expect(e.accesses.filter((a) => a.kind === 'detour'), `seed ${s}`).toEqual([])
+    }
+    expect(n).toBeGreaterThan(0)
+  })
   it('every access leaves its street at 90 +- 15 degrees', () => {
     const pc = rectPoly(0, 0, 200, 150), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 215, 165)
     const bs = [{ ...A3(30, 20, 12, 110), entrance: 1 }, { ...A3(158, 20, 12, 110), entrance: 3 }, { ...A3(80, 60, 40, 12), entrance: 2 }]

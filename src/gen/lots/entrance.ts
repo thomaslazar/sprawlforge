@@ -399,7 +399,7 @@ interface WItem { poly: Pt[]; lines: Pt[][]; srcs?: Pt[] }
 const wItem = (l: { poly: Pt[]; layout: ParkingLayout }): WItem => ({ poly: l.poly, lines: linesOf(l), srcs: !l.layout.path ? [] : !l.layout.paths ? (l.layout.entries.length ? [l.layout.path[0]] : []) : l.layout.paths.filter((p) => l.layout.entries.some((e) => pointInRings(p[0], [e]) || distToPolyline(p[0], [...e, e[0]]) <= 0.05)).map((p) => p[0]) })
 
 /**
- * w per item: the shortest way along the items' centrelines from a street (a node within 1.25 m of a chord, or an item's `src`, or `extra`) to the item.
+ * w per item (`touch`: the estate and T34 both link touching items): the shortest way along the items' centrelines from a street (a node within 1.25 m of a chord, or an item's `src`, or `extra`) to the item.
  * Touching items are joined at the nearest centreline points (<= 3.5 m), which become nodes of the line they lie on.
  * ponytail: O(n^2) Dijkstra over the nodes, fine for the few hundred of one block; a heap if blocks ever hold thousands.
  */
@@ -765,7 +765,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       const mineLots = comps[pick.ci].map((i) => lots[i]), cap = mineLots.map((x) => { const sw = swOf(x); return sw ? 2 * sw.l + 60 : Infinity })
       const scored = joinsOf.map((j) => {
         const base = [...comps.flatMap((c, ci) => (served[ci] ? c.map((i) => lots[i]) : [])), ...out.drives].map((x) => wItem({ poly: x.poly, layout: lay(x)! })), mine = mineLots.map((x) => wItem({ poly: x.poly, layout: lay(x)! }))
-        const w = wayLengths([...base, wItem({ poly: j.l.poly, layout: lay(j.l)! }), ...mine].concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : []).slice(base.length + 1, base.length + 1 + mine.length)
+        const w = wayLengths([...base, wItem({ poly: j.l.poly, layout: lay(j.l)! }), ...mine].concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [], true).slice(base.length + 1, base.length + 1 + mine.length)
         return { j, legs: j.l.parking!.layout.path!.length, wc: Math.max(...w), keeps: w.every((x, k) => x <= Math.max(60, cap[k])) }
       })
       const pool = scored.some((x) => x.keeps) ? scored.filter((x) => x.keeps) : scored
@@ -796,7 +796,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   }
 
   // f: detour accesses
-  const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...out.drives].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [])
+  const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...out.drives].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [], true) // touching items linked, as T34 measures (gap-fix 2026-10-26)
   let w = ways()
   // the lot whose way overshoots 2 l + 60 the most first, w recomputed after each (R61.8f as amended 2026-10-26: with the 4-access cap the nearest-first order of c spent the detours on small overshoots)
   const tried = new Set<LotOut>()
