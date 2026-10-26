@@ -234,8 +234,8 @@ describe('buildings phase A', () => {
     const area = new Map<string, number>()
     for (const b of m.buildings) area.set(b.blockId, (area.get(b.blockId) ?? 0) + Math.abs(ringArea(b.footprint)))
     const big = m.blocks.filter((b) => Math.abs(ringArea(b.footprint)) >= 5000)
-    // empty only as open grounds or a plaza too small for a pavilion, with no buildable piece, or drawn over water (S782: B8227, B8232)
-    none('empty blocks of 0.5 ha or more', big.filter((b) => !area.has(b.id) && b.style !== 'plaza' && lotted.has(b.id) && !inWater(m.terrain, ringCentroid(b.footprint))).map((b) => `${b.id} ${b.style}`))
+    // empty only as open grounds (an R57 park block: no building by design, T29) or a plaza too small for a pavilion, with no buildable piece, or drawn over water (S782: B8227, B8232)
+    none('empty blocks of 0.5 ha or more', big.filter((b) => !area.has(b.id) && b.style !== 'plaza' && b.style !== 'park' && lotted.has(b.id) && !inWater(m.terrain, ringCentroid(b.footprint))).map((b) => `${b.id} ${b.style}`))
     expect(big.filter((b) => (area.get(b.id) ?? 0) < 0.1 * Math.abs(ringArea(b.footprint))).length).toBeLessThanOrEqual(SPARSE[p.seed])
   }, 300000)
 

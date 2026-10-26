@@ -1,5 +1,5 @@
 import { difference, intersection, type Geom } from '../clip'
-import { boxOf, pointInRings, ringArea, ringCentroid, type Box, type Pt } from '../geometry'
+import { boxOf, pointInRings, ringArea, ringCentroid, segmentsIntersect, type Box, type Pt } from '../geometry'
 import { distToPolyline } from '../terrain/rivers'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
@@ -48,6 +48,22 @@ export function cutGround(p: { poly: Pt[]; setbacks: number[]; holes: Pt[][] }, 
     return [{ poly, holes, setbacks: poly.map((a, j) => { const b = poly[(j + 1) % poly.length], k = onEdge({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); return k < 0 ? SETBACK.ground : p.setbacks[k] }) }]
   })
 }
+/**
+ * lots that leave their piece (a fabric lays its lots on chords and fit boxes, so a slot the road clearance cuts for a dead-end street inside the block, S782 B14104, is crossed):
+ * cut to the piece, a building kept only where it lies inside a part (0.05 m); parking lots and drives keep their own rules (an estate drive crosses the setback band by design)
+ */
+function inPiece(out: LotOut[], piece: Pt[]): LotOut[] {
+  return out.flatMap((l) => {
+    if (l.kind === 'pool' || l.parking) return [l]
+    // cheap first: a lot leaves its piece only when a lot vertex lies outside it or an edge of each crosses
+    const bx = boxOf(l.poly)
+    if (l.poly.every((v) => pointInRings(v, [piece])) && !piece.some((a, i) => { const b = piece[(i + 1) % piece.length]; return Math.max(a.x, b.x) >= bx.x0 && Math.min(a.x, b.x) <= bx.x1 && Math.max(a.y, b.y) >= bx.y0 && Math.min(a.y, b.y) <= bx.y1 && l.poly.some((c, j) => segmentsIntersect(a, b, c, l.poly[(j + 1) % l.poly.length])) })) return [l]
+    if (areaOfGeom(difference([toRing(ccw(l.poly))], [toRing(ccw(piece))])) <= 0.5) return [l]
+    return solids(intersection([toRing(ccw(l.poly))], [toRing(ccw(piece))])).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA)
+      .map((poly) => ({ ...l, poly, buildings: l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, [...poly, poly[0]]) <= 0.05)) }))
+  })
+}
+const areaOfGeom = (g: ReturnType<typeof difference>): number => g.reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0)
 const FRONT = 40 // m: the F24 strip in front of the ground, toward its street (a bent street side lies up to its sagitta off the chord the ground sits on)
 /** the part of a piece inside a landmark ground (its largest), edges keeping the setback of the piece edge they lie on, SETBACK.ground elsewhere; null when no part has a street side */
 function groundPart(p: { poly: Pt[]; setbacks: number[]; holes: Pt[][] }, ground: Pt[]): { poly: Pt[]; setbacks: number[]; holes: Pt[][] } | null {
@@ -400,6 +416,7 @@ export function fillLots(
             : layoutPiece(p.poly, sides, fabric, ctx)
           // R60: fewer than two office buildings, or none to drive to, is no office park: the piece is laid as rows
           if (fabric === 'officepark' && !officeParkOk(out, dryB)) { fabric = 'rows'; out = layoutPiece(p.poly, sides, fabric, ctx) }
+          out = inPiece(out, p.poly)
           // a strip block never comes out empty: the strip layout, then lots on its longest side whatever its setback (no vacancy draw); a fallback piece takes the latter too
           const built = () => out.some((l) => l.buildings.length)
           if ((strip || fb) && !p.holes.length && !built()) {
@@ -416,8 +433,12 @@ export function fillLots(
       // a block of 0.5 ha or more under 10 % built reads as a hole in the city: lay it out again as sheds (industrial, docks) or rows, keep the fuller one
       const blockArea = Math.abs(ringArea(block.footprint))
       if (!forceStyle && !laid.grounds && blockArea >= 5000 && laid.area < 0.1 * blockArea) {
-        const again = lay(ctx.zone === 'industrial' ? 'sheds' : 'rows')
-        if (again.area > laid.area) laid = again
+        // still under it (a triangle no row fits, S782 B10411): perimeter, which builds every side
+        for (const fb of [ctx.zone === 'industrial' ? 'sheds' : 'rows', 'perimeter'] as const) {
+          if (laid.area >= 0.1 * blockArea) break
+          const again = lay(fb)
+          if (again.area > laid.area) laid = again
+        }
       }
       // parking: the form on its own stream (v2), pass 1 re-lays the main piece with the plan (P2)
       let form: ParkForm = { kind: 'none' }, demand = 0, maxFp = 0
@@ -450,7 +471,7 @@ export function fillLots(
         const f = laid.res[main][0], mp = pieces[main]
         const open = pieces.reduce((t, p) => t + Math.abs(ringArea(p.poly)) - p.holes.reduce((u, h) => u + Math.abs(ringArea(h)), 0), 0)
         const plan = planFor(form, demand, laid.area, maxFp, open - laid.area, rngP)
-        const again = plan ? layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan }) : null
+        const again = plan ? inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan }), mp.poly) : null
         // discarded when it leaves no building where pass 0 had one, or takes a 0.5 ha block under 10 % built (the sparse-block guard's floor)
         const after = laid.area - kept(laid.res[main][1]) + (again ? kept(again) : 0)
         // ground the re-lay paves (lots, truck yards; decks and garage rows count as their buildings) is in use, not a hole: it counts toward the guard's floor, for at most half of it
@@ -468,7 +489,7 @@ export function fillLots(
         const opBad = f === 'officepark' && !!again && !officeParkOk(again, dryB, true)
         if (again && parks && sound && !gone && !opBad && !(blockArea >= 5000 && (after + paved < Math.min(laid.area, 0.1 * blockArea) || after < 0.5 * Math.min(laid.area, 0.1 * blockArea)))) laid.res[main] = [f, again]
         // an office park whose parking re-lay fails is not kept bare (T32: a lot at every entrance): the piece is laid as rows
-        else if (opBad) { laid.res[main] = ['rows', layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), 'rows', ctx)]; if (main === 0) laid.st = 'rows' }
+        else if (opBad) { laid.res[main] = ['rows', inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), 'rows', ctx), mp.poly)]; if (main === 0) laid.st = 'rows' }
       }
       const b0 = buildings.length
       for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
