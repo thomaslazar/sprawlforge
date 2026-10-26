@@ -52,7 +52,7 @@ export function cutGround(p: { poly: Pt[]; setbacks: number[]; holes: Pt[][] }, 
  * lots that leave their piece (a fabric lays its lots on chords and fit boxes, so a slot the road clearance cuts for a dead-end street inside the block, S782 B14104, is crossed):
  * cut to the piece, a building kept only where it lies inside a part (0.05 m); parking lots and drives keep their own rules (an estate drive crosses the setback band by design)
  */
-function inPiece(out: LotOut[], piece: Pt[]): LotOut[] {
+export function inPiece(out: LotOut[], piece: Pt[]): LotOut[] {
   return out.flatMap((l) => {
     if (l.kind === 'pool' || l.parking) return [l]
     // cheap first: a lot leaves its piece only when a lot vertex lies outside it or an edge of each crosses
@@ -420,8 +420,8 @@ export function fillLots(
           // a strip block never comes out empty: the strip layout, then lots on its longest side whatever its setback (no vacancy draw); a fallback piece takes the latter too
           const built = () => out.some((l) => l.buildings.length)
           if ((strip || fb) && !p.holes.length && !built()) {
-            if (!fb && fabric !== 'strip') { fabric = 'strip'; out = layoutPiece(p.poly, sides, fabric, ctx) }
-            if (!built()) out = stripLots(p.poly, sides, { ...STRIP_PARAMS.strip!(ctx.rng.lots), sides: () => [sides.findIndex((s) => s.chord === longest)] }, ctx.rng.lots).map((l) => buildLot(l, 'strip', ctx))
+            if (!fb && fabric !== 'strip') { fabric = 'strip'; out = inPiece(layoutPiece(p.poly, sides, fabric, ctx), p.poly) }
+            if (!built()) out = inPiece(stripLots(p.poly, sides, { ...STRIP_PARAMS.strip!(ctx.rng.lots), sides: () => [sides.findIndex((s) => s.chord === longest)] }, ctx.rng.lots).map((l) => buildLot(l, 'strip', ctx)), p.poly)
           }
           if (k === 0 && st !== 'plaza') st = fabric
           return [fabric, out]
