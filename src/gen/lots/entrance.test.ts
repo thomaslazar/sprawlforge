@@ -127,7 +127,7 @@ describe('estate drives', () => {
     const bs = [{ ...A3(10, 10, 12, 80), entrance: 1 }, { ...A3(73, 10, 12, 80), entrance: 3 }, { ...A3(38, 44, 20, 12), entrance: 2 }]
     for (let s = 0; s < 20; s++) { const fs = bs.map(entranceFacades), lots = frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s))
       const fp = rectPoly(-7.5, -7.5, 110, 115), e = estateDrives(pc, sd, lots, bs.map((b) => b.footprint), mulberry32(s), { footprint: fp })
-      expect(e.accesses.filter((a) => a.kind === 'drawn')).toHaveLength(1); expect(e.lots).toHaveLength(lots.length)   // a detour access (R61.8f) may come on top since joins leave their aisles square (Task 15b; seed 18); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
+      expect(e.accesses).toHaveLength(1); expect(e.lots).toHaveLength(lots.length); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
       expect(e.drives.some((d) => d.poly.some((p) => distToRing(p, fp) <= 0.05))).toBe(true)                    // the entry reaches the street edge
       for (const d of e.drives) { expect(insideRing(d.poly, fp, 0.05)).toBe(true); for (const b of bs) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5) } }
   })

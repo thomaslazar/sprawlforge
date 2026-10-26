@@ -686,9 +686,9 @@ describe('parking at the entrance: zeilen', () => {
         if (Math.abs(ringArea(x.poly)) < 12) bad.push(`${s} sliver ${Math.abs(ringArea(x.poly)).toFixed(1)} m2`)
         if (drives.some((y, j) => j > i && ringGap(x.poly, y.poly) <= 0.05 && edgeContact(x.poly, y.poly) >= 1)) bad.push(`${s} two drive lots touch along an edge`) // a corner point is no seam
         if (paths.length > 1) nets++
-        for (const p of paths) {
+        for (const [pi, p] of paths.entries()) {
           if (p.length > 4) bad.push(`${s} ${p.length - 1} legs`)
-          if (p.length === 4) { three++; if (L.legs !== 3) bad.push(`${s} three legs, no reason`) }
+          if (p.length === 4) { three++; if ((L.pathLegs ? L.pathLegs[pi] : L.legs) !== 3) bad.push(`${s} three legs, no reason`) } // per path (pathLegs) in a network lot
           // a join starts at a lot's aisle mouth and leaves it along the aisle (90 +- 15 to the mouth)
           const ax = lots.flatMap((l) => l.parking!.layout.aisles.map(axisOf)).find(([a, b]) => d(a, p[0]) <= 0.05 || d(b, p[0]) <= 0.05)
           if (!ax) continue
