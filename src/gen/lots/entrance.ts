@@ -228,7 +228,7 @@ const MAX_BEND = (14.9 * Math.PI) / 180
 const COS15 = Math.cos((15 * Math.PI) / 180) // sin of 75 degrees: a leg within 15 degrees of the street's normal
 const MIN_PIECE = 12                // m2: no drive piece under this is kept (ruling 2026-10-23: no sliver joins)
 const SQ_OUT = 6                    // a two-bend join's first leg out of the aisle mouth, m
-const SNAP = 0.01                   // mergeRings: a vertex this close to an earlier ring lies on it (the clipper grid leaves cut rings ~1 mm apart)
+const SNAP = 0.05                   // mergeRings: a vertex this close to an earlier ring lies on it (the touching tolerance: cut rings lie mm to cm apart)
 
 export const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
 const unit = (a: Pt, b: Pt): Pt => { const l = dist(a, b) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
@@ -742,8 +742,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     }
     if (!pick) break
     // each end's first valid join; the one that leaves the comp's lots the shortest way from a street wins, then the shorter drive
-    const found = pick.es.flatMap((e) => { const l = connect(e.p, e.ang, e.dir); return l ? [l] : [] }), fewest = Math.min(...found.map((l) => l.parking!.layout.path!.length))
-    const joinsOf = found.filter((l) => l.parking!.layout.path!.length === fewest) // fewest bends over all the comp's ends too
+    const joinsOf = pick.es.flatMap((e) => { const l = connect(e.p, e.ang, e.dir); return l ? [l] : [] }) // each end's join has the fewest bends its own search allows
     let best: LotOut | null = joinsOf[0] ?? null
     if (joinsOf.length > 1) {
       let bw = Infinity
@@ -780,19 +779,26 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   // f: detour accesses
   const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...out.drives].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [])
   let w = ways()
-  for (const lot of [...order, ...kept.filter((l) => !order.includes(l))]) {
-    if (out.accesses.filter((a) => a.kind !== 'extension').length >= 4) break // extension accesses do not count (R61.8d)
-    const i = kept.indexOf(lot)
-    if (w[i] <= 60) continue
-    const sw = straightWay({ layout: lay(lot)! }, chords, (p, f) => {
-      const S = rayHit(p, unit(p, f), footprint)
-      if (!S) return null
-      const d = driveLot([S, p], footprint, true)
-      return driveOk(d.poly, footprint, footprint, buildings, lotPolys, [S, p], CAPH) ? [S, p] : null
-    })
-    if (!sw || w[i] <= 2 * sw.l + 60) continue
-    const d = driveLot(sw.path, footprint, true)
-    if (commit(d, sw.path[sw.path.length - 1])) { out.accesses.push({ kind: 'detour', at: sw.path[0] }); w = ways() }
+  // the lot whose way overshoots 2 l + 60 the most first, w recomputed after each (fix round 1: with the 4-access cap the nearest-first order of c spent the detours on small overshoots)
+  const swOf = (lot: LotOut) => straightWay({ layout: lay(lot)! }, chords, (p, f) => {
+    const S = rayHit(p, unit(p, f), footprint)
+    if (!S) return null
+    const d = driveLot([S, p], footprint, true)
+    return driveOk(d.poly, footprint, footprint, buildings, lotPolys, [S, p], CAPH) ? [S, p] : null
+  })
+  const tried = new Set<LotOut>()
+  for (let n = 0; n < kept.length && out.accesses.filter((a) => a.kind !== 'extension').length < 4; n++) { // extension accesses do not count (R61.8d); each lot is tried once
+    let pick: { lot: LotOut; sw: { l: number; path: Pt[] }; over: number } | null = null
+    for (const lot of [...order, ...kept.filter((l) => !order.includes(l))]) {
+      const i = kept.indexOf(lot)
+      if (tried.has(lot) || w[i] <= 60) continue
+      const sw = swOf(lot)
+      if (sw && w[i] > 2 * sw.l + 60 && (!pick || w[i] - 2 * sw.l > pick.over)) pick = { lot, sw, over: w[i] - 2 * sw.l }
+    }
+    if (!pick) break
+    tried.add(pick.lot)
+    const d = driveLot(pick.sw.path, footprint, true)
+    if (commit(d, pick.sw.path[pick.sw.path.length - 1])) { out.accesses.push({ kind: 'detour', at: pick.sw.path[0] }); w = ways() }
   }
   out.drives = unionDrives(out.drives)
   return out
