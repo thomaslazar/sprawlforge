@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ZONE_TYPES, type Block, type BlockStyle, type Building, type District } from '../types'
 import { USES, useName } from './uses'
+const rectPoly = (x: number, y: number, w: number, h: number) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }]
 
 const STYLES: BlockStyle[] = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'strip', 'megablock', 'compound', 'blockfill', 'officepark', 'arcology', 'landmark', 'park']
 const bld = (id: string, shape = 'A2') => ({ id, shape }) as Building
@@ -29,5 +30,11 @@ describe('use', () => {
   })
   it('an officepark A11 is an office tower, A3 an office block', () => {
     for (const z of ZONE_TYPES) { expect(useName(bld('x', 'A11'), blk('officepark'), dis(z))).toBe('office tower'); expect(useName(bld('x', 'A3'), blk('officepark'), dis(z))).toBe('office block') }
+  })
+  it('landmark shapes name their kind', () => {
+    expect(useName(bld('x', 'F10'), blk('landmark'), dis('industrial'))).toBe('power plant'); expect(useName(bld('x', 'F21'), blk('landmark'), dis('corp'))).toBe('data fort')
+    expect(useName(bld('x', 'F14'), blk('garage'), dis('corp'))).toBe('parking garage')
+    expect(useName({ ...bld('x', 'F24'), footprint: rectPoly(0, 0, 40, 25) }, blk('landmark'), dis('residential'))).toBe('discounter'); expect(useName({ ...bld('x', 'F24'), footprint: rectPoly(0, 0, 45, 30) }, blk('landmark'), dis('residential'))).toBe('supermarket'); expect(useName(bld('x', 'F25'), blk('landmark'), dis('slum'))).toBe('clinic')
+    expect(useName(bld('x', 'A11'), { style: 'plaza', flags: { arcology: 'ARC1' } } as Block, dis('corp'))).toBe('office tower')
   })
 })

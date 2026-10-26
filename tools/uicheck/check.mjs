@@ -448,6 +448,17 @@ await zoomShot(SQ(2), 2063, 2362, 600, 'arcology-square') // seed 2 ARC1 (square
 await zoomShot(SQ(4), 1488, 2447, 800, 'arcology-district') // seed 4 ARC1 (district ground, ziggurat, claimed blocks)
 await zoomShot(SQ(5), 888, 1922, 400, 'landmark') // seed 5 LMK2 B2501 (cemetery with drawn details)
 if ((await page.locator('svg [data-details]').count()) < 1) fail('landmark: no details rendered')
+// click-landmark: seed 5 LMK2 is a cemetery with no building (a ground only), so the click is its centre (888.1, 1922.4 m; scratch temp/t19/c.mts)
+{
+  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(888.1, 1922.4).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
+  await page.mouse.click(at.x, at.y)
+  await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-landmark: no popover'))
+  const lines = ((await page.locator('[data-popover]').innerText().catch(() => '')) || '').split('\n')
+  if (!/^cemetery$/i.test(lines[0]) || !lines[1]?.trim()) fail(`click-landmark: popover lines ${JSON.stringify(lines)}`)
+  await page.screenshot({ path: `${OUT}/click-landmark.png` })
+  await page.keyboard.press('Escape')
+  if ((await page.locator('[data-popover]').count()) !== 0) fail('click-landmark: Escape did not close the popover')
+}
 await zoomShot(SQ(15), 1710, 1477, 300, 'villas') // seed 15 B0483 (10 villas; seeds 1-14 have none that big, none on S42/S2268/S426)
 // parking lots (spec 2026-10-16): zoom on a lot, assert the bays render, click it, the popover's first line names it
 async function parkShot(url, x, y, bx, by, name, re) {
