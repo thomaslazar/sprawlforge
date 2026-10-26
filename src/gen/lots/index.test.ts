@@ -280,3 +280,21 @@ describe('sparse guard perimeter step (gap-fix class 6, review I3)', () => {
     expect(fillLots([slum], [block], p, land, roads, { arcologies: [arc], megablocks: [] }, undefined, [], [], undefined, false).blocks[0].style).not.toBe('perimeter')
   })
 })
+
+describe('open ground (ruling 2026-10-26, S42 B5201)', () => {
+  it('a 0.5 ha block no fabric builds on is one green lot per piece', () => {
+    // S42 B5201 as generated: a bent sliver between the shore (5 m) and an arterial (12 m), about 10 m wide after the setbacks; no fabric builds on it
+    const P = (a: number[][]) => a.map(([x, y]) => ({ x, y }))
+    const fpA = [[493.2, 3232.8], [474.9, 3250], [468.8, 3255.8], [441.7, 3281.3], [437.5, 3285.2], [408.9, 3312.5], [406.3, 3315], [376.9, 3343.8], [344.2, 3375], [312.5, 3405.4], [281.3, 3435.3], [250, 3466], [218.8, 3497.3], [187.5, 3528.2], [156.3, 3558.8], [152.3, 3562.5], [125, 3588], [118.7, 3593.8], [93.8, 3617], [84.9, 3625], [62.5, 3645.8], [51, 3656.3], [31.3, 3674.2], [15.7, 3687.5], [0, 3701.6], [0, 3661.8], [70.4, 3597.8], [144.3, 3530.5], [218.2, 3463.2], [290.7, 3397.2], [362.7, 3324.6], [473.1, 3213.1]]
+    const shore = fpA.slice(0, 25), water = [...shore, [-200, 3950], [800, 3500], shore[0]] as Array<[number, number]>
+    const terrain = { ...dryTerrain, landform: 'coastal', water: [[water]] } as unknown as typeof dryTerrain
+    const road = (id: string, a: number[][]): Road => ({ id, class: 'arterial', width: 18, points: P(a), name: null })
+    const roads = [road('A014', [[0, 3668.5], [4.3, 3661.8], [290.7, 3397.2], [473.1, 3213.1]]), road('A010-b1', [[480.2, 3220.1], [519.3, 3258.4], [588.2, 3330.8]]), road('A010-1', [[298.1, 3041.2], [480.2, 3220.1]])]
+    const ind: District = { ...resDistrict, id: 'D1', zone: 'industrial', poly: rectPoly(0, 3000, 1000, 1000), bounds: { x: 0, y: 3000, w: 1000, h: 1000 } }
+    const block: Block = { id: 'B5201', districtId: 'D1', poly: P(fpA), footprint: P(fpA), style: 'rows', alleys: [], flags: {} }
+    for (let seed = 42; seed < 46; seed++) {
+      const out = fillLots([ind], [block], { ...base, seed, landform: 'coastal' }, terrain, roads, undefined, undefined, [], [], undefined, false)
+      expect(out.buildings, `seed ${seed}`).toEqual([]); expect(out.lots.map((l) => l.kind), `seed ${seed}`).toEqual(['green']); expect(out.blocks[0].style, `seed ${seed}`).toBe('rows')
+    }
+  })
+})

@@ -235,7 +235,9 @@ describe('buildings phase A', () => {
     for (const b of m.buildings) area.set(b.blockId, (area.get(b.blockId) ?? 0) + Math.abs(ringArea(b.footprint)))
     const big = m.blocks.filter((b) => Math.abs(ringArea(b.footprint)) >= 5000)
     // empty only as open grounds (an R57 park block: no building by design, T29) or a plaza too small for a pavilion, with no buildable piece, or drawn over water (S782: B8227, B8232)
-    none('empty blocks of 0.5 ha or more', big.filter((b) => !area.has(b.id) && b.style !== 'plaza' && b.style !== 'park' && lotted.has(b.id) && !inWater(m.terrain, ringCentroid(b.footprint))).map((b) => `${b.id} ${b.style}`))
+    // a block no fabric builds on is open ground (ruling 2026-10-26): green lots cover >= 90 % of its lots (its piece; the setback bands hold no lot)
+    const lotArea = (id: string, k?: string) => m.lots.filter((l) => l.blockId === id && (!k || l.kind === k)).reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0)
+    none('empty blocks of 0.5 ha or more', big.filter((b) => !area.has(b.id) && b.style !== 'plaza' && b.style !== 'park' && lotted.has(b.id) && lotArea(b.id, 'green') < 0.9 * lotArea(b.id) && !inWater(m.terrain, ringCentroid(b.footprint))).map((b) => `${b.id} ${b.style}`))
     expect(big.filter((b) => (area.get(b.id) ?? 0) < 0.1 * Math.abs(ringArea(b.footprint))).length).toBeLessThanOrEqual(SPARSE[p.seed])
   }, 300000)
 
