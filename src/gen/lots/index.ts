@@ -434,7 +434,7 @@ export function fillLots(
       const blockArea = Math.abs(ringArea(block.footprint))
       if (!forceStyle && !laid.grounds && blockArea >= 5000 && laid.area < 0.1 * blockArea) {
         // still under it (a triangle no row fits, S782 B10411): perimeter, which builds every side
-        for (const fb of [ctx.zone === 'industrial' ? 'sheds' : 'rows', 'perimeter'] as const) {
+        for (const fb of [ctx.zone === 'industrial' ? 'sheds' : 'rows', ...(home ? [] : ['perimeter'] as const)] as const) { // not round an arcology ground: it stays open (R39)
           if (laid.area >= 0.1 * blockArea) break
           const again = lay(fb)
           if (again.area > laid.area) laid = again
