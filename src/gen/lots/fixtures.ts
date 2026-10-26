@@ -8,7 +8,7 @@ import type { Bld } from './layout'
 import type { Side } from './setback'
 export { ringGap }
 // test helpers for the lot pass (not production code)
-import { boxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
+import { boxOf, pointInRings, ringArea, segHit, segmentsIntersect, type Pt } from '../geometry'
 import { difference, intersection } from '../clip'
 import type { Terrain } from '../types'
 import { distToPolyline } from '../terrain/rivers'
@@ -199,18 +199,29 @@ export const obstructedAt = (step: Pt[], buildings: Pt[][], lots: Pt[][], pieces
 const segRing = (a: Pt, b: Pt, ring: Pt[]): number =>
   pointInRings(a, [ring]) || ring.some((p, i) => segmentsIntersect(a, b, p, ring[(i + 1) % ring.length])) ? 0 : Math.min(distToRing(a, ring), distToRing(b, ring), ...ring.map((p) => distToPolyline(p, [a, b])))
 /**
- * T34 / R61.8d: every straight aisle extension (`extension` drive) is one leg, <= 15 m, its centreline >= 2 m clear of the buildings and of the lots
- * other than those at its inner end, and within 90 +- 15 degrees of the chord of the street side nearest its mouth (path[0])
+ * T34 (ruling 2026-10-26): a leg's angle to its street, 0-90 degrees. Its mouth is where the leg crosses a street side's edge line (`reach`, one polyline per
+ * chord), else its first point; every side within 1.25 m of the mouth is measured by its chord and the best counts; no side so near: the chord nearest the first point
  */
-export const extensionFaults = (net: NetLot[], chords: Array<[Pt, Pt]>, buildings: Pt[][]): string[] => net.flatMap((l) => drivesOf(l).filter((d) => d.kind === 'extension').map((d) => d.p)).flatMap((p, k) => {
+export const legAngle = (a: Pt, b: Pt, chords: Array<[Pt, Pt]>, reach?: Pt[][]): number => {
+  const deg = ([c0, c1]: [Pt, Pt]) => (Math.asin(Math.min(1, Math.abs((b.x - a.x) * (c1.y - c0.y) - (b.y - a.y) * (c1.x - c0.x)) / (Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c1.x - c0.x, c1.y - c0.y)))) * 180) / Math.PI
+  const ts = (reach ?? []).flatMap((r) => r.slice(1).flatMap((q, i) => { const t = segHit(a, b, r[i], q); return t === null ? [] : [t] }))
+  const m = ts.length ? { x: a.x + (b.x - a.x) * Math.min(...ts), y: a.y + (b.y - a.y) * Math.min(...ts) } : a
+  const near = reach ? chords.filter((_, k) => reach[k] && distToPolyline(m, reach[k]) <= 1.25) : []
+  return near.length ? Math.max(...near.map(deg)) : deg(chords.reduce((q, w) => (distToPolyline(a, [w[0], w[1]]) < distToPolyline(a, [q[0], q[1]]) ? w : q)))
+}
+
+/**
+ * T34 / R61.8d: every straight aisle extension (`extension` drive) is one leg, <= 15 m, its centreline >= 2 m clear of the buildings and of the lots
+ * other than those at its inner end, and within 90 +- 15 degrees of its street side (`legAngle`: the best side within 1.25 m of its mouth)
+ */
+export const extensionFaults = (net: NetLot[], chords: Array<[Pt, Pt]>, buildings: Pt[][], reach?: Pt[][]): string[] => net.flatMap((l) => drivesOf(l).filter((d) => d.kind === 'extension').map((d) => d.p)).flatMap((p, k) => {
   const out: string[] = []
   if (p.length !== 2) return [`${k}: ${p.length - 1} legs`]
   const [a, b] = p, len = Math.hypot(b.x - a.x, b.y - a.y)
   if (len > 15 + 1e-6) out.push(`${k}: ${len.toFixed(1)} m long`)
   const lots = net.filter((x) => !x.drive && !insideOrOn(b, x.poly, 0.05)).map((x) => x.poly), gap = Math.min(Infinity, ...[...buildings, ...lots].map((r) => segRing(a, b, r)))
   if (gap < 2 - 0.05) out.push(`${k}: ${gap.toFixed(2)} m clear`)
-  const [c0, c1] = chords.reduce((q, w) => (distToPolyline(a, [w[0], w[1]]) < distToPolyline(a, [q[0], q[1]]) ? w : q))
-  const sin = Math.abs((b.x - a.x) * (c1.y - c0.y) - (b.y - a.y) * (c1.x - c0.x)) / (len * Math.hypot(c1.x - c0.x, c1.y - c0.y)), deg = (Math.asin(Math.min(1, sin)) * 180) / Math.PI
+  const deg = legAngle(a, b, chords, reach)
   if (deg < 75 - 1e-6) out.push(`${k}: ${deg.toFixed(1)} deg to its street`)
   return out
 })

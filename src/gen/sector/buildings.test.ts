@@ -7,7 +7,7 @@ import { FABRIC_WEIGHTS, densityClass, fabricRow, sheetZone } from '../lots/fabr
 import { fitBox, holds, widthOk } from '../lots/fitbox'
 import { parkCount, slotsFor, supermarketCount } from '../lots/landmark-sites'
 import { ROW_FABRICS } from '../lots/parking'
-import { accessPaths, connectedOrStub, distToRing, extensionFaults, insideOrOn, insideRing, interiorAngles, minNonArcEdge, minWidth, nearFacade, obstructedAt, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
+import { accessPaths, connectedOrStub, distToRing, extensionFaults, insideOrOn, insideRing, interiorAngles, legAngle, minNonArcEdge, minWidth, nearFacade, obstructedAt, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
 import { detourViolations, edgeContact, entranceFacades, shortEnds } from '../lots/entrance'
 import type { LotOut } from '../lots/layout'
 import { SETBACK, sidesOf, simplifyR1, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
@@ -513,13 +513,11 @@ describe('buildings phase A', () => {
         for (const b of r61) { const net = (G.byBlock.get(b.id) ?? []).filter((l) => l.layout); if (!net.length) continue
           expect(detourViolations(net.map((l) => ({ poly: l.poly, layout: l.layout! })), G.chords.get(b.id)!, (G.bldBy.get(b.id) ?? []).map((x) => x.footprint), { footprint: b.footprint, cap: 4.35, reach: G.reach.get(b.id)!, touch: true }), `${b.id} ${b.style}`).toEqual([])
           expect(connectedOrStub(netOf(b.id), G.streets.get(b.id)!), `${b.id} ${b.style}`).toBe(true)
-          expect(extensionFaults(netOf(b.id), G.chords.get(b.id)!, (G.bldBy.get(b.id) ?? []).map((x) => x.footprint)), `${b.id} ${b.style}`).toEqual([])
+          expect(extensionFaults(netOf(b.id), G.chords.get(b.id)!, (G.bldBy.get(b.id) ?? []).map((x) => x.footprint), G.reach.get(b.id)), `${b.id} ${b.style}`).toEqual([])
           const acc = accessPaths(netOf(b.id))   // Task 15b: counted by entry paths (a network lot holds several drives)
-          // an access leg's street side: the side chord nearest its mouth
-          const legs = acc.map((p) => { const [a, c] = G.chords.get(b.id)!.reduce((q, w) => (distToPolyline(p[0], [w[0], w[1]]) < distToPolyline(p[0], [q[0], q[1]]) ? w : q))
-            const d = Math.abs(Math.atan2((p[1].x - p[0].x) * (c.y - a.y) - (p[1].y - p[0].y) * (c.x - a.x), (p[1].x - p[0].x) * (c.x - a.x) + (p[1].y - p[0].y) * (c.y - a.y))) * 180 / Math.PI
-            return Math.min(d, 180 - d) })
-          expect(legs.every((a) => a >= 75 && a <= 105), `${b.id} ${b.style} ${legs}`).toBe(true)
+          // an access leg's street side (ruling 2026-10-26): the best of the sides within 1.25 m of its mouth
+          const legs = acc.map((p) => legAngle(p[0], p[1], G.chords.get(b.id)!, G.reach.get(b.id)))
+          expect(legs.every((a) => a >= 75 - 1e-6), `${b.id} ${b.style} ${legs}`).toBe(true)
           const n = acc.length; expect(n, b.id).toBeLessThanOrEqual(4); // a block of lots on the street, or of stubs alone, has no access of its own: connectedOrStub above says every network reaches a street
           for (const d of net.filter((l) => l.kind === 'plaza')) for (const x of G.bldBy.get(b.id) ?? []) expect(pairOverlapMax([d.poly, x.footprint])).toBeLessThanOrEqual(0.5) }
       })

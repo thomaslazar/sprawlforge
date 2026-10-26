@@ -4,7 +4,7 @@ import { ringArea, type Pt } from '../geometry'
 import { axisOf, ccwEntrance, detourViolations, driveLot, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, unionDrives, type Facade } from './entrance'
 import { intersection } from '../clip'
 import type { Bld, LotOut } from './layout'
-import { connected, distToRing, extensionFaults, insideRing, pairOverlapMax, rectPoly, ringGap } from './fixtures'
+import { connected, distToRing, extensionFaults, insideRing, legAngle, pairOverlapMax, rectPoly, ringGap } from './fixtures'
 import { onStreet } from './parking'
 import { distToPolyline } from '../terrain/rivers'
 import { sidesOf } from './setback'
@@ -160,6 +160,13 @@ describe('estate drives', () => {
       expect(e.accesses.filter((a) => a.kind === 'detour'), `seed ${s}`).toEqual([])
     }
     expect(n).toBeGreaterThan(0)
+  })
+  it('legAngle measures a leg against the best street side within 1.25 m of its mouth (T34 ruling 2026-10-26)', () => {
+    // two sides meet at (100, 0): the south side's chord runs east, the east side's bends (its chord slants 30 degrees); a leg leaves the corner northward across the south side
+    const south: Pt[] = [{ x: 0, y: 0 }, { x: 100, y: 0 }], east: Pt[] = [{ x: 100, y: 0 }, { x: 101, y: 0.5 }, { x: 100 + 60 * Math.sin(Math.PI / 6), y: 60 * Math.cos(Math.PI / 6) }]
+    const chords: Array<[Pt, Pt]> = [[south[0], south[1]], [east[0], east[2]]], a = { x: 100.4, y: -7.5 }, b = { x: 100.4, y: 6 }
+    expect(legAngle(a, b, chords, [south, east])).toBeCloseTo(90, 6)                                          // the south side, 0.4 m off its end, is in reach
+    expect(legAngle({ x: 50, y: -7.5 }, { x: 60, y: 6 }, chords, [south, east])).toBeCloseTo((Math.atan2(13.5, 10) * 180) / Math.PI, 6)        // a slanted leg mid-side stays slanted
   })
   it('every access leaves its street at 90 +- 15 degrees', () => {
     const pc = rectPoly(0, 0, 200, 150), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 215, 165)
