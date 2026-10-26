@@ -364,7 +364,9 @@ describe('buildings phase A', () => {
       const zoneOf = (b: { districtId: string }) => m.districts.find((d) => d.id === b.districtId)!.zone
       const rowBlocks = () => m.blocks.filter((b) => ROW_FABRICS.has(b.style))
       // a landmark's own lot on its ground (F24: the block rest keeps its fabric and that fabric's parking form, R55 amended) is not the block's parking
-      const onLandmark = (l: Lot) => m.landmarks.some((k) => k.blockId === l.blockId && (pointInRings(ringCentroid(l.poly), [k.ground]) || (l.layout?.kind === 'driveway' && pairOverlapMax([l.poly, k.ground]) > 0.5))) // its drive reaches its lots on the ground; the rest's own drives stay counted
+      const onGround = (l: Lot) => m.landmarks.some((k) => k.blockId === l.blockId && pointInRings(ringCentroid(l.poly), [k.ground]))
+      // its estate drive (a path) reaches its lots on the ground: it overlaps the ground or touches one of them; the rest's own drives stay counted
+      const onLandmark = (l: Lot) => onGround(l) || (l.layout?.kind === 'driveway' && !!l.layout.path && m.landmarks.some((k) => k.blockId === l.blockId && (pairOverlapMax([l.poly, k.ground]) > 0.5 || m.lots.some((x) => x.blockId === l.blockId && x.layout && x !== l && onGround(x) && ringGap(x.poly, l.poly) <= 0.05))))
       const courtFree = () => {
         let min = 1
         for (const b of rowBlocks().filter((x) => x.style !== 'zeilen')) { // zeilen lots are R61 entrance lots (T26 / T34), not courtyard lots
