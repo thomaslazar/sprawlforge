@@ -122,12 +122,24 @@ describe('estate drives', () => {
     const B = lot(), f = estateDrives(pc, sd, [B], [], mulberry32(1), { seed })      // no building: one bend does it
     expect(f.drives).toHaveLength(1); expect(f.drives[0].parking!.layout.path).toHaveLength(3); expect(f.drives[0].parking!.layout.legs).toBeUndefined()
   })
-  it('three lots in an H layout get one access and one connected drive network', () => {   // T34 unit
+  it('three lots in an H layout get one access and one connected drive network', () => {   // T34 unit; R61.8f detours come on top only where a way is over the cap (ruling 2026-10-26)
     const pc = rectPoly(0, 0, 95, 100), sd = sidesOf(pc, pc.map(() => 7.5))                 // 0.95 ha: one access only
     const bs = [{ ...A3(10, 10, 12, 80), entrance: 1 }, { ...A3(73, 10, 12, 80), entrance: 3 }, { ...A3(38, 44, 20, 12), entrance: 2 }]
     for (let s = 0; s < 20; s++) { const fs = bs.map(entranceFacades), lots = frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s))
       const fp = rectPoly(-7.5, -7.5, 110, 115), e = estateDrives(pc, sd, lots, bs.map((b) => b.footprint), mulberry32(s), { footprint: fp })
-      expect(e.accesses).toHaveLength(1); expect(e.lots).toHaveLength(lots.length); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
+      expect(e.accesses.filter((a) => a.kind !== 'detour'), `seed ${s}`).toHaveLength(1); expect(e.lots).toHaveLength(lots.length); expect(connected([...e.lots, ...e.drives].map((l) => l.poly))).toBe(true)
+      // R61.8f: every detour is justified (without it some lot's way is over 2 l + 60), and with all of them no lot's way is
+      const net = [...e.lots, ...e.drives].map((l) => ({ poly: l.poly, layout: l.parking!.layout })), chords = sd.map((x) => x.chord), walls = bs.map((b) => b.footprint), opt = { footprint: fp, cap: 3.1 }
+      expect(detourViolations(net, chords, walls, opt), `seed ${s}`).toEqual([])
+      for (const a of e.accesses.filter((x) => x.kind === 'detour')) {
+        const without = net.flatMap((n) => {
+          const ps = n.layout.paths ?? (n.layout.path ? [n.layout.path] : null)
+          if (!ps || !ps.some((p) => dist(p[0], a.at) <= 0.05)) return [n]
+          const i = ps.findIndex((p) => dist(p[0], a.at) <= 0.05), rest = ps.filter((_, k) => k !== i)
+          return rest.length ? [{ poly: n.poly, layout: { ...n.layout, path: rest[0], paths: rest, pathKinds: n.layout.pathKinds?.filter((_, k) => k !== i) } }] : []
+        })
+        expect(detourViolations(without, chords, walls, opt).length, `seed ${s}: the detour at ${a.at.x.toFixed(1)},${a.at.y.toFixed(1)} serves no lot over the cap`).toBeGreaterThan(0)
+      }
       expect(e.drives.some((d) => d.poly.some((p) => distToRing(p, fp) <= 0.05))).toBe(true)                    // the entry reaches the street edge
       for (const d of e.drives) { expect(insideRing(d.poly, fp, 0.05)).toBe(true); for (const b of bs) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5) } }
   })
