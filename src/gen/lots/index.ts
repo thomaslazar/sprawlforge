@@ -440,7 +440,7 @@ export function fillLots(
           if (again.area > laid.area) laid = again
         }
         // every fabric, the perimeter step included, builds nothing (S42 B5201, a 10 m sliver): open ground, one green lot over each piece (ruling 2026-10-26)
-        if (!home && !laid.res.some(([, out]) => out.some((l) => l.buildings.length))) laid = { ...laid, res: laid.res.map(([f], k): [BlockStyle, LotOut[]] => [f, [{ poly: pieces[k].poly, kind: 'green', buildings: [] }]]) }
+        if (!home && !laid.res.some(([, out]) => out.some((l) => l.buildings.length))) laid = { ...laid, res: laid.res.map(([f], k): [BlockStyle, LotOut[]] => [f, [{ poly: pieces[k].poly, kind: 'green', role: 'open', buildings: [] }]]) }
       }
       // parking: the form on its own stream (v2), pass 1 re-lays the main piece with the plan (P2)
       let form: ParkForm = { kind: 'none' }, demand = 0, maxFp = 0

@@ -245,7 +245,7 @@ export const detourFaults = (net: Array<{ poly: Pt[]; layout: ParkingLayout }>, 
   const worst = Math.max(...over.map((x) => x.over)), out: string[] = []
   for (const d of all.filter((x) => x.kind === 'detour')) {
     const end = d.p[d.p.length - 1], lot = net.find((n) => !n.layout.path && insideOrOn(end, n.poly, 0.5))
-    if (!lot) continue
+    if (!lot) { out.push(`detour ending at ${end.x.toFixed(1)},${end.y.toFixed(1)} in no lot`); continue }
     const without = net.flatMap((n) => {
       if (n !== d.n) return [n]
       const ps = n.layout.paths ?? [n.layout.path!], rest = ps.filter((_, k) => k !== d.k)

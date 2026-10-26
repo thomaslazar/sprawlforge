@@ -294,7 +294,7 @@ describe('open ground (ruling 2026-10-26, S42 B5201)', () => {
     const block: Block = { id: 'B5201', districtId: 'D1', poly: P(fpA), footprint: P(fpA), style: 'rows', alleys: [], flags: {} }
     for (let seed = 42; seed < 46; seed++) {
       const out = fillLots([ind], [block], { ...base, seed, landform: 'coastal' }, terrain, roads, undefined, undefined, [], [], undefined, false)
-      expect(out.buildings, `seed ${seed}`).toEqual([]); expect(out.lots.map((l) => l.kind), `seed ${seed}`).toEqual(['green']); expect(out.blocks[0].style, `seed ${seed}`).toBe('rows')
+      expect(out.buildings, `seed ${seed}`).toEqual([]); expect(out.lots.map((l) => [l.kind, l.role]), `seed ${seed}`).toEqual([['green', 'open']]); expect(out.blocks[0].style, `seed ${seed}`).toBe('rows')
     }
   })
 })
