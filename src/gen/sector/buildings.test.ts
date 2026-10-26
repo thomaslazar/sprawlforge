@@ -277,7 +277,7 @@ describe('buildings phase A', () => {
     const CORP_SURF: Record<string, number> = { P1: 0, S42: 0, S782: 0, S426: 0, S2268: 0 } // measured (parking v2 Task 8)
     const area = (r: Pt[]) => Math.abs(ringArea(r))
     const PARK_COUNT: Record<string, number> = { P1: 22, S42: 17, S782: 67, S426: 7, S2268: 31 } // measured (buildings B Task 13): R57 count minus districts with no eligible block
-    const F24_COUNT: Record<string, number> = { P1: 15, S42: 10, S782: 44, S426: 6, S2268: 21 } // measured (buildings B Task 12): R55 count minus districts with no eligible block
+    const F24_COUNT: Record<string, number> = { P1: 14, S42: 10, S782: 46, S426: 6, S2268: 21 } // buildings re-roll (v13): P1 15 -> 14, S782 44 -> 46 (Task 15c: F24 grounds, 70 x 70 fits more blocks and moves the 400 m picks); measured (buildings B Task 12): R55 count minus districts with no eligible block
     const segDist = (p: Pt, a: Pt, b: Pt) => {
       const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy
       const t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0
@@ -425,9 +425,14 @@ describe('buildings phase A', () => {
         const f = m.landmarks.filter((l) => l.kind === 'supermarket')
         expect(f.length).toBe(F24_COUNT[name]); if (name === 'S42') expect(f.length).toBeGreaterThanOrEqual(1)
         for (const l of f) {
-          const ls = (G.byBlock.get(l.blockId) ?? []).filter((x) => x.kind === 'parking' && x.layout!.stalls > 0)
+          // Task 15c: the block rest keeps its fabric, so the landmark's own lots and hall are those on its ground
+          const onGround = (r: Pt[]) => pointInRings(ringCentroid(r), [l.ground])
+          const ls = (G.byBlock.get(l.blockId) ?? []).filter((x) => x.kind === 'parking' && x.layout!.stalls > 0 && onGround(x.poly))
           expect(ls, l.id).toHaveLength(1); expect(ls[0].layout!.entries.some((e) => G.entryOk(e, ls[0])), l.id).toBe(true)
-          for (const b of G.bldBy.get(l.blockId) ?? []) expect(insideRing(b.footprint, l.ground, 0.05), b.id).toBe(true)
+          const halls = (G.bldBy.get(l.blockId) ?? []).filter((b) => b.shape === 'F24')
+          expect(halls, l.id).toHaveLength(1); expect(insideRing(halls[0].footprint, l.ground, 0.05), l.id).toBe(true)
+          expect(area(ls[0].poly) / area(halls[0].footprint), `${l.id} lot / hall`).toBeLessThanOrEqual(2.5)
+          if (name === 'S42' || name === 'P1') expect((G.bldBy.get(l.blockId) ?? []).filter((b) => b.shape !== 'F24' && !onGround(b.footprint)).length, `${l.id}: the fabric rest of the block`).toBeGreaterThanOrEqual(1)
         }
         // R55 per district: zone, count, and R54 "not landmark / not arcology ground", one landmark per block
         const zoneById = new Map(m.districts.map((d) => [d.id, d])), perD = new Map<string, number>()

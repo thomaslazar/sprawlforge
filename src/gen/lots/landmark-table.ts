@@ -39,7 +39,7 @@ export const LANDMARK_DEFS: Record<LandmarkKind, Def> = {
   datafort: d('F21', [100, 80], ['corp'], U, 'data fort'),
   biodome: d('F22', [100, 100], ['corp', 'fringe'], R, 'biodome'),
   droneport: d('F23', [90, 80], ['industrial', 'corp'], U, 'droneport'),
-  supermarket: d('F24', [70, 90], [], 0, 'supermarket'),
+  supermarket: d('F24', [70, 70], [], 0, 'supermarket'),
   clinic: d('F25', [140, 120], [], 0, 'clinic'),
   park: d('F26', [0, 0], [], 0, 'park'),
 }
@@ -55,6 +55,8 @@ export interface Contents {
   /** R58 park areas (`green` lots) */
   greens?: Pt[][]
   variant?: 'discounter'
+  /** the ground's depth when the draw shortens it (F24's discounter: 49 of the table's 70) */
+  depth?: number
 }
 
 /** R25: a circle is 24 points */
@@ -76,10 +78,12 @@ const box = (x: number, y: number, x1: number, y1: number): FitBox => ({ origin:
 /** R55/R56 local landmarks: F24 hall at the rear with the lot in front, F25 clinic with its lot and park */
 const supermarket = (rng: Rng): Contents => {
   const variant = rng.weighted([['supermarket', 1], ['discounter', 0.35]] as const)
-  const [x0, y0, x1] = variant === 'supermarket' ? [12.5, 60, 57.5] : [15, 65, 55]
+  // R55 (amended 2026-10-23): 16 m per parking module (two / one) from the street, 4 m walkway, the hall, 4 m margin at the rear (a margin before the lot would make the yard a ring round it)
+  const [x0, x1, hd, modules] = variant === 'supermarket' ? [12.5, 57.5, 30, 2] : [15, 55, 25, 1]
+  const lotEnd = 16 * modules, y0 = lotEnd + 4, depth = y0 + hd + 4
   return {
-    buildings: [{ footprint: rect(x0, y0, x1, 90), details: [] }], details: [], subs: [{ poly: rect(0, y0 - 4, 70, y0), kind: 'plaza' }], filler: 'yard',
-    lots: [{ box: [0, 0, 70, y0 - 4], front: 'back', street: 'front' }], ...(variant === 'discounter' ? { variant } : {}),
+    buildings: [{ footprint: rect(x0, y0, x1, y0 + hd), details: [] }], details: [], subs: [{ poly: rect(0, lotEnd, 70, y0), kind: 'plaza' }], filler: 'yard', depth,
+    lots: [{ box: [0, 0, 70, lotEnd], front: 'back', street: 'front' }], ...(variant === 'discounter' ? { variant } : {}),
   }
 }
 

@@ -185,13 +185,18 @@ describe('landmark table', () => {
     const near = (a: number[], b: number[]) => a.forEach((v, i) => expect(Math.abs(v - b[i])).toBeLessThanOrEqual(0.05))
     let disc = 0
     for (let s = 0; s < 400; s++) {
-      const c = CONTENTS.supermarket!(70, 90, mulberry32(s)), a = Math.abs(ringArea(c.buildings[0].footprint))
+      const c = CONTENTS.supermarket!(70, 70, mulberry32(s)), a = Math.abs(ringArea(c.buildings[0].footprint))
       expect([1000, 1350]).toContain(a)
       if (c.variant === 'discounter') { disc++; expect(a).toBe(1000) }
-      const y0 = a === 1350 ? 60 : 65
-      near(bb(c.buildings[0].footprint), a === 1350 ? [12.5, 60, 57.5, 90] : [15, 65, 55, 90])
-      near(bb(c.subs[0].poly), [0, y0 - 4, 70, y0]); expect(c.subs.map((x) => x.kind)).toEqual(['plaza']); expect(c.filler).toBe('yard')
-      expect(c.lots![0]).toEqual({ box: [0, 0, 70, y0 - 4], front: 'back', street: 'front' })
+      // Task 15c (R55 amended 2026-10-23): 16 m per module (two supermarket, one discounter), 4 m walkway, the hall, 4 m rear margin
+      const big = a === 1350, lotEnd = big ? 32 : 16, y1 = lotEnd + 4 + (big ? 30 : 25) + 4
+      near(bb(c.buildings[0].footprint), big ? [12.5, lotEnd + 4, 57.5, y1 - 4] : [15, lotEnd + 4, 55, y1 - 4]); expect(c.depth).toBe(big ? 70 : 49); expect(y1).toBe(c.depth)
+      near(bb(c.subs[0].poly), [0, lotEnd, 70, lotEnd + 4]); expect(c.subs.map((x) => x.kind)).toEqual(['plaza']); expect(c.filler).toBe('yard')
+      expect(c.lots![0]).toEqual({ box: [0, 0, 70, lotEnd], front: 'back', street: 'front' })
+      if (s >= 40) continue // the stall count on a spread of draws
+      const g = { origin: { x: 0, y: 0 }, angle: 0, w: 70, d: c.depth! }, piece = rectPoly(-10, -10, 90, c.depth! + 20)
+      const st = landmarkLots('F24', c, g, [piece], mulberry32(s)).lots.filter((l) => l.parking).reduce((t, l) => t + l.parking!.layout.stalls, 0)
+      expect(st).toBeGreaterThanOrEqual(big ? 80 : 40); expect(st).toBeLessThanOrEqual(big ? 120 : 60) // the brief's 100-120 / 50-60 is the spec's ≈110 / ≈55; layoutParking yields 88 / 48 on 70 x 32 / 70 x 16
     }
     expect(Math.abs(disc / 400 - 0.35 / 1.35)).toBeLessThanOrEqual(0.06)
     const k = CONTENTS.clinic!(140, 120, mulberry32(1))

@@ -83,6 +83,7 @@ describe('landmark sites', () => {
   it('supermarket count by district size', () => { expect([14.9, 15, 59.9, 60].map(supermarketCount)).toEqual([0, 1, 1, 2]) })
   it('F24 grounds face an arterial and keep 400 m apart', () => {
     const s = pickSupermarkets(grid, districts, lopts())
+    expect(s.every((x) => x.ground.w === 70 && x.ground.d === 70)).toBe(true) // Task 15c: the fit is tested with the supermarket ground (the discounter's is 49 deep, shrunk after the draw)
     expect(s.length).toBeGreaterThan(0)
     for (const d of districts) expect(s.filter((x) => x.block.districtId === d.id).length, d.zone).toBeLessThanOrEqual(['residential', 'slum', 'entertainment'].includes(d.zone) ? supermarketCount(Math.abs(ringArea(d.poly)) / 10000) : 0)
     expect(s.every((x) => x.kind === 'supermarket' && ['residential', 'slum', 'entertainment'].includes(zoneOfBlock(x.block)))).toBe(true)
@@ -95,8 +96,8 @@ describe('landmark sites', () => {
       const row0 = bs.filter((b) => b.id.startsWith('R0C')).sort((p, q) => dist(ringCentroid(p.footprint), c) - dist(ringCentroid(q.footprint), c))
       expect(s.find((x) => x.block.districtId === d.id)!.block.id, d.zone).toBe(row0[0].id)
     }
-    for (const x of s) expect(Math.abs(ringArea(boxRing(x.ground)))).toBeCloseTo(6300, 1)
-    for (const x of s) expect(x.ground).toMatchObject({ w: 70, d: 90 })
+    for (const x of s) expect(Math.abs(ringArea(boxRing(x.ground)))).toBeCloseTo(4900, 1)
+    for (const x of s) expect(x.ground).toMatchObject({ w: 70, d: 70 })
   })
   it('frontGround aligns to the side, null when the ground leaves the piece', () => {
     const piece = rectPoly(0, 0, 100, 120), side = sidesOf(piece, [12, 7.5, 7.5, 7.5])[0]
