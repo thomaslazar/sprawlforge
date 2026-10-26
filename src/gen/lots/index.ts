@@ -48,6 +48,15 @@ export function cutGround(p: { poly: Pt[]; setbacks: number[]; holes: Pt[][] }, 
     return [{ poly, holes, setbacks: poly.map((a, j) => { const b = poly[(j + 1) % poly.length], k = onEdge({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); return k < 0 ? SETBACK.ground : p.setbacks[k] }) }]
   })
 }
+const FRONT = 40 // m: the F24 strip in front of the ground, toward its street (a bent street side lies up to its sagitta off the chord the ground sits on)
+/** the part of a piece inside a landmark ground (its largest), edges keeping the setback of the piece edge they lie on, SETBACK.ground elsewhere; null when no part has a street side */
+function groundPart(p: { poly: Pt[]; setbacks: number[]; holes: Pt[][] }, ground: Pt[]): { poly: Pt[]; setbacks: number[]; holes: Pt[][] } | null {
+  const onEdge = (m: Pt) => p.poly.findIndex((a, i) => distToPolyline(m, [a, p.poly[(i + 1) % p.poly.length]]) <= 0.05)
+  const poly = intersection([toRing(p.poly)], [toRing(ccw(ground))]).map((pg) => ccw(fromRing(pg[0]))).reduce<Pt[]>((b, r) => (Math.abs(ringArea(r)) > Math.abs(ringArea(b)) ? r : b), [])
+  if (poly.length < 3) return null
+  const setbacks = poly.map((a, j) => { const b = poly[(j + 1) % poly.length], k = onEdge({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); return k < 0 ? SETBACK.ground : p.setbacks[k] })
+  return setbacks.some((s) => s >= 7) ? { poly, setbacks, holes: [] } : null
+}
 const inside = (inner: Pt[], outer: Pt[]) => inner.every((p) => pointInRings(p, [outer]))
 
 export function fillLots(
@@ -308,11 +317,19 @@ export function fillLots(
       const def = LANDMARK_DEFS[site.kind], cr = stream('landmark-contents', block), [gw, gd] = def.ground
       const c = CONTENTS[site.kind]!(gw, gd, cr), ground = c.depth ? { ...site.ground, d: c.depth } : site.ground
       const f24 = site.kind === 'supermarket'
-      if (f24) rest = piecesOf(block).flatMap((p) => cutGround(p, boxRing(ground)))
+      // F24: the ground and the strip in front of it out to the piece edge (the ground sits on the side's chord, the edge may bend away from it) leave the fabric
+      const front = f24 ? boxRing({ ...ground, origin: { x: ground.origin.x + Math.sin(ground.angle) * FRONT, y: ground.origin.y - Math.cos(ground.angle) * FRONT }, d: ground.d + FRONT }) : []
+      if (f24) rest = piecesOf(block).flatMap((p) => cutGround(p, front))
       const out = landmarkLots(def.id, c, ground, rest?.length ? [] : site.pieces, cr) // no rest piece: the remnants stay yard lots
-      const main = piecesOf(block).find((p) => p.poly === site.pieces[0])!, parked = out.lots.filter((l) => l.parking)
+      const main0 = piecesOf(block).find((p) => p.poly === site.pieces[0])!
+      // so the drives stay on the ground and that strip (the block rest keeps its fabric), the strip's open part a yard
+      const gp = rest?.length ? groundPart(main0, front) : null, main = gp ?? main0
+      if (gp) out.lots.push(...solids(difference([toRing(gp.poly)], [toRing(ccw(boxRing(ground)))])).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly): LotOut => ({ poly, kind: 'yard', buildings: [] })))
+      const parked = out.lots.filter((l) => l.parking)
       const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint, keep: parked }) : null // a landmark's R48 lots are part of its design: never dropped
       const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
+      // an entry at a ground corner may cross into the rest: the rest's fabric is laid round it
+      if (gp && est) rest = est.drives.reduce((ps, d) => ps.flatMap((p) => cutGround(p, d.poly)), rest!)
       const lotsOut = [...out.lots.filter((l) => !l.parking).flatMap((l): LotOut[] => {
         if (!drives.length) return [l]
         return solids(difference([toRing(ccw(l.poly))], ...drives)).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly) => ({ ...l, poly, buildings: l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) }))

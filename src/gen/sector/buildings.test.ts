@@ -361,11 +361,13 @@ describe('buildings phase A', () => {
       const parked = () => m.lots.filter((l) => l.layout)
       const zoneOf = (b: { districtId: string }) => m.districts.find((d) => d.id === b.districtId)!.zone
       const rowBlocks = () => m.blocks.filter((b) => ROW_FABRICS.has(b.style))
+      // a landmark's own lot on its ground (F24: the block rest keeps its fabric and that fabric's parking form, R55 amended) is not the block's parking
+      const onLandmark = (l: Lot) => m.landmarks.some((k) => k.blockId === l.blockId && (l.layout?.kind === 'driveway' || pointInRings(ringCentroid(l.poly), [k.ground]))) // its drive crosses the rest to the street
       const courtFree = () => {
         let min = 1
-        for (const b of rowBlocks()) {
+        for (const b of rowBlocks().filter((x) => x.style !== 'zeilen')) { // zeilen lots are R61 entrance lots (T26 / T34), not courtyard lots
           const ls = G.byBlock.get(b.id) ?? []
-          for (const l of ls.filter((x) => x.layout?.kind === 'lot' && !G.along(x.poly, b.id) && !x.layout.entries.some((e) => G.streetEntry(e, x)))) { // a courtyard lot opens on its drive; an end lot a little off the street opens on the street
+          for (const l of ls.filter((x) => x.layout?.kind === 'lot' && !onLandmark(x) && !G.along(x.poly, b.id) && !x.layout.entries.some((e) => G.streetEntry(e, x)))) { // a courtyard lot opens on its drive; an end lot a little off the street opens on the street
             // the courtyard left beside the lot: every building-less part within 0.5 m but the 4 m drive its entries open on (a courtyard may reach a street at a block end)
             const drive = (x: Lot) => x.kind === 'yard' && minWidth(x.poly) <= 4.5 && l.layout!.entries.some((e) => e.some((p, i) => distToPolyline({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }, [...x.poly, x.poly[0]]) <= 0.5))
             const free = ls.filter((x) => !x.layout && x.kind !== 'pool' && !x.buildingIds.length && !drive(x) && ringGap(l.poly, x.poly) <= 0.5).reduce((t, x) => t + area(x.poly), 0)
@@ -400,7 +402,7 @@ describe('buildings phase A', () => {
       // a single bay (one bay strip, user ruling 2026-10-17) is 11 x 10 m at least, a double module 16 x 13
       it('stalls = drawn stalls; one module at least', () => none('stalls', parked().filter((l) => ['lot', 'driveway'].includes(l.layout!.kind)).filter((l) => { const one = l.layout!.bays.length === 1; return l.layout!.stalls !== drawn(l.layout!) || (l.layout!.kind === 'lot' && ((one && l.layout!.stalls < 4) || !holds(fitBox(l.poly, longest(l.poly)), (one ? 10 : 13) - 1e-6, (one ? 11 : 16) - 1e-6))) }).map((l) => l.id)))
       const zeilenHalf = (id: string) => { const k = m.blocks.find((x) => x.id === id); return k?.style === 'zeilen' }
-      it('underground blocks draw no lot', () => { const pb = new Set(parked().map((l) => l.blockId)), pooled = new Set(m.buildings.filter((b) => b.parking === 'garage').map((b) => b.blockId)); none('underground with a lot', m.buildings.filter((b) => b.parking === 'underground' && pb.has(b.blockId) && !pooled.has(b.blockId) && !zeilenHalf(b.blockId)).map((b) => b.id)) }) // zeilen: a lone slab without 11 m of room, or a lot dropped by R61.8e, parks underground
+      it('underground blocks draw no lot', () => { const pb = new Set(parked().filter((l) => !onLandmark(l)).map((l) => l.blockId)), pooled = new Set(m.buildings.filter((b) => b.parking === 'garage').map((b) => b.blockId)); none('underground with a lot', m.buildings.filter((b) => b.parking === 'underground' && pb.has(b.blockId) && !pooled.has(b.blockId) && !zeilenHalf(b.blockId)).map((b) => b.id)) }) // zeilen: a lone slab without 11 m of room, or a lot dropped by R61.8e, parks underground
       const counted = () => m.blocks.filter((b) => !['plaza', 'arcology', 'megablock', 'compound'].includes(b.style) && !b.flags.arcology)
       const visible = (id: string) => (G.byBlock.get(id) ?? []).some((l) => l.layout && l.layout.kind !== 'driveway')
       it('visible lots on 8-35 % of blocks (T2)', () => { const s = counted().filter((b) => visible(b.id)).length / counted().length; expect(s).toBeGreaterThanOrEqual(0.08); expect(s).toBeLessThanOrEqual(0.35); expect(s).toBeLessThanOrEqual(VISIBLE[name]) })

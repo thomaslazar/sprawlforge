@@ -792,8 +792,8 @@ export function gapLot(out: LotOut[], sides: Side[], plan: ParkPlan, court: bool
   return o.res
 }
 
-/** P12: per house, a 3 m strip beside it from the street to its front plus 1-2 stalls on the strip's outer side */
-export function driveways(out: LotOut[], plan: ParkPlan): LotOut[] {
+/** P12: per house, a 3 m strip beside it from the street to its front plus 1-2 stalls on the strip's outer side; with `sides`, only one whose mouth lies on a street side (setback >= 7, 1.25 m) is drawn (a cut edge, e.g. a landmark ground's, is no street; a bent side may lie off its chord) */
+export function driveways(out: LotOut[], plan: ParkPlan, sides?: Side[]): LotOut[] {
   const r = plan.rng, pools = out.filter((l) => l.kind === 'pool').map((l) => l.poly)
   let total = 0
   return out.flatMap((l) => {
@@ -808,6 +808,7 @@ export function driveways(out: LotOut[], plan: ParkPlan): LotOut[] {
     const f = (...q: number[][]) => q.map(([x, y]) => W(x, y))
     const T = PARK.driveway, sw = PARK.bay, B = L - PARK.stall * s
     const [a0, a1] = left ? [hx0 - T, hx0] : [hx1, hx1 + T], [s0, s1] = left ? [a0 - sw, a0] : [a1, a1 + sw]
+    if (sides && !sides.some((x) => x.setback >= 7 && distToPolyline(W((a0 + a1) / 2, 0), x.pts) <= 1.25)) return [l] // the mouth on a street side (v1 P7, 1.25 m)
     const poly = ccw(left ? f([s0, B], [s1, B], [s1, 0], [a1, 0], [a1, L], [s0, L]) : f([a0, 0], [a1, 0], [a1, B], [s1, B], [s1, L], [a0, L]))
     if (total + Math.abs(ringArea(poly)) > plan.capArea) return [l] // the cap holds per driveway
     if (difference([ring(poly)], [ring(l.poly)]).some((pg) => Math.abs(ringArea(unring(pg[0]))) > 1e-3) || pools.some((p) => overlap(poly, p) >= 0.01)) return [l]
@@ -1044,6 +1045,6 @@ export function layoutPiece(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx:
   if ((fabric === 'zeilen' || fabric === 'officepark') && ctx.park.form.kind === 'entrance') return out
   if (ctx.park.form.kind === 'garageRow') return garageRowLot(out, sides, ctx.park)
   if (ctx.park.form.kind === 'gap') return gapLot(out, sides, ctx.park, ctx.park.form.court)
-  if (ctx.park.form.kind === 'driveway') return driveways(out, ctx.park)
+  if (ctx.park.form.kind === 'driveway') return driveways(out, ctx.park, sides)
   return out
 }

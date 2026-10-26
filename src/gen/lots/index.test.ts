@@ -222,3 +222,23 @@ describe('cutGround (R55 amended: the F24 ground leaves the block pieces)', () =
     expect(r.some((p) => p.holes.length > 0)).toBe(true)
   })
 })
+
+describe('F24 block rest (R55 amended): the ground drive and the fabric', () => {
+  it('the rest fabric is laid round the drive: no lot over another, no building on a drive', () => {
+    const road = (id: string, cls: Road['class'], a: Pt, b: Pt): Road => ({ id, class: cls, points: [a, b], width: cls === 'arterial' ? 20 : 9, name: null })
+    // four 200 x 200 blocks along an arterial (the clinic and the R40 pass may claim some; a supermarket takes another)
+    const roads = [road('A1', 'arterial', { x: 0, y: 100 }, { x: 1000, y: 100 }), road('S1', 'street', { x: 0, y: 300 }, { x: 1000, y: 300 }), ...[100, 300, 500, 700, 900].map((x) => road(`S${x}`, 'street', { x, y: 0 }, { x, y: 400 }))]
+    let seen = 0
+    for (let seed = 1; seed <= 6; seed++) {
+      const blks: Block[] = [100, 300, 500, 700].map((x, i) => ({ id: `B000${i + 1}`, districtId: 'D04', poly: rectPoly(x, 100, 200, 200), footprint: rectPoly(x, 100, 200, 200), style: 'rows', alleys: [], flags: {} }))
+      const out = fillLots([resDistrict], blks, { ...base, seed }, dryTerrain, roads)
+      for (const f of out.landmarks.filter((l) => l.kind === 'supermarket')) {
+        seen++
+        const ls = out.lots.filter((l) => l.blockId === f.blockId && l.kind !== 'pool'), drives = ls.filter((l) => l.layout?.kind === 'driveway')
+        for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) expect(pairOverlapMax([ls[i].poly, ls[j].poly]), `seed ${seed} ${ls[i].id}/${ls[j].id}`).toBeLessThanOrEqual(0.5)
+        for (const d of drives) for (const b of out.buildings.filter((x) => x.blockId === f.blockId)) expect(pairOverlapMax([d.poly, b.footprint]), `seed ${seed} ${d.id}/${b.id}`).toBeLessThanOrEqual(0.5)
+      }
+    }
+    expect(seen, 'no supermarket drawn: the case is untested').toBeGreaterThan(0)
+  })
+})

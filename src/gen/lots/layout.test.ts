@@ -9,7 +9,8 @@ import type { Rng } from '../rng'
 import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, organicEdge, type BlockCtx, type LotOut } from './layout'
 import type { FitBox } from './fitbox'
 import { frontSide, planFor, type ParkForm } from './parking'
-import { sidesOf } from './setback'
+import { SETBACK, sidesOf } from './setback'
+import { distToPolyline } from '../terrain/rivers'
 import { simpleParts } from './strips'
 import { onStreet } from './parking'
 import { densityClass } from './fabrics'
@@ -453,6 +454,16 @@ describe('parking: row fabrics and driveways', () => {
       expect(pairOverlapMax(out.filter((l) => l.kind !== 'pool').map((l) => l.poly))).toBeLessThanOrEqual(0.5)
     }
     expect(seen).toBeGreaterThan(0)
+  })
+  it('a house driveway opens on a street side, never on a cut edge (a landmark ground, setback 6)', () => {
+    const sd = sidesOf(piece, piece.map((_, i) => (i === 0 ? 7.5 : SETBACK.ground))), street = sd.filter((x) => x.setback >= 7)
+    let n = 0
+    for (const f of ['villas', 'detached'] as const) for (let s = 0; s < 20; s++) for (const l of layoutPiece(piece, sd, f, ctxF(s, 'residential', { kind: 'driveway' })).filter((x) => x.parking)) {
+      n++
+      const e = l.parking!.layout.entries[0], m = { x: (e[0].x + e[1].x) / 2, y: (e[0].y + e[1].y) / 2 }
+      expect(street.some((x) => distToPolyline(m, x.pts) <= 1.25), `${f} ${s}`).toBe(true)
+    }
+    expect(n).toBeGreaterThan(0)
   })
   it('villas and detached houses get a 3 m driveway with 1-2 stalls', () => {
     let n = 0
