@@ -170,9 +170,9 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
     fr.facades.forEach((f, k) => {
       const e = extent(fr, k)
       let cur = e.lo
-      const piece = (lo: number, hi: number) => hi > lo && place(f, lo, hi, e.abut === 'lo' && lo === e.lo ? 'lo' : e.abut === 'hi' && hi === e.hi ? 'hi' : undefined, gaps[k], SINGLE, [fr.b])
-      for (const [c0, c1] of [...covered[k]].sort((p, q) => p[0] - q[0])) { piece(cur, Math.min(c0, e.hi)); cur = Math.max(cur, c1) }
-      piece(cur, e.hi)
+      const row = (lo: number, hi: number) => hi > lo && place(f, lo, hi, e.abut === 'lo' && lo === e.lo ? 'lo' : e.abut === 'hi' && hi === e.hi ? 'hi' : undefined, gaps[k], SINGLE, [fr.b])
+      for (const [c0, c1] of [...covered[k]].sort((p, q) => p[0] - q[0])) { row(cur, Math.min(c0, e.hi)); cur = Math.max(cur, c1) }
+      row(cur, e.hi)
     })
   }
   const done = new Set<number>()
@@ -193,8 +193,9 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
   for (const i of lone) {
     const fr = fs[i]
     corner(fr)
-    fr.facades.forEach((f, k) => { // R61.5: a short entrance side gets the double row
-      const e = extent(fr, k), double = lenOf(f) <= NARROW
+    const double = fr.facades.reduce((t, f) => t + lenOf(f), 0) <= NARROW // R61.5: a short entrance side (the whole side, an A24's segments together) gets the double row
+    fr.facades.forEach((f, k) => {
+      const e = extent(fr, k)
       if (!place(f, e.lo, e.hi, e.abut, GAP, double ? DOUBLE : SINGLE, [fr.b]) && double) place(f, e.lo, e.hi, e.abut, GAP, SINGLE, [fr.b]) // no room for 16 m: a single row
     })
   }
@@ -561,11 +562,8 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   const bboxes = buildings.map(boxOf)
   const segs: Seg[] = [], cutters: Pt[][] = o.seed ? [drivePoly(o.seed)] : []
   const addLines = (ls: Pt[][]) => ls.forEach((l) => l.slice(1).forEach((p, k) => segs.push({ a: l[k], b: p })))
-  const nearNet = (p: Pt) => {
-    let best = { d: Infinity, q: p, i: -1 }
-    segs.forEach((s, i) => { const r = s.entry ? { q: s.b, d: dist(p, s.b) } : onSeg(s.a, s.b, p); if (r.d < best.d) best = { d: r.d, q: r.q, i } })
-    return best
-  }
+  /** the distance from `p` to the network */
+  const nearNet = (p: Pt): number => segs.reduce((d, s) => Math.min(d, s.entry ? dist(p, s.b) : onSeg(s.a, s.b, p).d), Infinity)
   /** the nearest point of each of the 3 nearest segments and points 2k m either side of it along the segment (k = 1..6), the nearest of these 39 first */
   const attach = (a: Pt): Pt[] => {
     const near = segs.map((s) => (s.entry ? { s, q: s.b, d: dist(a, s.b) } : { s, ...onSeg(s.a, s.b, a) })).sort((x, y) => x.d - y.d).slice(0, 3)
@@ -736,7 +734,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   const pk0 = o.seed ? undefined : picks.shift(), first = pk0 ? place(pk0, (e) => { // the entry must let the nearest unserved lot join
     segs.push({ a: e.S, b: e.pin, entry: true })
     let best: { c: number; d: number } = { c: -1, d: Infinity }
-    comps.forEach((c, ci) => { if (!served[ci]) for (const x of endsOf(c)) { const d = nearNet(x.p).d; if (d < best.d) best = { c: ci, d } } })
+    comps.forEach((c, ci) => { if (!served[ci]) for (const x of endsOf(c)) { const d = nearNet(x.p); if (d < best.d) best = { c: ci, d } } })
     const ok = best.c >= 0 && endsOf(comps[best.c]).some((x) => !!connect(x.p, x.ang, x.dir))
     segs.pop()
     return ok
@@ -757,7 +755,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     let pick: { ci: number; es: Array<ReturnType<typeof endsOf>[number]> } | null = null, bd = Infinity
     for (let ci = 0; ci < comps.length; ci++) {
       if (served[ci] || failed.has(ci)) continue
-      const es = endsOf(comps[ci]).map((e) => ({ e, d: nearNet(e.p).d })).sort((x, y) => x.d - y.d)
+      const es = endsOf(comps[ci]).map((e) => ({ e, d: nearNet(e.p) })).sort((x, y) => x.d - y.d)
       if (es.length && es[0].d < bd) { bd = es[0].d; pick = { ci, es: es.map((x) => x.e) } }
     }
     if (!pick) break

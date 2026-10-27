@@ -56,6 +56,12 @@ describe('entrance and full-front lots', () => {
     expect(f.facades).toHaveLength(2); expect(lots).toHaveLength(2)
     lots.forEach((l, i) => expect(off(l, f.facades[i])[0]).toBeLessThanOrEqual(2))
   })
+  it('NARROW reads the whole entrance side: a lone A24 of two 20 m segments (40 m) gets 11 m single rows', () => { // R61.5, M1
+    const fp = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 3 }, { x: 40, y: 3 }, { x: 40, y: 15 }, { x: 20, y: 15 }, { x: 20, y: 12 }, { x: 0, y: 12 }]
+    const f = entranceFacades({ shape: 'A24', footprint: fp, details: [], entrance: 4 }), lots = frontLots([f], [], piece, sides, mulberry32(1))
+    expect(f.facades).toHaveLength(2); expect(lots).toHaveLength(2)
+    lots.forEach((l, i) => expect(off(l, f.facades[i])[1]).toBeCloseTo(12, 3))
+  })
   it('an L slab parks along both inner legs, the corner paved', () => {
     const fp: Pt[] = [{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 12 }, { x: 12, y: 12 }, { x: 12, y: 40 }, { x: 0, y: 40 }]   // A25: bar 60 x 12, wing 12 x 40; inner legs = edges 2 and 3
     const f = entranceFacades({ shape: 'A25', footprint: fp, details: [], entrance: 2 }), out = frontLots([f], [], piece, sides, mulberry32(1))
