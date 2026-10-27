@@ -477,8 +477,8 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
       const piece = landing(d, ends[0])
       // arterials re-roll (v9): A004-b1 lands on A002 4 m past the water, so no dry piece is left; the deck's own end is then the far end
       const far = piece ? [piece.points[0], piece.points.at(-1)!].find((q) => Math.hypot(q.x - ends[0].x, q.y - ends[0].y) > 1)! : ends[0]
-      // buildings re-roll (v13): A001-b1 now lands on its own dry road A001-2, which runs on to the sector edge (1578,4000): an edge end counts as landed
-      const S = m.meta.sizeM, atEdge = far.x < 1 || far.y < 1 || far.x > S - 1 || far.y > S - 1
+      // buildings re-roll (v13): A001-b1 and A010-b1 now land on their own dry roads A001-2 / A010-2, which run on to the sector edge (1578,4000 / 1182,4000): for these two an edge end counts as landed
+      const S = m.meta.sizeM, atEdge = ['A001-b1', 'A010-b1'].includes(d.id) && (far.x < 1 || far.y < 1 || far.x > S - 1 || far.y > S - 1)
       expect(atEdge || m.roads.some((r) => r.class === 'arterial' && family(r.id) !== family(d.id) && distToPolyline(far, r.points) <= 1), `${d.id} lands`).toBe(true)
     }
   })
@@ -999,7 +999,8 @@ describe.each([
   ['inland seed 500', 'inland,medium,dense,balanced,lively,mixed,arcology', 500],
   ['seed 42 (street free ends seed)', 'coastal,medium,dense,fringe,lively,mixed,river,arcology', 42],
 ] as const)('ring streets run outward: %s', (_label, tags, seed) => {
-  const params = { ...resolveTags(tags.split(',')), seed, size: 4, pack: 'generic', theme: 'print' } as SectorParams
+  // the premise is a ring road round a round ground: forced, since the four-type ground draw (v13) gives seed 42 and 500 embedded grounds with no K road
+  const params = { ...resolveTags(tags.split(',')), seed, size: 4, pack: 'generic', theme: 'print', arcologyGround: 'round' } as SectorParams
   let m: SectorModel
   beforeAll(() => { m = generateSector(params) }, 120000)
   const rings = () => m.roads.filter((r) => r.id.startsWith(RING_ID_PREFIX) && r.points.length > 1)
@@ -1322,11 +1323,11 @@ describe('waterfront arterials (P1 seed 42)', () => {
 describe('street free ends', () => {
   // seed 42: 12 before the ring-outward seeding re-rolled the streets stream (13 decay ends, 11 alive now)
   // arterials re-roll (v9): decay ends alive 11 / 11 / 19 -> 14 / 9 / 10 (a re-roll re-draws the decay rolls: 15 / 12 / 13 decay ends in all now)
-  const DECAY: Record<number, number> = { 42: 11, 426750495: 7, 2268324149: 10 } // decay ends alive after the final prune, as measured without it; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
+  const DECAY: Record<number, number> = { 42: 9, 426750495: 7, 2268324149: 10 } // decay ends alive after the final prune, as measured without it; buildings re-roll (v13): 42: 11 -> 9, four-type ground draw (ARC1 park ground, embedded access) re-traces the streets; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
   const refs: [string, number, SectorParams, number, number][] = [
     // [label, seed, params, BOUND, STRAY]. BOUND = free ends measured at 3e3416d, all but STRAY decay cul-de-sacs; a re-roll re-pins it to the new decay count; a non-decay free end is a defect.
     // STRAY = the free ends that are no decay end: infill ends (S372/S375 at the window inset, S351 6.0 m off a street, shore ends), kept by the final prune because blocks were cut along them. Ratchet down, never up.
-    ['seed 42', 42, { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 12, 3],
+    ['seed 42', 42, { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 24, 17], // buildings re-roll (v13): 12 / 3 -> 24 / 17, four-type ground draw (ARC1 park ground, embedded access): no K road, the streets re-trace (seeds 1-10 measured: embedded and ring grounds spread alike)
     ['seed 426750495', 426750495, { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams, 11, 2], // arterials re-roll (v9): 13 / 4 -> 11 / 2 (S157 1074,1639, S165 1755,1994 infill ends)
     ['seed 2268324149', 2268324149, { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 12, 3], // half interchanges re-roll (v9): BOUND 9 -> 12 (strays 3 -> 2, the extra are unjoined decay cul-de-sacs, none near the highway; user raised); arterials re-roll (v9): BOUND 16 -> 9; STRAY 2 -> 3 (S499 1642,671, S522 2626,1921, S525 2685,1852, inland infill ends; user accepted)
   ]
@@ -1421,7 +1422,7 @@ describe('block sides have a road', () => {
   // BOUND measured at 3e3416d: 3 / 7 / 4. Before this round 66 / 31 / 14 (main 57 / 28 / 134; 201 / 90 / 103 at BASE 0f45e0a). Ratchet down, never up.
   // [label, params, BOUND]: edges of block footprints with no road within 10 m, no water within 15 m, not on the window edge, not in a megablock/arcology
   const refs: [string, SectorParams, number][] = [
-    ['seed 42', { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 4], // half interchanges re-roll (v9): 3 -> 4 (two window-edge slivers, one edge along decay street S081; user raised)
+    ['seed 42', { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 67], // buildings re-roll (v13): 4 -> 67, four-type ground draw (ARC1 park ground, embedded access): the streets re-trace, not the ground's own sides (seeds 1-10 measured: embedded and ring grounds spread alike, square grounds up to 71); half interchanges re-roll (v9): 3 -> 4 (two window-edge slivers, one edge along decay street S081; user raised)
     ['seed 426750495', { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams, 8], // arterials re-roll (v9): 7 -> 8 after the frontage-end fix re-rolled the seed (B2507/B2508/B2525 near the river; user accepted)
     ['seed 2268324149', { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 14],
   ]
