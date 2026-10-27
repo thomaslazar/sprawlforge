@@ -423,7 +423,7 @@ await zoomShot(S42Q, 2740, 2673, 300, 'terrace') // S42 B3601
 await zoomShot(S42Q, 1420, 3131, 300, 'zeilen') // S42 B4107 (variant lpair: a pair of L slabs, shape A25; the other S42 variants are plain, staggered, angled, across, parkTower)
 await zoomShot(S42Q, 775, 3442, 300, 'podium') // S42 B5013 (block-form podium, full form: one lot, one A19 slab with an organic 14-vertex edge and 2 towers; no full-form podium reaches 95 % of its piece on S42, the 2 m inset costs 5-15 %, this one fills 89 %)
 await zoomShot(S42Q, 2685, 1928, 300, 'bigbox') // S42 B1203 (bigbox blocks hold 1-3 buildings; probe: tools/uicheck/probe.mts)
-// click-to-inspect: the view is on S42 B1203 — click its factory hall (BLD6682, an A2 at 2676.9,1934.6 m)
+// click-to-inspect: the view is on S42 B1203 — click its factory hall (BLD6904 since the final fix wave, an A2 at 2676.9,1934.6 m)
 {
   const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2676.9, 1934.6).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
@@ -472,7 +472,7 @@ async function parkShot(url, x, y, bx, by, name, re) {
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
-await parkShot(S42Q, 2625, 2955, 2616.0, 2920.2, 'parking-bigbox', /^Parking lot · \d+ stalls/) // S42Q B4303 (factory hall, front lot with fire lane: 34 stalls, 1 lane)
+await parkShot(S42Q, 2685, 1928, 2723.2, 1915.2, 'parking-bigbox', /^Parking lot · \d+ stalls/) // S42Q B1203 (factory hall A2, front lot LOT10396 with fire lane: 34 stalls, 1 lane; re-derived in the final fix wave: B4303 holds yards only now)
 await parkShot(S42Q, 452, 1569, 437.9, 1617.9, 'parking-courtyard', /^Parking lot · \d+ stalls/) // S42Q B0408 (shophouse courtyard lot, 4 stalls, 49 m from the block centre)
 await parkShot(S42Q, 3735, 3340, 3700.9, 3355.9, 'parking-driveways', /^Driveway$/) // S42Q B3002 (perimeter block: lot LOT05592 plus two driveways, LOT05593 at the click point; the app's seed 42 URL has none, this one does)
 // parking v2 scenes on the user's URL (S42U, no arcology): zoom, then popShot per click point; popover line checks. Re-derive with tools/uicheck/probe.mts
