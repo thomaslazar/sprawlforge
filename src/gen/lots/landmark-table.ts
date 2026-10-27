@@ -97,7 +97,7 @@ export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng
   },
   powerplant: (gw, gd) => ({ buildings: [rect(10, 30, 70, 70), circle(92, 22, 35), circle(92, 58, 35)].map((footprint) => ({ footprint, details: [] })), details: [circle(20, 15, 6), rect(0, 0, gw, gd)], subs: [], filler: 'yard' }),
   waterworks: (gw, gd) => ({
-    buildings: [...[[20, 45], [50, 45], [80, 45], [35, 68], [65, 68]].map(([x, y]) => circle(x, y, 20)), rect(75, 8, 95, 20)].map((footprint) => ({ footprint, details: [] })),
+    buildings: [rect(75, 8, 95, 20), ...[[20, 45], [50, 45], [80, 45], [35, 68], [65, 68]].map(([x, y]) => circle(x, y, 20))].map((footprint) => ({ footprint, details: [] })), // the control building first: it is the main one
     details: [rect(0, 0, gw, gd)], subs: [{ poly: rect(5, 5, 35, 25), kind: 'pool' }, { poly: rect(40, 5, 70, 25), kind: 'pool' }], filler: 'yard',
   }),
   cemetery: (gw, gd) => ({
@@ -147,7 +147,7 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
     if (area(fp) < 60) details.push(fp)
     else blds.push({ shape: id, footprint: fp, details: b.details.map(world) })
   }
-  const main = blds.reduce<Bld | null>((m, b) => (!m || area(b.footprint) > area(m.footprint) ? b : m), null)
+  const main = blds[0] ?? null // Contents[0] is the main building: entrance, POI anchor (pois.ts) and the R48 lots' served building
   if (main) main.entrance = entranceEdge(main.footprint, at({ x: ground.w / 2, y: 0 }))
   const lots: LotOut[] = [], taken: Pt[][] = []
   const parking: LotOut[] = []

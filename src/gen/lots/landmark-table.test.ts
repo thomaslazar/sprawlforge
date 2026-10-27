@@ -33,6 +33,13 @@ describe('landmark table', () => {
     expect(lots.filter((l) => l.kind === 'plaza')).toHaveLength(1); expect(lots.filter((l) => l.kind === 'yard').length).toBeGreaterThanOrEqual(1)
     expect(home.buildings[0].entrance).toBe(0) // its y = 0 edge faces the ground front
   })
+  it('the first contents building is the main one: it takes the entrance (tvtower: the shaft, not the larger annex)', () => { // M3
+    const piece = rectPoly(0, 0, 200, 160), ground = { origin: { x: 60, y: 50 }, angle: 0, w: 50, d: 50 }
+    const blds = landmarkLots('F13', CONTENTS.tvtower!(50, 50, mulberry32(1)), ground, [piece], mulberry32(1)).lots.flatMap((l) => l.buildings)
+    expect(blds).toHaveLength(2)
+    const main = blds.filter((b) => b.entrance !== undefined)
+    expect(main).toHaveLength(1); expect(Math.abs(ringArea(main[0].footprint))).toBeLessThan(100) // the shaft (Ø 9), not the 240 m2 annex
+  })
   it('a landmark parking box becomes a laid-out lot serving the main building', () => { // R48, T33 unit
     const piece = rectPoly(0, 0, 200, 160), ground = { origin: { x: 30, y: 10 }, angle: 0, w: 130, d: 130 }
     const c: Contents = { buildings: [{ footprint: rectPoly(5, 45, 120, 80), details: [] }], details: [], subs: [], filler: 'yard', lots: [{ box: [20, 0, 110, 40], front: 'back', street: 'front' }] }
@@ -165,8 +172,8 @@ describe('landmark table', () => {
     const pp = c('powerplant'); is(pp.buildings[0].footprint, [10, 30, 70, 70], 'hall'); is(pp.buildings[1].footprint, [74.5, 4.5, 109.5, 39.5], 'tower 1'); is(pp.buildings[2].footprint, [74.5, 40.5, 109.5, 75.5], 'tower 2')
     is(pp.details[0], [17, 12, 23, 18], 'chimney'); is(pp.details[1], [0, 0, 120, 80], 'fence'); expect(pp.subs).toEqual([]); expect(pp.filler).toBe('yard')
     // waterworks
-    const ww = c('waterworks');[[20, 45], [50, 45], [80, 45], [35, 68], [65, 68]].forEach(([x, y], k) => is(ww.buildings[k].footprint, [x - 10, y - 10, x + 10, y + 10], `tank ${k}`))
-    is(ww.buildings[5].footprint, [75, 8, 95, 20], 'control'); expect(ww.details).toHaveLength(1); is(ww.details[0], [0, 0, 100, 80], 'fence')
+    const ww = c('waterworks');[[20, 45], [50, 45], [80, 45], [35, 68], [65, 68]].forEach(([x, y], k) => is(ww.buildings[k + 1].footprint, [x - 10, y - 10, x + 10, y + 10], `tank ${k}`))
+    is(ww.buildings[0].footprint, [75, 8, 95, 20], 'control'); expect(ww.details).toHaveLength(1); is(ww.details[0], [0, 0, 100, 80], 'fence')
     is(ww.subs[0].poly, [5, 5, 35, 25], 'pool 1'); is(ww.subs[1].poly, [40, 5, 70, 25], 'pool 2'); expect(ww.filler).toBe('yard')
     // cemetery
     const ce = c('cemetery'); expect(ce.buildings).toHaveLength(1); is(ce.buildings[0].footprint, [82, 2, 97, 27], 'chapel'); expect(ce.details).toHaveLength(1); is(ce.details[0], [0, 0, 150, 110], 'wall')

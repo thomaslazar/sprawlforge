@@ -105,6 +105,13 @@ describe('placePois', () => {
       expect(placePois(districts, buildings, pack, base, landmarks).filter((p) => p.type === 'corp_campus')).toHaveLength(0)
       expect(pois.slice(3).map(({ id: _i, ...r }) => r)).toEqual(placePois(districts, buildings, pack, base, landmarks).slice(2).map(({ id: _i, ...r }) => r))
     })
+    it('a landmark POI sits on its main building (the one with the entrance), not the largest', () => { // M3: tvtower shaft vs annex
+      const shaft: Building = { id: 'BLD0901', blockId: 'B09', districtId: 'D01', shape: 'F13', lotId: 'LOT9', footprint: sq(500, 500, 4), entrance: 0 }
+      const annex: Building = { id: 'BLD0902', blockId: 'B09', districtId: 'D01', shape: 'F13', lotId: 'LOT9', footprint: sq(500, 520, 8) }
+      const site = { id: 'LMK1', kind: 'tvtower' as const, name: 'Spike', blockId: 'B09', districtId: 'D01', center: { x: 500, y: 510 }, angle: 0, ground: sq(500, 510, 25), details: [] }
+      const poi = placePois(districts, [annex, shaft], pack, { ...base, poiDensity: 0 }, undefined, [], [site])
+      expect(poi).toHaveLength(1); expect(poi[0].buildingId).toBe('BLD0901')
+    })
     it('landmark POIs survive poiDensity 0', () => {
       expect(placePois(districts, buildings, pack, { ...base, poiDensity: 0 }, landmarks)).toHaveLength(2)
     })

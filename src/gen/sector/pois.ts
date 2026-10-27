@@ -1,4 +1,4 @@
-import { pointInRings, ringArea, ringCentroid } from '../geometry'
+import { pointInRings, ringCentroid } from '../geometry'
 import type { FlavorPack } from '../names/names'
 import { generateName } from '../names/names'
 import { hashSeed, mulberry32 } from '../rng'
@@ -31,10 +31,10 @@ export function placePois(
     pois.push({ id: id(), buildingId: '', districtId: d?.id ?? c.districtId, type: 'corp_campus', name: c.name, at: c.center })
   }
 
-  // R59: one POI per landmark, typed by its kind, on its largest hall (a park has none: at the centre)
+  // R59: one POI per landmark, typed by its kind, on its main building (Contents[0], the one landmarkLots gives the entrance; a park has none: at the centre)
   const isHall = (b: Building) => /^F\d+$/.test(b.shape) && b.shape !== 'F14'
   for (const l of sites) {
-    const hall = buildings.filter((b) => b.blockId === l.blockId && isHall(b)).sort((a, b) => Math.abs(ringArea(b.footprint)) - Math.abs(ringArea(a.footprint)))[0]
+    const hall = buildings.find((b) => b.blockId === l.blockId && isHall(b) && b.entrance !== undefined)
     pois.push({ id: id(), buildingId: hall?.id ?? '', districtId: l.districtId, type: l.kind, name: l.name, at: hall ? ringCentroid(hall.footprint) : l.center })
   }
 
