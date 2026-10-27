@@ -27,6 +27,14 @@ describe('nameLandmarks', () => {
     const names = nameLandmarks([{ kind: 'park' as const }, { kind: 'park' as const }, { kind: 'park' as const }], pack, mulberry32(1)).map((l) => l.name)
     expect(names).toEqual(['A Park', 'A Park', 'A Park'])
   })
+  it('a duplicate is redrawn at most 5 times (R44): 6 draws in all', () => { // M9
+    const pack = { ...getPack('generic'), tables: { x: ['A'] }, landmarkPatterns: { ...getPack('generic').landmarkPatterns, park: ['{x} Park'] } }
+    const r = mulberry32(1), patterns = pack.landmarkPatterns.park
+    let draws = 0
+    const spy = { ...r, pick: <T,>(a: readonly T[]): T => { if (a === (patterns as unknown)) draws++; return r.pick(a) } }
+    nameLandmarks([{ kind: 'park' as const }, { kind: 'park' as const }], pack, spy)
+    expect(draws).toBe(1 + 6)
+  })
 })
 
 describe('flavor packs', () => {
