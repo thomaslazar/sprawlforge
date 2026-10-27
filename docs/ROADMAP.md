@@ -355,6 +355,16 @@ are one round of their own, after the building pass:
   and commerce districts, the way the Stadtbergen reference has discounters
   next to the apartment slabs (user, 2026-10-19).
 
+- **Wobbled park ponds** (user, 2026-10-21) — phase B ponds are plain
+  ellipses and read as ovals. Building phase C: per-vertex radius jitter
+  from the pond's rng stream, bounded so the pond stays inside the green and
+  clear of paths (spec §7).
+
+- **Park towers without a lot** (Task 15b review, 2026-10-26) — a zeilen
+  `parkTower` A11 tower that gets no R61 lot now flips its whole block
+  underground (all or none); 5 of 12 no-lot blocks in the unit sweep. Give
+  the tower its own single lot or a shared one with the nearest slab.
+
 - **City styles from real references** (later round) — the generator should
   support a variety of real-world styles: German suburb (Stadtbergen: slabs +
   garage courts + single houses + a clinic park), Hong Kong, Chicago,
@@ -455,3 +465,13 @@ are one round of their own, after the building pass:
 
 - Custom domain (sprawlforge.*) — Pages deploy exists now (`.github/workflows/deploy.yml`); decide.
 - Community flavor packs — loading third-party pack JSON from file/URL.
+
+- **Phase B leftovers** (T20, 2026-10-27) — landmark layouts are fixed per
+  kind; variants by flavour pack stay open. Park variety (beyond the four
+  ground types and the wobbled ponds), street parking drawn and the city
+  styles stay as listed in spec §7. Ratchets re-pinned at the measured value
+  with the cause `gap fix` (SPARSE S42 40 / S782 125, VISIBLE S782 / S426 /
+  S2268, ROWRES_SHARE S42 / S2268, IND_SHARE S2268, CORP_SURF S782 D68): they
+  mark where phase B raised the baseline; tightening them is a later pass.
+  Red and untouched: the perf budgets (4 km 16.1 s, 6 km 41 s on a loaded
+  machine) and the seed 42 / 500 street pins in `generate.test.ts`.

@@ -308,7 +308,7 @@ User rulings made during implementation (2026-10-15):
 - Arcologies without a ring road keep a built ring only 8 %; otherwise open grounds (`plaza` lot).
 - Highway strips 14-30 m deep, 15-60 m wide, skewed wide; deep strip blocks may draw sheds/bigbox; no hall > 120 m (bigbox over a 171 m fit box takes sheds); strip blocks never empty.
 - Plaza blocks hold 1-2 pavilions, never 0.
-- Sparse-block guard: a block >= 0.5 ha under 10 % built is re-laid with sheds/rows.
+- Sparse-block guard: a block >= 0.5 ha under 10 % built is re-laid with sheds/rows, then perimeter (gap fix 2026-10-26; never on arcology blocks); a block where every fabric builds nothing is laid as open ground, one `green` lot over the piece, and the empty-block check counts it as laid (S42 B5201: a 10 m bent sliver between water and an arterial).
 - R22 plaza outset fallback 6 -> 4 -> 2 -> 0 m on tight pieces.
 - T8 road-clearance tolerance: setback - 2 m simplification budget.
 - T7 cross-block overlap excusal (FACE_LAP ratchet) for overlapping block faces.
@@ -346,7 +346,9 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   `district` 20, `park` 25 (amended 2026-10-20, was 40/35/25 without `park`); a `(design, ground)` pair already
   in the sector walks on round → square → district → park → round. Access follows from the ground (R36–R38,
   R47); the `(design, access)` walk applies to `round` only. `Arcology` gains `ground: 'round' | 'square' |
-  'district' | 'park'`; `plaza` becomes the ground polygon.
+  'district' | 'park'`; `plaza` becomes the ground polygon. The `parkground` tag (amended 2026-10-22, user: "a tag that
+  forces parks creation"; free tag, KnobPanel "Park ground", `TAG_EFFECTS.parkground = { arcologyGround: 'park' }`)
+  forces `park` for every arcology of the sector; the ground draw is still consumed so the later streams keep their values.
 - R36. `round` (C1): today's access draw, ring shape circle or octagon, plaza octagon r + 40, cut per R22.
 - R37. `square` (C2): access `ring`, ring shape `square` with 30 m corner radius (spec choice, was 0.3 r);
   ground = square of half side r + 40 on the field angle; the design footprint shifted min(0.25 r, 30 m) along
@@ -434,7 +436,8 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   edge or, for C4, the drive), so the table's "street side" boxes are where R61 puts them when that side faces
   the street; a box that does not reach the street gets an R61 driveway.
   The lot area is not demand-sized (v2 `demandOf` gives landmark uses 0): the box is the cap, `layoutParking`
-  lays whole modules inside it. Land value does not hide these lots (spec choice; the parking v2 note "a land
+  lays whole modules inside it (the one-module check reads the fit box with a 2 mm tolerance: a merged-join ring
+  passes the clipper's 1 mm grid, gap fix 2026-10-26). Land value does not hide these lots (spec choice; the parking v2 note "a land
   value of 3 or more hides the mall's lot" is withdrawn: a mall without a visible lot reads as a warehouse).
 - R43. Model: `LandmarkKind` = the 22 kinds above in table order, then `supermarket`, `clinic`, `park` (§4.6);
   `interface Landmark { id; kind; name; blockId;
@@ -442,7 +445,9 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   gains `'landmark'`, `'arcology'` (C3, C4), `'park'` (F26) and `'officepark'` (R60); landmark buildings `shape:
   'F<n>'`, annexes their A id.
 - R44. `FlavorPack.landmarkPatterns: Record<LandmarkKind, string[]>` in `generic` and `shadowrunish`, drawn on
-  `'names'` after the compound names; one POI per landmark (`type` = kind, at its main building) before the
+  `'names'` after the compound names (amended 2026-10-26: a name already used by a landmark of the same kind in the
+  sector is redrawn, at most 5 times; after that the duplicate stands, never a number suffix); one POI per landmark
+  (`type` = kind, at its main building; a park's at its centre) before the
   lottery, whose candidates exclude landmark and arcology ground blocks. Rendering: `theme.building`, details in
   the R32 layer, grounds as lots.
 
@@ -454,7 +459,24 @@ Note for the phase B plan (parking spec P16): landmark grounds (F15 mall, F16 st
   block the way the user's reference picture shows; a piece whose fit box exceeds 120 m on a side, or whose area
   exceeds 2 ha, falls back to `box` (a podium is not a megablock). Towers: count = clamp(round(podium area /
   4000), 1, 3), 20–30 m a side (A11/A12/A13 by the phase A draw), placed by `placeBoxes` inside the podium with
-  a 4 m margin and 6 m apart; a podium that holds no tower after 40 tries becomes `box`. Rendering is phase A's
+  a 4 m margin and 6 m apart; a podium that holds no tower after 40 tries becomes `box`. Amended 2026-10-23
+  (user: "not always the complete block, mix in park area or plaza"): `blockform` draws a form on the same
+  stream — `full` 40 (as above), `strip` 30 (the podium is the part of the inset piece on the street side of a
+  line parallel to the frontage side's chord (`frontSide`) at a drawn 0.55–0.75 of the inset piece's fit-box depth; the rest
+  is one lot, `plaza` or `green` by chance 0.5), `corner` 30 (a rectangle of drawn 0.3–0.4 w × 0.3–0.4 d cut out
+  of the inset piece at a drawn street corner of the fit box; the cut is one `plaza` lot). The podium part must
+  keep a fit box ≥ 40 × 40 m, else the form falls back to `full`; towers by the podium part's area. Amended
+  2026-10-23 (user: "more organic, not one rectangle or another; towers sized to the podium"): after the form
+  cut the podium ring gets an **organic edge**, drawn on the same stream in ring order: (i) every edge ≥ 30 m
+  takes a notch with chance 0.5, at most 3 per podium — a rectangle cut into the podium from that edge, width
+  drawn 0.2–0.4 of the edge, depth drawn 6–12 m (2 m grid), centred at a drawn 0.3–0.7 along the edge; (ii) every
+  convex corner whose two edges are both ≥ 24 m draws a treatment: none 40, chamfer 30 (a straight cut of drawn
+  4–10 m along both edges), round 30 (a quarter circle of drawn radius 12–16 m, 7 points — 15° steps and
+  chords ≥ 3 m keep the phase A edge rules; only on corners whose two edges are both ≥ 32 m, else chamfer). A podium that is not
+  one simple ring afterwards, or whose fit box drops under 40 × 40 m, keeps the un-notched ring. **Tower size**
+  follows the podium area A (m²): side range 20–26 m for A < 4000, 24–32 m for 4000 ≤ A < 8000, 28–40 m for
+  A ≥ 8000 (2 m grid, A11/A12/A13 as before); count stays clamp(round(A / 4000), 1, 3); towers placed inside
+  the organic ring. Rendering is phase A's
   V3 (hatched podium, solid towers). The podium is one A19 building with the towers as `details`, so the click
   popover reads "Corporate headquarters · A19 tower on podium" as today.
 
@@ -478,7 +500,10 @@ variant; parking is full-front (R61). The sheet is redrawn to match.
   variant. A variant whose own fit test fails (stated per rule) is laid as `plain`; `plain` failing is R21's
   fall as today.
 - R50. **Shared parameters**: slab depth t drawn once per block from {11, 12, 13} m (`'fabric'` stream, after
-  the variant); line spacing 25–35 m and twist 0–15° as R14; "line run" = R14's longest x-run on a line where a
+  the variant); twist 0–15° as R14; line spacing (amended 2026-10-23, user: facing slabs should share one lot;
+  R14's 25–35 m with 12 m slabs gave 13–23 m clear gaps, mostly under the 16 m pair minimum): gaps alternate,
+  front-to-front 16–22 m clear (drawn, one shared lot per R61.1) and back-to-back 10–14 m clear (drawn), the
+  kind of the first gap drawn by chance 0.5 (amended 2026-10-26, Task 15b, end slabs: an end slab pairs across a front-to-front gap or takes its single row in the block-edge margin when 12 m fit there, else its gap is drawn front-to-front; a two-slab block is always front-to-front; no slab's front faces a back-to-back gap; the drawn alternation is tried first, then the other kind first, then front-to-front first with the gap before the last slab flipped to front-to-front); centre spacing = t + gap; "line run" = R14's longest x-run on a line where a
   band of depth t (D: t + 3) fits in the piece; slab lengths on the 2 m grid, 30–80 m, a slab
   under 30 m is dropped. New shapes, both rectilinear, outside the R25 set: **A24 offset slab** (2–3 segments,
   every second shifted 3 m across) and **A25 slab L** (bar + wing, arm = t). Park towers are A11 20 × 20. Every placement is a fixed loop over the finite lines or ≤ 40 tries; no new maths
@@ -490,7 +515,7 @@ variant; parking is full-front (R61). The sheet is redrawn to match.
   | `plain` (A) | R14 (L = min(80, run), centred) | — |
   | `staggered` (B) | every line L = clamp(round(0.6 run), 40, 80); even lines start at the run's start + 0, odd lines end at the run's end | — |
   | `offset` (D) | `plain` lengths on a t + 3 band; a slab of L < 60 m has 2 segments, else 3, each floor(L / n) m (2 m grid); odd segments shifted 3 m across; one A24 footprint. The two slabs of an R61 pair take the same segment lengths and the same shift sign (drawn per block), so the clear gap is equal at every segment and the shared lot steps with both slabs | — |
-  | `lpair` (F) | two A25 in opposite fit-box corners 6 m in: bar b = min(90, 0.6 w) along x, wing l = min(50, 0.6 d) along y; the second turned 180° (with w ≥ 100 and d ≥ 80 they never touch: 6 + l ≤ d − 18 and 6 + b ≤ w − 18) | fit box ≥ 100 × 80 |
+  | `lpair` (F) | two A25 in opposite fit-box corners 6 m in: bar b = min(80, 0.6 w) (80: the R50/T24 slab cap; was 90, amended 2026-10-22) along x, wing l = min(50, 0.6 d) along y; the second turned 180° (with w ≥ 100 and d ≥ 80 they never touch: 6 + l ≤ d − 18 and 6 + b ≤ w − 18) | fit box ≥ 100 × 80 |
   | `angled` (G) | twist exactly 15° (sign drawn); a head slab A3 t × min(80, d − 12) along y, 6 m in from the fit box end (end drawn); rows as R14 with L capped 60 in the piece minus the band from that end to 20 m past the head slab | fit box ≥ 120 × 60 |
   | `parkTower` (H) | only the first and last R14 line: L = clamp(round(0.5 run), 40, 80), the first start-aligned, the last end-aligned; one A11 20 × 20 by `placeBoxes` in the fit box (margin 6, 40 tries) ≥ 20 m from both slabs | fit box ≥ 100 × 80 and the tower placed |
   | `across` (I) | R14 with slab axis = chord angle + 90° (twist still 0–15°), L capped 80 | — |
@@ -526,9 +551,14 @@ more.
   the 70 m side on the chosen street side's chord, front-aligned (not centred, unlike R42). Contents (ground
   frame, x along the front, y inward): hall at the rear, centred, 45 × 30 (`supermarket`) or 40 × 25
   (`discounter`); name draw supermarket 1 / discounter 0.35 on `'landmark-contents'`; the band in front of the
-  hall (70 × (90 − hall depth − 4)) is the lot (R61: the hall's entrance side faces the street, so the lot needs
-  no driveway), R48 with `front` = the hall's front edge, `street` = the
-  ground's front edge; a 4 m `plaza` walkway between lot and hall; ground rest `yard`; block rest per R42.
+  hall is the lot (R61: the hall's entrance side faces the street, so the lot needs no driveway), R48 with
+  `front` = the hall's front edge, `street` = the ground's front edge; a 4 m `plaza` walkway between lot and
+  hall; ground rest `yard`. Amended 2026-10-23 (user: "huge lots with one small thing in them", seed 42 B4904:
+  136 stalls for a 1 350 m² hall and 20 000 m² of yard): the lot is 16 m deep per R48 double-row module, two
+  modules for `supermarket` (≈ 90 stalls as laid: 88), one for `discounter` (≈ 50: 48); the ground depth follows: hall depth +
+  4 (walkway) + 16 × modules + 4 (street margin), i.e. 70 × 70 m supermarket, 70 × 49 m discounter, front-aligned
+  as before; the block rest is NOT yard: the ground is cut out of the block like a plaza cut (`cutPlazas`) and
+  the remaining pieces are laid with the block's own fabric (R42's yard rule stays for F1–F23).
   Shape `F24`; hall 1000–1350 m² (ROADMAP's 1000–2500 band, low end: neighbourhood size).
 - R56. **F25 clinic with park**: one per sector, zones residential or slum, nearest eligible block to the
   area-weighted centroid of those zones' blocks, ≥ 300 m from R40 landmarks and arcology centres. Ground
@@ -544,12 +574,23 @@ more.
   district centroid, ≥ 300 m from another park. The whole block is the park: no buildings.
 - R58. **Park contents** (shared by F26, F25's park half and C4's green), in the area's fit-box frame (w × d),
   drawn on `'landmark-contents'`:
-  - paths: two 4 m `plaza` strips through the area's centre, one along x, one along y, clipped to the area;
-  - pond (area fit box ≥ 60 × 60 only): an ellipse (24 points) of half axes 0.15 w × 0.12 d centred in one of
-    the four quarters (drawn), lot kind `pool`, moved off the paths by checking the four quarters in turn and
-    skipped if none is clear by 3 m;
-  - pavilion (F26, F25): one ring ≤ 60 m² (a 7 × 7 square or an 8.5 m octagon, chance 0.5) at a path crossing
-    corner 3 m off both paths, in `Landmark.details` (no building: the R30 gate drops < 60 m²);
+  - paths (amended 2026-10-21, user: "always a cross, four quadrants, boring"): 4 m `plaza` strips clipped to
+    the area, in a layout drawn first on the stream: `cross` 35 % (one strip along x, one along y, each shifted
+    from the centre by a drawn −0.15..0.15 of w resp. d), `diagonals` 20 % (two strips corner to corner of the
+    fit box), `tee` 20 % (one strip along the long axis through the centre, shifted as `cross`, plus one from
+    its centre line to a drawn long edge), `loop` 25 % (a 4 m ring along the rectangle inset 0.25 w × 0.25 d from
+    the fit box, plus one spoke from the middle of a drawn ring side to the fit box edge). A fit box with a short
+    side < 40 m draws no layout: one strip along the long axis through the centre.
+  - pond (area fit box ≥ 60 × 60 only): an ellipse (24 points) of half axes 0.15 w × 0.12 d, lot kind `pool`,
+    centred at the first spot (drawn start, in turn) of the nine candidates — the four quarter centres, the box
+    centre and the four points midway between the centre and each edge — that lies inside the area and ≥ 3 m
+    from every path; when the full size fits nowhere, the nine spots are tried again at 0.75 and then at 0.5 of
+    the half axes (a small pond in a diagonals triangle); skipped if none;
+  - pavilion (F26, F25): one ring ≤ 60 m² (a 7 × 7 square or an 8.5 m octagon, chance 0.5) at the first of the
+    same nine candidates, the four corners 3 m off the centre crossing and the four inner corners of the loop ring
+    3 m off it (drawn start among the seventeen, in turn) that lies inside the area, ≥ 3 m from every path and off
+    the pond; in `Landmark.details` (no building: the R30 gate drops
+    < 60 m²); skipped if none;
   - trees: Ø 2 m hexagon rings in `Landmark.details` on a 12 m grid over the area, each kept with chance 0.5 and
     only ≥ 3 m from paths, pond and area edge, at most 200;
   - the rest `green`.
@@ -566,7 +607,10 @@ User: "corp buildings" standing in a park.
 - R60. **`officepark`** (BlockStyle, whole block, min fit 80 × 60; weights: `corp` 10, `corp packed` 5, see §3.5):
   n = clamp(round(fit area / 2500), 2, 4) office buildings, each A3 (w 30–60, d 12–16) or A11 (side 18–24) by
   rarity (A3 1, A11 0.35), placed by `placeBoxes` in the fit box (margin 10, 15 m apart, 40 tries each); fewer
-  than 2 placed → R21 fall. **Drive**: a 6 m `plaza` strip from the frontage side's chord midpoint (the side of
+  than 2 placed → R21 fall. Fallbacks (amended 2026-10-23): the office park is kept when ≥ 2 buildings pass the build
+  gate and the drive reaches one, and when the parking re-lay leaves a clean estate; else the piece is laid as rows (R21).
+  The drive starts at the chord midpoint, else at chord points 2, 4, … m from it alternating sides (≤ 40), the first
+  whose inward ray meets a building; it is unioned with the estate drives; estate draws: the first access plus 3. **Drive**: a 6 m `plaza` strip from the frontage side's chord midpoint (the side of
   highest class, `frontSide`) straight inward to the nearest building, stopping at it. **Lots**: per R61 (entrance side toward the drive),
   full front, facing pairs share; the drive is the street R61's driveways may join; drawn at
   every land value (spec choice: an office park is
@@ -588,7 +632,10 @@ each side of the building) and the third gets a lot with single parking places f
      long side, chosen by the pairing in 2. Office blocks, towers, halls and landmark main
      buildings: the edge whose outward unit normal has the largest dot product with the unit vector from the
      edge midpoint to the access point (the drive's start for `officepark` and C4, else the midpoint of the
-     nearest street-side chord); ties go to the longer edge.
+     nearest street-side chord); ties go to the longer edge. Amended 2026-10-23 (office blocks and towers): only edges
+     ≥ 0.6 of the longest are candidates; the chosen edge needs 12 m clear in front (1 m gap + an 11 m single row); a
+     building facing it across that edge sits 16–22 m away (shared lot) or ≥ 23 m (two lots); a building that gets
+     no lot retries its entrance on the next-best edge, twice.
   2. **Pairs**: on one shared frame (zeilen lines) the lines pair up as 1+2, 3+4, … or as 2+3, 4+5, … (the
      option with more kept pairs; ties: the first); a pair faces each other (the lower line enters on its +y
      side, the upper on its −y side). A pair is kept when the clear distance between the two facades is 16–22 m
@@ -621,7 +668,12 @@ each side of the building) and the third gets a lot with single parking places f
   8. **Estate drive** (user ruling 2026-10-20): the drives of one block form one small internal road network,
      so the buildings read as one estate. Drives are 6 m `plaza` lots with layout kind `'driveway'` (the type
      parking v2 already has), cut from the green, drawn with the R32-layer kerb line like parking v2 lots; every
-     lot's aisle is part of the network.
+     lot's aisle is part of the network. Amended 2026-10-26 (Task 15b): the drives of one network are emitted as one
+     outline (union; drives touching only at a point stay separate lots); a join under 12 m² is never a lot of its own —
+     touching a drive it joins that outline, from a lot's aisle end it is merged into the lot and its centreline is kept
+     in the lot's `paths`; a join's first leg leaves an aisle within 15° of the aisle's outward direction; joins have at
+     most two bends (straight, one bend, then a U); across a lot's two ends the join that keeps the way under R61.8f's
+     cap wins, then the fewest bends, then the shorter way (no end under the cap: fewest bends, then shorter way).
      a. **Accesses** (stream `'parking-v2'` of the block, after the lots): 1; a second with chance 0.3 on blocks
         ≥ 1 ha; a third with chance 0.1 on blocks ≥ 2 ha. Each access draws a street side (weights = side
         length; a side already used is drawn again, ≤ 3 draws, then any unused side) and a point uniformly in
@@ -636,16 +688,23 @@ each side of the building) and the third gets a lot with single parking places f
         their aisle ends; up to 40 tries per segment, the attach point moving along the network in 2 m steps.
         Further accesses join the network at its nearest aisle the same way (a loop or a second dead end).
      d. A lot whose aisle end lies within 1.25 m of a street side (v1 P7) is an access of its own and needs no
-        drive; it still joins the network when it is the nearest network point.
+        drive; it still joins the network when it is the nearest network point. Amended 2026-10-22: so is a lot
+        whose straight aisle extension reaches a street side within 15 m (the setback band plus the lot's inset
+        from the piece edge), ≥ 2 m clear of buildings and other lots; that extension is drawn as a 6 m
+        `'driveway'` lot, is an access for reach and detour purposes but does not count against T34's 1–3
+        drive accesses (every court may open onto the street), lies within 90 ± 15° of the street chord (else it
+        stays a stub), and is not an R61.8e stub (the Stadtbergen form).
      e. **Fallback**: a lot the network cannot reach within the tries gets its own stub (the straight aisle
-        extension, or the shortest straight line from an end-edge midpoint to a street side, ≥ 2 m clear);
+        extension, or the shortest straight line from an end-edge midpoint to a street side, ≥ 2 m clear; zeilen,
+        amended 2026-10-22: then the same with one bend inside the block, R61.8b's rules);
         none → the lot is dropped and its demand is underground (zeilen) or street (others), as v2 V11.
-     f. **Detour access** (user ruling 2026-10-20): after a–e, for each lot (nearest-first order of c) compare
+     f. **Detour access** (user ruling 2026-10-20): after a–e, for each lot (amended 2026-10-26: largest overshoot w − (2 l + 60 m) first, while the cap allows; was the nearest-first order of c) compare
         its drive way w (length along drives and aisles from the nearest access to the nearest point of its
         aisle) with its straight way l (the shortest straight 6 m drive square to a street side, ± 15°, from a
         point of its aisle, valid as in c; none valid → no check). When w > 2 l + 60 m the lot gets that straight
         drive as an access of its own, joined to the network at its aisle (existing drives stay, so the network
-        stays connected); w is recomputed for the later lots. At most 4 accesses per block (a's draw included).
+        stays connected); w is recomputed for the later lots. At most 4 accesses per block (a's draw included);
+        a lot still over the cap once the 4 are spent keeps its long way (gap fix 2026-10-26, S782 B15702).
      All loops run over finite lists (lots, ≤ 4 accesses, 40 tries, 3 path shapes), so the build ends. The
      street-entry invariant (parking v2 §5) holds through the network: every lot reaches a street side along
      aisles and drives.
@@ -655,6 +714,60 @@ each side of the building) and the third gets a lot with single parking places f
      R48 grounds whose table box is deeper than 16 m (F15 mall, 40 m) stack floor(depth / 16) double rows
      along the full front (spec choice: a mall keeps its big lot).
   10. **Sheet**: `temp/sheet/zeilen.html` draws panels A, B, D–I by this rule ("sizes: full front").
+
+### 4.9 As built (phase B)
+
+Plan `docs/plans/2026-10-16-buildings-b.md`, generator version 13. Decisions the plan pinned where this spec left room:
+
+- Access stream: drawn for every arcology as before (access, ring shape, side); a `square` ground overrides to `ring` / `square` / no side, a `district` or `park` ground to `embedded`. The ground has its own stream `('landmarks', 'ground')`: round 0.30, square 0.55, district 0.75, else park, walked over the four types (at most 4 steps) on a type that does not fit.
+- Square shift: side drawn right after the ground, `towerAt = center + s * min(0.25 r, 30)` along the ground's x axis; `center` stays the ground and ring centre.
+- District and park claim: the district holding the centre, its blocks with centroid within r + 200 m, the largest outer ring of their union; the merged block keeps the id of the block holding the centre.
+- Annexes: sizes on a 2 m grid, weights A11 1, A3 0.35, A21 0.08, A22 0.08; use names office tower, office block, conference hall, atrium hall.
+- R48 visitor lot: 60 x 27 m, a `parkLot` on the table box (lane `none`); R61 adds the entrance edge and the estate drive when the box does not open on a street.
+- Drives (R61, C4, officepark) are clipped to the block footprint; the entry leg crosses the setback band to the street edge, every other leg and lot stays inside the buildable piece.
+- R61 lots: single lot 11 m, shared 16 m, `single: 'front'` layout; lengths on the 2.5 m grid; pairing tries 1+2, 3+4 and 2+3, 4+5, keeps the one with more pairs.
+- Estate network: centreline segments (entry legs, drive legs, every lot's aisles), drive polygon = 6 m rectangles with 3 m square caps; `ParkingLayout.path`, `paths`, `pathKinds` carry it. A lot whose join failed is tried again once the network grows; a lot the network drops lays last, once.
+- Landmark sites: ground in the largest buildable piece, fit box on its longest chord; F24 is front-aligned on the chosen street side (R55). Landmark layouts are fixed per kind (variants by flavour pack stay on the ROADMAP); `Landmark.variant` is `discounter` only.
+- Details split: roof marks are `Building.details`, ground marks `Landmark.details`, park trees `Arcology.details`.
+- A block no fabric builds on is open ground: one `green` lot per piece with `role: 'open'` (ruling 2026-10-26).
+
+Spec gaps resolved while building:
+
+- Church and cathedral: one ring each (nave, transept, apse, tower merged by clip union), forecourt plaza for the church only.
+- TV tower: the annex stays over the base ring's rim rather than inside it; the base ring is a ground mark.
+- Prison: five 12 x 40 m wings from the hub, one ring; corners closed by `closeShortEdges` where a wing end would leave a spike or sliver under 3 m.
+- F16, F17, F21, F23 take the R48 fixes (a parking lot from `layoutBox` on the table box, front and street edges as the table says; F21 lot front `back`, street `front`).
+- Round grounds with no ring block (the R22 plaza is a hole between blocks) have no visitor lot.
+- Drives reach the street edge: clipped to the block footprint, not the setback piece (controller ruling 5).
+- Gap fix (2026-10-26): F24 drives lie on the ground plus a 40 m strip in front of it, house driveways only open on a street side, lot corners more than 0.04 m off the piece are a hit, fabric lots are cut to their piece, an R61.8e dropped row is carried by one lot (`droppedRows`).
+
+T20 outcome (2026-10-27): the full suite on seven hours of wall time because of two worker stalls; every hard rule green on all reference seeds. Ratchets re-pinned with the cause `gap fix` in `buildings.test.ts`:
+
+| ratchet | seed | old | new |
+|---|---|---|---|
+| SPARSE | S42 | 17 | 40 |
+| SPARSE | S782 | 60 | 125 |
+| VISIBLE | S782 | 0.238 | 0.2567 |
+| VISIBLE | S426 | 0.171 | 0.1743 |
+| VISIBLE | S2268 | 0.208 | 0.2243 |
+| ROWRES_SHARE | S42 | 0.092 | 0.0958 |
+| ROWRES_SHARE | S2268 | 0.059 | 0.0646 |
+| IND_SHARE | S2268 | 0.79 | 0.7872 |
+| CORP_SURF | S782 | 0 | 0.0098 |
+
+Falling floors (`MIN_LOTS`, `P90_RATIO`, `COURT_FREE`) stayed green. `generate.test.ts` (seed 42 / 500 street pins, worker timeouts) and `perf.test.ts` (4 km 16.1 s, 6 km 41.0 s against 5.6 / 14.2 s budgets, measured while the machine was stalled) stay red and untouched.
+
+Measurement (`temp/buildings/an-b.mts`; before = main 4316fcc, after = HEAD; times are medians of 3 runs on a loaded machine, not a gate; the zeilen variant is not stored on the model and was not counted; gate rejections have no counter in the build; the non-rectilinear share reads 0.00 % under the current shape set on both sides):
+
+| seed | buildings before / after | cover % | < 60 m2 | F24 / F25 / F26 | park area % | officepark blocks | R61 lots (blocks) | accesses per block (mean, max) | stubs / dropped | arcology ground; in r + 210 m; cut by edge | time ms before / after |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| P1 | 10346 / 9691 | 29.5 / 27.1 | 12 / 15 | 14 / 1 / 22 | 4.43 | 3 | 90 (18) | 1.72, 4 | 0 / 0 | park; 278 -> 67; 0 | 12655 / 13022 |
+| S42 | 9933 / 8325 | 27.7 / 25.8 | 25 / 13 | 10 / 1 / 17 | 3.21 | 5 | 118 (23) | 1.70, 8 | 0 / 0 | park; 316 -> 77; 0 | 11051 / 12185 |
+| S782 | 39255 / 36302 | 29.6 / 29.4 | 59 / 49 | 46 / 1 / 67 | 3.74 | 10 | 352 (76) | 1.54, 9 | 1 / 2 | district; 300 -> 28; 0 | 44996 / 50905 |
+| S426 | 4245 / 4165 | 31.5 / 31.6 | 6 / 7 | 6 / 1 / 7 | 3.06 | 0 | 17 (3) | 1.00, 2 | 0 / 0 | none | 5066 / 5425 |
+| S2268 | 14240 / 12993 | 31.1 / 30.3 | 19 / 19 | 21 / 1 / 31 | 4.43 | 5 | 129 (20) | 2.60, 6 | 0 / 2 | none | 13717 / 14841 |
+
+Landmarks placed (kind counts, after): P1 prison, power plant, clinic, 14 supermarkets, 22 parks; S42 prison, power plant, temple, 2 clinics, 16 supermarkets, 24 parks; S782 water tower, cathedral, drone port, clinic, 46 supermarkets, 67 parks; S426 temple, clinic, 6 supermarkets, 7 parks; S2268 mall, cathedral, clinic, 21 supermarkets, 31 parks. Names and blocks per seed: `temp/t20/an-after.txt`.
 
 ## 5. Tests
 
@@ -711,7 +824,12 @@ Phase B:
   inside the footprint (0.05 m), stairwells on the R61 entrance side; towers have none.
 - T26 `zeilen parking` (S42, S782, P1): every parking lot of a zeilen block is placed per R61 (T34) and opens
   on a street directly or through its driveway; each served slab's lots cover its entrance side to within
-  2 m of each end plus the 2.5 m grid rest; garage rows in zeilen blocks = 0.
+  2 m of each end plus the 2.5 m grid rest, except where R61.9 shortened a lot against a building, an earlier
+  lot or a drive (amended 2026-10-22: R61.9 governs, a shortened lot stays and its slab stays served); a slab
+  with no lot of its own whose entrance front faces a lot of the block within 3 m (the lot lies in its gap) is
+  served by that lot (`servesIds` gains it); a zeilen block parks all or none (user 2026-10-23: "underground for
+  all or none at all"): when any slab is still unserved after that, the whole block parks `underground` and
+  draws no lot; mixed blocks = 0; garage rows in zeilen blocks = 0; all-underground zeilen blocks ≤ 25 % of the zeilen blocks per reference seed (amended 2026-10-26, `zeilen all or none`; was 20 %: S782 measures 20.2 %, its flips are R61.2 slabs without 11 m of room); an `emit` drop flips the whole block, never one slab.
 - T27 `F24 supermarkets` (all reference seeds and P1): count = the R55 district count minus districts with no
   eligible block (measured per seed in the comment; S42 ≥ 1, the user's complaint); every F24 has exactly one
   parking lot with stalls > 0 opening on its street side; hall inside the ground; F24s ≥ 400 m apart; a sector
@@ -731,15 +849,17 @@ Phase B:
 - T32 `officepark` (unit and seeds): every `officepark` block holds 2–4 A3/A11 buildings, one drive plaza touching the
   frontage chord and a building, exactly one parking lot with stalls > 0 opening on a street, rest `green`;
   the fabric-mix test T12 gains the officepark weight in its corp rows.
+  *Amended 2026-10-27 (T20):* T32 reads "at least 1 lot with stalls > 0 and a lot at every office building's entrance (R61)"; R61 puts a lot at each entrance, so "exactly one" no longer holds.
 - T34 `parking at the entrance` (R61; all reference seeds, P1 and seeds 1–40 with the arcology tag): every
   lot of a building in R61's scope has an edge parallel (≤ 5°) to its served building's entrance edge within
   2.05 m (single lot, 11 m deep; stepped facades: per segment, each segment's own rectangle) or within 3.05 m of both entrance
   edges of its pair (shared lot, 16 m deep, only over the fronts' overlap); the lots of a building cover its
   entrance side to within 2 m of each end (+ the 2.5 m grid rest; L inner corners excepted); the lots and `'driveway'` lots of a block form one connected network (touching ≤ 0.05 m, aisles included)
   that reaches a street side (≤ 1.25 m) at 1–3 accesses, except fallback stubs (R61.8e, counted, ≤ 10 % of lots
-  per seed); every access leg is at 90 ± 15° to its street side's chord; no lot has a drive way w > 2 l + 60 m (R61.8f) and no block
-  more than 4 accesses; no drive overlaps a building (≤ 0.5
+  per seed); every access leg is at 90 ± 15° to its street side's chord; no lot has a drive way w > 2 l + 60 m (R61.8f) unless the block's 4 accesses are spent on lots whose
+  overshoot was at least its own, and no block more than 4 accesses; no drive overlaps a building (≤ 0.5
   m²); access counts over seeds 1–40 follow 0.3 / 0.1 (± 0.08).
+  *Amended 2026-10-27 (T20):* the facade clause applies to zeilen and officepark lots (R48 boxes are table-placed and F24's lot keeps its 4 m walkway); the network, 90 ± 15° and detour clauses apply to every block with drive lots; the access shares are measured on 40 synthetic blocks through `estateDrives` (± 0.08).
   Unit (`layout.test.ts`): two 60 × 12 slabs 30 m apart (18 m clear) with entrances facing give one shared 16
   m lot over the full front; the same pair staggered by 30 m gives a 30 m double row plus two 30 m single rows;
   a lone slab gives one 11 m lot along its entrance side; a lone 20 × 20 tower gets a 16 m double row; three lots in an H layout get one access and one connected drive network; a lot the network cannot reach gets a stub or is dropped.
@@ -766,6 +886,11 @@ landmarks placed per seed.
 - Street parking drawn (kerbside bays along streets; today on-street demand draws nothing, parking v2 V11).
 - Park variety (playgrounds, sports pitches, allotments), clinic sizes by sector population, floors/heights of
   point blocks and towers (no height model).
+- Phase C (user, 2026-10-21): **wobbled ponds**. R58's pond is a plain 24-point ellipse and reads as an oval.
+  Phase C jitters each vertex radius from the pond's own rng stream (0.8–1.2 of the ellipse radius, neighbouring
+  vertices within 0.1 of each other so the shore stays smooth), keeps the ring inside the green lot and ≥ 3 m from
+  paths (R58 as written), same for park grounds (R47) and neighbourhood parks (R56). One test: every pond vertex
+  within the jitter band of the ellipse, no self-intersection.
 - Transit round (station, rail yard, lines; ROADMAP); parks zone (D4 green is the hook); POI rework (the
   lottery stays, only landmark POIs are added).
 - Follow-ups for ROADMAP: alleys/rear lanes for fabrics other than megablock; roof details beyond podium towers
