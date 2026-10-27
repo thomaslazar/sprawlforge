@@ -235,7 +235,7 @@ export function fillLots(
         const sides = sidesOf(ps[0].poly, ps[0].setbacks)
         const out = districtGroundLots(dArc, block.footprint, ps.map((p) => p.poly), sides, mulberry32(hashSeed(params.seed, 'arcology-annex', dArc.id)), stream('landmark-contents', block))
         const vis = out.find((l) => l.parking && l.parking.layout.stalls > 0)
-        const est = vis ? estateDrives(ps[0].poly, sides, [vis], out.filter((l) => l.buildings.length).map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint, keep: [vis] }) : null
+        const est = vis ? estateDrives(ps[0].poly, sides, [vis], out.filter((l) => l.buildings.length).map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint, keep: [vis], strict: true }) : null
         const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
         const rest = out.filter((l) => l !== vis).flatMap((l): LotOut[] => l.buildings.length || !drives.length ? [l] : solids(difference([toRing(ccw(l.poly))], ...drives)).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly) => ({ ...l, poly })))
         const fixed = [...rest, ...(est ? [...est.lots, ...est.drives] : vis ? [vis] : [])]
@@ -283,7 +283,7 @@ export function fillLots(
         // the annexes are drawn first so the drive keeps clear of them
         const annex = arc.ground === 'square' ? squareGroundLots(arc, block.footprint, mulberry32(hashSeed(params.seed, 'arcology-annex', arc.id)), vis).filter((l) => l.buildings.length) : []
         // the visitor lot is kept: an unreachable one gets the estate's own stub
-        const est = vis ? estateDrives(main.poly, sides, [vis], annex.map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint, keep: [vis] }) : null
+        const est = vis ? estateDrives(main.poly, sides, [vis], annex.map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint, keep: [vis], strict: true }) : null
         const fixed = [...annex, ...(est ? [...est.lots, ...est.drives] : [])]
         if (fixed.length) groundLots = [...fixed, ...groundRest(block.footprint, fixed.map((l) => l.poly))]
       }
@@ -342,10 +342,10 @@ export function fillLots(
       const gp = rest?.length ? groundPart(main0, front) : null, main = gp ?? main0
       if (gp) out.lots.push(...solids(difference([toRing(gp.poly)], [toRing(ccw(boxRing(ground)))])).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly): LotOut => ({ poly, kind: 'yard', buildings: [] })))
       const parked = out.lots.filter((l) => l.parking)
-      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint, keep: parked }) : null // a landmark's R48 lots are part of its design: never dropped
+      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint, keep: parked, strict: true }) : null // a landmark's R48 lots are part of its design: never dropped
       const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
-      // an entry at a ground corner may cross into the rest: the rest's fabric is laid round it
-      if (gp && est) rest = est.drives.reduce((ps, d) => ps.flatMap((p) => cutGround(p, d.poly)), rest!)
+      // an entry at a ground corner may cross into the rest, and with no ground part (the strip has no street side) the drives run on the whole piece: the rest's fabric is laid round them
+      if (rest?.length && est) rest = est.drives.reduce((ps, d) => ps.flatMap((p) => cutGround(p, d.poly)), rest!)
       const lotsOut = [...out.lots.filter((l) => !l.parking).flatMap((l): LotOut[] => {
         if (!drives.length) return [l]
         return solids(difference([toRing(ccw(l.poly))], ...drives)).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly) => ({ ...l, poly, buildings: l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) }))
