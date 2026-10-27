@@ -50,7 +50,7 @@ const FACE_LAP: Record<number, number> = { 42: 0, 782008753: 0, 426750495: 0, 22
 const SIMPLIFIED_NEAR: Record<number, number> = { 42: 1342, 782008753: 4092, 426750495: 688, 2268324149: 1374 } // nested blocks (v11): S782 4101 -> 4092; parking re-roll (v11): S42 1327 -> 1342, S782 4102 -> 4101, S2268 1367 -> 1374 — no wrap, single bays and end houses, user rulings 2026-10-17; parking re-roll (v11): S42 1330 -> 1327, S782 4103 -> 4102, S426 687 -> 688, S2268 1370 -> 1367 — user visual pass (more surface lots); parking re-roll (v11): S42 1347 -> 1330, S782 4118 -> 4103, S426 704 -> 687, S2268 1378 -> 1370 — final fix wave, pass 1 kept only with a lot; parking re-roll (v11): S42 1332 -> 1347, S426 688 -> 704, S2268 1373 -> 1378 — lots reserved before halls shift buildings; user ruling 2026-10-16; buildings re-roll (v11): old -> new — gate fix keeps buildings the gate used to drop; user ruling 2026-10-16: S42 1321 -> 1332, S782 4107 -> 4118, S426 686 -> 688, S2268 1365 -> 1373; measured after the user review (variation round; plaza/strip fix round: S42 1228 to 1235, S782 3818 to 3814, S426 621 to 620; sparse-block guard round, more buildings: S42 1235 to 1321, S782 3814 to 4107, S426 620 to 686, S2268 1266 to 1365)
 
 // blocks of 0.5 ha or more under 10 % built: the sparse-block guard re-lays them as sheds or rows (S42 59 and S782 206 before it); the rest sit behind highway setbacks or on water
-const SPARSE: Record<number, number> = { 42: 40, 782008753: 125 } // gap fix: S42 17 -> 40, S782 60 -> 125 (fabric lots stay in their piece; blocks no fabric builds on are open ground / perimeter); parking v2 re-roll (v12): S782 58 -> 60 (zeilen lots hug the slabs; user visual pass 2026-10-19); parking v2 re-roll (v12): S42 11 -> 17, S782 29 -> 58 (deliberate, flagged to the user: pass-1 guard credits paved ground at half its floor; pass 1 counts paved ground toward the sparse-guard floor, for at most half of it: a hall block with its lot and truck yard is in use); parking v2 re-roll (v12): S42 10 -> 11, S782 26 -> 29 (garage blocks, 60 x 40 m on a 0.5 ha block or more); parking re-roll (v11): S782 27 -> 26 — user visual pass; S42 13 -> 10, S782 29 -> 27 — final fix wave
+const SPARSE: Record<number, number> = { 42: 20, 782008753: 54 } // fabric-only count after the R57 parks: S42 40 -> 20, S782 125 -> 54 (park, landmark and arcology ground blocks left out, open by design); gap fix: S42 17 -> 40, S782 60 -> 125 (the rise was the R57 park blocks); parking v2 re-roll (v12): S782 58 -> 60 (zeilen lots hug the slabs; user visual pass 2026-10-19); parking v2 re-roll (v12): S42 11 -> 17, S782 29 -> 58 (deliberate, flagged to the user: pass-1 guard credits paved ground at half its floor; pass 1 counts paved ground toward the sparse-guard floor, for at most half of it: a hall block with its lot and truck yard is in use); parking v2 re-roll (v12): S42 10 -> 11, S782 26 -> 29 (garage blocks, 60 x 40 m on a 0.5 ha block or more); parking re-roll (v11): S782 27 -> 26 — user visual pass; S42 13 -> 10, S782 29 -> 27 — final fix wave
 
 const cache = new Map<string, SectorModel>()
 const gen = (p: SectorParams): SectorModel => {
@@ -238,7 +238,11 @@ describe('buildings phase A', () => {
     // a block no fabric builds on is open ground (ruling 2026-10-26): the generator's `role: 'open'` lots cover >= 90 % of its lots (its pieces; the setback bands hold no lot), never green fillers
     const lotArea = (id: string, open?: true) => m.lots.filter((l) => l.blockId === id && (!open || l.role === 'open')).reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0)
     none('empty blocks of 0.5 ha or more', big.filter((b) => !area.has(b.id) && b.style !== 'plaza' && b.style !== 'park' && lotted.has(b.id) && lotArea(b.id, true) < 0.9 * lotArea(b.id) && !inWater(m.terrain, ringCentroid(b.footprint))).map((b) => `${b.id} ${b.style}`))
-    expect(big.filter((b) => (area.get(b.id) ?? 0) < 0.1 * Math.abs(ringArea(b.footprint))).length).toBeLessThanOrEqual(SPARSE[p.seed])
+    // the ratchet counts fabric blocks only: a park (R57), a landmark ground and an arcology ground are open by design
+    const ground = (b: Block) => ['park', 'landmark', 'arcology'].includes(b.style) || (b.style === 'plaza' && !!b.flags.arcology)
+    const sparse = big.filter((b) => !ground(b) && (area.get(b.id) ?? 0) < 0.1 * Math.abs(ringArea(b.footprint))).length
+    console.log(`sparse fabric blocks ${p.seed}: ${sparse}`)
+    expect(sparse).toBeLessThanOrEqual(SPARSE[p.seed])
   }, 300000)
 
   describe('road strips', () => {
@@ -292,6 +296,91 @@ describe('buildings phase A', () => {
     }
     const drawn = (l: ParkingLayout) => l.bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5), 0)
 
+    const geoOf = (m: SectorModel, params: SectorParams) => {
+      const idx = roadIndex(m)
+      const plazas = m.arcologies.filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza) // a district or park ground is a block of its own, not a cut
+      const ctx: SetbackCtx = { index: idx, highway: m.roads.find((r) => r.class === 'highway'), terrain: m.terrain, sizeM: params.size * 1000, grounds: plazas }
+      const pieces = new Map<string, Pt[][]>(), streets = new Map<string, Array<[Pt, Pt]>>(), chords = new Map<string, Array<[Pt, Pt]>>(), reach = new Map<string, Pt[][]>()
+      for (const bl of m.blocks) {
+        // the pieces exactly as index.ts piecesOf cuts them: plaza cuts, setbacks, ground holes (a ground the piece touches is cut out), road clearance
+        const ps: Pt[][] = [], es: Array<[Pt, Pt]> = [], cs: Array<[Pt, Pt]> = [], rs: Pt[][] = []
+        const rg = (r: Pt[]) => [...r.map((q) => [q.x, q.y] as [number, number]), [r[0].x, r[0].y] as [number, number]]
+        for (const cut of cutPlazas(ccw(simplifyR1(bl.footprint)), plazas)) {
+          const fp = ccw(cut), sb = edgeSetbacks(fp, ctx, simplifyFace(bl.footprint))
+          for (const poly0 of buildable(fp, sb)) {
+            const covered = (pl: Pt[], d: number) => difference([rg(ccw(outset(ccw(pl), d + 1.5)))], [rg(poly0)]).length === 0
+            const grounds = plazas.map((pl) => ccw(outset(ccw(pl), [SETBACK.ground, 4, 2, 0].find((d) => covered(pl, d)) ?? SETBACK.ground))).filter((h) => h.some((p) => pointInRings(p, [poly0])) || poly0.some((p) => pointInRings(p, [h])))
+            const clear = roadClearance(poly0, ctx)
+            const polys = grounds.length || clear.length ? difference([rg(poly0)], ...[...grounds, ...clear].map((h) => [rg(h)] as Geom)) : [[rg(poly0)]]
+            for (const pg of polys) for (const poly of simpleParts(ccw(pg[0].slice(0, -1).map(([x, y]) => ({ x, y }))))) {
+              if (area(poly) < 200) continue
+              ps.push(poly)
+              const psb = pieceSetbacks(poly, fp, sb)
+              psb.forEach((s, i) => { if (s >= 7) es.push([poly[i], poly[(i + 1) % poly.length]]) })
+              for (const sd of sidesOf(poly, psb)) if (sd.setback >= 7) { cs.push(sd.chord); rs.push(sd.pts) } // R61.8f reads the side's chord
+            }
+          }
+        }
+        if (bl.style !== 'plaza') pieces.set(bl.id, ps) // a plaza block stays out of the open share; its sides feed T34 (a ring arcology's visitor lot has an estate drive)
+      streets.set(bl.id, es); chords.set(bl.id, cs); reach.set(bl.id, rs)
+      }
+      const byBlock = new Map<string, Lot[]>(), bldBy = new Map<string, Building[]>()
+      for (const l of m.lots) byBlock.set(l.blockId, [...(byBlock.get(l.blockId) ?? []), l])
+      for (const b of m.buildings) bldBy.set(b.blockId, [...(bldBy.get(b.blockId) ?? []), b])
+      const touch = (l: Pt[], bid: string) => (streets.get(bid) ?? []).some(([a, b]) => l.some((p) => segDist(p, a, b) <= 0.5))
+      // a lot edge runs along a street edge (a corner contact does not count)
+      const along = (l: Pt[], bid: string) => (streets.get(bid) ?? []).some(([a, b]) => l.filter((p) => segDist(p, a, b) <= 0.5).length >= 2)
+      // 1.25 m on an entry edge midpoint (as the generator checks): the fit box snaps to a 1 m grid, so an entry on a skewed street edge can sit a little off it
+      const streetEntry = (e: Pt[], l: Lot) => (streets.get(l.blockId) ?? []).some(([a, b]) => e.some((p, i) => segDist({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }, a, b) <= 1.25))
+      const entryOk = (e: Pt[], l: Lot) => {
+        if (streetEntry(e, l)) return true
+        // a lot at the sector border: no road beyond (ROADMAP: lots facing the sector border count it as a street)
+        const N = params.size * 1000
+        if ([(p: Pt) => p.x, (p: Pt) => p.y, (p: Pt) => N - p.x, (p: Pt) => N - p.y].some((f) => e.filter((p) => f(p) <= 1e-6).length >= 2)) return true
+        const mid = (p: Pt, i: number) => ({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 })
+        // the R61 network: an entry on a drive lot (a `plaza` lot with a 'driveway' layout) of its block, whose street reach T34 checks
+        if ((byBlock.get(l.blockId) ?? []).some((y) => y.kind === 'plaza' && y.layout?.kind === 'driveway' && e.some((p, i) => distToPolyline(mid(p, i), [...y.poly, y.poly[0]]) <= 0.5))) return true
+        return (byBlock.get(l.blockId) ?? []).some((y) => y.kind === 'yard' && touch(y.poly, l.blockId) && e.some((p, i) => distToPolyline(mid(p, i), [...y.poly, y.poly[0]]) <= 0.5))
+      }
+      const open = (id: string) => (pieces.get(id) ?? []).reduce((t, p) => t + area(p), 0) - (bldBy.get(id) ?? []).reduce((t, b) => t + area(b.footprint), 0)
+      const park = (id: string) => (byBlock.get(id) ?? []).reduce((t, l) => t + (l.layout ? area(l.poly) : 0), 0)
+      return { idx, pieces, streets, chords, reach, byBlock, bldBy, touch, along, streetEntry, entryOk, open, park }
+    }
+
+    // a landmark's own lot on its ground (F24: the block rest keeps its fabric and that fabric's parking form, R55 amended) is not the block's parking
+    const onGroundOf = (m: SectorModel, l: Lot) => m.landmarks.some((k) => k.blockId === l.blockId && pointInRings(ringCentroid(l.poly), [k.ground]))
+    // its estate drive (a path) reaches its lots on the ground: it overlaps the ground or touches one of them; the rest's own drives stay counted
+    const landmarkLot = (m: SectorModel, l: Lot) => onGroundOf(m, l) || (l.layout?.kind === 'driveway' && !!l.layout.path && m.landmarks.some((k) => k.blockId === l.blockId && (pairOverlapMax([l.poly, k.ground]) > 0.5 || m.lots.some((x) => x.blockId === l.blockId && x.layout && x !== l && onGroundOf(m, x) && ringGap(x.poly, l.poly) <= 0.05))))
+    // R53 / R61 on zeilen (Task 15)
+    const FACADE_STYLES = new Set(['zeilen', 'officepark'])
+    const driveOf = (l: Lot) => l.kind === 'plaza' && l.layout?.kind === 'driveway' && l.layout.path !== undefined
+    const toNet = (ls: Lot[]): NetLot[] => ls.map((l) => ({ poly: l.poly, drive: driveOf(l), entry: driveOf(l) && l.layout!.entries.length > 0, path: l.layout!.path, paths: l.layout!.paths, pathKinds: l.layout!.pathKinds, entries: l.layout!.entries, stub: l.layout!.stub === true, extension: l.layout!.extension === true, aisles: l.layout!.aisles }))
+    /**
+     * T34's network, 90 +- 15 degree and detour clauses on every block with an estate drive (amended 2026-10-27): zeilen and officepark blocks (their whole lot network, as before),
+     * landmark, arcology-ground and ring-arcology plaza blocks (every lot with a layout), and a fabric block holding an F24 ground (its landmark lots: the rest's fabric lots open on the street as v2 lays them)
+     */
+    const networkFaults = (m: SectorModel, G: ReturnType<typeof geoOf>): { bad: string[]; ground: number } => {
+      const bad: string[] = []
+      let ground = 0
+      for (const b of m.blocks) {
+        const ls = (G.byBlock.get(b.id) ?? []).filter((l) => l.layout), facade = FACADE_STYLES.has(b.style)
+        if (!(facade ? ls.length : ls.some(driveOf))) continue
+        const net = facade || ['landmark', 'arcology', 'plaza'].includes(b.style) ? ls : ls.filter((l) => landmarkLot(m, l))
+        if (!facade) ground++
+        const at = `${b.id} ${b.style}`, chords = G.chords.get(b.id) ?? [], reach = G.reach.get(b.id) ?? [], blds = (G.bldBy.get(b.id) ?? []).map((x) => x.footprint), nl = toNet(net)
+        for (const f of detourFaults(net.map((l) => ({ poly: l.poly, layout: l.layout! })), chords, blds, { footprint: b.footprint, cap: 4.35, reach, touch: true })) bad.push(`${at} detour ${JSON.stringify(f)}`)
+        if (!connectedOrStub(nl, G.streets.get(b.id) ?? [])) bad.push(`${at} network reaches no street`)
+        for (const f of extensionFaults(nl, chords, blds, reach)) bad.push(`${at} extension ${JSON.stringify(f)}`)
+        const acc = accessPaths(nl)   // Task 15b: counted by entry paths (a network lot holds several drives)
+        // an access leg's street side (ruling 2026-10-26): the best of the sides within 1.25 m of its mouth
+        const legs = acc.map((p) => legAngle(p[0], p[1], chords, reach))
+        if (!legs.every((a) => a >= 75 - 1e-6)) bad.push(`${at} legs ${legs.map((a) => a.toFixed(1))}`)
+        if (acc.length > 4) bad.push(`${at} ${acc.length} accesses`) // a block of lots on the street, or of stubs alone, has no access of its own: connectedOrStub above says every network reaches a street
+        for (const d of net.filter((l) => l.kind === 'plaza')) for (const x of blds) if (pairOverlapMax([d.poly, x]) > 0.5) bad.push(`${at} drive ${d.id} on a building`)
+      }
+      return { bad, ground }
+    }
+
     describe.each([['P1', P1], ...SEEDS])('%s', (name, params) => {
       let m: SectorModel
       beforeAll(() => { m = gen(params) }, 300000)
@@ -308,65 +397,13 @@ describe('buildings phase A', () => {
           for (const d of m.districts) expect(gs.filter((g) => g.districtId === d.id).length).toBeLessThanOrEqual(3)
         })
       })
-      const geo = () => {
-        const idx = roadIndex(m)
-        const plazas = m.arcologies.filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza) // a district or park ground is a block of its own, not a cut
-        const ctx: SetbackCtx = { index: idx, highway: m.roads.find((r) => r.class === 'highway'), terrain: m.terrain, sizeM: params.size * 1000, grounds: plazas }
-        const pieces = new Map<string, Pt[][]>(), streets = new Map<string, Array<[Pt, Pt]>>(), chords = new Map<string, Array<[Pt, Pt]>>(), reach = new Map<string, Pt[][]>()
-        for (const bl of m.blocks) {
-          if (bl.style === 'plaza') continue
-          // the pieces exactly as index.ts piecesOf cuts them: plaza cuts, setbacks, ground holes (a ground the piece touches is cut out), road clearance
-          const ps: Pt[][] = [], es: Array<[Pt, Pt]> = [], cs: Array<[Pt, Pt]> = [], rs: Pt[][] = []
-          const rg = (r: Pt[]) => [...r.map((q) => [q.x, q.y] as [number, number]), [r[0].x, r[0].y] as [number, number]]
-          for (const cut of cutPlazas(ccw(simplifyR1(bl.footprint)), plazas)) {
-            const fp = ccw(cut), sb = edgeSetbacks(fp, ctx, simplifyFace(bl.footprint))
-            for (const poly0 of buildable(fp, sb)) {
-              const covered = (pl: Pt[], d: number) => difference([rg(ccw(outset(ccw(pl), d + 1.5)))], [rg(poly0)]).length === 0
-              const grounds = plazas.map((pl) => ccw(outset(ccw(pl), [SETBACK.ground, 4, 2, 0].find((d) => covered(pl, d)) ?? SETBACK.ground))).filter((h) => h.some((p) => pointInRings(p, [poly0])) || poly0.some((p) => pointInRings(p, [h])))
-              const clear = roadClearance(poly0, ctx)
-              const polys = grounds.length || clear.length ? difference([rg(poly0)], ...[...grounds, ...clear].map((h) => [rg(h)] as Geom)) : [[rg(poly0)]]
-              for (const pg of polys) for (const poly of simpleParts(ccw(pg[0].slice(0, -1).map(([x, y]) => ({ x, y }))))) {
-                if (area(poly) < 200) continue
-                ps.push(poly)
-                const psb = pieceSetbacks(poly, fp, sb)
-                psb.forEach((s, i) => { if (s >= 7) es.push([poly[i], poly[(i + 1) % poly.length]]) })
-                for (const sd of sidesOf(poly, psb)) if (sd.setback >= 7) { cs.push(sd.chord); rs.push(sd.pts) } // R61.8f reads the side's chord
-              }
-            }
-          }
-          pieces.set(bl.id, ps); streets.set(bl.id, es); chords.set(bl.id, cs); reach.set(bl.id, rs)
-        }
-        const byBlock = new Map<string, Lot[]>(), bldBy = new Map<string, Building[]>()
-        for (const l of m.lots) byBlock.set(l.blockId, [...(byBlock.get(l.blockId) ?? []), l])
-        for (const b of m.buildings) bldBy.set(b.blockId, [...(bldBy.get(b.blockId) ?? []), b])
-        const touch = (l: Pt[], bid: string) => (streets.get(bid) ?? []).some(([a, b]) => l.some((p) => segDist(p, a, b) <= 0.5))
-        // a lot edge runs along a street edge (a corner contact does not count)
-        const along = (l: Pt[], bid: string) => (streets.get(bid) ?? []).some(([a, b]) => l.filter((p) => segDist(p, a, b) <= 0.5).length >= 2)
-        // 1.25 m on an entry edge midpoint (as the generator checks): the fit box snaps to a 1 m grid, so an entry on a skewed street edge can sit a little off it
-        const streetEntry = (e: Pt[], l: Lot) => (streets.get(l.blockId) ?? []).some(([a, b]) => e.some((p, i) => segDist({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }, a, b) <= 1.25))
-        const entryOk = (e: Pt[], l: Lot) => {
-          if (streetEntry(e, l)) return true
-          // a lot at the sector border: no road beyond (ROADMAP: lots facing the sector border count it as a street)
-          const N = params.size * 1000
-          if ([(p: Pt) => p.x, (p: Pt) => p.y, (p: Pt) => N - p.x, (p: Pt) => N - p.y].some((f) => e.filter((p) => f(p) <= 1e-6).length >= 2)) return true
-          const mid = (p: Pt, i: number) => ({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 })
-          // the R61 network: an entry on a drive lot (a `plaza` lot with a 'driveway' layout) of its block, whose street reach T34 checks
-          if ((byBlock.get(l.blockId) ?? []).some((y) => y.kind === 'plaza' && y.layout?.kind === 'driveway' && e.some((p, i) => distToPolyline(mid(p, i), [...y.poly, y.poly[0]]) <= 0.5))) return true
-          return (byBlock.get(l.blockId) ?? []).some((y) => y.kind === 'yard' && touch(y.poly, l.blockId) && e.some((p, i) => distToPolyline(mid(p, i), [...y.poly, y.poly[0]]) <= 0.5))
-        }
-        const open = (id: string) => (pieces.get(id) ?? []).reduce((t, p) => t + area(p), 0) - (bldBy.get(id) ?? []).reduce((t, b) => t + area(b.footprint), 0)
-        const park = (id: string) => (byBlock.get(id) ?? []).reduce((t, l) => t + (l.layout ? area(l.poly) : 0), 0)
-        return { idx, pieces, streets, chords, reach, byBlock, bldBy, touch, along, streetEntry, entryOk, open, park }
-      }
+      const geo = () => geoOf(m, params)
       let G: ReturnType<typeof geo>
       beforeAll(() => { G = geo() }, 300000)
       const parked = () => m.lots.filter((l) => l.layout)
       const zoneOf = (b: { districtId: string }) => m.districts.find((d) => d.id === b.districtId)!.zone
       const rowBlocks = () => m.blocks.filter((b) => ROW_FABRICS.has(b.style))
-      // a landmark's own lot on its ground (F24: the block rest keeps its fabric and that fabric's parking form, R55 amended) is not the block's parking
-      const onGround = (l: Lot) => m.landmarks.some((k) => k.blockId === l.blockId && pointInRings(ringCentroid(l.poly), [k.ground]))
-      // its estate drive (a path) reaches its lots on the ground: it overlaps the ground or touches one of them; the rest's own drives stay counted
-      const onLandmark = (l: Lot) => onGround(l) || (l.layout?.kind === 'driveway' && !!l.layout.path && m.landmarks.some((k) => k.blockId === l.blockId && (pairOverlapMax([l.poly, k.ground]) > 0.5 || m.lots.some((x) => x.blockId === l.blockId && x.layout && x !== l && onGround(x) && ringGap(x.poly, l.poly) <= 0.05))))
+      const onLandmark = (l: Lot) => landmarkLot(m, l)
       const courtFree = () => {
         let min = 1
         for (const b of rowBlocks().filter((x) => x.style !== 'zeilen')) { // zeilen lots are R61 entrance lots (T26 / T34), not courtyard lots
@@ -394,10 +431,10 @@ describe('buildings phase A', () => {
           return bad
         })
         none('parking on a building', parked().filter(onBuilding).map((l) => l.id))
-        // a drive reaches the street edge, the road centreline, by design (R61.8; T31/T34 check its ends): only lots proper keep off the strip
-        none('parking on a road strip', parked().filter((l) => l.layout!.kind !== 'driveway').filter(onRoadStrip).map((l) => l.id))
+        // an estate drive (a `path`) reaches the street edge, the road centreline, by design (R61.8; T31/T34 check its ends): every other lot, house driveways and A25 corner squares too, keeps off the strip
+        none('parking on a road strip', parked().filter((l) => l.layout!.path === undefined).filter(onRoadStrip).map((l) => l.id))
       })
-      // an arcology ground's estate drives join over long grounds: a join has no entry mouth, its street reach is T34's check (other blocks keep the strict rule)
+      // an arcology ground's estate drives join over long grounds: a join has no entry mouth, its street reach is T34's network check (`networkFaults`; other blocks keep the strict rule)
       const blockStyle = (id: string) => m.blocks.find((b) => b.id === id)?.style
       // zeilen and officepark estates (R61) are out of this test: a lot's `entries` is the mouth toward the nearest street, its real way out is a join to another lot's aisle or a drive; T34 'parking at the entrance' checks that every network reaches a street
       it('every lot has an entry on a street edge or its drive', () => {
@@ -488,9 +525,7 @@ describe('buildings phase A', () => {
         for (const [id, n] of perD) expect(n, id).toBeLessThanOrEqual(Math.min(3, parkCount(area(m.districts.find((d) => d.id === id)!.poly) / 10000, sparseMost(id))))
       })
       // R53 / R61 on zeilen (Task 15)
-      const FACADE_STYLES = new Set(['zeilen', 'officepark'])
-      const driveOf = (l: Lot) => l.kind === 'plaza' && l.layout?.kind === 'driveway' && l.layout.path !== undefined
-      const netOf = (id: string): NetLot[] => (G.byBlock.get(id) ?? []).filter((l) => l.layout).map((l) => ({ poly: l.poly, drive: driveOf(l), entry: driveOf(l) && l.layout!.entries.length > 0, path: l.layout!.path, paths: l.layout!.paths, pathKinds: l.layout!.pathKinds, entries: l.layout!.entries, stub: l.layout!.stub === true, extension: l.layout!.extension === true, aisles: l.layout!.aisles }))
+      const netOf = (id: string): NetLot[] => toNet((G.byBlock.get(id) ?? []).filter((l) => l.layout))
       /**
        * T26 with R61.9 (ruling, Task 15 round 5): a served slab's front is covered to within 2 m + 2.5 m of each end, except where the uncovered stretch is under R61.9's 10 m floor,
        * where the would-be lot over it (1-12 m off the facade, 1-16 m for a slab of a pair) meets a building, another lot or a drive, or leaves the piece (measured here), or where R61.8e dropped
@@ -514,21 +549,10 @@ describe('buildings phase A', () => {
         expect(zb.filter((b) => under(b) && (G.byBlock.get(b.id) ?? []).some((l) => l.kind === 'parking')).map((b) => b.id), 'T26: zeilen blocks with an underground slab and a lot').toEqual([])
         expect(zb.filter(under).length, `all-underground zeilen blocks of ${zb.length}`).toBeLessThanOrEqual(0.25 * zb.length) // amended 2026-10-26 (gap fix): was 20 %, S782 20.2 %, its flips are R61.2 slabs without 11 m of room
       })
-      it('parking at the entrance', () => { // T34: facade clause on zeilen (+ officepark, Task 16) lots; network clauses on EVERY block with drive lots (ruling 21)
+      it('parking at the entrance', () => { // T34: facade clause on zeilen (+ officepark, Task 16) lots; network clauses on every block with drive lots (amended 2026-10-27)
         const facadeLots = m.blocks.filter((b) => FACADE_STYLES.has(b.style)).flatMap((b) => (G.byBlock.get(b.id) ?? []).filter((l) => l.kind === 'parking' && l.layout))
         for (const l of facadeLots) for (const id of l.layout!.servesIds) expect(nearFacade(l.poly, m.buildings.find((b) => b.id === id)!, l.layout!.servesIds.length === 2 ? 3.05 : 2.05), l.id).toBe(true)
-        // network clauses: every facade-style block with any lot (controller ruling, Task 15 fix round); landmark (F24 / F25) and arcology-ground blocks stay out until Task 20 (their lot touches the drive at a corner, the piece is the site's) until Task 20 settles them
-        const r61 = m.blocks.filter((b) => FACADE_STYLES.has(b.style) && (G.byBlock.get(b.id) ?? []).some((l) => l.layout))
-        for (const b of r61) { const net = (G.byBlock.get(b.id) ?? []).filter((l) => l.layout); if (!net.length) continue
-          expect(detourFaults(net.map((l) => ({ poly: l.poly, layout: l.layout! })), G.chords.get(b.id)!, (G.bldBy.get(b.id) ?? []).map((x) => x.footprint), { footprint: b.footprint, cap: 4.35, reach: G.reach.get(b.id)!, touch: true }), `${b.id} ${b.style}`).toEqual([])
-          expect(connectedOrStub(netOf(b.id), G.streets.get(b.id)!), `${b.id} ${b.style}`).toBe(true)
-          expect(extensionFaults(netOf(b.id), G.chords.get(b.id)!, (G.bldBy.get(b.id) ?? []).map((x) => x.footprint), G.reach.get(b.id)), `${b.id} ${b.style}`).toEqual([])
-          const acc = accessPaths(netOf(b.id))   // Task 15b: counted by entry paths (a network lot holds several drives)
-          // an access leg's street side (ruling 2026-10-26): the best of the sides within 1.25 m of its mouth
-          const legs = acc.map((p) => legAngle(p[0], p[1], G.chords.get(b.id)!, G.reach.get(b.id)))
-          expect(legs.every((a) => a >= 75 - 1e-6), `${b.id} ${b.style} ${legs}`).toBe(true)
-          const n = acc.length; expect(n, b.id).toBeLessThanOrEqual(4); // a block of lots on the street, or of stubs alone, has no access of its own: connectedOrStub above says every network reaches a street
-          for (const d of net.filter((l) => l.kind === 'plaza')) for (const x of G.bldBy.get(b.id) ?? []) expect(pairOverlapMax([d.poly, x.footprint])).toBeLessThanOrEqual(0.5) }
+        none('T34 network faults', networkFaults(m, G).bad)
       })
       it('zeilen drive outlines', () => { // Task 15b (f): one driveway lot per network (no two touch), none under 12 m2, two bends only where the search recorded why; P1 B0527 (the user's block)
         const bad: string[] = []
@@ -592,6 +616,16 @@ describe('buildings phase A', () => {
       })
       it('C4 park grounds carry paths and trees on their greens', () => { for (const a of m.arcologies.filter((x) => x.ground === 'park')) checkParkGround(m, a) })
     })
+    it('parking at the entrance on arcology seeds 1-40', () => { // T34 network clauses (spec: seeds 1-40 with the arcology tag, as T33)
+      let ground = 0
+      const bad: string[] = []
+      for (let seed = 1; seed <= 40; seed++) {
+        const p = tagged(['arcology'], seed, 4), m = generateSector(p), r = networkFaults(m, geoOf(m, p))
+        ground += r.ground; bad.push(...r.bad.map((x) => `seed ${seed} ${x}`))
+      }
+      none('T34 network faults', bad)
+      expect(ground, 'landmark and arcology-ground blocks with a drive checked').toBeGreaterThan(0)
+    }, 1_800_000)
   })
 
   it('fabric mix', () => {
@@ -651,7 +685,7 @@ describe('buildings phase A', () => {
     for (let seed = 1; seed <= 60; seed++) {
       const p = tagged(['inland', 'small', 'arcology'], seed, 1)
       const m = generateSector(p)
-      // district grounds get their layout in Task 5
+      // only round grounds can stay open: square, district and park grounds have their own lots
       for (const a of m.arcologies.filter((x) => x.access !== 'ring' && x.ground === 'round')) {
         const bl = m.blocks.find((b) => b.flags?.arcology === a.id)
         if (!bl) continue
@@ -693,22 +727,12 @@ describe('buildings phase B', () => {
   describe.each(SEEDS)('%s', (_, params) => {
     let m: SectorModel
     beforeAll(() => { m = gen(params) }, 300000)
-    it('ground edge', () => { // T20
-      const near: string[] = [], tri: string[] = []
-      for (const a of m.arcologies.filter((x) => x.ground === 'round' || x.ground === 'square')) for (const b of m.buildings) {
-        if (b.footprint.some((p) => pointInRings(p, [a.plaza]))) continue
-        const dmin = Math.min(...b.footprint.map((p) => distToPolyline(p, [...a.plaza, a.plaza[0]])))
-        if (dmin < 5.5) near.push(`${b.id}/${a.id} ${dmin.toFixed(1)} m`)
-        if (b.footprint.length === 3 && dmin < 50) tri.push(b.id)
-      }
-      none('3-vertex footprints within 50 m of a ground', tri); none('buildings within 5.5 m of a ground', near)
-    })
     it('landmark POIs and names', () => { // T21, T30
       expect(m.landmarks.filter((l) => R40_KINDS.includes(l.kind)).length, 'slots').toBe(slotsFor(params.size * 1000)) // short of the slots: report the seed and the missing count
       const blockOf = new Map(m.buildings.map((b) => [b.id, b.blockId])), lbIds = new Set(m.landmarks.map((l) => l.blockId))
       for (const l of m.landmarks) {
         expect(l.name.length).toBeGreaterThan(0)
-        const main = m.buildings.filter((b) => b.blockId === l.blockId && /^F\d+$/.test(b.shape) && b.shape !== 'F14').sort((a, b) => Math.abs(ringArea(b.footprint)) - Math.abs(ringArea(a.footprint)))[0]
+        const main = m.buildings.find((b) => b.blockId === l.blockId && /^F\d+$/.test(b.shape) && b.shape !== 'F14' && b.entrance !== undefined) // the main building (Contents[0]) carries the entrance
         const own = m.pois.filter((p) => p.type === l.kind && p.name === l.name && p.buildingId === (main?.id ?? '') && (main || (p.at.x === l.center.x && p.at.y === l.center.y)))
         expect(own, `${l.id} ${l.kind} ${l.name}`).toHaveLength(1)
         expect(m.pois.filter((p) => p.buildingId && blockOf.get(p.buildingId) === l.blockId && p.type !== l.kind)).toEqual([])
@@ -731,12 +755,25 @@ describe('buildings phase B', () => {
       none('landmark defects', bad)
     })
   })
+  // no reference seed has a round or square ground: the uicheck arcology scenes do (check.mjs SQ: the S42 tags, seed 3 round, seed 2 square)
+  it.each([[3, 'round'], [2, 'square']] as const)('ground edge (seed %i, %s)', (seed, kind) => { // T20
+    const m = gen(tagged(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology'], seed, 4)), near: string[] = [], tri: string[] = []
+    const grounds = m.arcologies.filter((x) => x.ground === kind)
+    expect(grounds.length, `seed ${seed} has no ${kind} ground`).toBeGreaterThanOrEqual(1)
+    for (const a of grounds) for (const b of m.buildings) {
+      if (b.footprint.some((p) => pointInRings(p, [a.plaza]))) continue
+      const dmin = Math.min(...b.footprint.map((p) => distToPolyline(p, [...a.plaza, a.plaza[0]])))
+      if (dmin < 5.5) near.push(`${b.id}/${a.id} ${dmin.toFixed(1)} m`)
+      if (b.footprint.length === 3 && dmin < 50) tri.push(b.id)
+    }
+    none('3-vertex footprints within 50 m of a ground', tri); none('buildings within 5.5 m of a ground', near)
+  }, 300000)
   it('landmark names and POIs in shadowrunish', { timeout: 300000 }, () => { // T21, T30
     const m = gen({ ...S426, pack: 'shadowrunish' })
     expect(m.landmarks.length).toBeGreaterThan(0)
     for (const l of m.landmarks) {
       expect(l.name.length).toBeGreaterThan(0)
-      const main = m.buildings.filter((b) => b.blockId === l.blockId && /^F\d+$/.test(b.shape) && b.shape !== 'F14').sort((a, b) => Math.abs(ringArea(b.footprint)) - Math.abs(ringArea(a.footprint)))[0]
+      const main = m.buildings.find((b) => b.blockId === l.blockId && /^F\d+$/.test(b.shape) && b.shape !== 'F14' && b.entrance !== undefined) // the main building (Contents[0]) carries the entrance
       expect(m.pois.filter((p) => p.type === l.kind && p.name === l.name && p.buildingId === (main?.id ?? '') && (main || (p.at.x === l.center.x && p.at.y === l.center.y))), `${l.id} ${l.name}`).toHaveLength(1)
     }
   })
