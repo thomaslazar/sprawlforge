@@ -29,7 +29,7 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
   park: { _: ['park'] },
 }
 
-// lazy: landmark-table and uses import each other through layout
+// the labels come from landmark-defs, not landmark-table: landmark-table imports layout, layout imports parking, and parking imports uses (and reads USES at load)
 const label = (id: string) => Object.values(LANDMARK_DEFS).find((d) => d.id === id)?.label
 /** R46 annex names in an arcology block */
 const ANNEX: Record<string, string> = { A11: 'office tower', A3: 'office block', A21: 'conference hall', A22: 'atrium hall' }
@@ -39,7 +39,7 @@ const DISCOUNTER_M2 = 1100
 /** plain-language use of a building, deterministic from its id (lowercase; capitalise for display) */
 export function useName(b: Building, block: Block, district: District): string {
   if (/^F\d+$/.test(b.shape) && b.shape !== 'F14') return b.shape === 'F24' && Math.abs(ringArea(b.footprint)) < DISCOUNTER_M2 ? 'discounter' : label(b.shape) ?? 'landmark'
-  if (block.flags?.arcology && ANNEX[b.shape]) return ANNEX[b.shape]
+  if ((block.style === 'arcology' || block.style === 'plaza') && block.flags?.arcology && ANNEX[b.shape]) return ANNEX[b.shape] // a ground block, not a non-ring arcology's built rim
   const shape: string[] | undefined = b.shape === 'A19' ? ['corporate headquarters', 'hotel tower'] : b.shape === 'F14' ? ['parking garage'] : b.shape === 'A11' && block.style === 'zeilen' ? ['residential tower'] : b.shape === 'A11' && block.style === 'officepark' ? ['office tower'] : b.shape === 'G1' ? ['garage row'] : b.shape === 'hive' ? ['hive cell'] : undefined
   const t = USES[block.style]
   const list = shape ?? t[district.zone] ?? t._!

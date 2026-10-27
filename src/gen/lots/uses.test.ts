@@ -37,4 +37,8 @@ describe('use', () => {
     expect(useName({ ...bld('x', 'F24'), footprint: rectPoly(0, 0, 40, 25) }, blk('landmark'), dis('residential'))).toBe('discounter'); expect(useName({ ...bld('x', 'F24'), footprint: rectPoly(0, 0, 45, 30) }, blk('landmark'), dis('residential'))).toBe('supermarket'); expect(useName(bld('x', 'F25'), blk('landmark'), dis('slum'))).toBe('clinic')
     expect(useName(bld('x', 'A11'), { style: 'plaza', flags: { arcology: 'ARC1' } } as Block, dis('corp'))).toBe('office tower')
   })
+  it('annex names only on arcology grounds, not on the built rim of a non-ring arcology', () => { // M4: rim blocks keep `flags.arcology`
+    expect(useName(bld('x', 'A3'), { style: 'arcology', flags: { arcology: 'ARC1' } } as Block, dis('residential'))).toBe('office block')
+    expect(useName(bld('x', 'A3'), { style: 'perimeter', flags: { arcology: 'ARC1' } } as Block, dis('residential'))).toBe('apartment block')
+  })
 })
