@@ -473,5 +473,5 @@ are one round of their own, after the building pass:
   with the cause `gap fix` (SPARSE S42 40 / S782 125, VISIBLE S782 / S426 /
   S2268, ROWRES_SHARE S42 / S2268, IND_SHARE S2268, CORP_SURF S782 D68): they
   mark where phase B raised the baseline; tightening them is a later pass.
-  Red and untouched: the perf budgets (4 km 16.1 s, 6 km 41 s on a loaded
-  machine) and the seed 42 / 500 street pins in `generate.test.ts`.
+  Red and untouched: the perf budgets (4 km 16.1 s, 6 km 41 s measured on a
+  stalled, loaded machine; the gap fix measured 14.4 s and 40.6 s unloaded) and the seed 42 / 500 street pins in `generate.test.ts`.

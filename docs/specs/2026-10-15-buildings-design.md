@@ -733,15 +733,14 @@ Plan `docs/plans/2026-10-16-buildings-b.md`, generator version 13. Decisions the
 
 Spec gaps resolved while building:
 
-- Church and cathedral: one ring each (nave, transept, apse, tower merged by clip union), forecourt plaza for the church only.
-- TV tower: the annex stays over the base ring's rim rather than inside it; the base ring is a ground mark.
-- Prison: five 12 x 40 m wings from the hub, one ring; corners closed by `closeShortEdges` where a wing end would leave a spike or sliver under 3 m.
+- Church and cathedral: each one building ring (nave, transept, apse and towers merged by union); the church has a plaza forecourt of 40 x 14 m, the cathedral none.
+- Prison: hub and five 12 x 40 m wings merged into one ring, short edges under 3 m closed by `closeShortEdges`.
 - F16, F17, F21, F23 take the R48 fixes (a parking lot from `layoutBox` on the table box, front and street edges as the table says; F21 lot front `back`, street `front`).
 - Round grounds with no ring block (the R22 plaza is a hole between blocks) have no visitor lot.
 - Drives reach the street edge: clipped to the block footprint, not the setback piece (controller ruling 5).
 - Gap fix (2026-10-26): F24 drives lie on the ground plus a 40 m strip in front of it, house driveways only open on a street side, lot corners more than 0.04 m off the piece are a hit, fabric lots are cut to their piece, an R61.8e dropped row is carried by one lot (`droppedRows`).
 
-T20 outcome (2026-10-27): the full suite on seven hours of wall time because of two worker stalls; every hard rule green on all reference seeds. Ratchets re-pinned with the cause `gap fix` in `buildings.test.ts`:
+T20 outcome (2026-10-27): the full suite ran 32141 s (about 9 h) with one worker stall (02:37 to 07:07); every hard rule green on all reference seeds. Ratchets re-pinned with the cause `gap fix` in `buildings.test.ts`:
 
 | ratchet | seed | old | new |
 |---|---|---|---|
@@ -759,7 +758,7 @@ Falling floors (`MIN_LOTS`, `P90_RATIO`, `COURT_FREE`) stayed green. `generate.t
 
 Measurement (`temp/buildings/an-b.mts`; before = main 4316fcc, after = HEAD; times are medians of 3 runs on a loaded machine, not a gate; the zeilen variant is not stored on the model and was not counted; gate rejections have no counter in the build; the non-rectilinear share reads 0.00 % under the current shape set on both sides):
 
-| seed | buildings before / after | cover % | < 60 m2 | F24 / F25 / F26 | park area % | officepark blocks | R61 lots (blocks) | accesses per block (mean, max) | stubs / dropped | arcology ground; in r + 210 m; cut by edge | time ms before / after |
+| seed | buildings before / after | cover % | < 60 m2 | F24 / F25 / F26 | park area % | officepark blocks | R61 lots (blocks) | accesses per block (mean, max; counts every non-stub drive path of every lot in the block, entries, joins, extensions and detours, not T34's accesses, which are green) | stubs / dropped | arcology ground; in r + 210 m; cut by edge | time ms before / after |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | P1 | 10346 / 9691 | 29.5 / 27.1 | 12 / 15 | 14 / 1 / 22 | 4.43 | 3 | 90 (18) | 1.72, 4 | 0 / 0 | park; 278 -> 67; 0 | 12655 / 13022 |
 | S42 | 9933 / 8325 | 27.7 / 25.8 | 25 / 13 | 10 / 1 / 17 | 3.21 | 5 | 118 (23) | 1.70, 8 | 0 / 0 | park; 316 -> 77; 0 | 11051 / 12185 |
@@ -767,7 +766,7 @@ Measurement (`temp/buildings/an-b.mts`; before = main 4316fcc, after = HEAD; tim
 | S426 | 4245 / 4165 | 31.5 / 31.6 | 6 / 7 | 6 / 1 / 7 | 3.06 | 0 | 17 (3) | 1.00, 2 | 0 / 0 | none | 5066 / 5425 |
 | S2268 | 14240 / 12993 | 31.1 / 30.3 | 19 / 19 | 21 / 1 / 31 | 4.43 | 5 | 129 (20) | 2.60, 6 | 0 / 2 | none | 13717 / 14841 |
 
-Landmarks placed (kind counts, after): P1 prison, power plant, clinic, 14 supermarkets, 22 parks; S42 prison, power plant, temple, 2 clinics, 16 supermarkets, 24 parks; S782 water tower, cathedral, drone port, clinic, 46 supermarkets, 67 parks; S426 temple, clinic, 6 supermarkets, 7 parks; S2268 mall, cathedral, clinic, 21 supermarkets, 31 parks. Names and blocks per seed: `temp/t20/an-after.txt`.
+Landmarks placed (kind counts, after): P1 prison, power plant, clinic, 14 supermarkets, 22 parks; S42 prison, power plant, clinic, 10 supermarkets, 17 parks; S782 water tower, cathedral, drone port, clinic, 46 supermarkets, 67 parks; S426 temple, clinic, 6 supermarkets, 7 parks; S2268 mall, cathedral, clinic, 21 supermarkets, 31 parks. Names and blocks per seed: `temp/t20/an-after.txt`.
 
 ## 5. Tests
 
