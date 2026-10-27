@@ -466,12 +466,43 @@ are one round of their own, after the building pass:
 - Custom domain (sprawlforge.*) — Pages deploy exists now (`.github/workflows/deploy.yml`); decide.
 - Community flavor packs — loading third-party pack JSON from file/URL.
 
-- **Phase B leftovers** (T20, 2026-10-27) — landmark layouts are fixed per
-  kind; variants by flavour pack stay open. Park variety (beyond the four
-  ground types and the wobbled ponds), street parking drawn and the city
-  styles stay as listed in spec §7. Ratchets re-pinned at the measured value
-  with the cause `gap fix` (SPARSE S42 40 / S782 125, VISIBLE S782 / S426 /
-  S2268, ROWRES_SHARE S42 / S2268, IND_SHARE S2268, CORP_SURF S782 D68): they
-  mark where phase B raised the baseline; tightening them is a later pass.
-  Red and untouched: the perf budgets (4 km 16.1 s, 6 km 41 s measured on a
-  stalled, loaded machine; the gap fix measured 14.4 s and 40.6 s unloaded) and the seed 42 / 500 street pins in `generate.test.ts`.
+- **Phase B leftovers** (T20 and the final fix wave, 2026-10-27).
+  - Landmark layouts are fixed per kind; variants by flavour pack stay open.
+  - Park variety (beyond the four ground types and the wobbled ponds),
+    street parking drawn and the city styles stay as listed in spec §7.
+  - Ratchets re-pinned at the measured value with the cause `gap fix`:
+    VISIBLE S782 / S426 / S2268, ROWRES_SHARE S42 / S2268, IND_SHARE
+    S2268, CORP_SURF S782 D68. They mark where phase B raised the baseline;
+    tightening them is a later pass.
+  - SPARSE now counts fabric blocks only (S42 20, S782 54). Its earlier
+    rise to 40 / 125 was the R57 park blocks.
+  - The seed 42 / 500 street reds in `generate.test.ts` were caused by the
+    four-type ground draw (embedded access re-traces the streets), not
+    pre-existing:
+    - The K road tests force a round ground.
+    - The doubled pair is fixed: a second weld after the final prune.
+    - Free ends, decay ends and roadless block sides are re-pinned to the
+      re-traced network.
+  - Red and untouched: the perf budgets (4 km 16.1 s, 6 km 41 s measured on
+    a stalled, loaded machine; the gap fix measured 14.4 s and 40.6 s
+    unloaded).
+  - Refactor before the next round touches them:
+    - Split `fillLots` along its three ground branches.
+    - Split `estateDrives` (about 310 lines) along its steps a–f.
+    - One helper each for the "estate drives, then cut the rest" sequence
+      and for the `plazas` filter (index.ts, buildings.test.ts,
+      generate.test.ts).
+  - A join merged into a lot keeps its centreline in `paths` but no
+    `pathKinds` / `pathLegs` entry, so a two-bend merged join escapes the
+    zeilen two-bend check.
+  - Untested:
+    - R41 zone eligibility: a `zoneHit` unit test and a zone clause in T21.
+    - The C4 park-ground trees in `Arcology.details`: an svg render test.
+  - Dead-end street stubs (`-g` runs) are left at a district or park ground
+    edge (seed 42: S112-g2, S248-g1, S292-g1, S326-g1).
+  - T34 on arcology seeds 1–40 finds three zeilen / officepark estates
+    that break its network rules (pre-existing, never measured before):
+    - seed 12 B7110: a join's leg is missing from the drive outline, so
+      the network does not reach the street.
+    - seed 36 B8711 (sector-edge block, no access) and B8314: the drive
+      way is over R61.8f's cap with accesses to spare.

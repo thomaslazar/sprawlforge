@@ -655,7 +655,9 @@ each side of the building) and the third gets a lot with single parking places f
   5. **Single lot** (lone building): 11 m (bay 5 on the building side, aisle 6 on the far side) along the full
      entrance side; `layoutParking` with `front` = the edge along the building. Exception: a lone A11 tower or
      other building whose entrance side is ≤ 24 m long gets a 16 m double row (stalls both sides of one aisle;
-     user ruling for the H tower: its ground is small).
+     user ruling for the H tower: its ground is small). *Amended 2026-10-27:* the length is the whole entrance
+     side (an A24's segments together, not one segment); a lone narrow building whose 16 m double row does not
+     fit falls back to an 11 m single row (forced by the detour geometry).
   6. **Stepped facades** (A24, user correction 2026-10-20): the lot is staggered like the building. Each
      segment gets its own lot rectangle over the segment's length, snug to that segment (≤ 2 m), 11 m (single)
      or 16 m (double) deep, so the stall rows and the aisle shift 3 m with the segments and the lot outline steps
@@ -677,7 +679,8 @@ each side of the building) and the third gets a lot with single parking places f
      a. **Accesses** (stream `'parking-v2'` of the block, after the lots): 1; a second with chance 0.3 on blocks
         ≥ 1 ha; a third with chance 0.1 on blocks ≥ 2 ha. Each access draws a street side (weights = side
         length; a side already used is drawn again, ≤ 3 draws, then any unused side) and a point uniformly in
-        the middle 60 % of that side's chord.
+        the middle 60 % of that side's chord. *Amended 2026-10-27:* the entry may leave the drawn side when that
+        side cannot reach a lot (reachability wins; the drawn side is tried first), so no entry serves nothing.
      b. **Entry**: a drive leaves the street at a right angle to the side's chord (± 15° where the piece edge
         bends), never at the slabs' angle; it bends only inside the block, ≥ 6 m in from the buildable edge.
      c. **Spine and branches**: start set = the first access's entry segment. Repeat while a lot is unserved
@@ -728,7 +731,7 @@ Plan `docs/plans/2026-10-16-buildings-b.md`, generator version 13. Decisions the
 - R61 lots: single lot 11 m, shared 16 m, `single: 'front'` layout; lengths on the 2.5 m grid; pairing tries 1+2, 3+4 and 2+3, 4+5, keeps the one with more pairs.
 - Estate network: centreline segments (entry legs, drive legs, every lot's aisles), drive polygon = 6 m rectangles with 3 m square caps; `ParkingLayout.path`, `paths`, `pathKinds` carry it. A lot whose join failed is tried again once the network grows; a lot the network drops lays last, once.
 - Landmark sites: ground in the largest buildable piece, fit box on its longest chord; F24 is front-aligned on the chosen street side (R55). Landmark layouts are fixed per kind (variants by flavour pack stay on the ROADMAP); `Landmark.variant` is `discounter` only.
-- Details split: roof marks are `Building.details`, ground marks `Landmark.details`, park trees `Arcology.details`.
+- Details split: roof marks are `Building.details`, ground marks `Landmark.details` (F25 and F26 park trees included), a C4 park ground's trees `Arcology.details`.
 - A block no fabric builds on is open ground: one `green` lot per piece with `role: 'open'` (ruling 2026-10-26).
 
 Spec gaps resolved while building:
@@ -744,8 +747,8 @@ T20 outcome (2026-10-27): the full suite ran 32141 s (about 9 h) with one worker
 
 | ratchet | seed | old | new |
 |---|---|---|---|
-| SPARSE | S42 | 17 | 40 |
-| SPARSE | S782 | 60 | 125 |
+| SPARSE | S42 | 17 | 20 |
+| SPARSE | S782 | 60 | 54 |
 | VISIBLE | S782 | 0.238 | 0.2567 |
 | VISIBLE | S426 | 0.171 | 0.1743 |
 | VISIBLE | S2268 | 0.208 | 0.2243 |
@@ -754,7 +757,13 @@ T20 outcome (2026-10-27): the full suite ran 32141 s (about 9 h) with one worker
 | IND_SHARE | S2268 | 0.79 | 0.7872 |
 | CORP_SURF | S782 | 0 | 0.0098 |
 
-Falling floors (`MIN_LOTS`, `P90_RATIO`, `COURT_FREE`) stayed green. `generate.test.ts` (seed 42 / 500 street pins, worker timeouts) and `perf.test.ts` (4 km 16.1 s, 6 km 41.0 s against 5.6 / 14.2 s budgets, measured while the machine was stalled) stay red and untouched.
+SPARSE counts fabric blocks only (final fix wave): park, landmark and arcology ground blocks are open by design. With them counted it read 40 / 125, a rise that was the R57 parks, not the gap fix. Falling floors (`MIN_LOTS`, `P90_RATIO`, `COURT_FREE`) stayed green. `perf.test.ts` (4 km 16.1 s, 6 km 41.0 s against 5.6 / 14.2 s budgets, measured while the machine was stalled) stays red and untouched.
+
+Street pins (final fix wave, 2026-10-27): five seed 42 / 500 reds in `generate.test.ts` were caused by this phase, not pre-existing. The four-type ground draw gives seed 42's ARC1 a park ground (and seed 500's an embedded one), so access is `embedded`, no K road is traced, and the streets re-trace (443 streets against 363).
+- The `ring streets run outward` tests force a round ground, their premise.
+- The doubled pair S243~S327 came from the final prune, which trims a dangling end back to its last crossing; at a shallow crossing the trimmed street then runs beside the other one. A second weld after the prune removes it.
+- Free ends (12 / 3 stray → 24 / 17), decay ends kept (11 → 9) and roadless block sides (4 → 67) re-pinned. Measured on seeds 1–10 with each ground forced, embedded and ring grounds spread alike. Free ends: embedded 10–18, the others 4–21. Roadless sides: embedded 7–55, the others 0–105.
+- Two `generate.test.ts` timeouts are environment: polygon-clipping 25 s against 20 s, arcology names 136 s against 90 s.
 
 Measurement (`temp/buildings/an-b.mts`; before = main 4316fcc, after = HEAD; times are medians of 3 runs on a loaded machine, not a gate; the zeilen variant is not stored on the model and was not counted; gate rejections have no counter in the build; the non-rectilinear share reads 0.00 % under the current shape set on both sides):
 
