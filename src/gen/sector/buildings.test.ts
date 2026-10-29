@@ -616,6 +616,11 @@ describe('buildings phase A', () => {
       })
       it('C4 park grounds carry paths and trees on their greens', () => { for (const a of m.arcologies.filter((x) => x.ground === 'park')) checkParkGround(m, a) })
     })
+    // T34 fault round: seed 12 B7110 (a join leg missing from the network), seed 36 B8711 and B8314 (no detour drawn though a straight drive exists)
+    it.each([[12, 'B7110'], [36, 'B8711'], [36, 'B8314']] as const)('parking at the entrance: seed %i %s', (seed, id) => {
+      const p = tagged(['arcology'], seed, 4), m = generateSector(p)
+      none(`T34 network faults of ${id}`, networkFaults(m, geoOf(m, p)).bad.filter((x) => x.startsWith(id)))
+    }, 600000)
     it('parking at the entrance on arcology seeds 1-40', () => { // T34 network clauses (spec: seeds 1-40 with the arcology tag, as T33)
       let ground = 0
       const bad: string[] = []

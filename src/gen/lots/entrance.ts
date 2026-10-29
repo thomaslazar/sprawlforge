@@ -395,9 +395,9 @@ export interface Access { kind: 'drawn' | 'detour' | 'extension'; at: Pt }
 /** `lots`: the kept lots; `drives`: the drive lots (entries, joins, stubs, detours), cut out of the lots and of each other, one lot per touching network (`unionDrives`) */
 export interface Estate { lots: LotOut[]; drives: LotOut[]; accesses: Access[]; stubs: number; dropped: LotOut[] }
 
-interface WItem { poly: Pt[]; lines: Pt[][]; srcs?: Pt[] }
+interface WItem { poly: Pt[]; lines: Pt[][]; srcs?: Pt[]; drive?: true }
 /** a drive's street end (its path's first point when it has an entry mouth); a network's: the first point of every path that starts at an entry mouth (0.05 m) */
-const wItem = (l: { poly: Pt[]; layout: ParkingLayout }): WItem => ({ poly: l.poly, lines: linesOf(l), srcs: !l.layout.path ? [] : !l.layout.paths ? (l.layout.entries.length ? [l.layout.path[0]] : []) : l.layout.paths.filter((p) => l.layout.entries.some((e) => pointInRings(p[0], [e]) || distToPolyline(p[0], [...e, e[0]]) <= 0.05)).map((p) => p[0]) })
+const wItem = (l: { poly: Pt[]; layout: ParkingLayout }): WItem => ({ poly: l.poly, lines: linesOf(l), ...(l.layout.path ? { drive: true as const } : {}), srcs: !l.layout.path ? [] : !l.layout.paths ? (l.layout.entries.length ? [l.layout.path[0]] : []) : l.layout.paths.filter((p) => l.layout.entries.some((e) => pointInRings(p[0], [e]) || distToPolyline(p[0], [...e, e[0]]) <= 0.05)).map((p) => p[0]) })
 
 /**
  * w per item (`touch`: the estate and T34 both link touching items): the shortest way along the items' centrelines from a street (a node within 1.25 m of a chord, or an item's `src`, or `extra`) to the item.
@@ -460,7 +460,8 @@ function wayLengths(items: WItem[], chords: Pt[][], extra: Pt[], touch = false):
   const mid = new Set<number>() // touching points are passages, not street nodes
   for (const [v, a, q, b, d] of joins) { const n = node(v, a); if (a < 0 && !mine.some((m) => m.includes(n))) mid.add(n); link(n, node(q, b), d) }
   const d = nodes.map(() => Infinity), done = nodes.map(() => false)
-  nodes.forEach((p, id) => { if (!mid.has(id) && chords.some((c) => distToPolyline(p, c) <= STREET_TOL)) d[id] = 0 })
+  // a street node is a lot's aisle end on a street side (R61.8d); a drive's access is its mouth (`srcs`), never a bend or split that happens to lie near the side's edge line
+  items.forEach((it, i) => { if (!it.drive) for (const id of mine[i]) if (!mid.has(id) && chords.some((c) => distToPolyline(nodes[id], c) <= STREET_TOL)) d[id] = 0 })
   for (const p of [...extra, ...items.flatMap((it) => it.srcs ?? [])]) d[node(p)] = 0
   for (let n = 0; n < nodes.length; n++) {
     let u = -1
@@ -605,12 +606,14 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     for (const [k, tier] of tiers.entries()) for (const q of qs) for (const path of tier(q)) {
       if ((dir && !square(path, dir)) || !lineFree(path) || (o.strict && !path.every((p) => inRoom(p, piece)))) continue
       const l = driveLot(path, piece)
-      if (!driveOk(l.poly, piece, footprint, buildings, lotPolys, [a, q], CAPH)) continue
+      if (!holdsEnds(l.poly, path) || !driveOk(l.poly, piece, footprint, buildings, lotPolys, [a, q], CAPH)) continue
       if (k === 2) l.parking!.layout.legs = 3
       return l
     }
     return null
   }
+  /** the clip to the room keeps only the largest part of a strip a notch of the room cuts in two: both ends of the path must still lie on the ring, or the leg joins nothing */
+  const holdsEnds = (poly: Pt[], path: Pt[]): boolean => [path[0], path[path.length - 1]].every((p) => pointInRings(p, [poly]) || distToPolyline(p, [...poly, poly[0]]) <= 0.05)
   /** keep a drive: cut out of the lots and the drives before it */
   const commit = (l: LotOut, near?: Pt, lotAt = -1): boolean => {
     const bx = boxOf(l.poly), others = [...lotPolys, ...out.drives.map((d) => d.poly), ...cutters].filter((p) => nearBox(boxOf(p), bx, 0.01))
@@ -689,8 +692,29 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     return false
   }
 
+  // f: detour accesses (also run when a–e are skipped: lots served by aisle extensions alone still get R61.8f's check)
+  const detours = (): void => {
+    const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...unionDrives(out.drives)].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed], drive: true }] : []), reach, o.seed ? [o.seed[0]] : [], true) // touching items linked, as T34 measures (gap-fix 2026-10-26)
+    let w = ways()
+    // the lot whose way overshoots 2 l + 60 the most first, w recomputed after each (R61.8f as amended 2026-10-26: with the 4-access cap the nearest-first order of c spent the detours on small overshoots)
+    const tried = new Set<LotOut>()
+    for (let n = 0; n < kept.length && out.accesses.filter((a) => a.kind !== 'extension').length < 4; n++) { // extension accesses do not count (R61.8d); each lot is tried once
+      let pick: { lot: LotOut; sw: { l: number; path: Pt[] }; over: number } | null = null
+      for (const lot of [...order, ...kept.filter((l) => !order.includes(l))]) {
+        const i = kept.indexOf(lot)
+        if (tried.has(lot) || w[i] <= 60) continue
+        const sw = swOf(lot)
+        if (sw && w[i] > 2 * sw.l + 60 && (!pick || w[i] - 2 * sw.l > pick.over)) pick = { lot, sw, over: w[i] - 2 * sw.l }
+      }
+      if (!pick) break
+      tried.add(pick.lot)
+      const d = driveLot(pick.sw.path, footprint, true)
+      if (commit(d, pick.sw.path[pick.sw.path.length - 1])) { out.accesses.push({ kind: 'detour', at: pick.sw.path[0] }); d.parking!.layout.paths = [d.parking!.layout.path!]; d.parking!.layout.pathKinds = ['detour']; w = ways() } // marked, so T34 can tell a detour from a drawn access
+    }
+  }
+
   // kept lots first: a stub of their own, then the network may join it
-  if (o.strict) { comps.forEach((_, ci) => { if (!served[ci]) stubComp(ci, false, true) }); if (!o.seed && served.every(Boolean)) return { ...out, lots, drives: unionDrives(out.drives) } }
+  if (o.strict) { comps.forEach((_, ci) => { if (!served[ci]) stubComp(ci, false, true) }); if (!o.seed && served.every(Boolean)) { out.lots = lots; detours(); out.drives = unionDrives(out.drives); return out } }
   comps.forEach((_, ci) => { if (!served[ci]) stubComp(ci, true) })
 
   // b: an entry: perpendicular to the piece edge at the point (<= 15 degrees off the chord's normal), 6 m inside the buildable edge, out to the street edge
@@ -767,7 +791,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       const mineLots = comps[pick.ci].map((i) => lots[i]), cap = mineLots.map((x) => { const sw = swOf(x); return sw ? 2 * sw.l + 60 : Infinity })
       const scored = joinsOf.map((j) => {
         const base = [...comps.flatMap((c, ci) => (served[ci] ? c.map((i) => lots[i]) : [])), ...out.drives].map((x) => wItem({ poly: x.poly, layout: lay(x)! })), mine = mineLots.map((x) => wItem({ poly: x.poly, layout: lay(x)! }))
-        const w = wayLengths([...base, wItem({ poly: j.l.poly, layout: lay(j.l)! }), ...mine].concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [], true).slice(base.length + 1, base.length + 1 + mine.length)
+        const w = wayLengths([...base, wItem({ poly: j.l.poly, layout: lay(j.l)! }), ...mine].concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed], drive: true }] : []), reach, o.seed ? [o.seed[0]] : [], true).slice(base.length + 1, base.length + 1 + mine.length)
         return { j, legs: j.l.parking!.layout.path!.length, wc: Math.max(...w), keeps: w.every((x, k) => x <= Math.max(60, cap[k])) }
       })
       const pool = scored.some((x) => x.keeps) ? scored.filter((x) => x.keeps) : scored
@@ -797,24 +821,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     if (commit(l, l.parking!.layout.path![0])) { segs.push({ a: e.S, b: e.pin, entry: true }); addPath(l); out.accesses.push({ kind: 'drawn', at: e.S }) } else out.drives.pop()
   }
 
-  // f: detour accesses
-  const kept = out.lots, ways = (): number[] => wayLengths([...kept, ...unionDrives(out.drives)].map((l) => wItem({ poly: l.poly, layout: lay(l)! })).concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed] }] : []), reach, o.seed ? [o.seed[0]] : [], true) // touching items linked, as T34 measures (gap-fix 2026-10-26)
-  let w = ways()
-  // the lot whose way overshoots 2 l + 60 the most first, w recomputed after each (R61.8f as amended 2026-10-26: with the 4-access cap the nearest-first order of c spent the detours on small overshoots)
-  const tried = new Set<LotOut>()
-  for (let n = 0; n < kept.length && out.accesses.filter((a) => a.kind !== 'extension').length < 4; n++) { // extension accesses do not count (R61.8d); each lot is tried once
-    let pick: { lot: LotOut; sw: { l: number; path: Pt[] }; over: number } | null = null
-    for (const lot of [...order, ...kept.filter((l) => !order.includes(l))]) {
-      const i = kept.indexOf(lot)
-      if (tried.has(lot) || w[i] <= 60) continue
-      const sw = swOf(lot)
-      if (sw && w[i] > 2 * sw.l + 60 && (!pick || w[i] - 2 * sw.l > pick.over)) pick = { lot, sw, over: w[i] - 2 * sw.l }
-    }
-    if (!pick) break
-    tried.add(pick.lot)
-    const d = driveLot(pick.sw.path, footprint, true)
-    if (commit(d, pick.sw.path[pick.sw.path.length - 1])) { out.accesses.push({ kind: 'detour', at: pick.sw.path[0] }); d.parking!.layout.paths = [d.parking!.layout.path!]; d.parking!.layout.pathKinds = ['detour']; w = ways() } // marked, so T34 can tell a detour from a drawn access
-  }
+  detours()
   out.drives = unionDrives(out.drives)
   return out
 }
