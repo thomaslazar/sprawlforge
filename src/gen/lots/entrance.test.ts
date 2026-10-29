@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ringArea, type Pt } from '../geometry'
-import { axisOf, ccwEntrance, detourViolations, driveLot, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, unionDrives, type Facade } from './entrance'
+import { axisOf, ccwEntrance, detourViolations, driveLot, drivePoly, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, toAisle, unionDrives, type Facade } from './entrance'
 import { intersection } from '../clip'
 import type { Bld, LotOut } from './layout'
 import { connected, detourFaults, distToRing, extensionFaults, insideRing, legAngle, pairOverlapMax, rectPoly, ringGap } from './fixtures'
@@ -253,13 +253,37 @@ describe('estate drives', () => {
       expect(estateDrives(pc, sd, [lot()], walls, mulberry32(seed), { footprint: fp }).lots).toEqual([]) // without keep it is dropped
     }
   })
+  // visual wave B: a drive that enters a lot ends on its aisle, and no stall is drawn under its mouth
+  const overStalls = (lot: LotOut, path: Pt[]): number => lot.parking!.layout.bays.reduce((t, b) => t + intersection([drivePoly(path).map((q) => [q.x, q.y] as [number, number])], [b.map((q) => [q.x, q.y] as [number, number])]).reduce((u, pg) => u + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0), 0)
+  const drawn = (lot: LotOut) => lot.parking!.layout.bays.reduce((t, b) => t + Math.round(dist(b[0], b[1]) / 2.5), 0)
+  it('a join that meets a lot across its bay row ends on its aisle with the stalls under its mouth cut', () => {
+    const pc = rectPoly(0, 0, 200, 150), sd = sidesOf(pc, pc.map(() => 7.5))
+    for (let seed = 1; seed <= 6; seed++) {
+      // B: a 100 m double row whose aisle ends on the west side (served); A: a double row 10 m south of B, its aisle (x 48) pointing at B's bay row
+      const B = parkLot({ origin: { x: 0, y: 60 }, angle: 0, w: 100, d: 16 }, 'back', 'start', 'none', [], mulberry32(seed))!, A = parkLot({ origin: { x: 40, y: 20 }, angle: 0, w: 16, d: 30 }, 'start', 'back', 'none', [], mulberry32(seed))!
+      const e = estateDrives(pc, sd, [A, B], [], mulberry32(seed), { seed: [{ x: 200, y: 140 }, { x: 185, y: 140 }] })
+      const b = e.lots.find((l) => l.poly[0].y === 60)!, axes = b.parking!.layout.aisles.map(axisOf), paths = e.drives.flatMap((d) => d.parking!.layout.paths ?? [d.parking!.layout.path!])
+      const join = paths.find((p) => dist(p[0], { x: 48, y: 50 }) <= 0.05)
+      expect(join, `seed ${seed}`).toBeDefined()
+      expect(Math.min(...axes.map((a) => distToPolyline(join![join!.length - 1], a))), `seed ${seed}`).toBeLessThanOrEqual(0.5) // it ends on B's aisle
+      for (const p of paths) expect(overStalls(b, p), `seed ${seed}`).toBeLessThanOrEqual(0.5)                                  // without clearMouths: ~25 m2 of B's bay row under the join
+      expect(b.parking!.layout.stalls).toBe(drawn(b)); expect(b.parking!.layout.stalls).toBeLessThan(B.parking!.layout.stalls)
+    }
+  })
+  it('a drive end inside a lot, off its aisle, runs on along its leg to the aisle line', () => {
+    const lot = parkLot({ origin: { x: 0, y: 2 }, angle: 0, w: 60, d: 16 }, 'back', 'front', 'none', [], mulberry32(1))! // aisle y 7-13, axis y 10
+    expect(toAisle([{ x: 30, y: -7.5 }, { x: 30, y: 6 }], [lot])).toEqual([{ x: 30, y: -7.5 }, { x: 30, y: 10 }])                // an entry pin 6 m in, in the bay row
+    expect(toAisle([{ x: 30, y: -7.5 }, { x: 30, y: 10.3 }], [lot])[1]).toEqual({ x: 30, y: 10.3 })                            // already on the aisle line
+    expect(toAisle([{ x: 30, y: -20 }, { x: 30, y: -10 }], [lot])[1]).toEqual({ x: 30, y: -10 })                                // outside every lot
+  })
   it('a kept lot is stubbed first: its drive reaches the nearest edge, not the far side', () => {
     const pc = rectPoly(0, 0, 300, 300), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 315, 315)
     for (let seed = 1; seed <= 8; seed++) {
       // 12 m off the south edge
       const l = parkLot({ origin: { x: 120, y: 12 }, angle: 0, w: 60, d: 27 }, 'back', 'front', 'none', [], mulberry32(seed))!
       const e = estateDrives(pc, sd, [l], [], mulberry32(seed), { footprint: fp, keep: [l] })
-      expect(e.lots.map((x) => x.poly)).toEqual([l.poly]); // kept (a copy when its stub's mouth cuts stalls, visual wave B) expect(e.stubs).toBeGreaterThanOrEqual(1); expect(connected([l.poly, ...e.drives.map((d) => d.poly)])).toBe(true)
+      expect(e.lots.map((x) => x.poly)).toEqual([l.poly]) // kept (a copy when its stub's mouth cuts stalls, visual wave B)
+      expect(e.stubs).toBeGreaterThanOrEqual(1); expect(connected([l.poly, ...e.drives.map((d) => d.poly)])).toBe(true)
       // the stub is the first drive: it ends on the nearest edge (the network may add accesses of its own)
       const path = e.drives[0].parking!.layout.path!, len = path.slice(1).reduce((t, p, k) => t + Math.hypot(p.x - path[k].x, p.y - path[k].y), 0)
       expect(distToRing(path[0], fp), `seed ${seed}`).toBeLessThan(0.05); expect(len, `seed ${seed}`).toBeLessThanOrEqual(2 * 19.5 + 6)

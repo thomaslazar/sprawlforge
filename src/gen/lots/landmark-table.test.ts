@@ -5,6 +5,7 @@ import { LANDMARK_KINDS, R40_KINDS, type LandmarkKind } from '../types'
 import { CONTENTS, LANDMARK_DEFS, landmarkLots, type Contents } from './landmark-table'
 import { insideOrOn, insideRing, pairOverlapMax, rectPoly } from './fixtures'
 import { accepted } from './fitbox'
+import { axisOf } from './entrance'
 
 const ccw = (r: { x: number; y: number }[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 
@@ -224,6 +225,16 @@ describe('landmark table', () => {
       const rows = L.aisles.length * 2
       expect(L.bays.length, k).toBeLessThanOrEqual(rows)
       if (k === 'supermarket') expect(L.stalls).toBeLessThanOrEqual(120)
+      // modules side by side (review finding 5): every bay far edge is a seam (another bay's far edge lies on it) or lies at the lot edge, at most half the grid rest in
+      const poly = park[0].poly, ring = [...poly, poly[0]], mid = (b: { x: number; y: number }[]) => ({ x: (b[2].x + b[3].x) / 2, y: (b[2].y + b[3].y) / 2 })
+      const [q0, q1] = axisOf(L.aisles[0]), ln = Math.hypot(q1.x - q0.x, q1.y - q0.y), across = (q: { x: number; y: number }) => ((q.x - q0.x) * -(q1.y - q0.y) + (q.y - q0.y) * (q1.x - q0.x)) / ln
+      const D = Math.max(...poly.map(across)) - Math.min(...poly.map(across)), rest = (D - 16 * L.aisles.length) / 2
+      for (const b of L.bays) {
+        const m = mid(b), seam = L.bays.some((o) => o !== b && Math.hypot(mid(o).x - m.x, mid(o).y - m.y) <= 0.05 + Math.hypot(b[2].x - b[3].x, b[2].y - b[3].y) && Math.abs(across(mid(o)) - across(m)) <= 0.05)
+        const edge = Math.min(...ring.slice(1).map((q, i) => { const p0 = ring[i], dx = q.x - p0.x, dy = q.y - p0.y, t = Math.max(0, Math.min(1, ((m.x - p0.x) * dx + (m.y - p0.y) * dy) / (dx * dx + dy * dy))); return Math.hypot(p0.x + t * dx - m.x, p0.y + t * dy - m.y) }))
+        expect(seam || edge <= rest + 0.05, `${k} bay far edge ${edge.toFixed(2)} m in, rest ${rest}`).toBe(true)
+      }
+      if (k === 'clinic') expect(L.stalls).toBe(126)
     }
   })
   it('every kind has contents', () => { for (const k of R40_KINDS) expect(CONTENTS[k], k).toBeDefined() })
