@@ -152,7 +152,7 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
   const lots: LotOut[] = [], taken: Pt[][] = []
   const parking: LotOut[] = []
   for (const { box: [x0, y0, x1, y1], front, street } of c.lots ?? []) {
-    const l = parkLot(subBox(ground, x0, y0, x1 - x0, y1 - y0), front, street, 'none', main ? [main] : [], rng)
+    const l = parkLot(subBox(ground, x0, y0, x1 - x0, y1 - y0), front, street, 'none', main ? [main] : [], rng, false, true) // one lot, no walkway (visual wave B)
     if (l) { parking.push(l); taken.push(l.poly) }
   }
   const subLots: LotOut[] = []

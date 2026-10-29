@@ -213,5 +213,18 @@ describe('landmark table', () => {
     expect(k.greens).toHaveLength(1); near(bb(k.greens![0]), [0, 60, 140, 120])
     expect(Math.abs(ringArea(k.greens![0])) / (140 * 120)).toBeCloseTo(0.5, 3); expect(k.lots![0]).toEqual({ box: [90, 0, 140, 56], front: 'start', street: 'front' })
   })
+  it('a landmark ground lot is one lot: no walkway, rows continuous, modules with no gap between them', () => { // visual wave B ruling (P1 B4801: the clinic read as six lots)
+    const piece = rectPoly(-20, -20, 200, 180)
+    for (const [k, gw, gd] of [['clinic', 140, 120], ['supermarket', 70, 70]] as const) for (let s = 0; s < 6; s++) {
+      const c = CONTENTS[k]!(gw, gd, mulberry32(s)), park = landmarkLots(k === 'clinic' ? 'F25' : 'F24', c, { origin: { x: 0, y: 0 }, angle: 0, w: gw, d: c.depth ?? gd }, [piece], mulberry32(s)).lots.filter((l) => l.parking)
+      expect(park, k).toHaveLength(1)
+      const L = park[0].parking!.layout
+      expect(L.walkways, k).toEqual([])
+      // every bay runs the lot's whole row: one bay per row side, so no gap opens between modules or along a row
+      const rows = L.aisles.length * 2
+      expect(L.bays.length, k).toBeLessThanOrEqual(rows)
+      if (k === 'supermarket') expect(L.stalls).toBeLessThanOrEqual(120)
+    }
+  })
   it('every kind has contents', () => { for (const k of R40_KINDS) expect(CONTENTS[k], k).toBeDefined() })
 })

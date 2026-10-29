@@ -226,9 +226,9 @@ type HallAt = 'centre' | 'start' | 'end'
 /** P7/T2: one of the lot's entry rings sits on a street side (1.25 m: the fit box snaps to a 1 m grid) */
 const opensOnStreet = (lot: LotOut, sides: Side[]): boolean => lot.parking!.layout.entries.some((e) => onStreet(e, sides, 1.25))
 
-/** a parking lot on `box`, served from its `front` edge; null when no stall fits; `single` lets a box too small for a double module take one bay */
-export function parkLot(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, serves: Bld[], rng: Rng, single: boolean | 'front' = false): LotOut | null {
-  const layout = layoutBox(box, front, street, lane, rng, single)
+/** a parking lot on `box`, served from its `front` edge; null when no stall fits; `single` lets a box too small for a double module take one bay; `whole`: one lot, no walkway (layoutBox) */
+export function parkLot(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, serves: Bld[], rng: Rng, single: boolean | 'front' = false, whole = false): LotOut | null {
+  const layout = layoutBox(box, front, street, lane, rng, single, whole)
   return layout.stalls > 0 ? { poly: boxRing(box), kind: 'parking', buildings: [], parking: { layout, serves } } : null
 }
 

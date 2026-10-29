@@ -156,8 +156,9 @@ interface Strip { lo: number; hi: number; s0: number; s1: number; aisle: number;
  * Works in a frame where `front` is y = 0; `street` is the edge the entries open on.
  * `single`: when no double module fits, one single bay (aisle 6 | bay 5 = 11 m across, >= 4 stalls along, user ruling 2026-10-17).
  * `'front'` (R61): the same bay lies against the `front` edge, the aisle on the far side; the entry is at the aisle's end on `street`, or flush along it when that is `back`.
+ * `whole` (landmark ground lots, visual wave B ruling): one lot, no walkway between modules or across the rows, the modules side by side with the rest at the margins.
  */
-export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng, single: boolean | 'front' = false): ParkingLayout {
+export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng, single: boolean | 'front' = false, whole = false): ParkingLayout {
   if (street === front) throw new Error('street edge equals the served edge')
   const { stall, bay, aisle, module: M, lane: LANE, walk, island: ISL } = PARK
   const c = Math.cos(box.angle), s = Math.sin(box.angle)
@@ -194,15 +195,15 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
   const mods: number[] = [] // cross-axis start of each module
   let walkAt: number | null = null, halves: Array<[number, number]> = [[aLo, aHi]]
   if (perp) {
-    let n = Math.floor((W - 3) / M), wk = true
+    let n = Math.floor((W - (whole ? 0 : 3)) / M), wk = !whole
     if (n === 0) { n = 1; wk = false }
     const pad = (W - M * n - (wk ? walk : 0)) / 2, after = Math.ceil(n / 2)
     for (let i = 0; i < n; i++) mods.push(pad + M * i + (wk && i >= after ? walk : 0))
     if (wk) { walkAt = pad + M * after; out.walkways.push(rect(walkAt, y0, walkAt + walk, D)) }
   } else {
-    const n = Math.floor(Dp / M)
-    for (let i = 0; i < n; i++) mods.push(y0 + M * i)
-    if (n >= 2) {
+    const n = Math.floor(Dp / M), rest = whole ? (Dp - M * n) / 2 : 0
+    for (let i = 0; i < n; i++) mods.push(y0 + rest + M * i)
+    if (n >= 2 && !whole) {
       const h = (W - walk) / 2
       halves = [[0, h], [W - h, W]]
       out.walkways.push(rect(h, y0, W - h, D))

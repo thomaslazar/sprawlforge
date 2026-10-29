@@ -104,7 +104,7 @@ export function visitorLot(piece: Pt[], sides: Side[], toward: Pt | null, tower:
       const t = { x: tower.x - mid.x, y: tower.y - mid.y }
       const dirs: Array<[BoxEdge, Pt]> = [['back', n], ['start', { x: -u.x, y: -u.y }], ['end', u]]
       const front = dirs.reduce((b, d) => (d[1].x * t.x + d[1].y * t.y > b[1].x * t.x + b[1].y * t.y ? d : b))[0]
-      const lot = parkLot(box, front, 'front', 'none', [], rng)
+      const lot = parkLot(box, front, 'front', 'none', [], rng, false, true) // one lot, no walkway (visual wave B)
       if (lot) return lot
     }
   }
@@ -187,7 +187,7 @@ function driveVisitor(piece: Pt[], from: Pt, toward: Pt, driveStrip: Pt[], rng: 
     const o = { x: q.x + sg * u.x * 4 + n.x * (push + (sg < 0 ? VISITOR_D : 0)), y: q.y + sg * u.y * 4 + n.y * (push + (sg < 0 ? VISITOR_D : 0)) }
     const box: FitBox = { origin: o, angle: Math.atan2(sg * u.y, sg * u.x), w: VISITOR_W, d: VISITOR_D }, poly = boxRing(box)
     if (areaOf(difference([ring(poly)], [ring(p)])) > 1 || areaOf(intersection([ring(poly)], [ring(ccw(driveStrip))])) > 0.5) continue
-    const lot = parkLot(box, 'start', sg > 0 ? 'front' : 'back', 'none', [], rng)
+    const lot = parkLot(box, 'start', sg > 0 ? 'front' : 'back', 'none', [], rng, false, true)
     if (lot) return lot
   }
   return null
