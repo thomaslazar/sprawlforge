@@ -121,10 +121,10 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
     return e === 'front' ? 'back' : e
   }
   /** centroid of the largest overlap (> 0.5 m2) with a building, obstacle, earlier lot or the outside of the piece; else a corner off the piece */
-  const hit = (ring: Pt[]): Pt | null => {
+  const hit = (ring: Pt[], skip?: Set<LotOut>): Pt | null => {
     let best = 0.5, at: Pt | null = null
     const bx = boxOf(ring), consider = (g: MultiPolygon) => { for (const pg of g) { const r = fromRing(pg[0]), a = Math.abs(ringArea(r)); if (a > best) { best = a; at = ringCentroid(r) } } }
-    for (const o of [...fs.map((f) => f.b.footprint), ...obstacles, ...out.map((l) => l.poly)]) {
+    for (const o of [...fs.map((f) => f.b.footprint), ...obstacles, ...out.filter((l) => !skip?.has(l)).map((l) => l.poly)]) {
       const ob = boxOf(o)
       if (bx.x0 < ob.x1 && ob.x0 < bx.x1 && bx.y0 < ob.y1 && ob.y0 < bx.y1) consider(intersection([toRing(ring)], [toRing(o)]))
     }
@@ -198,6 +198,42 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
       const e = extent(fr, k)
       if (!place(f, e.lo, e.hi, e.abut, GAP, double ? DOUBLE : SINGLE, [fr.b]) && double) place(f, e.lo, e.hi, e.abut, GAP, SINGLE, [fr.b]) // no room for 16 m: a single row
     })
+  }
+  // visual wave B ruling: the lot pieces of one gap (parallel, overlapping across, touching or <= 2.5 m apart along) that serve one pair or one building
+  // become one lot: the box over all of them (at most 16 m deep, centred across; the length trimmed to the 2.5 m grid) laid by one layout, when that box clears everything else
+  const pairOf = new Set(pairs.map(([i, j]) => `${Math.min(i, j)},${Math.max(i, j)}`)), idx = new Map(fs.map((f, i) => [f.b, i]))
+  const sameOwner = (ls: LotOut[]): boolean => {
+    const bs = [...new Set(ls.flatMap((l) => l.parking!.serves))]
+    if (bs.length === 1) return true
+    if (bs.length !== 2) return false
+    const [i, j] = bs.map((b) => idx.get(b)!).sort((p, q) => p - q)
+    return pairOf.has(`${i},${j}`)
+  }
+  const isPiece = (l: LotOut) => l.kind === 'parking' && l.poly.length === 4 && !!l.parking?.layout.bays.length
+  for (let i = 0; i < out.length; i++) {
+    const a = out[i]
+    if (!isPiece(a)) continue
+    const o = a.poly[0], u = unit(o, a.poly[1]), n = unit(o, a.poly[3]), T = (l: LotOut) => l.poly.map((p) => (p.x - o.x) * u.x + (p.y - o.y) * u.y), S = (l: LotOut) => l.poly.map((p) => (p.x - o.x) * n.x + (p.y - o.y) * n.y)
+    const span = (l: LotOut, f: typeof T): [number, number] => { const v = f(l); return [Math.min(...v), Math.max(...v)] }
+    const near = (p: LotOut, q: LotOut): boolean => {
+      const u2 = unit(q.poly[0], q.poly[1]), [ps, qs, pt, qt] = [span(p, S), span(q, S), span(p, T), span(q, T)]
+      return Math.abs(u.x * u2.y - u.y * u2.x) < 1e-6 && Math.min(ps[1], qs[1]) - Math.max(ps[0], qs[0]) > 0.5 && Math.max(pt[0], qt[0]) - Math.min(pt[1], qt[1]) <= STEP + 1e-6
+    }
+    const group = [a]
+    for (let grew = true; grew;) { grew = false; for (const l of out) if (!group.includes(l) && isPiece(l) && group.some((g) => near(g, l)) && sameOwner([...group, l])) { group.push(l); grew = true } }
+    if (group.length < 2) continue
+    const t = group.flatMap(T), s = group.flatMap(S), t0 = Math.min(...t), t1 = Math.max(...t), len = Math.floor((t1 - t0) / STEP + 1e-9) * STEP
+    let s0 = Math.min(...s), d = Math.max(...s) - s0
+    const dbl = group.find((l) => { const v = span(l, S); return v[1] - v[0] > SINGLE + 0.01 })
+    if (dbl) { s0 = span(dbl, S)[0]; d = DOUBLE } // a double row where the shared lot lies (centred in the gap; single rows may sit nearer their facade)
+    else if (d > SINGLE + 0.01) { s0 += (d - DOUBLE) / 2; d = DOUBLE } // a double row, centred in the gap
+    const box: FitBox = { origin: along(along(o, u, t0 + (t1 - t0 - len) / 2), n, s0), angle: Math.atan2(u.y, u.x), w: len, d }
+    if (hit(boxRing(box), new Set(group))) continue // a real obstacle splits the gap: the pieces stay
+    const serves = [...new Set(group.flatMap((l) => l.parking!.serves))], l = parkLot(box, 'front', streetFor(box), 'none', serves, rng, d <= SINGLE + 0.01 ? 'front' : false)
+    if (!l) continue
+    out.splice(i, 1, l)
+    for (const g of group) if (g !== a) out.splice(out.indexOf(g), 1)
+    i = -1 // the merged lot may grow further with the pieces left
   }
   return out
 }
@@ -673,7 +709,9 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       if (!onlyKept && poly.length === 4) {                                      // an end-edge midpoint to a street side
         const edges = [0, 1, 2, 3].sort((x, y) => dist(poly[x], poly[(x + 1) % 4]) - dist(poly[y], poly[(y + 1) % 4])).slice(0, 2)
         for (const k of edges) {
-          const m = { x: (poly[k].x + poly[(k + 1) % 4].x) / 2, y: (poly[k].y + poly[(k + 1) % 4].y) / 2 }
+          // visual wave B (a drive ends on the aisle): the aisle's end on that edge, else the edge's midpoint
+          const mid = { x: (poly[k].x + poly[(k + 1) % 4].x) / 2, y: (poly[k].y + poly[(k + 1) % 4].y) / 2 }, onEdge = aisleLines(lots[i]).flatMap((l) => [l[0], l[l.length - 1]]).filter((p) => distToPolyline(p, [poly[k], poly[(k + 1) % 4]]) <= 0.05)
+          const m = onEdge.length ? onEdge.reduce((b, p) => (dist(p, mid) < dist(b, mid) ? p : b)) : mid
           for (const [c0, c1] of chords) { const r = onSeg(c0, c1, m), S = r.t > 0 && r.t < 1 && r.d > 0.1 ? rayHit(m, unit(m, r.q), footprint) : null; if (S) cands.push({ len: dist(S, m), S, at: m }) }
         }
       }
@@ -714,7 +752,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   }
 
   // kept lots first: a stub of their own, then the network may join it
-  if (o.strict) { comps.forEach((_, ci) => { if (!served[ci]) stubComp(ci, false, true) }); if (!o.seed && served.every(Boolean)) { out.lots = lots; detours(); out.drives = unionDrives(out.drives); return out } }
+  if (o.strict) { comps.forEach((_, ci) => { if (!served[ci]) stubComp(ci, false, true) }); if (!o.seed && served.every(Boolean)) { out.lots = lots; detours(); out.lots = clearMouths(out.lots, out.drives); out.drives = unionDrives(out.drives); return out } }
   comps.forEach((_, ci) => { if (!served[ci]) stubComp(ci, true) })
 
   // b: an entry: perpendicular to the piece edge at the point (<= 15 degrees off the chord's normal), 6 m inside the buildable edge, out to the street edge
@@ -769,8 +807,11 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   const failed = new Set<number>()
   let joins = 0
   /** ruling 2026-10-23 (no sliver joins): a lot that already touches a drive (0.05 m) is on the network, it gets no join */
+  let entryUsed = false // visual wave B: the first entry is kept only when a lot or a join meets its inner end (a join may reach the extension's network instead)
   const absorb = (): void => comps.forEach((c, ci) => {
-    if (served[ci] || !c.some((i) => [...out.drives.map((d) => d.poly), ...cutters].some((p) => nearBox(boxes[i], boxOf(p), 0.05) && ringGap(lots[i].poly, p) <= 0.05))) return
+    const touch = (p: Pt[]) => c.some((i) => nearBox(boxes[i], boxOf(p), 0.05) && ringGap(lots[i].poly, p) <= 0.05)
+    if (served[ci] || ![...out.drives.map((d) => d.poly), ...cutters].some(touch)) return
+    if (first && touch(first.l.poly)) entryUsed = true
     served[ci] = true; joins++; failed.clear()
     for (const i of c) { addLines(aisleLines(lots[i])); order.push(lots[i]) }
   })
@@ -798,12 +839,13 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       best = pool.reduce((b, x) => (x.legs < b.legs || (x.legs === b.legs && x.wc < b.wc - 1e-6) ? x : b)).j
     }
     if (!best || !commit(best.l, best.l.parking!.layout.path![0], best.i)) { failed.add(pick.ci); continue }
-    const joined = best.l
+    const joined = best.l, jp = joined.parking!.layout.path!
+    if (first && dist(jp[jp.length - 1], first.pin) <= 0.05) entryUsed = true
     addPath(joined)
     served[pick.ci] = true; joins++; failed.clear()
     for (const i of comps[pick.ci]) { addLines(aisleLines(lots[i])); order.push(lots[i]) }
   }
-  if (firstOk && joins === 0) {                                     // the entry served nothing: no drive for it
+  if (firstOk && !entryUsed) {                                      // the entry served nothing (no join meets it): no drive for it
     const l = first!.l
     // its own records only: an extension access may come first (R61.8d)
     out.drives.splice(out.drives.indexOf(l), 1); out.accesses.splice(out.accesses.findIndex((a) => a.kind === 'drawn' && a.at === first!.S), 1); segs.splice(segs.findIndex((x) => x.entry && x.a === first!.S), 1)
@@ -822,6 +864,35 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   }
 
   detours()
+  out.lots = clearMouths(out.lots, out.drives)
   out.drives = unionDrives(out.drives)
   return out
+}
+
+/**
+ * visual wave B ruling (a drive that enters a lot ends on its aisle): no stall lies under a drive's mouth. The stalls a drive's full 6 m polygon (caps included) covers by > 0.5 m2
+ * are cut from the lot's bays, so the drive opens onto the aisle; a lot is replaced by a copy, never changed in place.
+ */
+function clearMouths(lots: LotOut[], drives: LotOut[]): LotOut[] {
+  const polys = drives.flatMap((d) => d.parking!.layout.paths ?? [d.parking!.layout.path!]).map(drivePoly).filter((p) => p.length >= 3)
+  return lots.map((lot) => {
+    const L = lot.parking?.layout, bx = boxOf(lot.poly), near = polys.filter((p) => nearBox(boxOf(p), bx, 0))
+    if (!L?.bays.length || !near.length) return lot
+    let cut = 0
+    const bays = L.bays.flatMap((b) => {
+      const [p0, p1, , p3] = b, k = Math.round(dist(p0, p1) / STEP), u = unit(p0, p1), w = { x: p3.x - p0.x, y: p3.y - p0.y }
+      const run = (j0: number, j1: number): Pt[] => { const a = along(p0, u, j0 * STEP), c = along(p0, u, j1 * STEP); return [a, c, { x: c.x + w.x, y: c.y + w.y }, { x: a.x + w.x, y: a.y + w.y }] }
+      const free = Array.from({ length: k }, (_, j) => near.every((p) => areaOf(intersection([toRing(run(j, j + 1))], [toRing(p)])) <= 0.5))
+      if (free.every(Boolean)) return [b]
+      const out: Pt[][] = []
+      for (let j = 0; j < k;) {
+        if (!free[j]) { cut++; j++; continue }
+        let e = j
+        while (e < k && free[e]) e++
+        out.push(run(j, e)); j = e
+      }
+      return out
+    })
+    return cut ? { ...lot, parking: { ...lot.parking!, layout: { ...L, bays, stalls: L.stalls - cut } } } : lot
+  })
 }

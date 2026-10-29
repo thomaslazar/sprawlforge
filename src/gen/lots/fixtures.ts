@@ -158,7 +158,12 @@ export const nearFacade = (poly: Pt[], b: { shape: string; footprint: Pt[]; deta
     const u = { x: f.b.x - f.a.x, y: f.b.y - f.a.y }, L = Math.hypot(u.x, u.y)
     return poly.some((p, i) => {
       const q = poly[(i + 1) % poly.length], e = { x: q.x - p.x, y: q.y - p.y }, l = Math.hypot(e.x, e.y)
-      return l > 1e-6 && Math.abs(u.x * e.y - u.y * e.x) / (L * l) <= Math.sin((5 * Math.PI) / 180) && distToPolyline({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, [f.a, f.b]) <= tol
+      if (l <= 1e-6 || Math.abs(u.x * e.y - u.y * e.x) / (L * l) > Math.sin((5 * Math.PI) / 180)) return false
+      // the part of the lot edge that runs along the facade (a merged gap lot, visual wave B, runs past a staggered slab's end): its middle within tol of the facade
+      const t = (v: Pt) => ((v.x - f.a.x) * u.x + (v.y - f.a.y) * u.y) / L, t0 = Math.max(0, Math.min(t(p), t(q))), t1 = Math.min(L, Math.max(t(p), t(q)))
+      if (t1 < t0) return distToPolyline({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, [f.a, f.b]) <= tol
+      const k = (t(q) - t(p)) || 1, m = ((t0 + t1) / 2 - t(p)) / k
+      return distToPolyline({ x: p.x + e.x * m, y: p.y + e.y * m }, [f.a, f.b]) <= tol
     })
   })
 

@@ -38,11 +38,17 @@ describe('entrance and full-front lots', () => {
     expect(lots).toHaveLength(1); expect(lots[0].parking!.layout.stalls).toBeGreaterThan(0)
     expect(xs(lots[0])).toEqual([0, 60]); expect(off(lots[0], fs[0].facades[0])).toEqual([expect.closeTo(1, 3), expect.closeTo(17, 3)])
   })
-  it('a staggered pair gets a 30 m double row and two 30 m single rows', () => {
+  it('a staggered pair gets one lot over its whole gap: one double row, one aisle', () => { // visual wave B ruling: the double row and both single rows merge (was 330 + 330 + 480 m2)
     const fs = [{ ...A3(0, 0, 60, 12), entrance: 2 }, { ...A3(30, 30, 60, 12), entrance: 0 }].map(entranceFacades)
     const lots = frontLots(fs, pairFacing(fs), piece, sides, mulberry32(1))
-    expect(lots.map((l) => Math.round(Math.abs(ringArea(l.poly)))).sort((x, y) => x - y)).toEqual([330, 330, 480])
-    expect(pairOverlapMax(lots.map((l) => l.poly))).toBeLessThanOrEqual(0.5)                    // the single rows' aisles line up with the shared aisle (y 18-24)
+    expect(lots).toHaveLength(1); expect(xs(lots[0])).toEqual([0, 90]); expect(off(lots[0], fs[0].facades[0])).toEqual([expect.closeTo(1, 3), expect.closeTo(17, 3)])
+    const L = lots[0].parking!.layout
+    expect(L.aisles).toHaveLength(1); expect(L.walkways).toEqual([]); expect(new Set(lots[0].parking!.serves)).toEqual(new Set(fs.map((f) => f.b)))
+  })
+  it('pieces split by a building in the gap stay separate', () => {
+    const fs = [{ ...A3(0, 0, 60, 12), entrance: 2 }, { ...A3(30, 30, 60, 12), entrance: 0 }].map(entranceFacades)
+    const lots = frontLots(fs, pairFacing(fs), piece, sides, mulberry32(1), [rectPoly(70, 13.5, 6, 4)]) // a kiosk in the far half of the gap, beside the lower slab's single row
+    expect(lots.length).toBeGreaterThan(1); expect(pairOverlapMax(lots.map((l) => l.poly))).toBeLessThanOrEqual(0.5)
   })
   it('a lone slab gets one 11 m lot along its entrance side, a lone tower a 16 m double row', () => {
     const slab = entranceFacades({ ...A3(0, 0, 61, 12), entrance: 2 }), l = frontLots([slab], [], piece, sides, mulberry32(1))

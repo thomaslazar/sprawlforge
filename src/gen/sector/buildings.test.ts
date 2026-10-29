@@ -8,7 +8,7 @@ import { fitBox, holds, widthOk } from '../lots/fitbox'
 import { parkCount, slotsFor, supermarketCount } from '../lots/landmark-sites'
 import { ROW_FABRICS } from '../lots/parking'
 import { accessPaths, connectedOrStub, detourFaults, distToRing, droppedEnd, extensionFaults, insideOrOn, insideRing, interiorAngles, legAngle, minNonArcEdge, minWidth, nearFacade, obstructedAt, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
-import { edgeContact, entranceFacades, shortEnds } from '../lots/entrance'
+import { axisOf, drivePoly, edgeContact, entranceFacades, shortEnds } from '../lots/entrance'
 import type { LotOut } from '../lots/layout'
 import { SETBACK, sidesOf, simplifyR1, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 import { CURVED_OR_SLANTED } from '../lots/shapes'
@@ -440,8 +440,10 @@ describe('buildings phase A', () => {
       it('every lot has an entry on a street edge or its drive', () => {
         none('no entry', parked().filter((l) => !['zeilen', 'officepark'].includes(blockStyle(l.blockId) ?? '')).filter((l) => !(l.layout!.kind === 'driveway' && !l.layout!.entries.length && blockStyle(l.blockId) === 'arcology')).filter((l) => !l.layout!.entries.some((e) => G.entryOk(e, l))).map((l) => l.id))
       })
+      // one bay strip: every bay on the first one's aisle edge, the same side (a drive mouth cuts a single row in two, visual wave B)
+      const oneRow = (bs: Pt[][]): boolean => { if (!bs.length) return true; const [a, b, , d] = bs[0], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return bs.every(([p, q, , r]) => Math.abs(((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / l) < 0.05 && Math.abs(((q.x - a.x) * (b.y - a.y) - (q.y - a.y) * (b.x - a.x)) / l) < 0.05 && (r.x - p.x) * (d.x - a.x) + (r.y - p.y) * (d.y - a.y) > 0) }
       // a single bay (one bay strip, user ruling 2026-10-17) is 11 x 10 m at least, a double module 16 x 13 (2 mm: the clipper's 1 mm grid on a ring that took a merged join, ruling 2026-10-26)
-      it('stalls = drawn stalls; one module at least', () => none('stalls', parked().filter((l) => ['lot', 'driveway'].includes(l.layout!.kind)).filter((l) => { const one = l.layout!.bays.length === 1; return l.layout!.stalls !== drawn(l.layout!) || (l.layout!.kind === 'lot' && ((one && l.layout!.stalls < 4) || !holds(fitBox(l.poly, longest(l.poly)), (one ? 10 : 13) - 0.002, (one ? 11 : 16) - 0.002))) }).map((l) => l.id)))
+      it('stalls = drawn stalls; one module at least', () => none('stalls', parked().filter((l) => ['lot', 'driveway'].includes(l.layout!.kind)).filter((l) => { const one = oneRow(l.layout!.bays); return l.layout!.stalls !== drawn(l.layout!) || (l.layout!.kind === 'lot' && ((one && l.layout!.stalls < 4) || !holds(fitBox(l.poly, longest(l.poly)), (one ? 10 : 13) - 0.002, (one ? 11 : 16) - 0.002))) }).map((l) => l.id)))
       const zeilenHalf = (id: string) => { const k = m.blocks.find((x) => x.id === id); return k?.style === 'zeilen' }
       it('underground blocks draw no lot', () => { const pb = new Set(parked().filter((l) => !onLandmark(l)).map((l) => l.blockId)), pooled = new Set(m.buildings.filter((b) => b.parking === 'garage').map((b) => b.blockId)); none('underground with a lot', m.buildings.filter((b) => b.parking === 'underground' && pb.has(b.blockId) && !pooled.has(b.blockId) && !zeilenHalf(b.blockId)).map((b) => b.id)) }) // zeilen: a lone slab without 11 m of room, or a lot dropped by R61.8e, parks underground
       const counted = () => m.blocks.filter((b) => !['plaza', 'arcology', 'megablock', 'compound'].includes(b.style) && !b.flags.arcology)
@@ -568,6 +570,41 @@ describe('buildings phase A', () => {
         }
         expect(bad).toEqual([]); expect(drives).toBeGreaterThan(0)
         if (name === 'P1') { const ds = (G.byBlock.get('B0527') ?? []).filter(driveOf); expect(m.blocks.find((x) => x.id === 'B0527')!.style).toBe('zeilen'); expect(ds.length).toBeGreaterThan(0) }
+      })
+      // visual wave B rulings: a drive that enters a lot ends on its aisle with no stall under its mouth; no drive ends nowhere (each end on the block outline, an aisle line or another drive's path);
+      // zeilen gap pieces merge into one lot; a landmark lot is one lot (no walkway splits its rows)
+      it('zeilen and estate drive mouths: no stall under a drive, every drive end on the outline, an aisle or the network', () => {
+        const bad: string[] = []
+        const area2 = (g: ReturnType<typeof intersection>) => g.reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
+        const ring2 = (r: Pt[]) => r.map((p) => [p.x, p.y] as [number, number])
+        for (const b of m.blocks) {
+          const ls = G.byBlock.get(b.id) ?? [], ds = ls.filter(driveOf), lots = ls.filter((l) => l.layout?.kind === 'lot')
+          if (!ds.length) continue
+          const paths = ds.flatMap((d) => (d.layout!.paths ?? [d.layout!.path!]).map((p) => ({ d, p })))
+          const aisles = lots.flatMap((l) => [...l.layout!.aisles.map(axisOf), ...(l.layout!.paths ?? [])])
+          for (const { d, p } of paths) {
+            const full = drivePoly(p), fb = { x0: Math.min(...full.map((q) => q.x)), x1: Math.max(...full.map((q) => q.x)), y0: Math.min(...full.map((q) => q.y)), y1: Math.max(...full.map((q) => q.y)) }
+            for (const l of lots) for (const bay of l.layout!.bays) {
+              if (bay.every((q) => q.x < fb.x0) || bay.every((q) => q.x > fb.x1) || bay.every((q) => q.y < fb.y0) || bay.every((q) => q.y > fb.y1)) continue
+              const [p0, p1, , p3] = bay, k = Math.round(Math.hypot(p1.x - p0.x, p1.y - p0.y) / 2.5), u = { x: (p1.x - p0.x) / k, y: (p1.y - p0.y) / k }, w = { x: p3.x - p0.x, y: p3.y - p0.y }
+              for (let j = 0; j < k; j++) {
+                const a = { x: p0.x + u.x * j, y: p0.y + u.y * j }, c = { x: a.x + u.x, y: a.y + u.y }
+                if (area2(intersection([ring2([a, c, { x: c.x + w.x, y: c.y + w.y }, { x: a.x + w.x, y: a.y + w.y }])], [ring2(full)])) > 0.5) { bad.push(`${d.id} over a stall of ${l.id}`); break }
+              }
+            }
+            for (const e of [p[0], p[p.length - 1]]) {
+              const ok = distToRing(e, b.footprint) <= 0.5 || aisles.some((a) => distToPolyline(e, a) <= 0.5) || paths.some((x) => x.p !== p && distToPolyline(e, x.p) <= 0.5)
+              if (!ok) bad.push(`${d.id} ends nowhere at ${e.x.toFixed(1)},${e.y.toFixed(1)}`)
+            }
+          }
+        }
+        none('drive mouths', [...new Set(bad)])
+        if (name === 'P1') {
+          // the user's blocks: B4804's gap is one lot, B4801's clinic lot is one lot without a walkway
+          expect(m.lots.filter((l) => l.blockId === 'B4804' && l.layout?.kind === 'lot')).toHaveLength(1)
+          const clinic = m.lots.filter((l) => l.blockId === 'B4801' && l.layout?.kind === 'lot')
+          expect(clinic).toHaveLength(1); expect(clinic[0].layout!.walkways).toEqual([])
+        }
       })
       it('zeilen shared lot in B0527 (P1)', () => { // Task 15b (i): the user's block; R50 gaps alternate, so its facing slabs share one 16 m lot
         if (name !== 'P1') return
