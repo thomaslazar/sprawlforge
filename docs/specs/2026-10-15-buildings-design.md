@@ -573,36 +573,48 @@ more.
   density class), at most 3. Candidates: eligible blocks with buildable area ≥ 0.6 ha, nearest first to the
   district centroid, ≥ 300 m from another park. The whole block is the park: no buildings.
 - R58. **Park contents** (shared by F26, F25's park half and C4's green), in the area's fit-box frame (w × d),
-  drawn on `'landmark-contents'`:
-  - paths (amended 2026-10-21, user: "always a cross, four quadrants, boring"; 2026-10-29, user: "walkways …
-    just crosses. also bad"): 4 m `plaza` strips clipped to the area, in a layout drawn first on the stream:
-    `loop` 45 % (a 4 m ring along the rectangle inset 0.25 w × 0.25 d from the fit box, corners rounded with
-    radius 0.12 of the smaller inset side, plus one spoke from the middle of a drawn ring side to the fit box
-    edge), `cross` 20 % (one strip along x, one along y, each shifted from the centre by a drawn −0.15..0.15 of
-    w resp. d), `tee` 15 % (one strip along the long axis through the centre, shifted as `cross`, plus one from
-    its centre line to a drawn long edge), `diagonals` 20 % (two strips corner to corner of the fit box). Cross
-    and tee strips bow: the centre line is offset by b · sin(π t) along the strip (t 0..1, b drawn ±0.04..0.08 of
-    the box side the strip crosses, 12 segments); the tee branch ends on the bowed main line. A fit box with a
-    short side < 40 m draws no layout: one straight strip along the long axis through the centre.
-  - pond (area fit box ≥ 60 × 60 only; amended 2026-10-29, user: "not usually just an oval hole"): a 32-point
-    ellipse of half axes 0.15 w × 0.12 d whose radius is wobbled by 1 + Σ aₖ sin(k θ + pₖ) for k = 1..3 (aₖ
-    drawn 0.05..0.12, pₖ drawn 0..2π, once per pond right after the start spot, reused by the shrink passes),
-    lot kind `pool`, centred at the first spot (drawn start, in turn; a `loop` layout starts at the box centre)
-    of the nine candidates — the four quarter centres, the box centre and the four points midway between the
-    centre and each edge — that lies inside the area and ≥ 3 m from every path; when the full size fits nowhere,
-    the nine spots are tried again at 0.75 and then at 0.5 of the half axes (a small pond in a diagonals
-    triangle); skipped if none;
+  drawn on `'landmark-contents'`. Rewritten 2026-10-29 after the user's visual pass (oval ponds and cross
+  walkways rejected; reference: real ponds near Augsburg — elongated bodies with straight-ish sides, rounded
+  corners, bends and lobes, a shore path with spokes to the roads; some parks keep the formal square ring the
+  user liked). Draw order: style, pond, paths, pavilion, trees.
+  - style (first draw): `landscape` 60 % / `formal` 40 %. A fit box with a short side < 40 m ignores the style:
+    one 3 m `plaza` path between the two points where the long axis crosses the area edge, bent like a spoke
+    (below).
+  - pond (fit box ≥ 60 × 60 only), lot kind `pool`: a lobed polygon in a pond box of half axes 0.2 w × 0.16 d —
+    the union of 2..4 (drawn) rotated rectangles chained along a bent spine: lobe 1 has length L₁ drawn
+    0.7..1.0 of the pond box's full long axis, width 0.35..0.6 L₁, angle = the long axis ± a drawn 0..30°,
+    centred at the spot; lobe k+1 has length 0.5..0.9 of the previous, width as above, angle = the previous
+    ± a drawn 20..70° (sign drawn), centre = the previous lobe's far end moved back along its axis by 0.3 of
+    the new length (the lobes overlap). Union (largest ring if it splits), then two corner cuts (each vertex
+    replaced by the points at ¼ and ¾ of its two edges; ≤ 64 vertices). `landscape`: centred at the first of
+    the nine candidates (drawn start, in turn) — the four quarter centres, the box centre and the four points
+    midway between the centre and each edge — where the ring lies inside the area and ≥ d + 4.5 m from the
+    edge (d the shore-loop offset below), falling back to ≥ 8 m; `formal`: the box centre only, ≥ 3 m off the
+    ring. When the full size fits nowhere the spots are tried again at 0.75 and 0.5 of every lobe length and
+    width; skipped if none (e.g. a formal 140 × 60 band).
+  - paths `landscape`, 3 m `plaza` strips clipped to the area inset 3 m: a shore loop = the pond ring inflated
+    by a drawn 5..9 m (without a pond, the same lobe shape is built as an unseen meadow and the loop runs
+    around it); 3..5 (drawn) entrances on the area edge at drawn perimeter fractions, each ≥ 25 m from the
+    others and ≥ 10 m from a corner (20 tries each, fewer when they don't fit); one spoke per entrance to the
+    nearest loop point: entrance → midpoint shifted sideways by a drawn ±0.1..0.25 of the distance → loop
+    point, two corner cuts, straight under 10 m. Each spoke lot is cut by what precedes it, so path lots never
+    overlap.
+  - paths `formal` (the 2026-10-21 loop, kept because the user liked it on B5609): a 4 m `plaza` ring along the
+    rectangle inset 0.25 w × 0.25 d from the fit box with corners rounded at radius 0.12 of the smaller inset
+    side, plus one spoke from the middle of a drawn ring side to the fit box edge.
   - pavilion (F26, F25): one ring ≤ 60 m² (a 7 × 7 square or an 8.5 m octagon, chance 0.5) at the first of the
-    same nine candidates, the four corners 3 m off the centre crossing and the four inner corners of the loop ring
-    pulled 0.3 ρ inward (ρ the corner radius; the rounding reaches into the plain corner) (drawn start among the
-    seventeen, in turn) that lies inside the area, ≥ 3 m from every path and off the pond; a `loop` layout that
-    finds none then tries the outer band between ring and edge (the four side midpoints, then the four corners,
-    half the pavilion size + 1 m + 0.3 ρ in from the edge, no extra draw); in `Landmark.details` (no building: the R30 gate drops < 60 m²); skipped if none;
+    nine candidates (drawn start, in turn) that lies inside the area, ≥ 3 m from every path and off the pond;
+    when none clears, the eight outer-band points in fixed order (the four side midpoints, then the four
+    corners, each half the pavilion size + 1 m + 1.8 m in from the box edge; no extra draw); in
+    `Landmark.details` (no building: the R30 gate drops < 60 m²); skipped if none;
   - trees (amended 2026-10-29, user: "just a grid … that is not how trees are distributed"): Ø 2 m hexagon
-    rings in `Landmark.details`, drawn after the pavilion: 3–6 cluster centres over the area, each with a radius
-    8–20 m and round(radius) trees drawn inside it (30 tries each), then one scattered tree per 600 m² of green;
-    every tree ≥ 3 m from the others and ≥ 3 m from paths, pond, pavilion and area edge, at most 200;
+    rings in `Landmark.details`: 3–6 cluster centres over the area, each with a radius 8–20 m and round(radius)
+    trees drawn inside it (30 tries each), then one scattered tree per 600 m² of green; every tree ≥ 3 m from
+    the others and ≥ 3 m from paths, pond, pavilion and area edge, at most 200;
   - the rest `green`.
+  - Implementation note: clipper2-js 1.2.4 `ClipperOffset` returns self-crossing rings, so `inflate`/`stroke`
+    in `src/gen/clip.ts` are unions of edge rectangles and 8-gon discs (shore loop ≥ 3 m off the pond, not the
+    nominal d − 1.5 m). A landscape park costs ≈ 90 ms.
 - R59. **Names, POIs, clicks**: `landmarkPatterns` gains `supermarket`, `discounter` (the F24 name draw picks
   the pattern list), `clinic`, `park` in both packs (e.g. generic "{surname} Market", "Q-Mart", "{place}
   Clinic", "{place} Park"; shadowrunish "Stuffer Shack", "DocWagon Clinic {place}", "{place} Green"). One POI
@@ -903,7 +915,7 @@ landmarks placed per seed.
 - Street parking drawn (kerbside bays along streets; today on-street demand draws nothing, parking v2 V11).
 - Park variety (playgrounds, sports pitches, allotments), clinic sizes by sector population, floors/heights of
   point blocks and towers (no height model).
-- ~~Phase C: wobbled ponds~~ — done in phase B (R58, 2026-10-29).
+- ~~Phase C: wobbled ponds~~ — superseded: lobed ponds and the landscape/formal park styles shipped in phase B (R58, 2026-10-29).
 - Transit round (station, rail yard, lines; ROADMAP); parks zone (D4 green is the hook); POI rework (the
   lottery stays, only landmark POIs are added).
 - Follow-ups for ROADMAP: alleys/rear lanes for fabrics other than megablock; roof details beyond podium towers

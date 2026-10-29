@@ -463,7 +463,7 @@ are one round of their own, after the building pass:
 
 - **Phase B leftovers** (T20 and the final fix wave, 2026-10-27).
   - Landmark layouts are fixed per kind; variants by flavour pack stay open.
-  - Park variety (beyond the four ground types and the wobbled ponds),
+  - Park variety (beyond the four ground types and the lobed ponds and the two park styles),
     street parking drawn and the city styles stay as listed in spec §7.
   - Ratchets re-pinned at the measured value with the cause `gap fix`:
     VISIBLE S782 / S426 / S2268, ROWRES_SHARE S42 / S2268, IND_SHARE
