@@ -19,14 +19,17 @@ export function breakOf(r: Pt[]): Pt[] {
   return [{ x: p.x + ux, y: p.y + uy }, { x: q.x - ux, y: q.y - uy }, { x: s.x - ux, y: s.y - uy }, { x: t.x + ux, y: t.y + uy }]
 }
 
-/** a bay's far edge p2-p3 is a module seam (visual wave B: no stroke, one lot reads as one lot) when another bay's far edge runs through its midpoint (0.05 m) */
-function seam(p2: Pt, p3: Pt, bays: Pt[][]): boolean {
-  const m = { x: (p2.x + p3.x) / 2, y: (p2.y + p3.y) / 2 }
-  return bays.some(([, , a, b]) => {
-    if (a === p2 && b === p3) return false
-    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy, t = l2 ? ((m.x - a.x) * dx + (m.y - a.y) * dy) / l2 : -1
-    return t > 0 && t < 1 && Math.hypot(a.x + t * dx - m.x, a.y + t * dy - m.y) <= 0.05
-  })
+/** the parts of a bay's far edge p2-p3 that are no module seam (visual wave B: one lot reads as one lot): what other bays' far edges along the same line (0.05 m) leave of it */
+function unseamed(p2: Pt, p3: Pt, bays: Pt[][]): Array<[Pt, Pt]> {
+  const len = Math.hypot(p3.x - p2.x, p3.y - p2.y)
+  if (len < 1e-9) return []
+  const ux = (p3.x - p2.x) / len, uy = (p3.y - p2.y) / len, t = (p: Pt) => (p.x - p2.x) * ux + (p.y - p2.y) * uy, off = (p: Pt) => Math.abs((p.x - p2.x) * uy - (p.y - p2.y) * ux)
+  const cover = bays.flatMap(([, , a, b]) => (a === p2 && b === p3) || off(a) > 0.05 || off(b) > 0.05 ? [] : [[Math.min(t(a), t(b)), Math.max(t(a), t(b))] as [number, number]]).sort((x, y) => x[0] - y[0])
+  const out: Array<[Pt, Pt]> = [], at = (s: number): Pt => ({ x: p2.x + ux * s, y: p2.y + uy * s })
+  let cur = 0
+  for (const [c0, c1] of cover) { if (c0 > cur + 0.05) out.push([at(cur), at(Math.min(c0, len))]); cur = Math.max(cur, c1); if (cur >= len) break }
+  if (cur < len - 0.05) out.push([at(cur), at(len)])
+  return out
 }
 
 /** parking lots with a layout (lot fill stays in data-lots): walkways, islands, stall ticks per block style, kerb, entries (the break) */
@@ -47,7 +50,7 @@ function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
       const len = Math.hypot(p1.x - p0.x, p1.y - p0.y), k = Math.round(len / 2.5)
       const ux = ((p1.x - p0.x) / len) * 2.5, uy = ((p1.y - p0.y) / len) * 2.5
       for (let i = 0; i <= k; i++) g.push(`M${n(p0.x + ux * i)},${n(p0.y + uy * i)}L${n(p3.x + ux * i)},${n(p3.y + uy * i)}`)
-      if (!seam(p2, p3, L.bays)) g.push(`M${n(p2.x)},${n(p2.y)}L${n(p3.x)},${n(p3.y)}`)
+      for (const [a, b] of unseamed(p2, p3, L.bays)) g.push(`M${n(a.x)},${n(a.y)}L${n(b.x)},${n(b.y)}`)
     }
     bays.set(style.get(l.blockId) ?? '', g)
   }

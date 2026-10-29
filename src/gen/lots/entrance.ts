@@ -248,7 +248,9 @@ export function shortEnds(fr: Fronted, lots: LotOut[], outer = 12): Array<{ p: P
   for (const f of fr.facades) {
     const tb = tOf(f, f.b), lo0 = Math.min(0, tb), hi0 = Math.max(0, tb)
     // the lot's vertices within 3.5 m in front of the facade's line, clamped to the facade (a merged gap lot runs past a staggered slab's end, visual wave B)
-    const t = lots.filter((l) => l.parking?.serves.includes(fr.b)).flatMap((l) => l.poly.filter((p) => sOf(f, p) >= -0.05 && sOf(f, p) <= 3.5).map((p) => Math.max(lo0, Math.min(hi0, tOf(f, p)))))
+    // (only a lot whose own span along the facade overlaps it: a lot in front of another segment's line stays out)
+    const overlaps = (l: LotOut) => { const ts = l.poly.map((p) => tOf(f, p)); return Math.min(...ts) < hi0 && Math.max(...ts) > lo0 }
+    const t = lots.filter((l) => l.parking?.serves.includes(fr.b) && overlaps(l)).flatMap((l) => l.poly.filter((p) => sOf(f, p) >= -0.05 && sOf(f, p) <= 3.5).map((p) => Math.max(lo0, Math.min(hi0, tOf(f, p)))))
     if (!t.length) { out.push({ p: step(f, lo0, hi0), gap: Infinity, rest: step(f, lo0, hi0) }); continue } // no lot at this facade: the whole strip
     const tv = fr.corner ? tOf(f, fr.corner[0]) : NaN, lo = Math.min(...t), hi = Math.max(...t)
     if (!(Math.abs(tv - lo0) < 1e-6) && lo > lo0 + tol) out.push({ p: step(f, Math.max(lo0, lo - STEP), lo), gap: lo - lo0, rest: step(f, lo0, lo) })
@@ -835,9 +837,10 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       const scored = joinsOf.map((j) => {
         const base = [...comps.flatMap((c, ci) => (served[ci] ? c.map((i) => lots[i]) : [])), ...out.drives].map((x) => wItem({ poly: x.poly, layout: lay(x)! })), mine = mineLots.map((x) => wItem({ poly: x.poly, layout: lay(x)! }))
         const w = wayLengths([...base, wItem({ poly: j.l.poly, layout: lay(j.l)! }), ...mine].concat(o.seed ? [{ poly: drivePoly(o.seed), lines: [o.seed], drive: true }] : []), reach, o.seed ? [o.seed[0]] : [], true).slice(base.length + 1, base.length + 1 + mine.length)
-        return { j, legs: j.l.parking!.layout.path!.length, wc: Math.max(...w), keeps: w.every((x, k) => x <= Math.max(60, cap[k])) }
+        return { j, legs: j.l.parking!.layout.path!.length, wc: Math.max(...w), keeps: w.every((x, k) => x <= Math.max(60, cap[k])), under: leavesUnder4(j.l.parking!.layout.path!, lots) }
       })
-      const pool = scored.some((x) => x.keeps) ? scored.filter((x) => x.keeps) : scored
+      // the cap first, then (ruling, fix round 1) a join that leaves no lot under 4 stalls, then the fewest bends, then the shorter way
+      const pool0 = scored.some((x) => x.keeps) ? scored.filter((x) => x.keeps) : scored, pool = pool0.some((x) => !x.under) ? pool0.filter((x) => !x.under) : pool0
       best = pool.reduce((b, x) => (x.legs < b.legs || (x.legs === b.legs && x.wc < b.wc - 1e-6) ? x : b)).j
     }
     if (!best || !commit(best.l, best.l.parking!.layout.path![0], best.i)) { failed.add(pick.ci); continue }
@@ -887,27 +890,39 @@ function clearMouths(lots: LotOut[], drives: LotOut[]): LotOut[] {
   return lots.map((lot) => {
     const L = lot.parking?.layout, bx = boxOf(lot.poly), near = polys.filter((p) => nearBox(boxOf(p), bx, 0))
     if (!L?.bays.length || !near.length) return lot
-    let cut = 0
-    const bays = L.bays.flatMap((b) => {
-      const [p0, p1, , p3] = b, k = Math.round(dist(p0, p1) / STEP), u = unit(p0, p1), w = { x: p3.x - p0.x, y: p3.y - p0.y }
-      const run = (j0: number, j1: number): Pt[] => { const a = along(p0, u, j0 * STEP), c = along(p0, u, j1 * STEP); return [a, c, { x: c.x + w.x, y: c.y + w.y }, { x: a.x + w.x, y: a.y + w.y }] }
-      const free = Array.from({ length: k }, (_, j) => near.every((p) => areaOf(intersection([toRing(run(j, j + 1))], [toRing(p)])) <= 0.5))
-      if (free.every(Boolean)) return [b]
-      const out: Pt[][] = []
-      for (let j = 0; j < k;) {
-        if (!free[j]) { cut++; j++; continue }
-        let e = j
-        while (e < k && free[e]) e++
-        out.push(run(j, e)); j = e
-      }
-      return out
-    })
+    const { bays, cut } = cutStalls(L, near)
     return cut ? { ...lot, parking: { ...lot.parking!, layout: { ...L, bays, stalls: L.stalls - cut } } } : lot
   })
 }
 
+/** the bays of `L` less every stall one of `near` covers by > 0.5 m2 (runs split round it), and how many stalls that cut */
+function cutStalls(L: ParkingLayout, near: Pt[][]): { bays: Pt[][]; cut: number } {
+  let cut = 0
+  const bays = L.bays.flatMap((b) => {
+    const [p0, p1, , p3] = b, k = Math.round(dist(p0, p1) / STEP), u = unit(p0, p1), w = { x: p3.x - p0.x, y: p3.y - p0.y }
+    const run = (j0: number, j1: number): Pt[] => { const a = along(p0, u, j0 * STEP), c = along(p0, u, j1 * STEP); return [a, c, { x: c.x + w.x, y: c.y + w.y }, { x: a.x + w.x, y: a.y + w.y }] }
+    const bb = boxOf(b), mine = near.filter((p) => nearBox(boxOf(p), bb, 0))
+    const free = Array.from({ length: k }, (_, j) => mine.every((p) => areaOf(intersection([toRing(run(j, j + 1))], [toRing(p)])) <= 0.5))
+    if (free.every(Boolean)) return [b]
+    const out: Pt[][] = []
+    for (let j = 0; j < k;) {
+      if (!free[j]) { cut++; j++; continue }
+      let e = j
+      while (e < k && free[e]) e++
+      out.push(run(j, e)); j = e
+    }
+    return out
+  })
+  return { bays, cut }
+}
+/** ruling (fix round 1): a join whose mouth cut would leave a lot of >= 4 stalls under 4 (the user's 2026-10-17 floor) */
+const leavesUnder4 = (path: Pt[], lots: LotOut[]): boolean => {
+  const d = drivePoly(path), bx = boxOf(d)
+  return lots.some((l) => { const L = l.parking?.layout; return !!L?.bays.length && L.stalls >= 4 && nearBox(boxOf(l.poly), bx, 0) && L.stalls - cutStalls(L, [d]).cut < 4 })
+}
+
 /** `path` with each end that lies inside a lot (0.05 m off its ring) but > 0.5 m off its aisle lines moved along its leg's line onto the nearest aisle line it crosses (<= 8 m away) */
-function toAisle(path: Pt[], lots: LotOut[]): Pt[] {
+export function toAisle(path: Pt[], lots: LotOut[]): Pt[] {
   const out = path.slice()
   for (const [e, n] of [[out.length - 1, out.length - 2], [0, 1]] as const) {
     const p = out[e], q = out[n]

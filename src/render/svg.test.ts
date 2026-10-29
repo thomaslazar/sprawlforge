@@ -387,6 +387,12 @@ describe('lots and details', () => {
     expect(L.bays).toHaveLength(4); expect(d.split('M').length - 1).toBe(ticks + 2) // two outer far edges; the back-to-back pair at y 116 is the seam
     expect(d).not.toMatch(/,116L[\d.]+,116/)
   })
+  it('a partial seam: the longer bay strokes its far edge only past the shorter one', () => { // review finding 7
+    const P = (x: number, y: number) => ({ x, y }), at = model.lots.find((l) => l.layout)!
+    const L = { ...at.layout!, bays: [[P(100, 105), P(110, 105), P(110, 110), P(100, 110)], [P(120, 115), P(100, 115), P(100, 110), P(120, 110)]], walkways: [], islands: [], entries: [], aisles: [] }
+    const d = renderSector({ ...model, lots: [{ ...at, poly: rectPoly({ x: 100, y: 100, w: 20, h: 20 }), layout: L }] }, getTheme('print')).match(/<path data-parking-bays="[^"]*" d="([^"]*)"/)![1]
+    expect(d).toContain('M110,110L120,110'); expect(d).not.toMatch(/M100,110L1[12]0,110|M120,110L100,110/) // the 10 m past the short bay stays, the seam goes
+  })
   it('an 8 m entry paints as a 6 m break, a 3 m driveway entry stays (M8)', () => {
     const len = (r: { x: number; y: number }[]) => Math.max(...r.map((p, i) => Math.hypot(r[(i + 1) % 4].x - p.x, r[(i + 1) % 4].y - p.y)))
     expect(len(breakOf([{ x: 0, y: 0 }, { x: 0, y: 8 }, { x: 1, y: 8 }, { x: 1, y: 0 }]))).toBeCloseTo(6, 9)
