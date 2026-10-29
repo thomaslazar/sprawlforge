@@ -601,10 +601,10 @@ describe('buildings phase A', () => {
             // an end inside a lot lies on its aisle line (or on another drive's path through it); any other end meets the block outline (a street mouth) or a lot's entry ring (its laid mouth),
             // the drive shares >= 6 m2 (1 m of the 6 m width) with an aisle and its 3 m mouth at either end (review finding 4; a drive is cut at the lot edge, its 3 m cap is the mouth),
             // or the end reaches another drive's path or a building (R60: the office park's drive) within the drive's 3 m cap
-            const blds = (G.bldBy.get(b.id) ?? []).map((x) => x.footprint), onAisle = lots.some((l) => l.layout!.aisles.some((a) => area2(intersection([ring2(drivePoly(axisOf(a)))], [ring2(full)])) >= 6))
-            for (const e of [p[0], p[p.length - 1]]) {
+            const blds = (G.bldBy.get(b.id) ?? []).map((x) => x.footprint), onAisle = (end: Pt[]) => lots.some((l) => l.layout!.aisles.some((a) => area2(intersection([ring2(drivePoly(axisOf(a)))], [ring2(drivePoly(end))])) >= 6)) // per end: its own last segment
+            for (const [e, n] of [[p[0], p[1]], [p[p.length - 1], p[p.length - 2]]]) {
               const inLot = lots.some((l) => pointInRings(e, [l.poly]) && distToRing(e, l.poly) > 0.05)
-              const ok = inLot ? [...aisles, ...paths.filter((x) => x.p !== p).map((x) => x.p)].some((a) => distToPolyline(e, a) <= 0.5) : distToRing(e, b.footprint) <= 0.5 || lots.some((l) => l.layout!.entries.some((en) => distToRing(e, en) <= 0.5)) || onAisle || paths.some((x) => x.p !== p && distToPolyline(e, x.p) <= 3.05) || blds.some((x) => distToRing(e, x) <= 3.05)
+              const ok = inLot ? [...aisles, ...paths.filter((x) => x.p !== p).map((x) => x.p)].some((a) => distToPolyline(e, a) <= 0.5) : distToRing(e, b.footprint) <= 0.5 || lots.some((l) => l.layout!.entries.some((en) => distToRing(e, en) <= 0.5)) || onAisle([e, n]) || paths.some((x) => x.p !== p && distToPolyline(e, x.p) <= 3.05) || blds.some((x) => distToRing(e, x) <= 3.05)
               if (!ok) bad.push(`${d.id} ends nowhere at ${e.x.toFixed(1)},${e.y.toFixed(1)}`)
             }
           }
