@@ -6,6 +6,8 @@ import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
 import { breakOf, renderSector } from './svg'
 import { getTheme, themes } from './theme'
+import { layoutBox } from '../gen/lots/parking'
+import { mulberry32 } from '../gen/rng'
 
 const rectPoly = (r: Rect): Pt[] => [
   { x: r.x, y: r.y }, { x: r.x + r.w, y: r.y },
@@ -365,7 +367,8 @@ describe('lots and details', () => {
       const styles = new Set(m.lots.filter((l) => l.layout?.bays.length).map((l) => m.blocks.find((b) => b.id === l.blockId)!.style))
       for (const st of styles) expect(svg).toContain(`<path data-parking-bays="${st}"`)
       const bays = m.lots.flatMap((l) => l.layout?.bays ?? []), d = [...svg.matchAll(/<path data-parking-bays="[^"]*" d="([^"]*)"/g)].map((x) => x[1]).join(' ')
-      expect(d.split('M').length - 1).toBe(bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 2, 0))
+      const ticks = bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 1, 0) // k + 1 ticks per bay, then its far edge unless that is a module seam
+      expect(d.split('M').length - 1).toBeGreaterThanOrEqual(ticks); expect(d.split('M').length - 1).toBeLessThanOrEqual(ticks + bays.length)
       // the renderer's isTower also counts B1T (a tower on a podium, v13 grounds put one in the S42 model)
       const towers = m.buildings.filter((b) => ['A19', 'E3', 'E5', 'B1T'].includes(b.shape) && b.details?.length)
       if (towers.length) {
@@ -376,6 +379,13 @@ describe('lots and details', () => {
       expect(podiumCount(svg)).toBe(m.buildings.filter((b) => b.shape === 'A19').length)
       expect(svg).toContain('<pattern id="podium-hatch"')
     }
+  })
+  it('module seams carry no stroke: one lot reads as one lot', () => { // visual wave B ruling (P1 B4801)
+    const L = layoutBox({ origin: { x: 100, y: 100 }, angle: 0, w: 70, d: 32 }, 'back', 'front', 'none', mulberry32(1), false, true), at = model.lots.find((l) => l.layout)!
+    const svg = renderSector({ ...model, lots: [{ ...at, poly: rectPoly({ x: 100, y: 100, w: 70, h: 32 }), layout: L }] }, getTheme('print'))
+    const d = svg.match(/<path data-parking-bays="[^"]*" d="([^"]*)"/)![1], ticks = L.bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 1, 0)
+    expect(L.bays).toHaveLength(4); expect(d.split('M').length - 1).toBe(ticks + 2) // two outer far edges; the back-to-back pair at y 116 is the seam
+    expect(d).not.toMatch(/,116L[\d.]+,116/)
   })
   it('an 8 m entry paints as a 6 m break, a 3 m driveway entry stays (M8)', () => {
     const len = (r: { x: number; y: number }[]) => Math.max(...r.map((p, i) => Math.hypot(r[(i + 1) % 4].x - p.x, r[(i + 1) % 4].y - p.y)))

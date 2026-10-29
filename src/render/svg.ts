@@ -19,6 +19,16 @@ export function breakOf(r: Pt[]): Pt[] {
   return [{ x: p.x + ux, y: p.y + uy }, { x: q.x - ux, y: q.y - uy }, { x: s.x - ux, y: s.y - uy }, { x: t.x + ux, y: t.y + uy }]
 }
 
+/** a bay's far edge p2-p3 is a module seam (visual wave B: no stroke, one lot reads as one lot) when another bay's far edge runs through its midpoint (0.05 m) */
+function seam(p2: Pt, p3: Pt, bays: Pt[][]): boolean {
+  const m = { x: (p2.x + p3.x) / 2, y: (p2.y + p3.y) / 2 }
+  return bays.some(([, , a, b]) => {
+    if (a === p2 && b === p3) return false
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy, t = l2 ? ((m.x - a.x) * dx + (m.y - a.y) * dy) / l2 : -1
+    return t > 0 && t < 1 && Math.hypot(a.x + t * dx - m.x, a.y + t * dy - m.y) <= 0.05
+  })
+}
+
 /** parking lots with a layout (lot fill stays in data-lots): walkways, islands, stall ticks per block style, kerb, entries (the break) */
 function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
   const style = new Map(model.blocks.map((b) => [b.id, b.style]))
@@ -37,7 +47,7 @@ function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
       const len = Math.hypot(p1.x - p0.x, p1.y - p0.y), k = Math.round(len / 2.5)
       const ux = ((p1.x - p0.x) / len) * 2.5, uy = ((p1.y - p0.y) / len) * 2.5
       for (let i = 0; i <= k; i++) g.push(`M${n(p0.x + ux * i)},${n(p0.y + uy * i)}L${n(p3.x + ux * i)},${n(p3.y + uy * i)}`)
-      g.push(`M${n(p2.x)},${n(p2.y)}L${n(p3.x)},${n(p3.y)}`)
+      if (!seam(p2, p3, L.bays)) g.push(`M${n(p2.x)},${n(p2.y)}L${n(p3.x)},${n(p3.y)}`)
     }
     bays.set(style.get(l.blockId) ?? '', g)
   }
