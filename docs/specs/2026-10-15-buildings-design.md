@@ -574,25 +574,34 @@ more.
   district centroid, ≥ 300 m from another park. The whole block is the park: no buildings.
 - R58. **Park contents** (shared by F26, F25's park half and C4's green), in the area's fit-box frame (w × d),
   drawn on `'landmark-contents'`:
-  - paths (amended 2026-10-21, user: "always a cross, four quadrants, boring"): 4 m `plaza` strips clipped to
-    the area, in a layout drawn first on the stream: `cross` 35 % (one strip along x, one along y, each shifted
-    from the centre by a drawn −0.15..0.15 of w resp. d), `diagonals` 20 % (two strips corner to corner of the
-    fit box), `tee` 20 % (one strip along the long axis through the centre, shifted as `cross`, plus one from
-    its centre line to a drawn long edge), `loop` 25 % (a 4 m ring along the rectangle inset 0.25 w × 0.25 d from
-    the fit box, plus one spoke from the middle of a drawn ring side to the fit box edge). A fit box with a short
-    side < 40 m draws no layout: one strip along the long axis through the centre.
-  - pond (area fit box ≥ 60 × 60 only): an ellipse (24 points) of half axes 0.15 w × 0.12 d, lot kind `pool`,
-    centred at the first spot (drawn start, in turn) of the nine candidates — the four quarter centres, the box
-    centre and the four points midway between the centre and each edge — that lies inside the area and ≥ 3 m
-    from every path; when the full size fits nowhere, the nine spots are tried again at 0.75 and then at 0.5 of
-    the half axes (a small pond in a diagonals triangle); skipped if none;
+  - paths (amended 2026-10-21, user: "always a cross, four quadrants, boring"; 2026-10-29, user: "walkways …
+    just crosses. also bad"): 4 m `plaza` strips clipped to the area, in a layout drawn first on the stream:
+    `loop` 45 % (a 4 m ring along the rectangle inset 0.25 w × 0.25 d from the fit box, corners rounded with
+    radius 0.12 of the smaller inset side, plus one spoke from the middle of a drawn ring side to the fit box
+    edge), `cross` 20 % (one strip along x, one along y, each shifted from the centre by a drawn −0.15..0.15 of
+    w resp. d), `tee` 15 % (one strip along the long axis through the centre, shifted as `cross`, plus one from
+    its centre line to a drawn long edge), `diagonals` 20 % (two strips corner to corner of the fit box). Cross
+    and tee strips bow: the centre line is offset by b · sin(π t) along the strip (t 0..1, b drawn ±0.04..0.08 of
+    the box side the strip crosses, 12 segments); the tee branch ends on the bowed main line. A fit box with a
+    short side < 40 m draws no layout: one straight strip along the long axis through the centre.
+  - pond (area fit box ≥ 60 × 60 only; amended 2026-10-29, user: "not usually just an oval hole"): a 32-point
+    ellipse of half axes 0.15 w × 0.12 d whose radius is wobbled by 1 + Σ aₖ sin(k θ + pₖ) for k = 1..3 (aₖ
+    drawn 0.05..0.12, pₖ drawn 0..2π, once per pond right after the start spot, reused by the shrink passes),
+    lot kind `pool`, centred at the first spot (drawn start, in turn; a `loop` layout starts at the box centre)
+    of the nine candidates — the four quarter centres, the box centre and the four points midway between the
+    centre and each edge — that lies inside the area and ≥ 3 m from every path; when the full size fits nowhere,
+    the nine spots are tried again at 0.75 and then at 0.5 of the half axes (a small pond in a diagonals
+    triangle); skipped if none;
   - pavilion (F26, F25): one ring ≤ 60 m² (a 7 × 7 square or an 8.5 m octagon, chance 0.5) at the first of the
     same nine candidates, the four corners 3 m off the centre crossing and the four inner corners of the loop ring
-    3 m off it (drawn start among the seventeen, in turn) that lies inside the area, ≥ 3 m from every path and off
-    the pond; in `Landmark.details` (no building: the R30 gate drops
-    < 60 m²); skipped if none;
-  - trees: Ø 2 m hexagon rings in `Landmark.details` on a 12 m grid over the area, each kept with chance 0.5 and
-    only ≥ 3 m from paths, pond and area edge, at most 200;
+    pulled 0.3 ρ inward (ρ the corner radius; the rounding reaches into the plain corner) (drawn start among the
+    seventeen, in turn) that lies inside the area, ≥ 3 m from every path and off the pond; a `loop` layout that
+    finds none then tries the outer band between ring and edge (the four side midpoints, then the four corners,
+    half the pavilion size + 1 m + 0.3 ρ in from the edge, no extra draw); in `Landmark.details` (no building: the R30 gate drops < 60 m²); skipped if none;
+  - trees (amended 2026-10-29, user: "just a grid … that is not how trees are distributed"): Ø 2 m hexagon
+    rings in `Landmark.details`, drawn after the pavilion: 3–6 cluster centres over the area, each with a radius
+    8–20 m and round(radius) trees drawn inside it (30 tries each), then one scattered tree per 600 m² of green;
+    every tree ≥ 3 m from the others and ≥ 3 m from paths, pond, pavilion and area edge, at most 200;
   - the rest `green`.
 - R59. **Names, POIs, clicks**: `landmarkPatterns` gains `supermarket`, `discounter` (the F24 name draw picks
   the pattern list), `clinic`, `park` in both packs (e.g. generic "{surname} Market", "Q-Mart", "{place}
@@ -894,11 +903,7 @@ landmarks placed per seed.
 - Street parking drawn (kerbside bays along streets; today on-street demand draws nothing, parking v2 V11).
 - Park variety (playgrounds, sports pitches, allotments), clinic sizes by sector population, floors/heights of
   point blocks and towers (no height model).
-- Phase C (user, 2026-10-21): **wobbled ponds**. R58's pond is a plain 24-point ellipse and reads as an oval.
-  Phase C jitters each vertex radius from the pond's own rng stream (0.8–1.2 of the ellipse radius, neighbouring
-  vertices within 0.1 of each other so the shore stays smooth), keeps the ring inside the green lot and ≥ 3 m from
-  paths (R58 as written), same for park grounds (R47) and neighbourhood parks (R56). One test: every pond vertex
-  within the jitter band of the ellipse, no self-intersection.
+- ~~Phase C: wobbled ponds~~ — done in phase B (R58, 2026-10-29).
 - Transit round (station, rail yard, lines; ROADMAP); parks zone (D4 green is the hook); POI rework (the
   lottery stays, only landmark POIs are added).
 - Follow-ups for ROADMAP: alleys/rear lanes for fabrics other than megablock; roof details beyond podium towers

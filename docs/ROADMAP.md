@@ -355,11 +355,6 @@ are one round of their own, after the building pass:
   and commerce districts, the way the Stadtbergen reference has discounters
   next to the apartment slabs (user, 2026-10-19).
 
-- **Wobbled park ponds** (user, 2026-10-21) — phase B ponds are plain
-  ellipses and read as ovals. Building phase C: per-vertex radius jitter
-  from the pond's rng stream, bounded so the pond stays inside the green and
-  clear of paths (spec §7).
-
 - **Park towers without a lot** (Task 15b review, 2026-10-26) — a zeilen
   `parkTower` A11 tower that gets no R61 lot now flips its whole block
   underground (all or none); 5 of 12 no-lot blocks in the unit sweep. Give
