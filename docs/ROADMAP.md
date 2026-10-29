@@ -500,9 +500,3 @@ are one round of their own, after the building pass:
     - The C4 park-ground trees in `Arcology.details`: an svg render test.
   - Dead-end street stubs (`-g` runs) are left at a district or park ground
     edge (seed 42: S112-g2, S248-g1, S292-g1, S326-g1).
-  - T34 on arcology seeds 1–40 finds three zeilen / officepark estates
-    that break its network rules (pre-existing, never measured before):
-    - seed 12 B7110: a join's leg is missing from the drive outline, so
-      the network does not reach the street.
-    - seed 36 B8711 (sector-edge block, no access) and B8314: the drive
-      way is over R61.8f's cap with accesses to spare.
