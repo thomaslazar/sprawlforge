@@ -19,7 +19,7 @@ export const parkCount = (ha: number, sparse: boolean): number => Math.min(3, (h
  * R58: the contents of a park area in its fit-box frame (the fit box of the area against its longest edge): 4 m `plaza` paths in one of four layouts (cross, diagonals, tee, loop; a box with a short side under 40 m: one strip along its long axis), a `pool` pond (box 60 x 60 or more), `green` for the rest, and in `details` the pavilion (when asked) and the Ø 2 m hexagon trees.
  * Draws in order: the layout (short side >= 40 m), its offsets / sides (cross: two shifts; tee: shift, side; loop: spoke side; diagonals: none), the bow of each cross / tee strip (sign, size: two draws
  * per strip, branch after the main strip), the pond start 0..8 (once, only when a pond fits) then its shore wobble (a1, p1, a2, p2, a3, p3; once, reused by every pass), the pavilion shape and start
- * 0..16 (only with a pavilion), then the trees: the cluster count 3..6, per cluster its centre (up to 30 tries), radius 8..20 m and per tree up to 30 tries (angle, radius), then the scattered trees
+ * 0..16 (only with a pavilion; a loop whose 17 spots all fail tries the eight outer-band spots in fixed order, no draw), then the trees: the cluster count 3..6, per cluster its centre (up to 30 tries), radius 8..20 m and per tree up to 30 tries (angle, radius), then the scattered trees
  * (one per 600 m² of green, up to 30 tries each: x, y).
  * Looks: cross / tee strips bow (a sine across the strip, 4 m wide along the curve), the loop ring has rounded corners and holds the pond (start at the centre) when it fits, the pond shore is
  * the ellipse with a radial wobble of three sines, the trees stand in clusters and loose scatter.
@@ -101,6 +101,11 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
       const k = (k0 + i) % PAV_SPOTS, s = (k - SPOTS) % 4, sx = s % 2 ? 1 : -1, sy = s < 2 ? -1 : 1
       const p = shape(...(k < SPOTS ? spot(k) : k < SPOTS + 4 ? [cx + sx * (h + CLEAR + half), cy + sy * (h + CLEAR + half)] : [sx < 0 ? ix : box.w - ix, sy < 0 ? iy : box.d - iy]) as [number, number])
       if (clear(p) && !(pond && intersection(geom(p), geom(pond)).length)) { details.push(p); break }
+    }
+    if (loop && !details.length) { // fallback: the outer green band, between the ring and the edge: four side midpoints, then four corners pulled 0.3 rho (+ half + 1 m) in
+      const bx = (LOOP_INSET * box.w - h) / 2, by = (LOOP_INSET * box.d - h) / 2, e = half + 1 + 0.3 * rho
+      const band: [number, number][] = [[bx, cy], [box.w - bx, cy], [cx, by], [cx, box.d - by], [e, e], [box.w - e, e], [e, box.d - e], [box.w - e, box.d - e]]
+      for (const [mx, my] of band) { const p = shape(mx, my); if (clear(p)) { details.push(p); break } }
     }
   }
   const pav = details[0] // the pavilion, when drawn: trees keep 3 m off it too

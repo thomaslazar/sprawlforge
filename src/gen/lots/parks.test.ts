@@ -173,6 +173,16 @@ describe('park looks (visual wave A)', () => {
     }
     expect(held).toBeGreaterThan(0)
   })
+  it('a loop layout keeps a pavilion, also on a B5609-like oblong box', () => {
+    let loops = 0
+    for (const [w, d] of [[120, 100], [115, 116], [100, 90]]) for (let s = 1; s <= 80; s++) {
+      const a = rectPoly(0, 0, w, d), { details, lots } = parkContents(a, mulberry32(s), { pavilion: true }), paths = lots.filter((l) => l.role === 'path').map((l) => l.poly)
+      const inP = (x: number, y: number) => paths.some((r) => pointInRings({ x, y }, [r]))
+      if (!(inP(0.25 * w, 0.4 * d) && inP(0.25 * w, 0.6 * d) && !inP(w / 2, d / 2))) continue // a loop
+      loops++; expect([w, d, s, details.some((x) => x.length !== 6)]).toEqual([w, d, s, true])
+    }
+    expect(loops).toBeGreaterThan(10)
+  })
   it('trees stand in clusters: spread x values, 3 m apart, 3 m off paths, pond, pavilion and edge, same seed same output', () => {
     for (let s = 1; s <= 20; s++) {
       const { lots, details, paths } = draw(s), trees = details.filter((d) => d.length === 6).map(ringCentroid), pav = details.find((d) => d.length !== 6), pond = lots.find((l) => l.kind === 'pool')
