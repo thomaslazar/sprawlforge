@@ -75,6 +75,11 @@ that are not blobs, wetlands, reservoirs/dams, varied shore types (cliff,
 beach, quay, mudflat), and seed-to-seed variety as the acceptance test.
 Everything downstream (bridges, highway water exits, shore zoning, piers,
 lots on the waterline) reattaches to the new waterline model.
+- Bay + river (user, 2026-10-29): the `bay` tag is a modulated circle of
+  radius 1800 m (`src/gen/terrain/field.ts` BAY_RADIUS) and the river leaves
+  it as one band — together they read as "a giant sperm". The bay must lose
+  the round pocket (lobed/angular shore like the park ponds, R58 lobe chain
+  scaled up, headlands) and the river must not attach as a tail.
 
 ## Deferred (explicit v1 excludes — do not forget)
 
@@ -110,6 +115,29 @@ lots on the waterline) reattaches to the new waterline model.
     offshore band along the coast, scale count with wet area, vary radii
     — islands as a coastal feature with intent, no extra knob.
 - **Ships and harbor props** — ocean-going vessels, docks, shipping infrastructure.
+  - Docks district content (user, 2026-10-29): the `docks` zone is already
+    shore-only (zoning weight 0 inland) and piers only go on shore docks
+    districts, but its blocks use the plain industrial fabric; the only
+    maritime content is the use label (sheds in a docks zone draw "boat
+    shed" / "cold store", e.g. S42Q B2506, 170 m from the water), keyed on
+    the zone, not on the block touching the waterline. No shipyard, dry
+    dock, quay wall, crane row, fish market or ferry terminal exists, and a
+    "boat shed" may sit at the district's inland edge. Give docks its own fabric and uses keyed on the
+    waterline (R33-style quay strip, slipways, basins from the water
+    rework), so a docks district reads as a harbour, not a renamed
+    industrial estate.
+  - **Waterfront content everywhere** (user, 2026-10-29: "make more maritime
+    focused stuff appear near water things"). Key maritime content on the
+    block touching the waterline, in every zone, not on the docks zone
+    alone: docks/industrial shore → shipyard, dry dock, slipway, crane
+    row, container stack, cold store, fish market, harbour office;
+    residential/slum shore → boathouse, houseboat row, fishing jetty,
+    riverside allotments, bathing place; entertainment/corp shore →
+    marina, promenade, beach club, ferry terminal, river restaurant,
+    waterfront plaza; any shore → quay wall or beach strip, lighthouse or
+    harbour master on headlands, water police, river lock on rivers.
+    Shore blocks draw from these pools first; landmark sites gain a
+    "shore" slot like the existing centre/park slots.
 - **Transit lines** — rail/metro/monorail layer. Good v2 candidate for
   sector maps.
 - **3D anything.**
@@ -181,6 +209,12 @@ and both name pools repeating quickly.
 - **More names, less repetition** — POI and district name pools are too small
   and the patterns repeat; see "Massively extend flavor-pack name tables"
   and "Name uniqueness check" above, which this rework should absorb.
+  - District suffixes must fit the district (user, 2026-10-29: "so many
+    '* Docks' away from water"). Today `{place}` is one flat table drawn
+    blind to the zone. Key the suffix on the district's zone and water
+    adjacency: Docks/Wharf/Quay only for districts touching water,
+    Yards/Works for industrial, Heights/Gardens/Terrace for residential,
+    Row/Strip/Quarter for commercial.
 
 Order: brainstorm the POI system first (what a POI is, how many, which
 tags), then labels/rendering, then the name tables.
