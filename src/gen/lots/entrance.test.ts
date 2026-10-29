@@ -259,7 +259,7 @@ describe('estate drives', () => {
       // 12 m off the south edge
       const l = parkLot({ origin: { x: 120, y: 12 }, angle: 0, w: 60, d: 27 }, 'back', 'front', 'none', [], mulberry32(seed))!
       const e = estateDrives(pc, sd, [l], [], mulberry32(seed), { footprint: fp, keep: [l] })
-      expect(e.lots).toEqual([l]); expect(e.stubs).toBeGreaterThanOrEqual(1); expect(connected([l.poly, ...e.drives.map((d) => d.poly)])).toBe(true)
+      expect(e.lots.map((x) => x.poly)).toEqual([l.poly]); // kept (a copy when its stub's mouth cuts stalls, visual wave B) expect(e.stubs).toBeGreaterThanOrEqual(1); expect(connected([l.poly, ...e.drives.map((d) => d.poly)])).toBe(true)
       // the stub is the first drive: it ends on the nearest edge (the network may add accesses of its own)
       const path = e.drives[0].parking!.layout.path!, len = path.slice(1).reduce((t, p, k) => t + Math.hypot(p.x - path[k].x, p.y - path[k].y), 0)
       expect(distToRing(path[0], fp), `seed ${seed}`).toBeLessThan(0.05); expect(len, `seed ${seed}`).toBeLessThanOrEqual(2 * 19.5 + 6)

@@ -247,7 +247,8 @@ export function shortEnds(fr: Fronted, lots: LotOut[], outer = 12): Array<{ p: P
   const step = (f: Facade, t0: number, t1: number) => [ptAt(f, t0, 1), ptAt(f, t1, 1), ptAt(f, t1, outer), ptAt(f, t0, outer)]
   for (const f of fr.facades) {
     const tb = tOf(f, f.b), lo0 = Math.min(0, tb), hi0 = Math.max(0, tb)
-    const t = lots.filter((l) => l.parking?.serves.includes(fr.b)).flatMap((l) => l.poly.filter((p) => distToPolyline(p, [f.a, f.b]) <= 3.5).map((p) => tOf(f, p)))
+    // the lot's vertices within 3.5 m in front of the facade's line, clamped to the facade (a merged gap lot runs past a staggered slab's end, visual wave B)
+    const t = lots.filter((l) => l.parking?.serves.includes(fr.b)).flatMap((l) => l.poly.filter((p) => sOf(f, p) >= -0.05 && sOf(f, p) <= 3.5).map((p) => Math.max(lo0, Math.min(hi0, tOf(f, p)))))
     if (!t.length) { out.push({ p: step(f, lo0, hi0), gap: Infinity, rest: step(f, lo0, hi0) }); continue } // no lot at this facade: the whole strip
     const tv = fr.corner ? tOf(f, fr.corner[0]) : NaN, lo = Math.min(...t), hi = Math.max(...t)
     if (!(Math.abs(tv - lo0) < 1e-6) && lo > lo0 + tol) out.push({ p: step(f, Math.max(lo0, lo - STEP), lo), gap: lo - lo0, rest: step(f, lo0, lo) })
@@ -348,7 +349,7 @@ const inRoom = (p: Pt, room: Pt[]): boolean => (isConvex(room) ? leftOf(room, p)
  * >= 1 m clear of every building, and no more than 0.5 m2 over any lot except within `cap` m of `ends` (3.1: a square cap of an axis-aligned drive; 4.35 covers a cap turned to any angle) (where it meets an aisle or the network).
  * An empty `piece` or `footprint` skips that room check.
  */
-export function driveOk(poly: Pt[], piece: Pt[], footprint: Pt[], buildings: Pt[][], lots: Pt[][], ends: Pt[], cap = 3.1): boolean {
+export function driveOk(poly: Pt[], piece: Pt[], footprint: Pt[], buildings: Pt[][], lots: Pt[][], ends: Pt[], cap = 3.1, mouths: Pt[][] = []): boolean {
   if (poly.length < 3) return false
   const P = [toRing(poly)], bx = boxOf(poly)
   const inside = (room: Pt[]) => room.length < 3 || (isConvex(room) ? poly.every((v) => leftOf(room, v) >= -0.05) : areaOf(difference(P, [toRing(room)])) <= 0.1)
@@ -357,7 +358,7 @@ export function driveOk(poly: Pt[], piece: Pt[], footprint: Pt[], buildings: Pt[
     if (!nearBox(bx, boxOf(b), 1)) continue
     if (areaOf(intersection(P, [toRing(b)])) > 0.01 || ringGap(poly, b) < 1 - 0.05) return false
   }
-  const caps = ends.map((e) => [toRing([{ x: e.x - cap, y: e.y - cap }, { x: e.x + cap, y: e.y - cap }, { x: e.x + cap, y: e.y + cap }, { x: e.x - cap, y: e.y + cap }])])
+  const caps = [...ends.map((e) => [toRing([{ x: e.x - cap, y: e.y - cap }, { x: e.x + cap, y: e.y - cap }, { x: e.x + cap, y: e.y + cap }, { x: e.x - cap, y: e.y + cap }])]), ...mouths.map((r) => [toRing(r)])]
   for (const l of lots) {
     if (!nearBox(bx, boxOf(l), 0)) continue
     const o = intersection(P, [toRing(l)])
@@ -642,7 +643,9 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     for (const [k, tier] of tiers.entries()) for (const q of qs) for (const path of tier(q)) {
       if ((dir && !square(path, dir)) || !lineFree(path) || (o.strict && !path.every((p) => inRoom(p, piece)))) continue
       const l = driveLot(path, piece)
-      if (!holdsEnds(l.poly, path) || !driveOk(l.poly, piece, footprint, buildings, lotPolys, [a, q], CAPH)) continue
+      // visual wave B (a drive ends on the aisle, the stalls cut round its mouth): a join that meets a lot's aisle line may cross that lot's bay row to it
+      const z = path[path.length - 2], onAisle = lots.some((x) => aisleLines(x).some((ln) => distToPolyline(q, ln) <= 0.05)), mouth = onAisle ? [drivePoly([along(q, unit(q, z), PARK.bay + PARK.aisle / 2 + 0.1), q])] : []
+      if (!holdsEnds(l.poly, path) || !driveOk(l.poly, piece, footprint, buildings, lotPolys, [a, q], CAPH, mouth)) continue
       if (k === 2) l.parking!.layout.legs = 3
       return l
     }
@@ -809,7 +812,8 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   /** ruling 2026-10-23 (no sliver joins): a lot that already touches a drive (0.05 m) is on the network, it gets no join */
   let entryUsed = false // visual wave B: the first entry is kept only when a lot or a join meets its inner end (a join may reach the extension's network instead)
   const absorb = (): void => comps.forEach((c, ci) => {
-    const touch = (p: Pt[]) => c.some((i) => nearBox(boxes[i], boxOf(p), 0.05) && ringGap(lots[i].poly, p) <= 0.05)
+    // visual wave B: a touch counts where the drive meets an aisle's mouth (an aisle end on or in the drive), not where it runs past a row of stalls
+    const touch = (p: Pt[]) => c.some((i) => nearBox(boxes[i], boxOf(p), 0.05) && ringGap(lots[i].poly, p) <= 0.05 && aisleLines(lots[i]).some((ln) => [ln[0], ln[ln.length - 1]].some((e) => pointInRings(e, [p]) || distToPolyline(e, [...p, p[0]]) <= 0.5)))
     if (served[ci] || ![...out.drives.map((d) => d.poly), ...cutters].some(touch)) return
     if (first && touch(first.l.poly)) entryUsed = true
     served[ci] = true; joins++; failed.clear()
@@ -874,6 +878,12 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
  * are cut from the lot's bays, so the drive opens onto the aisle; a lot is replaced by a copy, never changed in place.
  */
 function clearMouths(lots: LotOut[], drives: LotOut[]): LotOut[] {
+  // a path end inside a lot but off its aisle line (an entry's inner end 6 m inside the buildable edge) runs on along its last leg to the aisle line
+  for (const d of drives) {
+    const L = d.parking!.layout
+    L.paths = L.paths?.map((p) => toAisle(p, lots))
+    if (L.path) L.path = L.paths?.[0] ?? toAisle(L.path, lots)
+  }
   const polys = drives.flatMap((d) => d.parking!.layout.paths ?? [d.parking!.layout.path!]).map(drivePoly).filter((p) => p.length >= 3)
   return lots.map((lot) => {
     const L = lot.parking?.layout, bx = boxOf(lot.poly), near = polys.filter((p) => nearBox(boxOf(p), bx, 0))
@@ -895,4 +905,26 @@ function clearMouths(lots: LotOut[], drives: LotOut[]): LotOut[] {
     })
     return cut ? { ...lot, parking: { ...lot.parking!, layout: { ...L, bays, stalls: L.stalls - cut } } } : lot
   })
+}
+
+/** `path` with each end that lies inside a lot (0.05 m off its ring) but > 0.5 m off its aisle lines moved along its leg's line onto the nearest aisle line it crosses (<= 8 m away) */
+function toAisle(path: Pt[], lots: LotOut[]): Pt[] {
+  const out = path.slice()
+  for (const [e, n] of [[out.length - 1, out.length - 2], [0, 1]] as const) {
+    const p = out[e], q = out[n]
+    for (const l of lots) {
+      if (!l.parking || !pointInRings(p, [l.poly]) || distToPolyline(p, [...l.poly, l.poly[0]]) <= 0.05) continue
+      const axes = linesOf({ layout: l.parking.layout })
+      if (axes.some((a) => distToPolyline(p, a) <= 0.5)) break
+      const u = unit(q, p), far = along(p, u, 8), back = along(p, u, -8)
+      let best: Pt | null = null
+      for (const a of axes) for (let k = 0; k + 1 < a.length; k++) for (const [s0, s1] of [[p, far], [p, back]] as const) {
+        const t = segHit(s0, s1, a[k], a[k + 1])
+        if (t !== null) { const x = along(s0, unit(s0, s1), t * 8); if (!best || dist(x, p) < dist(best, p)) best = x }
+      }
+      if (best) out[e] = best
+      break
+    }
+  }
+  return out
 }

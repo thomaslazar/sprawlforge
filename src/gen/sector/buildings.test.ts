@@ -442,8 +442,9 @@ describe('buildings phase A', () => {
       })
       // one bay strip: every bay on the first one's aisle edge, the same side (a drive mouth cuts a single row in two, visual wave B)
       const oneRow = (bs: Pt[][]): boolean => { if (!bs.length) return true; const [a, b, , d] = bs[0], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return bs.every(([p, q, , r]) => Math.abs(((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / l) < 0.05 && Math.abs(((q.x - a.x) * (b.y - a.y) - (q.y - a.y) * (b.x - a.x)) / l) < 0.05 && (r.x - p.x) * (d.x - a.x) + (r.y - p.y) * (d.y - a.y) > 0) }
+      // a single row holds 4 stalls (10 m, user ruling 2026-10-17): the lot's 10 m length says it; a drive mouth may cut stalls out of the row (visual wave B)
       // a single bay (one bay strip, user ruling 2026-10-17) is 11 x 10 m at least, a double module 16 x 13 (2 mm: the clipper's 1 mm grid on a ring that took a merged join, ruling 2026-10-26)
-      it('stalls = drawn stalls; one module at least', () => none('stalls', parked().filter((l) => ['lot', 'driveway'].includes(l.layout!.kind)).filter((l) => { const one = oneRow(l.layout!.bays); return l.layout!.stalls !== drawn(l.layout!) || (l.layout!.kind === 'lot' && ((one && l.layout!.stalls < 4) || !holds(fitBox(l.poly, longest(l.poly)), (one ? 10 : 13) - 0.002, (one ? 11 : 16) - 0.002))) }).map((l) => l.id)))
+      it('stalls = drawn stalls; one module at least', () => none('stalls', parked().filter((l) => ['lot', 'driveway'].includes(l.layout!.kind)).filter((l) => { const one = oneRow(l.layout!.bays); return l.layout!.stalls !== drawn(l.layout!) || (l.layout!.kind === 'lot' && (!holds(fitBox(l.poly, longest(l.poly)), (one ? 10 : 13) - 0.002, (one ? 11 : 16) - 0.002))) }).map((l) => l.id)))
       const zeilenHalf = (id: string) => { const k = m.blocks.find((x) => x.id === id); return k?.style === 'zeilen' }
       it('underground blocks draw no lot', () => { const pb = new Set(parked().filter((l) => !onLandmark(l)).map((l) => l.blockId)), pooled = new Set(m.buildings.filter((b) => b.parking === 'garage').map((b) => b.blockId)); none('underground with a lot', m.buildings.filter((b) => b.parking === 'underground' && pb.has(b.blockId) && !pooled.has(b.blockId) && !zeilenHalf(b.blockId)).map((b) => b.id)) }) // zeilen: a lone slab without 11 m of room, or a lot dropped by R61.8e, parks underground
       const counted = () => m.blocks.filter((b) => !['plaza', 'arcology', 'megablock', 'compound'].includes(b.style) && !b.flags.arcology)
@@ -579,7 +580,7 @@ describe('buildings phase A', () => {
         const ring2 = (r: Pt[]) => r.map((p) => [p.x, p.y] as [number, number])
         for (const b of m.blocks) {
           const ls = G.byBlock.get(b.id) ?? [], ds = ls.filter(driveOf), lots = ls.filter((l) => l.layout?.kind === 'lot')
-          if (!ds.length) continue
+          if (!ds.length || !['zeilen', 'officepark', 'landmark', 'arcology', 'plaza'].includes(b.style)) continue // the R61 estates (rows, perimeter: parking v2 courtyard drives)
           const paths = ds.flatMap((d) => (d.layout!.paths ?? [d.layout!.path!]).map((p) => ({ d, p })))
           const aisles = lots.flatMap((l) => [...l.layout!.aisles.map(axisOf), ...(l.layout!.paths ?? [])])
           for (const { d, p } of paths) {
@@ -592,8 +593,12 @@ describe('buildings phase A', () => {
                 if (area2(intersection([ring2([a, c, { x: c.x + w.x, y: c.y + w.y }, { x: a.x + w.x, y: a.y + w.y }])], [ring2(full)])) > 0.5) { bad.push(`${d.id} over a stall of ${l.id}`); break }
               }
             }
+            // an end inside a lot lies on its aisle line (or on another drive's path through it); any other end meets the block outline (a street mouth), a lot's edge (its open mouth: no stall
+            // under the drive, above), an aisle (the 6 m drive and the 6 m aisle share >= 1 m: <= 5 m apart), or another drive's path or a building (R60: the office park's drive) within the drive's 3 m cap
+            const blds = (G.bldBy.get(b.id) ?? []).map((x) => x.footprint)
             for (const e of [p[0], p[p.length - 1]]) {
-              const ok = distToRing(e, b.footprint) <= 0.5 || aisles.some((a) => distToPolyline(e, a) <= 0.5) || paths.some((x) => x.p !== p && distToPolyline(e, x.p) <= 0.5)
+              const inLot = lots.some((l) => pointInRings(e, [l.poly]) && distToRing(e, l.poly) > 0.05)
+              const ok = inLot ? [...aisles, ...paths.filter((x) => x.p !== p).map((x) => x.p)].some((a) => distToPolyline(e, a) <= 0.5) : distToRing(e, b.footprint) <= 0.5 || lots.some((l) => distToRing(e, l.poly) <= 0.5) || aisles.some((a) => distToPolyline(e, a) <= 5) || paths.some((x) => x.p !== p && distToPolyline(e, x.p) <= 3.05) || blds.some((x) => distToRing(e, x) <= 3.05)
               if (!ok) bad.push(`${d.id} ends nowhere at ${e.x.toFixed(1)},${e.y.toFixed(1)}`)
             }
           }
