@@ -500,6 +500,9 @@ await popShot(2755.9, 2896.0, 'parking-pooled-garage', /^Parking garage · ~\d+ 
 await popShot(2710.3, 2755.8, 'parking-pooled-hidden', /./, /^Underground parking$/)
 await zoomShot(S42U, 2029, 2231, 300, 'parking-retail') // S42U B2302 (retail strip lot on the strip's own street, ruling R3, not on the arterial)
 await popShot(2099.2, 2248.9, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
+await zoomShot(S42Q, 3592, 3631, 150, 'park') // S42Q B5609 (R57 park, 115 x 116 m: loop walkway round a wobbled pond, clustered trees; scratch: temp/visual/park.mts)
+if ((await page.locator('svg [data-lots="pool"]').count()) < 1) fail('park: no pool lot rendered')
+if (((await page.locator('svg path[data-details]').getAttribute('d')) ?? '').split('M').length - 1 < 10) fail('park: fewer than 10 tree details rendered') // map-wide count: the shot shows B5609's trees
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707
 
