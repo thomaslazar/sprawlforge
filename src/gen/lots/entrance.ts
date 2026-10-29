@@ -712,9 +712,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       if (!onlyKept && poly.length === 4) {                                      // an end-edge midpoint to a street side
         const edges = [0, 1, 2, 3].sort((x, y) => dist(poly[x], poly[(x + 1) % 4]) - dist(poly[y], poly[(y + 1) % 4])).slice(0, 2)
         for (const k of edges) {
-          // visual wave B (a drive ends on the aisle): the aisle's end on that edge, else the edge's midpoint
-          const mid = { x: (poly[k].x + poly[(k + 1) % 4].x) / 2, y: (poly[k].y + poly[(k + 1) % 4].y) / 2 }, onEdge = aisleLines(lots[i]).flatMap((l) => [l[0], l[l.length - 1]]).filter((p) => distToPolyline(p, [poly[k], poly[(k + 1) % 4]]) <= 0.05)
-          const m = onEdge.length ? onEdge.reduce((b, p) => (dist(p, mid) < dist(b, mid) ? p : b)) : mid
+          const m = { x: (poly[k].x + poly[(k + 1) % 4].x) / 2, y: (poly[k].y + poly[(k + 1) % 4].y) / 2 }
           for (const [c0, c1] of chords) { const r = onSeg(c0, c1, m), S = r.t > 0 && r.t < 1 && r.d > 0.1 ? rayHit(m, unit(m, r.q), footprint) : null; if (S) cands.push({ len: dist(S, m), S, at: m }) }
         }
       }
@@ -811,9 +809,9 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   let joins = 0
   /** ruling 2026-10-23 (no sliver joins): a lot that already touches a drive (0.05 m) is on the network, it gets no join */
   let entryUsed = false // visual wave B: the first entry is kept only when a lot or a join meets its inner end (a join may reach the extension's network instead)
-  const absorb = (): void => comps.forEach((c, ci) => {
-    // visual wave B: a touch counts where the drive meets an aisle's mouth (an aisle end on or in the drive), not where it runs past a row of stalls
-    const touch = (p: Pt[]) => c.some((i) => nearBox(boxes[i], boxOf(p), 0.05) && ringGap(lots[i].poly, p) <= 0.05 && aisleLines(lots[i]).some((ln) => [ln[0], ln[ln.length - 1]].some((e) => pointInRings(e, [p]) || distToPolyline(e, [...p, p[0]]) <= 0.5)))
+  const absorb = (loose = false): void => comps.forEach((c, ci) => {
+    // visual wave B: a touch counts where the drive meets an aisle's mouth (an aisle end on or in the drive), not where it runs past a row of stalls; `loose` (no join found): any touch
+    const touch = (p: Pt[]) => c.some((i) => nearBox(boxes[i], boxOf(p), 0.05) && ringGap(lots[i].poly, p) <= 0.05 && (loose || aisleLines(lots[i]).some((ln) => [ln[0], ln[ln.length - 1]].some((e) => pointInRings(e, [p]) || distToPolyline(e, [...p, p[0]]) <= 0.5))))
     if (served[ci] || ![...out.drives.map((d) => d.poly), ...cutters].some(touch)) return
     if (first && touch(first.l.poly)) entryUsed = true
     served[ci] = true; joins++; failed.clear()
@@ -849,6 +847,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     served[pick.ci] = true; joins++; failed.clear()
     for (const i of comps[pick.ci]) { addLines(aisleLines(lots[i])); order.push(lots[i]) }
   }
+  absorb(true) // a lot no join reached keeps a touch at its side (as before visual wave B) rather than a stub or a drop
   if (firstOk && !entryUsed) {                                      // the entry served nothing (no join meets it): no drive for it
     const l = first!.l
     // its own records only: an extension access may come first (R61.8d)
@@ -857,7 +856,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
 
   // e: stubs, else dropped
   const dropped = new Set<LotOut>()
-  comps.forEach((c, ci) => { if (!served[ci]) absorb(); if (!served[ci] && !stubComp(ci, false)) c.forEach((i) => { if (!keep.has(lots[i])) dropped.add(lots[i]) }) })
+  comps.forEach((c, ci) => { if (!served[ci]) absorb(true); if (!served[ci] && !stubComp(ci, false)) c.forEach((i) => { if (!keep.has(lots[i])) dropped.add(lots[i]) }) })
   out.dropped = lots.filter((l) => dropped.has(l)); out.lots = lots.filter((l) => !dropped.has(l))
 
   // further accesses join at the nearest aisle (a loop or a second dead end)
