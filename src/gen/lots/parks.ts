@@ -17,7 +17,7 @@ export const parkCount = (ha: number, sparse: boolean): number => Math.min(3, (h
 
 /**
  * R58: the contents of a park area in its fit-box frame (the fit box of the area against its longest edge): 4 m `plaza` paths in one of four layouts (cross, diagonals, tee, loop; a box with a short side under 40 m: one strip along its long axis), a `pool` pond (box 60 x 60 or more), `green` for the rest, and in `details` the pavilion (when asked) and the Ø 2 m hexagon trees.
- * Draws in order: the layout (short side >= 40 m), its offsets / sides (cross: two shifts; tee: shift, side; loop: spoke side; diagonals: none), the bow of each cross / tee strip (sign, size: two draws
+ * Draws in order: the layout (short side >= 40 m), its offsets / sides (cross: two shifts; tee: shift, side; loop: spoke side; diagonals: none), the bow of each cross / tee strip (sign, size as 0.04..0.08 of the strip's own length: two draws
  * per strip, branch after the main strip), the pond start 0..8 (once, only when a pond fits) then its shore wobble (a1, p1, a2, p2, a3, p3; once, reused by every pass), the pavilion shape and start
  * 0..16 (only with a pavilion; a loop whose 17 spots all fail tries the eight outer-band spots in fixed order, no draw), then the trees: the cluster count 3..6, per cluster its centre (up to 30 tries), radius 8..20 m and per tree up to 30 tries (angle, radius), then the scattered trees
  * (one per 600 m² of green, up to 30 tries each: x, y).
@@ -52,12 +52,12 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   else {
     const r = rng.next(), off = () => (rng.next() * 2 - 1) * OFFSET
     const layout = r < 0.35 ? 'cross' : r < 0.55 ? 'diagonals' : r < 0.75 ? 'tee' : 'loop'
-    if (layout === 'cross') { const oy = off() * box.d, ox = off() * box.w, yy = cy + oy, xx = cx + ox; strips = [G(curve(x0, yy, x1, yy, bowOf(box.d))), G(curve(xx, y0, xx, y1, bowOf(box.w)))] }
+    if (layout === 'cross') { const oy = off() * box.d, ox = off() * box.w, yy = cy + oy, xx = cx + ox; strips = [G(curve(x0, yy, x1, yy, bowOf(x1 - x0))), G(curve(xx, y0, xx, y1, bowOf(y1 - y0)))] }
     else if (layout === 'diagonals') strips = [G(diag(0, 0, box.w, box.d)), G(diag(box.w, 0, 0, box.d))]
     else if (layout === 'tee') {
       const o = off() * (alongX ? box.d : box.w), far = rng.int(0, 1) === 1
-      if (alongX) { const bm = bowOf(box.d), bb = bowOf(box.d); strips = [G(curve(x0, cy + o, x1, cy + o, bm)), G(curve(cx, far ? y1 : y0, cx, cy + o + bm, bb))] } // the branch ends on the bowed centre line
-      else { const bm = bowOf(box.w), bb = bowOf(box.w); strips = [G(curve(cx + o, y0, cx + o, y1, bm)), G(curve(far ? x1 : x0, cy, cx + o - bm, cy, bb))] }
+      if (alongX) { const bm = bowOf(x1 - x0), e = cy + o + bm, bb = bowOf(Math.abs((far ? y1 : y0) - e)); strips = [G(curve(x0, cy + o, x1, cy + o, bm)), G(curve(cx, far ? y1 : y0, cx, e, bb))] } // the branch ends on the bowed centre line
+      else { const bm = bowOf(y1 - y0), e = cx + o - bm, bb = bowOf(Math.abs((far ? x1 : x0) - e)); strips = [G(curve(cx + o, y0, cx + o, y1, bm)), G(curve(far ? x1 : x0, cy, e, cy, bb))] }
     } else {
       const ix = LOOP_INSET * box.w, iy = LOOP_INSET * box.d, side = rng.int(0, 3)
       rho = 0.12 * Math.min(box.w - 2 * ix, box.d - 2 * iy); loop = true

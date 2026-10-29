@@ -28,11 +28,11 @@ describe('park contents', () => {
   it('pins: the pond spot, the pavilion spot and the tree count follow the fixed draws', () => {
     const { lots, details } = parkContents(sq, mulberry32(1), { pavilion: true }), pond = lots.find((l) => l.kind === 'pool')!
     const c = ringCentroid(pond.poly)
-    expect(Math.hypot(c.x - 90, c.y - 75)).toBeLessThan(3) // the east far quarter centre (the wobbled shore moves the centroid a little) under mulberry32(1); visual wave A: was (30, 75)
+    expect(Math.hypot(c.x - 30, c.y - 75)).toBeLessThan(3) // the west far quarter centre (the wobbled shore moves the centroid a little) under mulberry32(1); visual wave A: was (30, 75), then (90, 75) before the bow went by strip length
     const pav = details.find((d) => d.length !== 6)!, pc = ringCentroid(pav)
-    expect(pc.x).toBeCloseTo(30, 6); expect(pc.y).toBeCloseTo(75, 6) // visual wave A: was (60, 25); // Task 13c round 2: was (90, 75), start 0..16 now lands on the midway spot (w/2, d/4); round 1: was the octagon at (51.5, 58.5), the corner 3 m off the cross; now start 0..7 lands on the east far quarter centre
+    expect(pc.x).toBeCloseTo(90, 6); expect(pc.y).toBeCloseTo(75, 6) // visual wave A: was (60, 25), then (30, 75); // Task 13c round 2: was (90, 75), start 0..16 now lands on the midway spot (w/2, d/4); round 1: was the octagon at (51.5, 58.5), the corner 3 m off the cross; now start 0..7 lands on the east far quarter centre
     const again = parkContents(sq, mulberry32(1), { pavilion: true }); expect(again.details).toEqual(details)
-    expect(details.filter((d) => d.length === 6)).toHaveLength(64) // measured under mulberry32(1); visual wave A (clusters): was 38
+    expect(details.filter((d) => d.length === 6)).toHaveLength(73) // measured under mulberry32(1); visual wave A (clusters): was 38, then 64
   })
   it('a small park has no pond and a C4 green no pavilion', () => {
     expect(parkContents(rectPoly(0, 0, 80, 50), mulberry32(1), { pavilion: true }).lots.some((l) => l.kind === 'pool')).toBe(false)
@@ -116,27 +116,35 @@ describe('park path layouts (R58)', () => {
     }
     expect(ponds).toBeGreaterThan(30); expect(pavs).toBeGreaterThan(30)
   })
-  it('on 120 x 100 every layout gets a pond and a pavilion on every seed; a shrunk pond has half axis 9 or 13.5', () => {
-    const n: Record<string, { all: number; pond: number; pav: number }> = {}, xhalf: Record<string, number[]> = {}
+  it('on 120 x 100 every layout gets a pond and a pavilion on every seed; a diagonals pond has radius factor 1, 0.75 or 0.5', () => {
+    const n: Record<string, { all: number; pond: number; pav: number }> = {}, xhalf: Record<string, number[]> = {}, meanG: Record<string, number[]> = {}
     for (let s = 1; s <= 40; s++) {
       const d = draw(s), k = layoutOf(d.paths), t = (n[k] ??= { all: 0, pond: 0, pav: 0 }), pond = d.lots.find((l) => l.kind === 'pool')
       t.all++; t.pond += pond ? 1 : 0; t.pav += d.details.some((x) => x.length !== 6) ? 1 : 0
-      if (pond) { const xs = pond.poly.map((p) => p.x); (xhalf[k] ??= []).push((Math.max(...xs) - Math.min(...xs)) / 2) }
+      if (pond) { const xs = pond.poly.map((p) => p.x); (xhalf[k] ??= []).push((Math.max(...xs) - Math.min(...xs)) / 2); (meanG[k] ??= []).push(ratios(pond.poly).mean) }
     }
     expect(Object.keys(n).sort()).toEqual(['cross', 'diagonals', 'loop', 'tee'])
     for (const k of Object.keys(n)) expect([k, n[k]]).toEqual([k, { all: n[k].all, pond: n[k].all, pav: n[k].all }])
-    for (const x of xhalf.diagonals) expect(x).toBeLessThan(0.3 * 120 * 0.75 + 1) // shrunk (the wobble swells a shore by up to 30 %, so x 0.75 is the bound)
+    for (const m of meanG.diagonals) expect([1, 0.75, 0.5].some((f) => Math.abs(m - f) < 0.03)).toBe(true) // a pass factor (a wobbled full-size shore can now squeeze into a triangle): the wobble averages out over the 32 vertices, so the mean radius ratio is the shrink factor (a wobbled half extent can reach 0.15 w x 1.36 = 24.5 full size, 18.4 at x 0.75, so an extent bound cannot tell them apart)
     for (const x of xhalf.cross) expect(x).toBeGreaterThan(0.15 * 120 * 0.7)
   })
 })
 
+const SPOTS120 = [[30, 25], [90, 25], [30, 75], [90, 75], [60, 50], [60, 25], [60, 75], [30, 50], [90, 50]]
+// each vertex's radius over the unwobbled 0.15 w x 0.12 d ellipse radius at its angle, about the nearest spot: the spread of that ratio is the wobble (a plain ellipse scores 0)
+const ratios = (poly: { x: number; y: number }[]) => {
+  const c = ringCentroid(poly), [mx, my] = SPOTS120.reduce((b, q) => (Math.hypot(q[0] - c.x, q[1] - c.y) < Math.hypot(b[0] - c.x, b[1] - c.y) ? q : b))
+  const g = poly.map((p) => Math.hypot((p.x - mx) / (0.15 * 120), (p.y - my) / (0.12 * 100))), mean = g.reduce((t, v) => t + v, 0) / g.length
+  return { mean, spread: (Math.max(...g) - Math.min(...g)) / mean }
+}
+
+
 describe('park looks (visual wave A)', () => {
-  const rad = (poly: { x: number; y: number }[]) => { const c = ringCentroid(poly), r = poly.map((p) => Math.hypot(p.x - c.x, p.y - c.y)); return (Math.max(...r) - Math.min(...r)) / Math.max(...r) }
-  it('the pond shore is not an ellipse: vertex radii vary and the pond stays clear', () => {
+  it('the pond shore is not an ellipse: the radius ratio to the plain ellipse varies by >= 5 % and the pond stays clear', () => {
     let seen = 0
     for (let s = 1; s <= 40; s++) {
       const { lots, paths } = draw(s), pond = lots.find((l) => l.kind === 'pool'); if (!pond) continue
-      seen++; expect(rad(pond.poly)).toBeGreaterThan(0.05); expect(pond.poly).toHaveLength(32)
+      seen++; expect(ratios(pond.poly).spread).toBeGreaterThan(0.05); expect(pond.poly).toHaveLength(32)
       for (const v of pond.poly) { expect(pointInRings(v, [sq])).toBe(true); for (const x of paths) expect(distToRing(v, x)).toBeGreaterThanOrEqual(3 - 0.05) }
     }
     expect(seen).toBeGreaterThan(30)
@@ -164,16 +172,16 @@ describe('park looks (visual wave A)', () => {
     }
     expect(loops).toBeGreaterThan(5)
   })
-  it('a loop holds the pond at its centre when the box is 60 x 60 or more', () => {
-    let held = 0
+  it('every loop pond sits at the box centre when the box is 60 x 60 or more', () => {
+    let loops = 0
     for (let s = 1; s <= 60; s++) {
       const { lots, paths } = draw(s); if (layoutOf(paths) !== 'loop') continue
       const pond = lots.find((l) => l.kind === 'pool'); if (!pond) continue
-      const c = ringCentroid(pond.poly); if (Math.hypot(c.x - 60, c.y - 50) < 3) held++
+      loops++; const c = ringCentroid(pond.poly); expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(3)
     }
-    expect(held).toBeGreaterThan(0)
+    expect(loops).toBeGreaterThan(5)
   })
-  it('a loop layout keeps a pavilion, also on a B5609-like oblong box', () => {
+  it('a loop layout keeps a pavilion, also on the real B5609 area, where the outer-band fallback is needed', () => {
     let loops = 0
     for (const [w, d] of [[120, 100], [115, 116], [100, 90]]) for (let s = 1; s <= 80; s++) {
       const a = rectPoly(0, 0, w, d), { details, lots } = parkContents(a, mulberry32(s), { pavilion: true }), paths = lots.filter((l) => l.role === 'path').map((l) => l.poly)
@@ -182,8 +190,14 @@ describe('park looks (visual wave A)', () => {
       loops++; expect([w, d, s, details.some((x) => x.length !== 6)]).toEqual([w, d, s, true])
     }
     expect(loops).toBeGreaterThan(10)
+    // S42 B5609 (LMK36 ground, 5 corners, shifted to its first vertex): these seeds draw a loop whose 17 spots all fail; the pavilion is then in the outer band at a fixed point
+    const b5609 = [[0, 0], [17.87, 71.48], [-58.55, 91.38], [-78.86, 10.82], [-1.41, -6.39]].map(([x, y]) => ({ x, y }))
+    for (const [s, x, y] of [[20, -22.62, 72.38], [30, -22.62, 72.38], [43, -22.62, 72.38], [44, -22.62, 72.38], [48, -37.82, 12.1]]) {
+      const pav = parkContents(b5609, mulberry32(s), { pavilion: true }).details.find((d) => d.length !== 6)!, c = ringCentroid(pav)
+      expect([s, Math.hypot(c.x - x, c.y - y) < 0.5]).toEqual([s, true])
+    }
   })
-  it('trees stand in clusters: spread x values, 3 m apart, 3 m off paths, pond, pavilion and edge, same seed same output', () => {
+  it('trees are off any grid (many distinct x), 3 m apart, 3 m off paths, pond, pavilion and edge, same seed same output', () => {
     for (let s = 1; s <= 20; s++) {
       const { lots, details, paths } = draw(s), trees = details.filter((d) => d.length === 6).map(ringCentroid), pav = details.find((d) => d.length !== 6), pond = lots.find((l) => l.kind === 'pool')
       expect(new Set(trees.map((t) => Math.round(t.x * 10))).size).toBeGreaterThan(Math.min(10, trees.length / 3))
@@ -193,6 +207,16 @@ describe('park looks (visual wave A)', () => {
         for (const r of [...paths, ...(pond ? [pond.poly] : []), ...(pav ? [pav] : [])]) expect(pointInRings(trees[i], [r]) || distToRing(trees[i], r) < 3 - 1e-6).toBe(false)
       }
       expect(draw(s).details).toEqual(details)
+    }
+  })
+})
+
+describe('park tree clumping', () => {
+  it('the median nearest-neighbour distance is under 0.85 of a uniform scatter at the same count (measured 0.53-0.80 over 40 seeds)', () => {
+    for (let s = 1; s <= 40; s++) {
+      const t = draw(s).details.filter((d) => d.length === 6).map(ringCentroid)
+      const nn = t.map((a, i) => Math.min(...t.filter((_, j) => j !== i).map((b) => Math.hypot(a.x - b.x, a.y - b.y)))).sort((x, y) => x - y)
+      expect([s, nn[nn.length >> 1] / (0.5 * Math.sqrt(12000 / t.length)) < 0.85]).toEqual([s, true]) // uniform: 0.5 / sqrt(density)
     }
   })
 })
