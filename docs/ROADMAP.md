@@ -389,6 +389,12 @@ are one round of their own, after the building pass:
   and commerce districts, the way the Stadtbergen reference has discounters
   next to the apartment slabs (user, 2026-10-19).
 
+- **Estate access next to an aisle end** (wave B review, 2026-10-29) — the
+  first access of an R61 block is drawn on a street side's chord, blind to
+  the lots; on a merged gap lot (S42 B4804) the entry lands beside the lot's
+  long side and the join runs a U along it. Rank the access point by the
+  join it gets (fewest bends to the nearest aisle end) before drawing it.
+
 - **Park towers without a lot** (Task 15b review, 2026-10-26) — a zeilen
   `parkTower` A11 tower that gets no R61 lot now flips its whole block
   underground (all or none); 5 of 12 no-lot blocks in the unit sweep. Give

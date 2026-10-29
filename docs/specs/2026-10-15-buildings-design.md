@@ -560,6 +560,11 @@ more.
   as before; the block rest is NOT yard: the ground is cut out of the block like a plaza cut (`cutPlazas`) and
   the remaining pieces are laid with the block's own fabric (R42's yard rule stays for F1–F23).
   Shape `F24`; hall 1000–1350 m² (ROADMAP's 1000–2500 band, low end: neighbourhood size).
+  *Amended 2026-10-29 (user: the clinic lot "like 6 ugly parking lots stacked together"; applies to every
+  R48/R55/R56 landmark ground lot and the arcology ground lots):* a landmark ground lot is ONE lot — one
+  outline, no walkway across the rows or between modules, modules side by side with the grid rest at the
+  margins (`layoutParking` flag `whole`); module seams (back-to-back bay edges) carry no stroke. Stalls as
+  laid: clinic 126 (was 108), supermarket within the 80–120 band, discounter unchanged.
 - R56. **F25 clinic with park**: one per sector, zones residential or slum, nearest eligible block to the
   area-weighted centroid of those zones' blocks, ≥ 300 m from R40 landmarks and arcology centres. Ground
   140 × 120 m, centred as R42. Contents (ground frame): main block 60 × 18 at x 20–80, y 10–28; wing 18 × 30 at
@@ -673,6 +678,14 @@ each side of the building) and the third gets a lot with single parking places f
      only over the x-overlap of the two fronts; the rest of each front (staggered rows, B) gets its own single
      row (4) joined to the shared aisle, so the lot steps like the buildings. Laid with `layoutParking(box, front
      = the box edge facing the first building, stream, { street })`, one call per rectangle.
+     *Amended 2026-10-29 (user: B4804's gap lot "in three pieces … with space in between"):* the pieces of one
+     gap merge into ONE lot when they are parallel 4-vertex boxes, overlap across the gap by > 0.5 m, touch or
+     lie ≤ 2.5 m apart along it, and together serve one pair (or one lone building). The merged lot is the box
+     over the pieces — the shared row's 16 m band (without one: 16 m centred in the gap, or 11 m for single
+     rows), its length trimmed to the 2.5 m grid and centred — laid by one `layoutParking` call (one aisle,
+     continuous rows); `servesIds` is the union. The merge is taken only when the box clears every building,
+     obstacle, other lot and the piece edge; otherwise the pieces stay (a building or R61.9 clear in the gap).
+     The merge runs before R61.8, so drives join the merged lot. (B4804: 12 + 14 + 24 → one lot of 84.)
   5. **Single lot** (lone building): 11 m (bay 5 on the building side, aisle 6 on the far side) along the full
      entrance side; `layoutParking` with `front` = the edge along the building. Exception: a lone A11 tower or
      other building whose entrance side is ≤ 24 m long gets a 16 m double row (stalls both sides of one aisle;
@@ -729,6 +742,19 @@ each side of the building) and the third gets a lot with single parking places f
         drive as an access of its own, joined to the network at its aisle (existing drives stay, so the network
         stays connected); w is recomputed for the later lots. At most 4 accesses per block (a's draw included);
         a lot still over the cap once the 4 are spent keeps its long way (gap fix 2026-10-26, S782 B15702).
+     g. **Drive mouths** (2026-10-29, user: a drive "ending nowhere in that lot"): a drive that enters a lot ends
+        on its aisle. No stall lies under a drive's 6 m polygon (caps included, overlap > 0.5 m²): those stalls
+        are cut from the rows and `stalls` drops with them (the lot is copied, not changed in place). An end
+        inside a lot but off its aisle line runs on along its last leg to the aisle line (≤ 8 m). A join whose
+        end meets a lot's aisle line may cross that lot's bay row (the cut opens the way). A lot is on the
+        network by touch only where a drive meets an aisle mouth (an aisle end on or in the drive); a side
+        touch counts only when no join reaches the lot (then as before, R61.8e). The first access is kept only
+        when a join ends on its inner end or a lot meets it; else it is dropped (no dead entry in the green).
+        The ≥ 4-stall floor (user ruling 2026-10-17) holds after the cut: in the join ranking a join whose
+        mouth cut would leave a lot under 4 stalls ranks after R61.8f's cap criterion and before the bend
+        count; a lot that still ends under 4 keeps its stalls and is counted (T harness: ≤ 2 % of lots per seed).
+        Known blemish (ROADMAP): the first access is drawn on the street side, not next to an aisle end, so a
+        join can run a U along a merged lot's long side (B4804).
      All loops run over finite lists (lots, ≤ 4 accesses, 40 tries, 3 path shapes), so the build ends. The
      street-entry invariant (parking v2 §5) holds through the network: every lot reaches a street side along
      aisles and drives.
