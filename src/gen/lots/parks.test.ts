@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+vi.setConfig({ testTimeout: 120000 }) // landscape parks run 60-seed loops of clipper work
 import { mulberry32 } from '../rng'
 import { ringArea, ringCentroid } from '../geometry'
 import { CONTENTS, landmarkLots } from './landmark-table'
@@ -6,7 +7,7 @@ import { boxRing } from './fitbox'
 import { distToRing, insideOrOn, pairOverlapMax, rectPoly } from './fixtures'
 import { parkContents } from './parks'
 import { pointInRings } from '../geometry'
-import { inflate, union } from '../clip'
+import { inflate, intersection, union } from '../clip'
 
 const sq = rectPoly(0, 0, 120, 100)
 
@@ -17,7 +18,7 @@ describe('park contents', () => {
       const { lots, details } = parkContents(sq, mulberry32(s), { pavilion: true }), paths = lots.filter((l) => l.kind === 'plaza'), pond = lots.filter((l) => l.kind === 'pool')
       expect(paths.length).toBeGreaterThan(0)
       expect(pond.length).toBeLessThanOrEqual(1); ponds += pond.length
-      for (const p of pond) { expect(p.poly.length).toBeLessThanOrEqual(64); for (const q of p.poly) for (const x of paths) expect(distToRing(q, x.poly)).toBeGreaterThanOrEqual(3 - 0.05) }
+      for (const p of pond) { expect(p.poly.length).toBeLessThanOrEqual(128); for (const q of p.poly) for (const x of paths) expect(distToRing(q, x.poly)).toBeGreaterThanOrEqual(3 - 0.05) }
       const pav = details.filter((d) => d.length !== 6) // trees are hexagons
       expect(pav.length).toBeLessThanOrEqual(1); pavs += pav.length; for (const v of pav) expect(Math.abs(ringArea(v))).toBeLessThanOrEqual(60)
       const ts = details.filter((d) => d.length === 6); expect(ts.length).toBeLessThanOrEqual(200); trees += ts.length
@@ -127,11 +128,11 @@ describe('park styles (R58)', () => {
 
 describe('park looks (visual wave A)', () => {
   const crosses = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }, d: { x: number; y: number }) => { const o = (p: typeof a, q: typeof a, r: typeof a) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)); return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b) }
-  it('the pond is a simple lobed ring of at most 64 vertices inside the area, elongated and with bays', () => {
+  it('the pond is a simple lobed ring of at most 128 vertices inside the area, elongated and with bays', () => {
     let n = 0, long = 0, bays = 0
     for (let s = 1; s <= 60; s++) {
       const pond = poolOf(draw(s).lots); if (!pond) continue
-      n++; expect(pond.length).toBeLessThanOrEqual(64); expect(pond.length).toBeGreaterThanOrEqual(8)
+      n++; expect(pond.length).toBeLessThanOrEqual(128); expect(pond.length).toBeGreaterThanOrEqual(8)
       for (const v of pond) expect(pointInRings(v, [sq])).toBe(true)
       for (let i = 0; i < pond.length; i++) for (let j = i + 2; j < pond.length; j++) if (!(i === 0 && j === pond.length - 1)) expect(crosses(pond[i], pond[i + 1], pond[j], pond[(j + 1) % pond.length])).toBe(false)
       const xs = pond.map((p) => p.x), ys = pond.map((p) => p.y), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys)
@@ -166,12 +167,30 @@ describe('park looks (visual wave A)', () => {
 })
 
 describe('park tree clumping', () => {
-  it('the median nearest-neighbour distance is under 0.85 of a uniform scatter at the same count (measured 0.53-0.80 over 40 seeds)', () => {
-    for (let s = 1; s <= 40; s++) {
+  it('the median share of trees with >= 2 other trees within 6 m is >= 0.39 (measured over 60 seeds: 0.64 with clusters, 0.14 with scatter only at 70 trees; 0.39 is halfway)', () => {
+    const shares: number[] = []
+    for (let s = 1; s <= 60; s++) {
       const t = draw(s).details.filter((d) => d.length === 6).map(ringCentroid)
-      const nn = t.map((a, i) => Math.min(...t.filter((_, j) => j !== i).map((b) => Math.hypot(a.x - b.x, a.y - b.y)))).sort((x, y) => x - y)
-      expect([s, nn[nn.length >> 1] / (0.5 * Math.sqrt(12000 / t.length)) < 0.85]).toEqual([s, true]) // uniform: 0.5 / sqrt(density)
+      shares.push(t.filter((a) => t.filter((b) => b !== a && Math.hypot(a.x - b.x, a.y - b.y) <= 6).length >= 2).length / t.length)
     }
+    shares.sort((x, y) => x - y); expect(shares[shares.length >> 1]).toBeGreaterThanOrEqual(0.39)
+  })
+})
+
+describe('park odd areas', () => {
+  const area = (r: { x: number; y: number }[]) => Math.abs(ringArea(r))
+  it('on an L-shaped area every pond lies inside it (a reflex corner may not poke into the pond)', () => {
+    const L = [[0, 0], [140, 0], [140, 120], [90, 120], [90, 75], [0, 75]].map(([x, y]) => ({ x, y })); let ponds = 0
+    for (let s = 1; s <= 60; s++) {
+      const pond = parkContents(L, mulberry32(s), { pavilion: true }).lots.find((l) => l.kind === 'pool'); if (!pond) continue
+      ponds++; const inside = intersection([ptsOf(pond.poly)], [ptsOf(L)]).reduce((t, g) => t + area(g[0].map(([x, y]) => ({ x, y }))), 0)
+      expect([s, Math.abs(inside - area(pond.poly)) < 1]).toEqual([s, true])
+    }
+    expect(ponds).toBeGreaterThan(10)
+  })
+  it('a triangle whose long axis misses it gets no NaN geometry', () => {
+    const r = parkContents([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 30 }], mulberry32(1), { pavilion: false })
+    for (const l of r.lots) for (const p of l.poly) expect(Number.isFinite(p.x + p.y)).toBe(true)
   })
 })
 

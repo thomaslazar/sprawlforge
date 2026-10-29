@@ -4,16 +4,29 @@ import type { Rng } from '../rng'
 import { distToPolyline } from '../terrain/rivers'
 import { fitBox, subBox } from './fitbox'
 import { solids, type LotOut } from './layout'
+import { simpleParts } from './strips'
 
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const geom = (p: Pt[]): Geom => [ring(p)]
 const distToRing = (p: Pt, r: Pt[]) => distToPolyline(p, [...r, r[0]])
 const MIN_AREA = 0.5, CLEAR = 3, MAX_TREES = 200, TREE_SPACE = 3, TRIES = 30, SCATTER_AREA = 600
-// R58: spots for the pond (first SPOTS) and the pavilion (PAV_SPOTS: those, four corners off the centre, four loop inner corners)
-const SPOTS = 9, PAV_SPOTS = 17, LOOP_INSET = 0.25, MIN_SIDE = 40, POND_BOX = 60, SHRINK = [1, 0.75, 0.5], RHO = 6, LANDSCAPE = 0.6
+// R58: spots for the pond (first SPOTS) and the pavilion (PAV_SPOTS: those, then the four side midpoints and four corners of the outer band, half + 1 m + 0.3 x 6 m in from the box edge)
+const SPOTS = 9, PAV_SPOTS = 17, LOOP_INSET = 0.25, MIN_SIDE = 40, POND_BOX = 60, SHRINK = [1, 0.75, 0.5], RHO = 6, LANDSCAPE = 0.6, TOL = 0.4
 
 /** R57: parks per district by area in ha and sparseness (at most 3) */
 export const parkCount = (ha: number, sparse: boolean): number => Math.min(3, (ha >= 40 ? 2 : ha >= 12 ? 1 : 0) + (sparse && ha >= 12 ? 1 : 0))
+
+/** Douglas-Peucker (tolerance in m) on an open chain; kept points are on the chain */
+const dp = (t: Pt[], tol: number): Pt[] => {
+  const dev = (p: Pt, a: Pt, b: Pt) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / l }
+  const keep = (a: number, b: number): Pt[] => { let k = -1, m = tol; for (let i = a + 1; i < b; i++) { const d = dev(t[i], t[a], t[b]); if (d > m) { m = d; k = i } } return k < 0 ? [] : [...keep(a, k), t[k], ...keep(k, b)] }
+  return [t[0], ...keep(0, t.length - 1), t[t.length - 1]]
+}
+/** a closed ring with the points that deviate < tol from the chord of their neighbours dropped: the shore has 40-100 points and the offset unions cost per point */
+const simplify = (r: Pt[], tol: number): Pt[] => {
+  const far = r.reduce((b, p, i) => (Math.hypot(p.x - r[0].x, p.y - r[0].y) > Math.hypot(r[b].x - r[0].x, r[b].y - r[0].y) ? i : b), 0)
+  return [...dp(r.slice(0, far + 1), tol), ...dp([...r.slice(far), r[0]], tol).slice(1, -1)]
+}
 
 /** closed (ring) or open (polyline, ends kept) corner cutting: every vertex becomes the points at 1/4 and 3/4 of its two edges */
 const chaikin = (pts: Pt[], closed: boolean, passes = 2): Pt[] => {
@@ -74,11 +87,12 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
     if (!rings.length) return null
     const big = rings.reduce((a, b) => (Math.abs(ringArea(b)) > Math.abs(ringArea(a)) ? b : a))
     let r = big
-    for (let k = 0; k < 2 && r.length * 2 <= 64; k++) r = chaikin(r, true, 1)
+    for (let k = 0; k < 2 && r.length * 2 <= 128; k++) r = chaikin(r, true, 1)
     return world(r)
   }
   const spot = (k: number): [number, number] => k < 4 ? [(k % 2 ? 3 : 1) * (box.w / 4), (k < 2 ? 1 : 3) * (box.d / 4)] : k === 4 ? [cx, cy] : [[cx, box.d / 4], [cx, 3 * box.d / 4], [box.w / 4, cy], [3 * box.w / 4, cy]][k - 5] as [number, number]
-  const edgeOk = (r: Pt[], margin: number) => r.every((p) => pointInRings(p, [area]) && distToRing(p, area) >= margin)
+  const outside = (r: Pt[]) => solids(difference(geom(r), areaG)).reduce((t, x) => t + Math.abs(ringArea(x)), 0) // m² of the ring beyond the area (a reflex corner can poke between two vertices)
+  const edgeOk = (r: Pt[], margin: number) => r.every((p) => pointInRings(p, [area]) && distToRing(p, area) >= margin) && outside(r) < 1
 
   let strips: Geom[] = [], pond: Pt[] | null = null
   const hasPondBox = box.w >= POND_BOX && box.d >= POND_BOX
@@ -89,11 +103,12 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
       const a = q[i], b = q[(i + 1) % q.length], [pa, pb, ca, cb, c0] = alongX ? [a.y, b.y, a.x, b.x, cy] : [a.x, b.x, a.y, b.y, cx]
       if (pa !== pb && pa > c0 !== pb > c0) ts.push(ca + ((c0 - pa) / (pb - pa)) * (cb - ca))
     }
+    if (!ts.length) return null // the axis misses the area (a sliver): no path
     const lo = Math.min(...ts), hi = Math.max(...ts)
     return alongX ? [at(lo, cy), at(hi, cy)] : [at(cx, lo), at(cx, hi)]
   }
   let kPond = 0
-  if (small) { const [a, b] = opposite(); along(a, b) }
+  if (small) { const o2 = opposite(); if (o2) along(o2[0], o2[1]) }
   else if (!landscape) {
     const ix = LOOP_INSET * box.w, iy = LOOP_INSET * box.d, side = rng.int(0, 3), rho = RHO
     const ringG = difference(G(rrect(ix - h, iy - h, box.w - ix + h, box.d - iy + h, rho + h)), G(rrect(ix + h, iy + h, box.w - ix - h, box.d - iy - h, rho - h)))
@@ -109,8 +124,9 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
     pond = hasPondBox ? place(d + h + CLEAR) ?? place(8) : null
     const meadow = pond ?? place(3)
     if (meadow) {
-      const centre = solids(inflate(ring(meadow), d) as Array<[number, number][][]>)[0]
-      const outer = inflate(ring(meadow), d + h), inner = inflate(ring(meadow), d - h), edgeBand = stroke(ring([...area, area[0]]), CLEAR)
+      const cm = simplify(meadow, TOL) // offsets by d + TOL: the simplified ring is off the shore by at most TOL, so the loop keeps its distance
+      const centre = solids(inflate(ring(cm), d + TOL) as Array<[number, number][][]>)[0]
+      const outer = inflate(ring(cm), d + TOL + h), inner = inflate(ring(cm), d + TOL - h), edgeBand = stroke(ring([...area, area[0]]), CLEAR)
       strips.push(intersection(difference(outer, inner), difference(areaG, edgeBand)))
       const samples: Pt[] = []
       for (let i = 0; i < centre.length; i++) { const a = centre[i], b = centre[(i + 1) % centre.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2)); for (let j = 0; j < n; j++) samples.push({ x: a.x + ((b.x - a.x) * j) / n, y: a.y + ((b.y - a.y) * j) / n }) }
@@ -127,7 +143,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
         const t = usable.reduce((a, b) => (Math.hypot(b.x - e.x, b.y - e.y) < Math.hypot(a.x - e.x, a.y - e.y) ? b : a))
         strips.push(strokeG(bend(e, t, bd.sg, bd.mag)))
       }
-    } else { const [a, b] = opposite(); along(a, b) } // nothing fits: one bent path
+    } else { const o2 = opposite(); if (o2) along(o2[0], o2[1]) } // nothing fits: one bent path
   }
   // lots: each strip clipped to the area and less the strips before it, so the plaza lots do not overlap
   const keep = (r: Pt[]) => Math.abs(ringArea(r)) >= MIN_AREA
@@ -141,10 +157,12 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   const lots: LotOut[] = paths.map((poly) => ({ poly, kind: 'plaza', role: 'path', buildings: [] }))
   const near = (p: Pt, r: Pt[]) => pointInRings(p, [r]) || distToRing(p, r) < CLEAR
   const pathU = paths.length ? paths.map(geom).reduce((x, y) => union(x, y)) : []
-  const clear = (r: Pt[]) => r.every((p) => pointInRings(p, [area]) && !paths.some((qq) => near(p, qq))) && !(pathU.length && intersection(geom(r), pathU).length)
+  const clear = (r: Pt[]) => r.every((p) => pointInRings(p, [area]) && !paths.some((qq) => near(p, qq))) && outside(r) < 1 && !(pathU.length && intersection(geom(r), pathU).length)
   if (!small && !landscape && hasPondBox) for (const f of SHRINK) { if (pond) break; const r = lobed(f, cx, cy); if (r && clear(r)) pond = r }
   if (pond) lots.push({ poly: pond, kind: 'pool', buildings: [] })
   lots.push(...green.map((poly) => ({ poly, kind: 'green' as const, buildings: [] })))
+  // the clipper's round-offs leave repeated points and spikes; emit() would then split a lot and take its overlap with the pond away, so every ring is made simple here
+  for (const l of lots) { const ps = simpleParts(l.poly); if (ps.length === 1) l.poly = ps[0] }
 
   const details: Pt[][] = []
   if (o.pavilion) {
