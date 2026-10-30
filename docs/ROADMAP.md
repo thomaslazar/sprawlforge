@@ -364,6 +364,14 @@ are one round of their own, after the building pass:
   for fabrics other than megablock; roof details beyond podium towers and
   sawtooth; parking stripes aligned per lot without the 5° rounding;
   landmark variants by flavour pack (e.g. shrine instead of church).
+  - Bare block cores behind a shophouse ring (user, 2026-10-30, S42Q B2802
+    "weird pink area"): the shophouse fabric builds one row along every
+    street side and nothing behind it, so a 10.7 ha entertainment block
+    keeps 5.6 ha of bare ground that shows the zone tint (print: pale
+    pink). The 10 %-built re-lay does not fire because the rim is 30 %
+    built. Fix with the rear lanes above: on blocks ≥ 2 ha, cut a lane
+    behind the ring and lay the core with rows/sheds/courtyards, or split
+    the block in the street pass.
 
 - **Property fence lines on blocks** (user, 2026-10-16) — draw fence lines
   along property boundaries inside blocks, especially industrial ones, but
