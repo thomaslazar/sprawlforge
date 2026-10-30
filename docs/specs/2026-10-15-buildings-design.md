@@ -577,49 +577,72 @@ more.
   centroid is "centre" (R18): 1 park at ≥ 12 ha, 2 at ≥ 40 ha, +1 when most of its blocks are sparse (R18
   density class), at most 3. Candidates: eligible blocks with buildable area ≥ 0.6 ha, nearest first to the
   district centroid, ≥ 300 m from another park. The whole block is the park: no buildings.
-- R58. **Park contents** (shared by F26, F25's park half and C4's green), in the area's fit-box frame (w × d),
-  drawn on `'landmark-contents'`. Rewritten 2026-10-29 after the user's visual pass (oval ponds and cross
-  walkways rejected; reference: real ponds near Augsburg — elongated bodies with straight-ish sides, rounded
-  corners, bends and lobes, a shore path with spokes to the roads; some parks keep the formal square ring the
-  user liked). Draw order: style, pond, paths, pavilion, trees.
-  - style (first draw): `landscape` 60 % / `formal` 40 %. A fit box with a short side < 40 m ignores the style:
-    one 3 m `plaza` path between the two points where the long axis crosses the area edge, bent like a spoke
-    (below).
-  - pond (fit box ≥ 60 × 60 only), lot kind `pool`: a lobed polygon in a pond box of half axes 0.2 w × 0.16 d —
-    the union of 2..4 (drawn) rotated rectangles chained along a bent spine: lobe 1 has length L₁ drawn
-    0.7..1.0 of the pond box's full long axis, width 0.35..0.6 L₁, angle = the long axis ± a drawn 0..30°,
-    centred at the spot; lobe k+1 has length 0.5..0.9 of the previous, width as above, angle = the previous
-    ± a drawn 20..70° (sign drawn), centre = the previous lobe's far end moved back along its axis by 0.3 of
-    the new length (the lobes overlap). Union (largest ring if it splits), then two corner cuts (each vertex
-    replaced by the points at ¼ and ¾ of its two edges; ≤ 64 vertices). `landscape`: centred at the first of
-    the nine candidates (drawn start, in turn) — the four quarter centres, the box centre and the four points
-    midway between the centre and each edge — where the ring lies inside the area and ≥ d + 4.5 m from the
-    edge (d the shore-loop offset below), falling back to ≥ 8 m; `formal`: the box centre only, ≥ 3 m off the
-    ring. When the full size fits nowhere the spots are tried again at 0.75 and 0.5 of every lobe length and
-    width; skipped if none (e.g. a formal 140 × 60 band).
-  - paths `landscape`, 3 m `plaza` strips clipped to the area inset 3 m: a shore loop = the pond ring inflated
-    by a drawn 5..9 m (without a pond, the same lobe shape is built as an unseen meadow and the loop runs
-    around it); 3..5 (drawn) entrances on the area edge at drawn perimeter fractions, each ≥ 25 m from the
-    others and ≥ 10 m from a corner (20 tries each, fewer when they don't fit); one spoke per entrance to the
-    nearest loop point: entrance → midpoint shifted sideways by a drawn ±0.1..0.25 of the distance → loop
-    point, two corner cuts, straight under 10 m. Each spoke lot is cut by what precedes it, so path lots never
+- R58. **Park contents** (shared by F26, F25's park half and C4's green), in the area's fit-box frame (w × d,
+  S/L = short/long side), drawn on `'landmark-contents'`. Rewritten 2026-10-29 after the user's visual pass (oval
+  ponds and cross walkways rejected; reference: real ponds near Augsburg — elongated bodies with straight-ish
+  sides, rounded corners, bends and lobes, a shore path with spokes to the roads; some parks keep the formal
+  square ring the user liked), and again 2026-10-30 ("now all parks look the same … carbon copy"): every park
+  draws one of five programmes, and water is only certain in `lake`. Draw order: programme, pond, paths,
+  pavilion, trees.
+  - programme (first draw), weights normalised over what the fit box allows: `lake` 0.25 (S ≥ 80 m), `meadow`
+    0.25, `formal` 0.20 (S ≥ 60 m), `grove` 0.15, `pitch` 0.15 (L ≥ 70 m and S ≥ 50 m). Measured on 200 seeds
+    at 120 × 100: lake 28 / meadow 21 / formal 22 / grove 17 / pitch 12 %. A fit box with S < 40 m keeps the
+    draw (so the stream stays aligned) but lays only one 3 m `plaza` path between the two points where the
+    long axis crosses the area edge, bent like a spoke (below), with the drawn programme's trees (meadow or
+    grove are the only ones possible there). A `lake` whose pond fits nowhere continues as `meadow`.
+  - pond (`lake`, and `formal` with chance 0.5, drawn after the spoke side), lot kind `pool`: a lobed polygon in
+    a pond box of half axes 0.2 w × 0.16 d — the union of 2..4 (drawn) rotated rectangles chained along a bent
+    spine: lobe 1 has length L₁ drawn 0.7..1.0 of the pond box's full long axis, width 0.35..0.6 L₁, angle = the
+    long axis ± a drawn 0..30°, centred at the spot; lobe k+1 has length 0.5..0.9 of the previous, width as
+    above, angle = the previous ± a drawn 20..70° (sign drawn), centre = the previous lobe's far end moved back
+    along its axis by 0.3 of the new length (the lobes overlap). Union (largest ring if it splits), then two
+    corner cuts (each vertex replaced by the points at ¼ and ¾ of its two edges; ≤ 64 vertices). `lake`:
+    centred at the first of the nine candidates (drawn start, in turn) — the four quarter centres, the box
+    centre and the four points midway between the centre and each edge — where the ring lies inside the area
+    and ≥ d + 4.5 m from the edge (d the shore-loop offset below), falling back to ≥ 8 m; `formal`: the box
+    centre only, ≥ 3 m off the ring. When the full size fits nowhere the spots are tried again at 0.75 and 0.5
+    of every lobe length and width; skipped if none.
+  - entrances (every programme that needs them): points on the area edge at drawn perimeter fractions, each
+    ≥ 25 m from the others and ≥ 10 m from a corner (20 tries each, fewer when they don't fit). A path between
+    two points is a 3 m `plaza` strip clipped to the area inset 3 m: start → midpoint shifted sideways by a
+    drawn ±0.1..0.25 of the distance → end, two corner cuts, straight under 10 m; a path that would leave the
+    area bends the other way, else runs straight. Each path lot is cut by what precedes it, so path lots never
     overlap.
+  - paths `lake`: a shore loop = the pond ring inflated by a drawn 5..9 m, a full ring with chance 0.5, else a
+    half ring (the band clipped to the half-plane through the pond centroid whose direction is a drawn
+    0..360°, drawn only for the half ring); 3..5 (drawn) entrances, one spoke each to the nearest loop point
+    whose bent path stays 3 m + half its width off the pond (no spoke when none does); loop pieces left
+    without a spoke are dropped, so the path network is one piece.
+  - paths `meadow`: 2..4 (drawn) entrances paired in draw order (1–2, 3–4); with three, the third path runs
+    from entrance 3 to the midpoint of path 1–2; a pair 3–4 that misses path 1–2 runs both ends to its
+    midpoint instead (one network). The middle stays open lawn.
   - paths `formal` (the 2026-10-21 loop, kept because the user liked it on B5609): a 4 m `plaza` ring along the
     rectangle inset 0.25 w × 0.25 d from the fit box with corners rounded at radius 0.12 of the smaller inset
     side, plus one spoke from the middle of a drawn ring side to the fit box edge.
+  - paths `grove`: one path between the two long-axis edge crossings, plus with chance 0.5 a second one between
+    two further drawn entrances.
+  - `pitch`: a sports pitch 60 × 40 m (40 × 25 m when the fit box is under 90 × 60) centred in the fit box, long
+    side on the long axis, in `Landmark.details` as its outline (4 vertices) and halfway line (2 vertices); the
+    lot under it stays `green`. One drawn entrance with a path to the nearest pitch corner, cut back so it ends
+    ≥ 3 m short of the pitch; trees and the pavilion keep 3 m off it.
   - pavilion (F26, F25): one ring ≤ 60 m² (a 7 × 7 square or an 8.5 m octagon, chance 0.5) at the first of the
-    nine candidates (drawn start, in turn) that lies inside the area, ≥ 3 m from every path and off the pond;
-    when none clears, the eight outer-band points in fixed order (the four side midpoints, then the four
-    corners, each half the pavilion size + 1 m + 1.8 m in from the box edge; no extra draw); in
-    `Landmark.details` (no building: the R30 gate drops < 60 m²); skipped if none;
+    nine candidates (drawn start, in turn) that lies inside the area, ≥ 3 m from every path and off the pond
+    and pitch; a pond-less `formal` park takes the ring centre as the first candidate; when none clears, the
+    eight outer-band points in fixed order (the four side midpoints, then the four corners, each half the
+    pavilion size + 1 m + 1.8 m in from the box edge; no extra draw); in `Landmark.details` (no building: the
+    R30 gate drops < 60 m²); skipped if none;
   - trees (amended 2026-10-29, user: "just a grid … that is not how trees are distributed"): Ø 2 m hexagon
-    rings in `Landmark.details`: 3–6 cluster centres over the area, each with a radius 8–20 m and round(radius)
-    trees drawn inside it (30 tries each), then one scattered tree per 600 m² of green; every tree ≥ 3 m from
-    the others and ≥ 3 m from paths, pond, pavilion and area edge, at most 200;
-  - the rest `green`.
+    rings in `Landmark.details`, cluster centres each with a radius and round(radius) trees drawn inside it
+    (30 tries each), then scattered trees per area of green; every tree ≥ 3 m from the others and ≥ 3 m from
+    paths, pond, pavilion, pitch and area edge. By programme: `lake` and `formal` 3–6 clusters r 8–20 m, scatter
+    1 per 600 m², cap 200; `meadow` 2–4 clusters r 8–20 m with centres within 25 m of the area edge, scatter
+    1 per 1 000 m² also within 25 m of the edge, cap 200; `grove` 6–10 clusters r 10–20 m, scatter 1 per
+    300 m², cap 300; `pitch` 2–3 clusters r 8–20 m off the pitch, scatter 1 per 1 000 m² off the pitch, cap
+    200.
+  - the rest `green`; a green lot that pinches on itself is split into its simple parts.
   - Implementation note: clipper2-js 1.2.4 `ClipperOffset` returns self-crossing rings, so `inflate`/`stroke`
     in `src/gen/clip.ts` are unions of edge rectangles and 8-gon discs (shore loop ≥ 3 m off the pond, not the
-    nominal d − 1.5 m). A landscape park costs ≈ 90 ms.
+    nominal d − 1.5 m). A lake park costs ≈ 100 ms.
 - R59. **Names, POIs, clicks**: `landmarkPatterns` gains `supermarket`, `discounter` (the F24 name draw picks
   the pattern list), `clinic`, `park` in both packs (e.g. generic "{surname} Market", "Q-Mart", "{place}
   Clinic", "{place} Park"; shadowrunish "Stuffer Shack", "DocWagon Clinic {place}", "{place} Green"). One POI
@@ -941,7 +964,7 @@ landmarks placed per seed.
 - Street parking drawn (kerbside bays along streets; today on-street demand draws nothing, parking v2 V11).
 - Park variety (playgrounds, sports pitches, allotments), clinic sizes by sector population, floors/heights of
   point blocks and towers (no height model).
-- ~~Phase C: wobbled ponds~~ — superseded: lobed ponds and the landscape/formal park styles shipped in phase B (R58, 2026-10-29).
+- ~~Phase C: wobbled ponds~~ — superseded: lobed ponds and the five park programmes (lake, meadow, formal, grove, pitch) shipped in phase B (R58, 2026-10-30).
 - Transit round (station, rail yard, lines; ROADMAP); parks zone (D4 green is the hook); POI rework (the
   lottery stays, only landmark POIs are added).
 - Follow-ups for ROADMAP: alleys/rear lanes for fabrics other than megablock; roof details beyond podium towers
