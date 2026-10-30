@@ -500,16 +500,16 @@ await popShot(2755.9, 2896.0, 'parking-pooled-garage', /^Parking garage · ~\d+ 
 await popShot(2710.3, 2755.8, 'parking-pooled-hidden', /./, /^Underground parking$/)
 await zoomShot(S42U, 2029, 2231, 300, 'parking-retail') // S42U B2302 (retail strip lot on the strip's own street, ruling R3, not on the arterial)
 await popShot(2099.2, 2248.9, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
-await zoomShot(S42Q, 3592, 3631, 150, 'park') // S42Q B5609 (R57 park, 115 x 116 m: formal ring and spoke round a lobed pond, clustered trees; scratch: temp/visual/park.mts)
-{ // scoped to B5609 (centre 3591.8, 3631.2; 115 x 116 m): the subpaths of the merged lot / detail paths that start inside it
+await zoomShot(S42Q, 3603, 3091, 220, 'park') // S42Q B3004 (R57 park, 137 x 170 m, the largest lake programme: half-ring shore path round a lobed pond, spokes, clustered trees; B5609 draws a pitch now; scratch: temp/visual/park-v2.mts)
+{ // scoped to B3004 (centre 3602.5, 3091.1; 137 x 170 m): the subpaths of the merged lot / detail paths that start inside it
   const inBlock = await page.evaluate(() => {
-    const sub = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean)).map((r) => r.replace('Z', '').split('L').map((q) => q.split(',').map(Number))).filter((r) => Math.abs(r[0][0] - 3591.8) < 58 && Math.abs(r[0][1] - 3631.2) < 58)
+    const sub = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean)).map((r) => r.replace('Z', '').split('L').map((q) => q.split(',').map(Number))).filter((r) => Math.abs(r[0][0] - 3602.5) < 70 && Math.abs(r[0][1] - 3091.1) < 86)
     return { pool: sub('svg path[data-lots="pool"]').length, plaza: sub('svg path[data-lots="plaza"]').length, trees: sub('svg path[data-details]').filter((r) => r.length === 6).length, pavilions: sub('svg path[data-details]').filter((r) => r.length !== 6).length }
   })
-  if (inBlock.pool < 1) fail(`park: no pool lot in B5609 (${JSON.stringify(inBlock)})`)
-  if (inBlock.plaza < 2) fail(`park: fewer than 2 plaza lots in B5609 (${JSON.stringify(inBlock)})`) // formal style here: ring + spoke
-  if (inBlock.trees < 10) fail(`park: fewer than 10 trees in B5609 (${JSON.stringify(inBlock)})`)
-  if (inBlock.pavilions < 1) fail(`park: no pavilion in B5609 (${JSON.stringify(inBlock)})`)
+  if (inBlock.pool < 1) fail(`park: no pool lot in B3004 (${JSON.stringify(inBlock)})`)
+  if (inBlock.plaza < 3) fail(`park: fewer than 3 plaza lots in B3004 (${JSON.stringify(inBlock)})`) // lake programme: shore path plus at least two spokes
+  if (inBlock.trees < 10) fail(`park: fewer than 10 trees in B3004 (${JSON.stringify(inBlock)})`)
+  if (inBlock.pavilions < 1) fail(`park: no pavilion in B3004 (${JSON.stringify(inBlock)})`)
 }
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707
