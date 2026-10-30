@@ -52,7 +52,7 @@ const chaikin = (pts: Pt[], closed: boolean, passes = 2): Pt[] => {
  * the bend (a path that would leave the area bends the other way, else runs straight; with 4 entrances the pair 3-4 that misses path 1-2 runs both ends to its midpoint, one bend); grove: the bend of the opposite path, the second-path chance, then two entrances (fractions) and their bend; pitch: one entrance (fractions) and its bend. Lobes: the count 2..4 and per lobe length, width,
  * sign and angle (four draws; once, reused by every shrink pass). Then the pavilion shape and start 0..16 (the nine spots, then the eight outer-band points; a formal park without a pond tries its centre first; only with a
  * pavilion), the trees: the cluster count, per cluster its centre (up to 30 tries; a meadow keeps it, and its scattered trees, within 25 m of the edge), radius and per tree up to 30 tries (angle, radius), then the scattered trees (one per
- * 600 m² of green for lake and formal, 1 000 meadow, 300 grove, none for pitch; up to 30 tries each: x, y).
+ * 600 m² of green for lake and formal, 1 000 meadow and pitch, 300 grove; up to 30 tries each: x, y).
  */
 type Kind = 'lake' | 'meadow' | 'formal' | 'grove' | 'pitch'
 const KINDS: [Kind, number][] = [['lake', 0.25], ['meadow', 0.25], ['formal', 0.2], ['grove', 0.15], ['pitch', 0.15]]
@@ -60,7 +60,7 @@ const KINDS: [Kind, number][] = [['lake', 0.25], ['meadow', 0.25], ['formal', 0.
 const TREES: Record<Kind, { c: [number, number]; r: [number, number]; scatter: number; cap: number; edge?: number }> = {
   lake: { c: [3, 6], r: [8, 20], scatter: 600, cap: 200 }, formal: { c: [3, 6], r: [8, 20], scatter: 600, cap: 200 },
   meadow: { c: [2, 4], r: [8, 20], scatter: 1000, cap: 200, edge: 25 }, grove: { c: [6, 10], r: [10, 20], scatter: 300, cap: 300 },
-  pitch: { c: [2, 3], r: [8, 20], scatter: 0, cap: 200 },
+  pitch: { c: [2, 3], r: [8, 20], scatter: 1000, cap: 200 },
 }
 export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { lots: LotOut[]; details: Pt[][]; kind: Kind } {
   const draw0 = rng.next()

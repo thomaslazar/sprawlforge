@@ -60,8 +60,8 @@ describe('park contents', () => {
     expect(pavs).toBeGreaterThanOrEqual(1)
     expect(out.lots.filter((l) => l.kind === 'plaza' && band(l.poly)).length).toBeGreaterThan(0)
     expect(out.lots.filter((l) => l.kind === 'pool').length).toBeLessThanOrEqual(1)
-    let ponds = 0; for (let s = 1; s <= 8; s++) { const r = mulberry32(s); ponds += landmarkLots('F25', CONTENTS.clinic!(140, 120, r), ground, [boxRing(ground)], r).lots.filter((l) => l.kind === 'pool').length }
-    expect(ponds).toBeLessThanOrEqual(8) // the 140 x 60 band allows meadow, formal, grove and pitch: a pond only in a formal park, with chance 0.5
+    let ponds = 0; for (let s = 1; s <= 40; s++) { const r = mulberry32(s); ponds += landmarkLots('F25', CONTENTS.clinic!(140, 120, r), ground, [boxRing(ground)], r).lots.filter((l) => l.kind === 'pool').length }
+    expect(ponds).toBeGreaterThanOrEqual(1); expect(ponds).toBeLessThanOrEqual(12) // the 140 x 60 band allows meadow, formal, grove and pitch: a pond only in a formal park, with chance 0.5 (measured 3 of 40 seeds, 0 of seeds 1..8)
     expect(out.details.filter((d) => d.length === 6).length).toBeGreaterThan(10)
   })
 })
@@ -140,14 +140,15 @@ describe('park programmes (visual wave C)', () => {
       expect(run(rectPoly(0, 0, 100, 55), s).kind).not.toBe('formal')
     }
   }, 120000)
-  it('meadow and grove have no pool lot and no pond-less park draws a lobe', () => {
+  it('meadow and grove have no pool lot', () => {
     for (let s = 0; s < 200; s++) { const r = run(sq, s); if (r.kind === 'meadow' || r.kind === 'grove') expect(r.lots.some((l) => l.kind === 'pool')).toBe(false) }
   }, 120000)
   it('pitch: the 60 x 40 outline and the halfway line in details, inside the area, 3 m clear of every path and every tree', () => {
-    let n = 0
+    let n = 0, isoParks = 0
     for (let s = 0; s < 200; s++) {
       const { kind, lots, details } = run(sq, s); if (kind !== 'pitch') continue
-      n++
+      n++; expect(lots.some((l) => l.role === 'path')).toBe(true)
+      const ts = treeCentres(details); if (ts.some((a) => !ts.some((b) => b !== a && Math.hypot(a.x - b.x, a.y - b.y) <= 6))) isoParks++
       const outline = details.find((d) => d.length === 4 && Math.abs(ringArea(d)) > 500)!, line = details.find((d) => d.length === 2)!
       expect(Math.abs(ringArea(outline))).toBeCloseTo(60 * 40, 3); expect(line).toBeDefined()
       for (const v of outline) expect(pointInRings(v, [sq]) || distToRing(v, sq) < 0.05).toBe(true)
@@ -157,11 +158,11 @@ describe('park programmes (visual wave C)', () => {
       for (const v of details.find(isPav) ?? []) expect(pointInRings(v, [outline]) || distToRing(v, outline) < 3 - 0.05).toBe(false)
       expect(lots.filter((l) => l.kind === 'green').length).toBeGreaterThan(0)
     }
-    expect(n).toBeGreaterThan(10)
+    expect(n).toBeGreaterThan(10); expect(isoParks).toBe(n) // every pitch park has a scattered tree away from the clusters
     const small = run(rectPoly(0, 0, 80, 60), [...Array(60).keys()].find((s) => run(rectPoly(0, 0, 80, 60), s).kind === 'pitch')!)
     expect(Math.abs(ringArea(small.details.find((d) => d.length === 4 && Math.abs(ringArea(d)) > 500)!))).toBeCloseTo(40 * 25, 3) // a box under 90 x 60
   }, 120000)
-  it('lake: the loop is a half ring in at least 30 % of 100 seeds (it covers under 70 % of the circle round the pond), the full ring covers it all, 3 m off the pond', () => {
+  it('lake: the loop is a half ring in at least 30 % of 100 seeds (it covers under 70 % of the circle round the pond), 3 m off the pond', () => {
     const big = rectPoly(0, 0, 200, 200); let lakes = 0, half = 0
     for (let s = 0; s < 100; s++) {
       const r = run(big, s); if (r.kind !== 'lake') continue
@@ -190,8 +191,9 @@ describe('park programmes (visual wave C)', () => {
   }, 120000)
   it('grove holds up to 300 trees, every other programme at most 200', () => {
     const big = rectPoly(0, 0, 400, 400); let grove = 0
-    for (let s = 0; s < 40; s++) { const r = run(big, s), n = treeCentres(r.details).length; if (r.kind === 'grove') { grove++; expect(n).toBeLessThanOrEqual(300) } else expect(n).toBeLessThanOrEqual(200) }
-    expect(grove).toBeGreaterThan(0)
+    let top = 0
+    for (let s = 0; s < 40; s++) { const r = run(big, s), n = treeCentres(r.details).length; if (r.kind === 'grove') { grove++; top = Math.max(top, n); expect(n).toBeLessThanOrEqual(300) } else expect(n).toBeLessThanOrEqual(200) }
+    expect(grove).toBeGreaterThan(0); expect(top).toBeGreaterThan(200) // the grove cap of 300 is reachable (measured 300 on 400 x 400)
   }, 120000)
 })
 

@@ -500,7 +500,7 @@ await popShot(2755.9, 2896.0, 'parking-pooled-garage', /^Parking garage · ~\d+ 
 await popShot(2710.3, 2755.8, 'parking-pooled-hidden', /./, /^Underground parking$/)
 await zoomShot(S42U, 2029, 2231, 300, 'parking-retail') // S42U B2302 (retail strip lot on the strip's own street, ruling R3, not on the arterial)
 await popShot(2099.2, 2248.9, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
-await zoomShot(S42Q, 3603, 3091, 220, 'park') // S42Q B3004 (R57 park, 137 x 170 m, the largest lake programme: half-ring shore path round a lobed pond, spokes, clustered trees; B5609 draws a pitch now; scratch: temp/visual/park-v2.mts)
+await zoomShot(S42Q, 3603, 3091, 220, 'park') // S42Q B3004 (R57 park, 137 x 170 m, the largest lake programme: shore path round a lobed pond, spokes, clustered trees (full or half ring: check the screenshot); B5609 draws a pitch now; scratch: temp/visual/park-v2.mts)
 { // scoped to B3004 (centre 3602.5, 3091.1; 137 x 170 m): the subpaths of the merged lot / detail paths that start inside it
   const inBlock = await page.evaluate(() => {
     const sub = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean)).map((r) => r.replace('Z', '').split('L').map((q) => q.split(',').map(Number))).filter((r) => Math.abs(r[0][0] - 3602.5) < 70 && Math.abs(r[0][1] - 3091.1) < 86)
