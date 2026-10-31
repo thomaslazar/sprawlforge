@@ -99,7 +99,8 @@ describe('park programmes (R58)', () => {
     let n = 0, ponds = 0
     for (let s = 1; s <= 100; s++) {
       if (draw(s).kind !== 'formal') continue
-      const { lots, paths } = draw(s), pond = poolOf(lots); n++; ponds += pond ? 1 : 0
+      const { lots, paths, entrances } = draw(s), pond = poolOf(lots); n++; ponds += pond ? 1 : 0
+      for (const e of entrances) expect([s, paths.some((p) => pointInRings(e, [p]) || distToRing(e, p) <= 2)]).toEqual([s, true]) // a path from every entrance
       expect(paths.length).toBeGreaterThanOrEqual(3); expect(paths.filter((p) => p.some(onEdge)).length).toBeGreaterThanOrEqual(2)
       for (const [cx, cy] of [[28, 23], [92, 23], [28, 77], [92, 77], [32, 27], [88, 27], [32, 73], [88, 73]]) for (const p of paths[0]) expect(Math.hypot(p.x - cx, p.y - cy)).toBeGreaterThan(0.01)
       if (pond) { expect(minDist(pond, paths)).toBeGreaterThanOrEqual(3 - 0.05); const c = ringCentroid(pond); expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(6) }
@@ -286,7 +287,7 @@ describe('park path networks (visual wave D)', () => {
   const run = (a: P[], s: number) => parkContents(a, mulberry32(s), { pavilion: true })
   const pathsOf = (r: ReturnType<typeof run>) => r.lots.filter((l) => l.role === 'path').map((l) => l.poly)
   const gOf = (rs: P[][]) => rs.map((p) => inflate(ptsOf(p), 0.05)).reduce((a, b) => union(a, b)) // 5 cm so strips that only touch merge
-  const areaOf = (g: Geom) => (g as MultiPolygon).reduce((t, p) => t + Math.abs(ringArea(p[0].map(([x, y]) => ({ x, y })))), 0)
+  const areaOf = (g: Geom) => (g as MultiPolygon).reduce((t, p) => t + p.reduce((s, r, i) => s + (i ? -1 : 1) * Math.abs(ringArea(r.map(([x, y]) => ({ x, y })))), 0), 0) // holes (a shore loop round a pond) subtract
   const touchesEdge = (p: P[], a: P[]) => p.some((v) => distToRing(v, a) <= 1)
   const n80 = (a: P[], small = false) => { const per = a.reduce((t, p, i) => t + Math.hypot(a[(i + 1) % a.length].x - p.x, a[(i + 1) % a.length].y - p.y), 0); return small ? Math.min(6, Math.max(2, Math.round(per / 80))) : Math.min(12, Math.max(3, Math.round(per / 80))) }
   const crossesAny = (a: P[], b: P[]) => { const o = (p: P, q: P, r: P) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)); for (let i = 0; i + 1 < a.length; i++) for (let j = 0; j + 1 < b.length; j++) if (o(a[i], a[i + 1], b[j]) !== o(a[i], a[i + 1], b[j + 1]) && o(b[j], b[j + 1], a[i]) !== o(b[j], b[j + 1], a[i + 1])) return true; return false }
@@ -305,7 +306,7 @@ describe('park path networks (visual wave D)', () => {
     }
     expect(kinds.size).toBe(5)
   }, 240000)
-  it('a 100 x 100 park: 3..5 entrances, a star meets at its hub in three lots, a web crosses', () => {
+  it('a 100 x 100 park: 3..5 entrances, a meadow or grove star meets at its hub in three lots, a web crosses', () => {
     const b = rectPoly(0, 0, 100, 100); let stars = 0, webs = 0
     const disc = (c: P) => [ptsOf(Array.from({ length: 8 }, (_, j) => ({ x: c.x + 6 * Math.cos((Math.PI * j) / 4), y: c.y + 6 * Math.sin((Math.PI * j) / 4) })))]
     for (let s = 0; s < 100; s++) {
@@ -324,24 +325,16 @@ describe('park path networks (visual wave D)', () => {
       n++; const o = r.details.find((d) => d.length === 4 && Math.abs(ringArea(d)) > 500)!, plaza = r.lots.filter((l) => l.kind === 'plaza')
       const ctr = ringCentroid(o), hw = Math.max(...o.map((p) => Math.abs(p.x - ctr.x))), hd = Math.max(...o.map((p) => Math.abs(p.y - ctr.y)))
       const slabs = [[ctr.x - 10, ctr.y + hd + 3, ctr.x + 10, ctr.y + hd + 12], [ctr.x - 10, ctr.y - hd - 12, ctr.x + 10, ctr.y - hd - 3], [ctr.x + hw + 3, ctr.y - 10, ctr.x + hw + 12, ctr.y + 10], [ctr.x - hw - 12, ctr.y - 10, ctr.x - hw - 3, ctr.y + 10]]
-      for (const [a, b2, c, d] of slabs) expect([s, plaza.some((l) => intersection([ptsOf([{ x: a, y: b2 }, { x: c, y: b2 }, { x: c, y: d }, { x: a, y: d }])], [ptsOf(l.poly)]).length > 0)]).toEqual([s, true])
+      for (const [a, b2, c, d] of slabs) expect([s, areaOf(intersection(gOf(plaza.map((l) => l.poly)), [ptsOf([{ x: a, y: b2 }, { x: c, y: b2 }, { x: c, y: d }, { x: a, y: d }])])) >= 55]).toEqual([s, true]) // a loop side crosses the 20 m wide slab with a 3 m band (60 m2); a rib alone about 27
     }
     expect(n).toBeGreaterThan(5)
   }, 120000)
-  it('no two path lots run parallel and close: the 5 m inflations overlap by at most 250 m2', () => {
-    for (const a of [rectPoly(0, 0, 160, 400), rectPoly(0, 0, 100, 100), rectPoly(0, 0, 120, 100), rectPoly(0, 0, 30, 80), rectPoly(0, 0, 200, 140)]) {
-      for (let s = 0; s < 40; s++) {
-        const infl = pathsOf(run(a, s)).map((p) => inflate(ptsOf(p), 5))
-        for (let i = 0; i < infl.length; i++) for (let j = i + 1; j < infl.length; j++) { const o = areaOf(intersection(infl[i], infl[j])); if (o > 250) throw new Error(`box ${a[2].x}x${a[2].y} seed ${s}: lots ${i}/${j} overlap ${o.toFixed(0)}`) }
-      }
-    }
-  }, 600000)
-  it('at least 80 % of the entrances lie within 2 m of a path lot', () => {
+  it('at least 95 % of the entrances lie within 2 m of a path lot', () => {
     let tot = 0, hit = 0
     for (const a of [rectPoly(0, 0, 160, 400), rectPoly(0, 0, 100, 100), rectPoly(0, 0, 120, 100)]) for (let s = 0; s < 30; s++) {
       const r = run(a, s), paths = pathsOf(r)
       for (const e of r.entrances) { tot++; if (paths.some((p) => pointInRings(e, [p]) || distToRing(e, p) <= 2)) hit++ }
     }
-    expect(hit / tot).toBeGreaterThanOrEqual(0.8)
+    expect(hit / tot).toBeGreaterThanOrEqual(0.95) // measured 100 % on these boxes (2 of 270 missed on a 200 x 140 lake: the pond-shy rule)
   }, 240000)
 })

@@ -1,4 +1,4 @@
-import { difference, inflate, intersection, stroke, union, type Geom, type MultiPolygon } from '../clip'
+import { difference, inflate, intersection, stroke, union, type Geom } from '../clip'
 import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import { distToPolyline } from '../terrain/rivers'
@@ -141,7 +141,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
     }
     return got.sort((a, b) => a.f - b.f)
   }
-  const sampleLine = (pl: Pt[], closed: boolean): Pt[] => { // a point every 2 m or less
+  const sampleLine = (pl: Pt[], closed: boolean): Pt[] => { // a point every 2 m or less. ponytail: targets are these samples, so a join is placed to 2 m; exact projection if a join ever looks off
     const out: Pt[] = []
     for (let i = 0; i < pl.length - (closed ? 0 : 1); i++) { const a = pl[i], b = pl[(i + 1) % pl.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2)); for (let j = 0; j < n; j++) out.push({ x: a.x + ((b.x - a.x) * j) / n, y: a.y + ((b.y - a.y) * j) / n }) }
     if (!closed) out.push(pl[pl.length - 1])
@@ -168,8 +168,8 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
       const cm = simplify(pond, TOL) // offsets by d + TOL: the simplified ring is off the shore by at most TOL, so the loop keeps its distance
       const centre = solids(inflate(ring(cm), d + TOL) as Array<[number, number][][]>)[0]
       const outerG = inflate(ring(cm), d + TOL + h), innerG = inflate(ring(cm), d + TOL - h)
-      const fullRing = rng.next() < 0.5 || long, pc = ringCentroid(pond) // a long park always takes the full ring (the draw still happens)
-      const th = fullRing ? 0 : rng.next() * 2 * Math.PI, nx = Math.cos(th), ny = Math.sin(th), far = 2000
+      const wantFull = rng.next() < 0.5, th = rng.next() * 2 * Math.PI, fullRing = wantFull || long, pc = ringCentroid(pond) // both draws are always made; a long park always takes the full ring (the angle is then ignored)
+      const  nx = Math.cos(th), ny = Math.sin(th), far = 2000
       const side = (p: Pt) => fullRing || (p.x - pc.x) * nx + (p.y - pc.y) * ny >= 0 // the kept half of the ring: the side the drawn direction points to
       const halfG: Geom[] = fullRing ? [] : [geom([{ x: pc.x - far * -ny, y: pc.y - far * nx }, { x: pc.x - far * -ny + far * nx, y: pc.y - far * nx + far * ny }, { x: pc.x + far * -ny + far * nx, y: pc.y + far * nx + far * ny }, { x: pc.x + far * -ny, y: pc.y + far * nx }])]
       strips.push(halfG.reduce((a, b) => intersection(a, b), intersection(difference(outerG, innerG), insetG()))) // intersection(a, b, c) clips by the union of b and c
@@ -193,27 +193,14 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   // 2. the network: entrances, then a spine (long park) or a star / web (compact)
   const es = entranceSet(small ? Math.min(6, Math.max(2, Math.round(total / 80))) : Math.min(12, Math.max(3, Math.round(total / 80))))
   const net: 'spine' | 'star' | 'web' = long ? 'spine' : rng.next() < 0.6 || !(kind === 'meadow' || kind === 'grove') ? 'star' : 'web' // the draw is made for every compact park
-  const innerG: Geom | null = inner ? geom(inner) : null, lines: Pt[][] = []
+  const innerG: Geom | null = inner ? geom(inner) : null; let lines: Pt[][] = []
   const hasPond = kind === 'lake' && pond
-  const infl: Geom[] = [], bigOf = new Map<Geom, () => Geom>(); let seenN = 0 // the 5 m inflation of every strip, for the parallel-path guard (a hub strip: of its lot)
-  const bbOf = (g: Geom): [number, number, number, number] => { const xs = (g as MultiPolygon).flatMap((p) => p[0].map((v) => v[0])), ys = (g as MultiPolygon).flatMap((p) => p[0].map((v) => v[1])); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }
-  const inflOf = (g: Geom, before: Geom[]): Geom => { const rs = solids(intersection(difference(g, ...before), areaG)); return rs.length ? rs.map((r) => inflate(ring(r), 5)).reduce((a, b) => union(a, b)) : [] }
   const shy = (pl: Pt[]) => hasPond && pl.some((p, i) => distToRing(p, pond!) < CLEAR + h + 0.3 || distToRing({ x: (p.x + pl[(i + 1) % pl.length].x) / 2, y: (p.y + pl[(i + 1) % pl.length].y) / 2 }, pond!) < CLEAR + h + 0.3)
-  const add = (pl: Pt[], w: number, guard = false): boolean => { // guard: refused when the path's 5 m inflation overlaps an earlier path's by over 230 m2 (a crossing is about 170, two parallel paths 10 m apart over 30 m about 390)
-    const g = innerG ? difference(strokeG(pl, w), innerG) : strokeG(pl, w)
-    if (!g.length) return false
-    const big = () => strokeG(pl, w + 5) // the full strip, not the lot: a little more careful than the lot's own inflation and much cheaper
-    if (guard) {
-      for (; seenN < strips.length; seenN++) infl.push(bigOf.get(strips[seenN])?.() ?? inflOf(strips[seenN], strips.slice(0, seenN)))
-      const mine = big(), box = bbOf(mine)
-      if (infl.some((o) => { const b = bbOf(o); return b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3] && intersection(mine, o).reduce((s, p) => s + Math.abs(ringArea(p[0].map(([x, y]) => ({ x, y })))), 0) > 230 })) return false
-    }
-    lines.push(pl); strips.push(g); bigOf.set(g, big); return true
-  }
+  const add = (pl: Pt[], w: number): boolean => { const g = innerG ? difference(strokeG(pl, w), innerG) : strokeG(pl, w); if (!g.length) return false; lines.push(pl); strips.push(g); return true }
   const nearest = (e: Pt, ts: Pt[]) => [...ts].sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))
-  const pathTo = (e: Pt, bd: { sg: number; mag: number }, cands: Pt[], more: Pt[] = []): boolean => { // the bent path to the first candidate (nearest first, 12 m apart) that keeps off the pond and runs apart from the paths before it; then the nearest points of the network so far
+  const pathTo = (e: Pt, bd: { sg: number; mag: number }, cands: Pt[], more: Pt[] = []): boolean => { // the bent path to the first candidate (nearest first) that keeps off the pond; then the nearest points of the network so far. ponytail: at most 6 targets 12 m apart, then 6 network points; a rib that finds none is dropped, a spatial index if parks ever need more
     const spread = (ts: Pt[]) => { const out: Pt[] = []; for (const c of ts) if (out.length < 6 && out.every((o) => Math.hypot(o.x - c.x, o.y - c.y) >= 12)) out.push(c); return out }
-    for (const t of [...spread(cands), ...spread(nearest(e, more))]) { const pl = bendIn(e, t, bd); if (!shy(pl) && add(pl, hr, true)) return true }
+    for (const t of [...spread(cands), ...spread(nearest(e, more))]) { const pl = bendIn(e, t, bd); if (!shy(pl) && add(pl, hr)) return true }
     return false
   }
   let spine: Pt[] | undefined, hub: Pt | undefined = !long && hubPt ? hubPt : undefined
@@ -241,7 +228,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
     for (const j of jobs) pathTo(j.e, j.bd, j.c, lines.flatMap((l) => sampleLine(l, false)))
   } else if (net === 'web') {
     const m = es.length >> 1
-    for (let i = 0; i < m; i++) add(bendIn(es[i].p, es[i + m].p, bendDraw()), hr) // the pairs cross where they cross: no guard
+    for (let i = 0; i < m; i++) add(bendIn(es[i].p, es[i + m].p, bendDraw()), hr) // the pairs cross where they cross
     if (es.length >= 2 && es.length % 2) { const bd = bendDraw(); pathTo(es[es.length - 1].p, bd, nearest(es[es.length - 1].p, lines.flatMap((l) => sampleLine(l, false)))) }
   } else for (const e of es) pathTo(e.p, bendDraw(), nearest(e.p, hubSamples), lines.flatMap((l) => sampleLine(l, false)))
   if (kind === 'meadow' && plaza && hub) strips.unshift(geom(Array.from({ length: 8 }, (_, j) => ({ x: hub!.x + 4 * Math.cos((Math.PI * j) / 4), y: hub!.y + 4 * Math.sin((Math.PI * j) / 4) })))) // the meadow's plaza, an 8-gon of 8 m across, before every path
@@ -255,11 +242,12 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
     paths.push(...solids(cut).filter(keep)); seen.push(g)
   }
   if (paths.length > 1) { // the edge can cut a hub or a spine in two with no rib on one piece: that piece is dropped, the rest is one network
+    // ponytail: O(n^2) pairs with distToRing scans; fine for the <= ~30 lots of a park, bbox prefilter if it grows
     const touch = (r: Pt[], s: Pt[]) => r.some((p) => pointInRings(p, [s]) || distToRing(p, s) <= 0.1) || s.some((p) => distToRing(p, r) <= 0.1)
     const grp = paths.map((_, i) => i), root = (i: number): number => (grp[i] === i ? i : (grp[i] = root(grp[i])))
     for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) if (root(i) !== root(j) && touch(paths[i], paths[j])) grp[root(i)] = root(j)
     const sizes = new Map<number, number>(); paths.forEach((r, i) => sizes.set(root(i), (sizes.get(root(i)) ?? 0) + Math.abs(ringArea(r))))
-    if (sizes.size > 1) { const best = [...sizes].reduce((x, y) => (y[1] > x[1] ? y : x))[0]; paths = paths.filter((_, i) => root(i) === best); pathGeom = all(paths.map(geom)) }
+    if (sizes.size > 1) { const best = [...sizes].reduce((x, y) => (y[1] > x[1] ? y : x))[0]; paths = paths.filter((_, i) => root(i) === best); pathGeom = all(paths.map(geom)); lines = lines.filter((l) => l.some((p) => paths.some((r) => pointInRings(p, [r]) || distToRing(p, r) <= 0.5))) }
   }
   const green = solids(difference(areaG, pathGeom)).filter(keep)
   const lots: LotOut[] = paths.map((poly) => ({ poly, kind: 'plaza', role: 'path', buildings: [] }))
