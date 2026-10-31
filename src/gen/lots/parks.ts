@@ -196,7 +196,11 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   const innerG: Geom | null = inner ? geom(inner) : null; let lines: Pt[][] = []
   const hasPond = kind === 'lake' && pond
   const shy = (pl: Pt[]) => hasPond && pl.some((p, i) => distToRing(p, pond!) < CLEAR + h + 0.3 || distToRing({ x: (p.x + pl[(i + 1) % pl.length].x) / 2, y: (p.y + pl[(i + 1) % pl.length].y) / 2 }, pond!) < CLEAR + h + 0.3)
-  const add = (pl: Pt[], w: number): boolean => { const g = innerG ? difference(strokeG(pl, w), innerG) : strokeG(pl, w); if (!g.length) return false; lines.push(pl); strips.push(g); return true }
+  const reach = (pl: Pt[]): Pt[] => { // an end on the area edge runs 1.5 m on, outside: the strip then crosses the edge, it does not end exactly on it (a stroke ending on the edge leaves the green a ring that touches itself)
+    const out = (p: Pt, q: Pt) => { const l = Math.hypot(p.x - q.x, p.y - q.y) || 1; return distToRing(p, area) < 0.01 ? [{ x: p.x + ((p.x - q.x) / l) * 1.5, y: p.y + ((p.y - q.y) / l) * 1.5 }] : [] }
+    return [...out(pl[0], pl[1]), ...pl, ...out(pl[pl.length - 1], pl[pl.length - 2])]
+  }
+  const add = (pl: Pt[], w: number): boolean => { const g = innerG ? difference(strokeG(reach(pl), w), innerG) : strokeG(reach(pl), w); if (!g.length) return false; lines.push(pl); strips.push(g); return true }
   const nearest = (e: Pt, ts: Pt[]) => [...ts].sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))
   const pathTo = (e: Pt, bd: { sg: number; mag: number }, cands: Pt[], more: Pt[] = []): boolean => { // the bent path to the first candidate (nearest first) that keeps off the pond; then the nearest points of the network so far. ponytail: at most 6 targets 12 m apart, then 6 network points; a rib that finds none is dropped, a spatial index if parks ever need more
     const spread = (ts: Pt[]) => { const out: Pt[] = []; for (const c of ts) if (out.length < 6 && out.every((o) => Math.hypot(o.x - c.x, o.y - c.y) >= 12)) out.push(c); return out }
@@ -249,7 +253,9 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
     const sizes = new Map<number, number>(); paths.forEach((r, i) => sizes.set(root(i), (sizes.get(root(i)) ?? 0) + Math.abs(ringArea(r))))
     if (sizes.size > 1) { const best = [...sizes].reduce((x, y) => (y[1] > x[1] ? y : x))[0]; paths = paths.filter((_, i) => root(i) === best); pathGeom = all(paths.map(geom)); lines = lines.filter((l) => l.some((p) => paths.some((r) => pointInRings(p, [r]) || distToRing(p, r) <= 0.5))) }
   }
-  const green = solids(difference(areaG, pathGeom)).filter(keep)
+  // a green ring that still touches itself along the area edge (the clipper's T-touch, simpleParts finds no simple part) loses a 5 mm band at the edge, which separates the touch
+  const edge5 = stroke(ring([...area, area[0]]), 0.005)
+  const green = solids(difference(areaG, pathGeom)).flatMap((r) => (simpleParts(r).length ? [r] : solids(difference(geom(r), edge5)))).filter(keep)
   const lots: LotOut[] = paths.map((poly) => ({ poly, kind: 'plaza', role: 'path', buildings: [] }))
   const pathU = all(paths.map(geom))
   const near = (p: Pt, r: Pt[]) => pointInRings(p, [r]) || distToRing(p, r) < CLEAR

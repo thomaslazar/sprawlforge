@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 vi.setConfig({ testTimeout: 120000 }) // landscape parks run 60-seed loops of clipper work
-import { mulberry32 } from '../rng'
+import { mulberry32, hashSeed } from '../rng'
 import { ringArea, ringCentroid } from '../geometry'
 import { CONTENTS, landmarkLots } from './landmark-table'
 import { boxRing } from './fitbox'
 import { distToRing, insideOrOn, pairOverlapMax, rectPoly } from './fixtures'
 import { parkContents } from './parks'
 import { pointInRings } from '../geometry'
+import { simpleParts } from './strips'
 import { inflate, intersection, union, type Geom, type MultiPolygon } from '../clip'
 
 const sq = rectPoly(0, 0, 120, 100)
@@ -337,4 +338,18 @@ describe('park path networks (visual wave D)', () => {
     }
     expect(hit / tot).toBeGreaterThanOrEqual(0.95) // measured 100 % on these boxes (2 of 270 missed on a 200 x 140 lake: the pond-shy rule)
   }, 240000)
+})
+
+describe('park green stays a simple ring (fix round 2)', () => {
+  it('no green lot touches itself along the area edge: S782 B1723 (8-gon ground, web of paths) and a turned 60 x 90 box, 40 seeds each', () => {
+    // S782 B1723: every green was dropped by emit (the strips ended exactly on the edge, the clipper left a self-touching ring)
+    const b1723 = [[1619.055, 731.515],[1643.817, 764.995],[1671.787, 791.326],[1635.469, 828.183],[1611.833, 842.521],[1557.371, 866.262],[1513.027, 760.736],[1614.589, 719.292]].map(([x, y]) => ({ x, y }))
+    const turned = rectPoly(0, 0, 60, 90).map((p) => ({ x: p.x * Math.cos(0.5) - p.y * Math.sin(0.5), y: p.x * Math.sin(0.5) + p.y * Math.cos(0.5) }))
+    const real = hashSeed(782008753, 'landmark-contents', 'B1723') // the sector's own stream
+    for (const [name, a] of [['B1723', b1723], ['turned', turned]] as const) for (let s = -1; s < 40; s++) {
+      const greens = parkContents(a, s < 0 ? mulberry32(real) : mulberry32(s), { pavilion: false }).lots.filter((l) => l.kind === 'green')
+      expect([name, s, greens.length > 0]).toEqual([name, s, true])
+      for (const l of greens) expect([name, s, simpleParts(l.poly).length]).toEqual([name, s, 1])
+    }
+  }, 120000)
 })
