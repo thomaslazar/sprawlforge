@@ -7,7 +7,7 @@ import { boxRing } from './fitbox'
 import { distToRing, insideOrOn, pairOverlapMax, rectPoly } from './fixtures'
 import { parkContents } from './parks'
 import { pointInRings } from '../geometry'
-import { inflate, intersection, union } from '../clip'
+import { inflate, intersection, union, type Geom, type MultiPolygon } from '../clip'
 
 const sq = rectPoly(0, 0, 120, 100)
 const isPav = (d: { x: number; y: number }[]) => d.length !== 6 && Math.abs(ringArea(d)) > 1 && Math.abs(ringArea(d)) <= 60 // trees are hexagons, the pitch rings are 1000 m² or a 2-vertex line
@@ -29,14 +29,14 @@ describe('park contents', () => {
     expect(ponds).toBeGreaterThan(5); expect(pavs).toBeGreaterThan(25); expect(trees / 40).toBeGreaterThan(20) // ponds only in lake and half the formal parks
   }, 60000)
   it('pins: the pond spot, the pavilion spot and the tree count follow the fixed draws', () => {
-    const { lots, details } = parkContents(sq, mulberry32(5), { pavilion: true }), pond = lots.find((l) => l.kind === 'pool')!
+    const { lots, details } = parkContents(sq, mulberry32(1), { pavilion: true }), pond = lots.find((l) => l.kind === 'pool')!
     const c = ringCentroid(pond.poly)
-    expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(4) // seed 5 draws the formal programme with a pond: the lobed pond at the box centre inside the ring (seed 1 was this before the programme draw)
+    expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(4) // seed 1 draws the formal programme with a pond: the lobed pond at the box centre inside the ring
     const pav = details.find(isPav)!, pc = ringCentroid(pav)
-    expect(pc.x).toBeCloseTo(7.05, 6); expect(pc.y).toBeCloseTo(50, 6) // the west outer-band midpoint (half + 1 + 0.3 x 6 m in from the edge); was (6.3, 50) under seed 1
-    const again = parkContents(sq, mulberry32(5), { pavilion: true }); expect(again.details).toEqual(details)
-    expect(details.filter((d) => d.length === 6)).toHaveLength(90) // measured under mulberry32(5); was 48 under seed 1
-    const bare = parkContents(sq, mulberry32(1), { pavilion: true }) // seed 1: formal without a pond, the ring centre is the first pavilion spot
+    expect(pc.x).toBeCloseTo(7.05, 6); expect(pc.y).toBeCloseTo(50, 6) // the west outer-band midpoint (half + 1 + 0.3 x 6 m in from the edge); unchanged by the path networks
+    const again = parkContents(sq, mulberry32(1), { pavilion: true }); expect(again.details).toEqual(details)
+    expect(details.filter((d) => d.length === 6)).toHaveLength(96) // measured under mulberry32(1) with the wave D path networks; was 90 under seed 5
+    const bare = parkContents(sq, mulberry32(5), { pavilion: true }) // seed 5: formal without a pond, the ring centre is the first pavilion spot
     expect(bare.kind).toBe('formal'); expect(bare.lots.some((l) => l.kind === 'pool')).toBe(false)
     const bc = ringCentroid(bare.details.find(isPav)!); expect(Math.hypot(bc.x - 60, bc.y - 50)).toBeLessThan(0.01)
   })
@@ -87,20 +87,20 @@ describe('park programmes (R58)', () => {
     }
     expect(n).toBeGreaterThan(15)
   }, 120000)
-  it('a path strip is 3 m wide: the one strip of a 30 x 80 park has area 3 x its length', () => {
+  it('a path strip is 3 m wide: the spine of a 30 x 80 park has area 3 x its length', () => {
     for (let s = 1; s <= 10; s++) {
       const paths = parkContents(rectPoly(0, 0, 30, 80), mulberry32(s), { pavilion: false }).lots.filter((l) => l.role === 'path')
-      expect(paths).toHaveLength(1)
-      const a = Math.abs(ringArea(paths[0].poly)), ys = paths[0].poly.map((p) => p.y)
-      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(75); expect(a).toBeGreaterThan(3 * 80 * 0.95); expect(a).toBeLessThan(3 * 80 * 1.12) // 80 m chord, a bend adds up to 12 %
+      const big = paths.reduce((a, b) => (Math.abs(ringArea(b.poly)) > Math.abs(ringArea(a.poly)) ? b : a)) // the spine is the first strip: whole; the ribs are cut by it
+      const a = Math.abs(ringArea(big.poly)), ys = big.poly.map((p) => p.y)
+      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(40); expect(a).toBeGreaterThan(3 * 40); expect(a).toBeLessThan(3 * 80 * 1.12) // the ends are entrances (up to 30 m in from the ends of the axis), a bend adds up to 12 %
     }
   })
-  it('formal: the 4 m ring has rounded corners, one spoke reaches the edge, a pond (half the parks) sits inside the ring 3 m off it', () => {
+  it('formal: the 4 m ring has rounded corners, ribs reach the edge, a pond (half the parks) sits inside the ring 3 m off it', () => {
     let n = 0, ponds = 0
     for (let s = 1; s <= 100; s++) {
       if (draw(s).kind !== 'formal') continue
       const { lots, paths } = draw(s), pond = poolOf(lots); n++; ponds += pond ? 1 : 0
-      expect(paths).toHaveLength(2); expect(paths[1].some(onEdge)).toBe(true)
+      expect(paths.length).toBeGreaterThanOrEqual(3); expect(paths.filter((p) => p.some(onEdge)).length).toBeGreaterThanOrEqual(2)
       for (const [cx, cy] of [[28, 23], [92, 23], [28, 77], [92, 77], [32, 27], [88, 27], [32, 73], [88, 73]]) for (const p of paths[0]) expect(Math.hypot(p.x - cx, p.y - cy)).toBeGreaterThan(0.01)
       if (pond) { expect(minDist(pond, paths)).toBeGreaterThanOrEqual(3 - 0.05); const c = ringCentroid(pond); expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(6) }
       const ring = paths[0], xs = ring.map((p) => p.x), ys = ring.map((p) => p.y); expect(Math.min(...xs)).toBeCloseTo(30 - 2, 0); expect(Math.max(...ys)).toBeCloseTo(75 + 2, 0)
@@ -215,10 +215,10 @@ describe('park looks (visual wave A)', () => {
     expect(bays / n).toBeGreaterThanOrEqual(0.8) // measured all with a concave vertex
   })
   it('the pavilion stays on the real B5609 area, where the nine inner spots fail and the outer band holds it', () => {
-    // S42 B5609 (LMK36 ground, 5 corners, shifted to its first vertex). Without the eight outer-band points 29 of these 60 seeds had no pavilion; under the programme draw seed 7 (meadow) and seed 4 (pitch, so the pavilion also clears the pitch) land at these points. Kept on B5609's area for whatever programme a seed draws
+    // S42 B5609 (LMK36 ground, 5 corners, shifted to its first vertex). Without the eight outer-band points 29 of these 60 seeds had no pavilion; under the programme draw seeds 5 and 16 (grove, under the wave D network; seeds 7 and 4 before it) land at these points. Kept on B5609's area for whatever programme a seed draws
     const b5609 = [[0, 0], [17.87, 71.48], [-58.55, 91.38], [-78.86, 10.82], [-1.41, -6.39]].map(([x, y]) => ({ x, y }))
     for (let s = 1; s <= 60; s++) expect([s, parkContents(b5609, mulberry32(s), { pavilion: true }).details.some(isPav)]).toEqual([s, true])
-    for (const [s, x, y] of [[7, -21.96, 75.02], [4, -38.49, 9.45]]) {
+    for (const [s, x, y] of [[5, -21.96, 75.02], [16, -38.49, 9.45]]) {
       const c = ringCentroid(parkContents(b5609, mulberry32(s), { pavilion: true }).details.find(isPav)!)
       expect([s, Math.hypot(c.x - x, c.y - y) < 0.5]).toEqual([s, true])
     }
@@ -279,4 +279,69 @@ describe('park contents, clearances', () => {
       if (r.kind === 'lake' || r.kind === 'formal') expect(n).toBe(200)
     }
   })
+})
+
+describe('park path networks (visual wave D)', () => {
+  type P = { x: number; y: number }
+  const run = (a: P[], s: number) => parkContents(a, mulberry32(s), { pavilion: true })
+  const pathsOf = (r: ReturnType<typeof run>) => r.lots.filter((l) => l.role === 'path').map((l) => l.poly)
+  const gOf = (rs: P[][]) => rs.map((p) => inflate(ptsOf(p), 0.05)).reduce((a, b) => union(a, b)) // 5 cm so strips that only touch merge
+  const areaOf = (g: Geom) => (g as MultiPolygon).reduce((t, p) => t + Math.abs(ringArea(p[0].map(([x, y]) => ({ x, y })))), 0)
+  const touchesEdge = (p: P[], a: P[]) => p.some((v) => distToRing(v, a) <= 1)
+  const n80 = (a: P[], small = false) => { const per = a.reduce((t, p, i) => t + Math.hypot(a[(i + 1) % a.length].x - p.x, a[(i + 1) % a.length].y - p.y), 0); return small ? Math.min(6, Math.max(2, Math.round(per / 80))) : Math.min(12, Math.max(3, Math.round(per / 80))) }
+  const crossesAny = (a: P[], b: P[]) => { const o = (p: P, q: P, r: P) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)); for (let i = 0; i + 1 < a.length; i++) for (let j = 0; j + 1 < b.length; j++) if (o(a[i], a[i + 1], b[j]) !== o(a[i], a[i + 1], b[j + 1]) && o(b[j], b[j + 1], a[i]) !== o(b[j], b[j + 1], a[i + 1])) return true; return false }
+  it('a 160 x 400 park: every programme gets the formula count of entrances, paths in every 100 m slice, a swinging spine, one piece, 2..12 % path', () => {
+    const tall = rectPoly(0, 0, 160, 400), kinds = new Set<string>()
+    for (let s = 0; s < 60; s++) {
+      const r = run(tall, s), paths = pathsOf(r); kinds.add(r.kind)
+      expect([s, r.entrances.length]).toEqual([s, n80(tall)])
+      expect([s, paths.filter((p) => touchesEdge(p, tall)).length >= 8]).toEqual([s, true])
+      const all = gOf(paths)
+      for (let y = 0; y < 400; y += 100) expect([s, y, areaOf(intersection(all, [ptsOf(rectPoly(0, y, 160, 100))])) > 0]).toEqual([s, y, true])
+      const xs = r.spine!.map((p) => p.x); expect([s, Math.max(...xs) - Math.min(...xs) >= 16]).toEqual([s, true])
+      expect([s, all.length]).toEqual([s, 1])
+      const share = areaOf(all) / (160 * 400); expect([s, share >= 0.02 && share <= 0.12]).toEqual([s, true])
+      expect(r.net).toBe('spine')
+    }
+    expect(kinds.size).toBe(5)
+  }, 240000)
+  it('a 100 x 100 park: 3..5 entrances, a star meets at its hub in three lots, a web crosses', () => {
+    const b = rectPoly(0, 0, 100, 100); let stars = 0, webs = 0
+    const disc = (c: P) => [ptsOf(Array.from({ length: 8 }, (_, j) => ({ x: c.x + 6 * Math.cos((Math.PI * j) / 4), y: c.y + 6 * Math.sin((Math.PI * j) / 4) })))]
+    for (let s = 0; s < 100; s++) {
+      const r = run(b, s), paths = r.lots.filter((l) => l.role === 'path')
+      expect(r.entrances.length).toBeGreaterThanOrEqual(3); expect(r.entrances.length).toBeLessThanOrEqual(5)
+      expect([s, paths.filter((l) => touchesEdge(l.poly, b)).length >= 3]).toEqual([s, true])
+      if (r.net === 'star' && r.hub) { stars++; expect([s, paths.filter((l) => intersection(disc(r.hub!), [ptsOf(l.poly)]).length > 0).length >= 3]).toEqual([s, true]) }
+      if (r.net === 'web') { webs++; let c = 0; for (let i = 0; i < r.lines.length; i++) for (let j = i + 1; j < r.lines.length; j++) if (crossesAny(r.lines[i], r.lines[j])) c++; expect([s, c >= 1]).toEqual([s, true]) }
+    }
+    expect(stars).toBeGreaterThan(10); expect(webs).toBeGreaterThan(5)
+  }, 240000)
+  it('a pitch is ringed by a path loop on all four sides', () => {
+    const b = rectPoly(0, 0, 200, 140); let n = 0
+    for (let s = 0; s < 80; s++) {
+      const r = run(b, s); if (r.kind !== 'pitch') continue
+      n++; const o = r.details.find((d) => d.length === 4 && Math.abs(ringArea(d)) > 500)!, plaza = r.lots.filter((l) => l.kind === 'plaza')
+      const ctr = ringCentroid(o), hw = Math.max(...o.map((p) => Math.abs(p.x - ctr.x))), hd = Math.max(...o.map((p) => Math.abs(p.y - ctr.y)))
+      const slabs = [[ctr.x - 10, ctr.y + hd + 3, ctr.x + 10, ctr.y + hd + 12], [ctr.x - 10, ctr.y - hd - 12, ctr.x + 10, ctr.y - hd - 3], [ctr.x + hw + 3, ctr.y - 10, ctr.x + hw + 12, ctr.y + 10], [ctr.x - hw - 12, ctr.y - 10, ctr.x - hw - 3, ctr.y + 10]]
+      for (const [a, b2, c, d] of slabs) expect([s, plaza.some((l) => intersection([ptsOf([{ x: a, y: b2 }, { x: c, y: b2 }, { x: c, y: d }, { x: a, y: d }])], [ptsOf(l.poly)]).length > 0)]).toEqual([s, true])
+    }
+    expect(n).toBeGreaterThan(5)
+  }, 120000)
+  it('no two path lots run parallel and close: the 5 m inflations overlap by at most 250 m2', () => {
+    for (const a of [rectPoly(0, 0, 160, 400), rectPoly(0, 0, 100, 100), rectPoly(0, 0, 120, 100), rectPoly(0, 0, 30, 80), rectPoly(0, 0, 200, 140)]) {
+      for (let s = 0; s < 40; s++) {
+        const infl = pathsOf(run(a, s)).map((p) => inflate(ptsOf(p), 5))
+        for (let i = 0; i < infl.length; i++) for (let j = i + 1; j < infl.length; j++) { const o = areaOf(intersection(infl[i], infl[j])); if (o > 250) throw new Error(`box ${a[2].x}x${a[2].y} seed ${s}: lots ${i}/${j} overlap ${o.toFixed(0)}`) }
+      }
+    }
+  }, 600000)
+  it('at least 80 % of the entrances lie within 2 m of a path lot', () => {
+    let tot = 0, hit = 0
+    for (const a of [rectPoly(0, 0, 160, 400), rectPoly(0, 0, 100, 100), rectPoly(0, 0, 120, 100)]) for (let s = 0; s < 30; s++) {
+      const r = run(a, s), paths = pathsOf(r)
+      for (const e of r.entrances) { tot++; if (paths.some((p) => pointInRings(e, [p]) || distToRing(e, p) <= 2)) hit++ }
+    }
+    expect(hit / tot).toBeGreaterThanOrEqual(0.8)
+  }, 240000)
 })

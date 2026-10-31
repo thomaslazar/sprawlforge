@@ -1,4 +1,4 @@
-import { difference, inflate, intersection, stroke, union, type Geom } from '../clip'
+import { difference, inflate, intersection, stroke, union, type Geom, type MultiPolygon } from '../clip'
 import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import { distToPolyline } from '../terrain/rivers'
@@ -42,17 +42,20 @@ const chaikin = (pts: Pt[], closed: boolean, passes = 2): Pt[] => {
 
 /**
  * R58: the contents of a park area in its fit-box frame (the fit box of the area against its longest edge). Each park draws a programme first (weights 0.25 / 0.25 / 0.20 / 0.15 / 0.15, normalised over what the box allows):
- * `lake` (box >= 80 x 80: a lobed pond, a shore path round it inflated 5..9 m, a full ring or half a ring, 3-5 edge entrances with bent spokes to what remains of the ring), `meadow` (no pond: 2-4 entrances paired by
- * bent paths, trees near the edge, open lawn in the middle), `formal` (box >= 60 x 60: a 4 m ring inset 0.25 w x 0.25 d with rounded corners, one spoke, the lobed pond inside with chance 0.5), `grove` (no pond: many large
- * clusters, one bent path between two opposite entrances and a second with chance 0.5), `pitch` (box >= 70 x 50: a 60 x 40 m pitch, 40 x 25 m in a box under 90 x 60, centred in the box and drawn as the outline and the
- * halfway line in `details`; one bent path from an entrance to the nearest corner, ending 3 m short; 2-3 tree clusters). A box with a short side under 40 m gets one bent 3 m path between two opposite entrances whatever
- * the draw says. A lake that fits no pond continues as a meadow. Lots: `plaza` strips (each less what is before it), `pool` pond, `green` rest, `details`: the pitch, the pavilion (when asked) and the Ø 2 m hexagon trees.
- * Draws in order: the programme; small box: the bend (sign, size); formal: the spoke side, the pond chance, then the lobes (when a pond is wanted); lake: the start spot 0..8, the lobes, the shore offset 5..9 m, the
- * ring chance, the half-ring angle (half ring only), the entrance count 3..5, per entrance up to 20 perimeter fractions, per entrance the bend (sign, size); meadow: the entrance count 2..4 and their fractions, per path
- * the bend (a path that would leave the area bends the other way, else runs straight; with 4 entrances the pair 3-4 that misses path 1-2 runs both ends to its midpoint, one bend); grove: the bend of the opposite path, the second-path chance, then two entrances (fractions) and their bend; pitch: one entrance (fractions) and its bend. Lobes: the count 2..4 and per lobe length, width,
- * sign and angle (four draws; once, reused by every shrink pass). Then the pavilion shape and start 0..16 (the nine spots, then the eight outer-band points; a formal park without a pond tries its centre first; only with a
- * pavilion), the trees: the cluster count, per cluster its centre (up to 30 tries; a meadow keeps it, and its scattered trees, within 25 m of the edge), radius and per tree up to 30 tries (angle, radius), then the scattered trees (one per
- * 600 m² of green for lake and formal, 1 000 meadow and pitch, 300 grove; up to 30 tries each: x, y).
+ * `lake` (box >= 80 x 80: a lobed pond inside a shore loop inflated 5..9 m, a full ring or, in a compact park, half a ring), `meadow` (no pond, a hub point near the centre, with chance 0.5 an 8 m plaza on it), `formal` (box >= 60 x 60: a
+ * 4 m ring inset 0.25 w x 0.25 d with rounded corners, the lobed pond inside with chance 0.5), `grove` (no pond, many large clusters, a hub point), `pitch` (box >= 70 x 50: a 60 x 40 m pitch, 40 x 25 m in a box under 90 x 60,
+ * centred, drawn as the outline and the halfway line in `details`, with a 3 m loop round it 6..10 m off, rounded corners; 2-3 tree clusters). A lake that fits no pond continues as a meadow.
+ * Paths (every programme, one network step): n = clamp(round(perimeter / 80), 3, 12) entrances (2..6 when the short side is under 40 m), spread evenly round the perimeter with jitter, 10 m off the corners and 20 m apart.
+ * A long park (long / short side >= 1.8, or short side < 40 m) gets a spine (4 m, 3 m when narrow): from the entrance nearest one end of the long axis to the one nearest the other, through a waypoint every 80 m shifted sideways
+ * 0.1..0.2 short sides with alternating sign, two Chaikin passes, cut by the hub's inner edge (pond, ring, pitch) so the loop carries it round; every other entrance gets a 3 m rib to the nearest spine or hub point (two ribs on
+ * opposite sides within 15 m of each other share one join). A compact park draws a star (0.6; always for lake, formal, pitch): every entrance to the hub (the loop, the ring, the hub point), or a web: entrance i to i + n/2,
+ * the odd one to the nearest path. A path that would overlap an earlier lot's 5 m inflation by over 230 m2 tries other targets, so no two paths run side by side. Lots: `plaza` strips (each less what is before it, the orphan
+ * pieces dropped so the network is one piece), `pool` pond, `green` rest, `details`: the pitch, the pavilion (when asked) and the Ø 2 m hexagon trees. Also returns the entrances, the path centrelines, the spine, the hub and the network kind.
+ * Draws in order: the programme; formal: the pond chance, the lobes; lake: the start spot, the lobes, the shore offset, the ring chance, the half-ring angle (half ring only); pitch: the loop offset; meadow and grove: the hub shift
+ * (two), the plaza chance (meadow); the entrances (start, then one per entrance); a compact park: the star / web chance; a long park: the first sideways sign and one size per waypoint; per path the bend (sign, size).
+ * Then the pavilion shape and start 0..16 (the nine spots, then the eight outer-band points; a formal park without a pond tries its centre first; only with a pavilion), the trees: the cluster count, per cluster its centre (up
+ * to 30 tries; a meadow keeps it, and its scattered trees, within 25 m of the edge), radius and per tree up to 30 tries (angle, radius), then the scattered trees (one per 600 m² of green for lake and formal, 1 000 meadow
+ * and pitch, 300 grove; up to 30 tries each: x, y).
  */
 type Kind = 'lake' | 'meadow' | 'formal' | 'grove' | 'pitch'
 const KINDS: [Kind, number][] = [['lake', 0.25], ['meadow', 0.25], ['formal', 0.2], ['grove', 0.15], ['pitch', 0.15]]
@@ -62,7 +65,7 @@ const TREES: Record<Kind, { c: [number, number]; r: [number, number]; scatter: n
   meadow: { c: [2, 4], r: [8, 20], scatter: 1000, cap: 200, edge: 25 }, grove: { c: [6, 10], r: [10, 20], scatter: 300, cap: 300 },
   pitch: { c: [2, 3], r: [8, 20], scatter: 1000, cap: 200 },
 }
-export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { lots: LotOut[]; details: Pt[][]; kind: Kind } {
+export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { lots: LotOut[]; details: Pt[][]; kind: Kind; entrances: Pt[]; lines: Pt[][]; spine?: Pt[]; hub?: Pt; net: 'spine' | 'star' | 'web' } {
   const draw0 = rng.next()
   const [ea, eb] = area.map((p, i): [Pt, Pt] => [p, area[(i + 1) % area.length]]).reduce((x, y) => (Math.hypot(y[1].x - y[0].x, y[1].y - y[0].y) > Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) ? y : x))
   const box = fitBox(area, [ea, eb]), at = (x: number, y: number) => subBox(box, x, y, 0, 0).origin, world = (r: Pt[]) => r.map((p) => at(p.x, p.y))
@@ -86,7 +89,8 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
     return chaikin([a, m, b], false)
   }
   const bendDraw = () => { const sg = rng.next() < 0.5 ? -1 : 1; return { sg, mag: 0.1 + rng.next() * 0.15 } }
-  const strokeG = (line: Pt[]): Geom => stroke(ring(line), h)
+  const hr = 1.5, hs = small ? 1.5 : 2 // half widths: ribs and star paths 3 m, the spine 4 m (3 m in a narrow park), the hub 3 m (4 m for the formal ring)
+  const strokeG = (line: Pt[], w: number): Geom => stroke(ring(line), w)
   const lobeDraws: { lf: number; wf: number; sg: number; da: number }[] = []
   const drawLobes = () => {
     for (let n = rng.int(2, 4), i = 0; i < n; i++) { const lf = i ? 0.5 + rng.next() * 0.4 : 0.7 + rng.next() * 0.3, wf = 0.35 + rng.next() * 0.25, sg = rng.next() < 0.5 ? -1 : 1, da = (i ? 20 + rng.next() * 50 : rng.next() * 30) * (Math.PI / 180); lobeDraws.push({ lf, wf, sg, da }) }
@@ -112,44 +116,50 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   const edgeOk = (r: Pt[], margin: number) => r.every((p) => pointInRings(p, [area]) && distToRing(p, area) >= margin) && outside(r) < 1
 
 
-  let strips: Geom[] = [], pond: Pt[] | null = null, pitchR: Pt[] | null = null, pitchLine: Pt[] | null = null
+  let strips: Geom[] = [], pond: Pt[] | null = null, pitchR: Pt[] | null = null, pitchLine: Pt[] | null = null, pitchIn: Pt[] | null = null
   const bendIn = (a: Pt, b: Pt, bd: { sg: number; mag: number }): Pt[] => { // the bent path when it stays in the area, else bent the other way, else straight (entrances on one edge)
     for (const sg of [bd.sg, -bd.sg]) { const pl = bend(a, b, sg, bd.mag); if (pl.slice(1, -1).every((p) => pointInRings(p, [area]))) return pl }
     return [a, b]
   }
-  const along = (a: Pt, b: Pt, inside = false): Pt[] => { const bd = bendDraw(), pl = inside ? bendIn(a, b, bd) : bend(a, b, bd.sg, bd.mag); strips.push(strokeG(pl)); return pl }
-  const opposite = () => { // the area edge crossings of the long axis through the box centre
+  const axisEnds = () => { // the area edge crossings of the long axis through the box centre, in the box frame
     const alongX = box.w >= box.d, ts: number[] = []
     for (let i = 0; i < q.length; i++) {
       const a = q[i], b = q[(i + 1) % q.length], [pa, pb, ca, cb, c0] = alongX ? [a.y, b.y, a.x, b.x, cy] : [a.x, b.x, a.y, b.y, cx]
       if (pa !== pb && pa > c0 !== pb > c0) ts.push(ca + ((c0 - pa) / (pb - pa)) * (cb - ca))
     }
-    if (!ts.length) return null // the axis misses the area (a sliver): no path
-    const lo = Math.min(...ts), hi = Math.max(...ts)
-    return alongX ? [at(lo, cy), at(hi, cy)] : [at(cx, lo), at(cx, hi)]
+    return ts.length ? { lo: Math.min(...ts), hi: Math.max(...ts), alongX } : null // the axis misses the area (a sliver): no spine
   }
   const perim = area.map((p, i) => Math.hypot(area[(i + 1) % area.length].x - p.x, area[(i + 1) % area.length].y - p.y)), total = perim.reduce((t, v) => t + v, 0)
-  const pointAt = (t: number): Pt => { let r = t * total, i = 0; while (r > perim[i] && i < perim.length - 1) r -= perim[i++]; const a = area[i], b = area[(i + 1) % area.length], f = r / perim[i]; return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f } }
-  const entrances = (n: number, taken: Pt[] = []): Pt[] => { // n edge entrances, 25 m apart and 10 m off the corners (fewer when 20 tries fail)
-    const got: Pt[] = []
-    for (; n > 0; n--) for (let tr = 0; tr < 20; tr++) {
-      const p = pointAt(rng.next())
-      if ([...taken, ...got].every((e) => Math.hypot(e.x - p.x, e.y - p.y) >= 25) && area.every((v) => Math.hypot(v.x - p.x, v.y - p.y) >= 10)) { got.push(p); break }
+  const entranceSet = (n: number): { p: Pt; f: number }[] => { // n entrances spread evenly round the perimeter (one draw each, plus the start), 10 m off the corners, 20 m apart
+    const f0 = rng.next() / n, got: { p: Pt; f: number }[] = []
+    for (let i = 0; i < n; i++) {
+      const f = (f0 + (i + 0.25 + 0.5 * rng.next()) / n) % 1
+      let r = f * total, k = 0; while (r > perim[k] && k < perim.length - 1) r -= perim[k++]
+      if (perim[k] < 20) continue
+      const o = Math.min(Math.max(r, 10), perim[k] - 10), a = area[k], b = area[(k + 1) % area.length], p = { x: a.x + ((b.x - a.x) * o) / perim[k], y: a.y + ((b.y - a.y) * o) / perim[k] }
+      if (area.every((v) => Math.hypot(v.x - p.x, v.y - p.y) >= 10) && got.every((e) => Math.hypot(e.p.x - p.x, e.p.y - p.y) >= 20)) got.push({ p, f })
     }
-    return got
+    return got.sort((a, b) => a.f - b.f)
   }
-  const midOf = (pl: Pt[]): Pt => { const k = pl.length >> 1; return pl.length % 2 ? pl[k] : { x: (pl[k - 1].x + pl[k].x) / 2, y: (pl[k - 1].y + pl[k].y) / 2 } }
-  let kPond = 0, wantPond = false
+  const sampleLine = (pl: Pt[], closed: boolean): Pt[] => { // a point every 2 m or less
+    const out: Pt[] = []
+    for (let i = 0; i < pl.length - (closed ? 0 : 1); i++) { const a = pl[i], b = pl[(i + 1) % pl.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2)); for (let j = 0; j < n; j++) out.push({ x: a.x + ((b.x - a.x) * j) / n, y: a.y + ((b.y - a.y) * j) / n }) }
+    if (!closed) out.push(pl[pl.length - 1])
+    return out
+  }
+  const long = small || L / S >= 1.8, usable = (p: Pt) => pointInRings(p, [area]) && distToRing(p, area) >= CLEAR
+  const insetG = () => difference(areaG, stroke(ring([...area, area[0]]), CLEAR))
+  let kPond = 0, wantPond = false, hubSamples: Pt[] = [], inner: Pt[] | null = null, hubPt: Pt | null = null, plaza = false
   const place = (margin: number): Pt[] | null => { for (const f of SHRINK) for (let i = 0; i < SPOTS; i++) { const r = lobed(f, ...spot((kPond + i) % SPOTS)); if (r && edgeOk(r, margin)) return r } return null }
-  if (small) { const o2 = opposite(); if (o2) along(o2[0], o2[1]) }
-  else if (formal) {
-    const ix = LOOP_INSET * box.w, iy = LOOP_INSET * box.d, side = rng.int(0, 3), rho = RHO
+  // 1. the hub, built before the network
+  if (!small && formal) {
+    const ix = LOOP_INSET * box.w, iy = LOOP_INSET * box.d, rho = RHO
     wantPond = rng.next() < 0.5
-    const ringG = difference(G(rrect(ix - h, iy - h, box.w - ix + h, box.d - iy + h, rho + h)), G(rrect(ix + h, iy + h, box.w - ix - h, box.d - iy - h, rho - h)))
-    const spoke = [rect(cx - h, y0, cx + h, iy), rect(cx - h, box.d - iy, cx + h, y1), rect(x0, cy - h, ix, cy + h), rect(box.w - ix, cy - h, x1, cy + h)][side]
-    strips = [ringG, G(spoke)]
+    strips = [difference(G(rrect(ix - h, iy - h, box.w - ix + h, box.d - iy + h, rho + h)), G(rrect(ix + h, iy + h, box.w - ix - h, box.d - iy - h, rho - h)))]
+    hubSamples = sampleLine(world(rrect(ix, iy, box.w - ix, box.d - iy, rho)), true).filter(usable)
+    inner = world(rrect(ix + h, iy + h, box.w - ix - h, box.d - iy - h, rho - h))
     if (wantPond) drawLobes()
-  } else if (kind === 'lake') {
+  } else if (!small && kind === 'lake') {
     kPond = rng.int(0, SPOTS - 1); drawLobes()
     const d = 5 + rng.next() * 4 // the shore offset; the pond keeps the whole loop (offset + path + 3 m) inside the area, else 8 m off the edge (the edge then cuts the loop)
     pond = place(d + h + CLEAR) ?? place(8)
@@ -157,65 +167,105 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
     else {
       const cm = simplify(pond, TOL) // offsets by d + TOL: the simplified ring is off the shore by at most TOL, so the loop keeps its distance
       const centre = solids(inflate(ring(cm), d + TOL) as Array<[number, number][][]>)[0]
-      const outer = inflate(ring(cm), d + TOL + h), inner = inflate(ring(cm), d + TOL - h), edgeBand = stroke(ring([...area, area[0]]), CLEAR)
-      const fullRing = rng.next() < 0.5, pc = ringCentroid(pond)
+      const outerG = inflate(ring(cm), d + TOL + h), innerG = inflate(ring(cm), d + TOL - h)
+      const fullRing = rng.next() < 0.5 || long, pc = ringCentroid(pond) // a long park always takes the full ring (the draw still happens)
       const th = fullRing ? 0 : rng.next() * 2 * Math.PI, nx = Math.cos(th), ny = Math.sin(th), far = 2000
       const side = (p: Pt) => fullRing || (p.x - pc.x) * nx + (p.y - pc.y) * ny >= 0 // the kept half of the ring: the side the drawn direction points to
       const halfG: Geom[] = fullRing ? [] : [geom([{ x: pc.x - far * -ny, y: pc.y - far * nx }, { x: pc.x - far * -ny + far * nx, y: pc.y - far * nx + far * ny }, { x: pc.x + far * -ny + far * nx, y: pc.y + far * nx + far * ny }, { x: pc.x + far * -ny, y: pc.y + far * nx }])]
-      strips.push(halfG.reduce((a, b) => intersection(a, b), intersection(difference(outer, inner), difference(areaG, edgeBand)))) // intersection(a, b, c) clips by the union of b and c
-      const samples: Pt[] = []
-      for (let i = 0; i < centre.length; i++) { const a = centre[i], b = centre[(i + 1) % centre.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2)); for (let j = 0; j < n; j++) samples.push({ x: a.x + ((b.x - a.x) * j) / n, y: a.y + ((b.y - a.y) * j) / n }) }
-      const usable = samples.filter((p) => side(p) && pointInRings(p, [area]) && distToRing(p, area) >= CLEAR)
-      for (const e of entrances(rng.int(3, 5))) {
-        const bd = bendDraw(); if (!usable.length) continue
-        const dist = (p: Pt) => Math.hypot(p.x - e.x, p.y - e.y), shy = (pl: Pt[]) => pl.some((p, i) => distToRing(p, pond!) < CLEAR + h + 0.3 || distToRing({ x: (p.x + pl[(i + 1) % pl.length].x) / 2, y: (p.y + pl[(i + 1) % pl.length].y) / 2 }, pond!) < CLEAR + h + 0.3)
-        const byDist = [...usable].sort((m, n) => dist(m) - dist(n)) // the nearest ring point the spoke reaches without coming within 3 m of the pond (the far side of a half ring is behind it)
-        const pl = byDist.map((t) => bend(e, t, bd.sg, bd.mag)).find((x) => !shy(x))
-        if (pl) strips.push(strokeG(pl)) // none reaches the ring clear of the pond: the entrance gets no spoke
-      }
+      strips.push(halfG.reduce((a, b) => intersection(a, b), intersection(difference(outerG, innerG), insetG()))) // intersection(a, b, c) clips by the union of b and c
+      hubSamples = sampleLine(centre, true).filter((p) => side(p) && usable(p))
+      inner = solids(innerG as Array<[number, number][][]>)[0]
     }
-  }
-  if (!small && kind === 'meadow') {
-    const es = entrances(rng.int(2, 4)), p1 = es.length >= 2 ? along(es[0], es[1], true) : null
-    if (p1 && es.length === 3) along(es[2], midOf(p1), true)
-    if (p1 && es.length === 4) { // the pair 3-4 must meet path 1-2, else both run to its midpoint (one network)
-      const bd = bendDraw(), p2 = bendIn(es[2], es[3], bd)
-      if (intersection(strokeG(p1), strokeG(p2)).length) strips.push(strokeG(p2))
-      else for (const e of [es[2], es[3]]) strips.push(strokeG(bendIn(e, midOf(p1), bd)))
-    }
-    if (!p1) { const o2 = opposite(); if (o2) along(o2[0], o2[1]) } // fewer than two entrances fit: one bent path
-  } else if (!small && kind === 'grove') {
-    const o2 = opposite()
-    if (o2) along(o2[0], o2[1])
-    if (rng.next() < 0.5) { const es = entrances(2, o2 ?? []); if (es.length === 2) along(es[0], es[1], true) }
   } else if (!small && kind === 'pitch') {
     const big = L >= 90 && S >= 60, pl = big ? 60 : 40, ps = big ? 40 : 25, [pw, pd] = box.w >= box.d ? [pl, ps] : [ps, pl]
-    const r = rect(cx - pw / 2, cy - pd / 2, cx + pw / 2, cy + pd / 2)
-    pitchR = world(r); pitchLine = world(pw >= pd ? [{ x: cx, y: cy - pd / 2 }, { x: cx, y: cy + pd / 2 }] : [{ x: cx - pw / 2, y: cy }, { x: cx + pw / 2, y: cy }])
-    const [e] = entrances(1)
-    if (e) {
-      const corner = pitchR.reduce((a, b) => (Math.hypot(b.x - e.x, b.y - e.y) < Math.hypot(a.x - e.x, a.y - e.y) ? b : a)), bd = bendDraw()
-      const cut = difference(strokeG(bend(e, corner, bd.sg, bd.mag)), inflate(ring(pitchR), CLEAR + 0.4)) // the path stops 3 m short of the pitch (0.4 m for the clipper's coarse corner arcs)
-      if (cut.length) strips.push(cut)
-    }
+    const [ax, ay, bx, by] = [cx - pw / 2, cy - pd / 2, cx + pw / 2, cy + pd / 2]
+    pitchR = world(rect(ax, ay, bx, by)); pitchLine = world(pw >= pd ? [{ x: cx, y: ay }, { x: cx, y: by }] : [{ x: ax, y: cy }, { x: bx, y: cy }])
+    const o = Math.max(h + CLEAR, Math.min(6 + rng.next() * 4, (S - Math.min(pw, pd)) / 2 - h - CLEAR)) // the loop runs a drawn 6..10 m off the pitch, nearer when the box is narrow (the edge then cuts it); 4.5 m at the least, the path 3 m off the pitch
+    strips.push(intersection(difference(G(rrect(ax - o - h, ay - o - h, bx + o + h, by + o + h, o + h)), G(rrect(ax - o + h, ay - o + h, bx + o - h, by + o - h, o - h))), insetG()))
+    hubSamples = sampleLine(world(rrect(ax - o, ay - o, bx + o, by + o, o)), true).filter(usable)
+    pitchIn = inner = world(rrect(ax - o + h, ay - o + h, bx + o - h, by + o - h, o - h))
   }
+  if (kind === 'meadow' || kind === 'grove') { // a hub point near the centre; a meadow's gets a plaza with chance 0.5
+    hubPt = at(cx + (2 * rng.next() - 1) * 0.15 * box.w, cy + (2 * rng.next() - 1) * 0.15 * box.d)
+    if (kind === 'meadow') plaza = rng.next() < 0.5
+    if (!long) hubSamples = [hubPt]
+  }
+  // 2. the network: entrances, then a spine (long park) or a star / web (compact)
+  const es = entranceSet(small ? Math.min(6, Math.max(2, Math.round(total / 80))) : Math.min(12, Math.max(3, Math.round(total / 80))))
+  const net: 'spine' | 'star' | 'web' = long ? 'spine' : rng.next() < 0.6 || !(kind === 'meadow' || kind === 'grove') ? 'star' : 'web' // the draw is made for every compact park
+  const innerG: Geom | null = inner ? geom(inner) : null, lines: Pt[][] = []
+  const hasPond = kind === 'lake' && pond
+  const infl: Geom[] = [], bigOf = new Map<Geom, () => Geom>(); let seenN = 0 // the 5 m inflation of every strip, for the parallel-path guard (a hub strip: of its lot)
+  const bbOf = (g: Geom): [number, number, number, number] => { const xs = (g as MultiPolygon).flatMap((p) => p[0].map((v) => v[0])), ys = (g as MultiPolygon).flatMap((p) => p[0].map((v) => v[1])); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }
+  const inflOf = (g: Geom, before: Geom[]): Geom => { const rs = solids(intersection(difference(g, ...before), areaG)); return rs.length ? rs.map((r) => inflate(ring(r), 5)).reduce((a, b) => union(a, b)) : [] }
+  const shy = (pl: Pt[]) => hasPond && pl.some((p, i) => distToRing(p, pond!) < CLEAR + h + 0.3 || distToRing({ x: (p.x + pl[(i + 1) % pl.length].x) / 2, y: (p.y + pl[(i + 1) % pl.length].y) / 2 }, pond!) < CLEAR + h + 0.3)
+  const add = (pl: Pt[], w: number, guard = false): boolean => { // guard: refused when the path's 5 m inflation overlaps an earlier path's by over 230 m2 (a crossing is about 170, two parallel paths 10 m apart over 30 m about 390)
+    const g = innerG ? difference(strokeG(pl, w), innerG) : strokeG(pl, w)
+    if (!g.length) return false
+    const big = () => strokeG(pl, w + 5) // the full strip, not the lot: a little more careful than the lot's own inflation and much cheaper
+    if (guard) {
+      for (; seenN < strips.length; seenN++) infl.push(bigOf.get(strips[seenN])?.() ?? inflOf(strips[seenN], strips.slice(0, seenN)))
+      const mine = big(), box = bbOf(mine)
+      if (infl.some((o) => { const b = bbOf(o); return b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3] && intersection(mine, o).reduce((s, p) => s + Math.abs(ringArea(p[0].map(([x, y]) => ({ x, y })))), 0) > 230 })) return false
+    }
+    lines.push(pl); strips.push(g); bigOf.set(g, big); return true
+  }
+  const nearest = (e: Pt, ts: Pt[]) => [...ts].sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))
+  const pathTo = (e: Pt, bd: { sg: number; mag: number }, cands: Pt[], more: Pt[] = []): boolean => { // the bent path to the first candidate (nearest first, 12 m apart) that keeps off the pond and runs apart from the paths before it; then the nearest points of the network so far
+    const spread = (ts: Pt[]) => { const out: Pt[] = []; for (const c of ts) if (out.length < 6 && out.every((o) => Math.hypot(o.x - c.x, o.y - c.y) >= 12)) out.push(c); return out }
+    for (const t of [...spread(cands), ...spread(nearest(e, more))]) { const pl = bendIn(e, t, bd); if (!shy(pl) && add(pl, hr, true)) return true }
+    return false
+  }
+  let spine: Pt[] | undefined, hub: Pt | undefined = !long && hubPt ? hubPt : undefined
+  const ends = long ? axisEnds() : null
+  if (ends) {
+    const cr = ends.alongX ? [at(ends.lo, cy), at(ends.hi, cy)] : [at(cx, ends.lo), at(cx, ends.hi)]
+    const pick = (c: Pt, not?: Pt): Pt => { const e = es.filter((x) => x.p !== not).sort((a, b) => Math.hypot(a.p.x - c.x, a.p.y - c.y) - Math.hypot(b.p.x - c.x, b.p.y - c.y))[0]; return e && Math.hypot(e.p.x - c.x, e.p.y - c.y) <= 30 ? e.p : c }
+    const e0 = pick(cr[0]), e1 = pick(cr[1], e0), k = Math.max(1, Math.round(L / 80) - 1)
+    let sg = rng.next() < 0.5 ? -1 : 1
+    const wps = Array.from({ length: k }, (_, j) => { const t = ends.lo + ((ends.hi - ends.lo) * (j + 1)) / (k + 1), s = (0.1 + 0.1 * rng.next()) * S * sg; sg = -sg; return ends.alongX ? at(t, cy + s) : at(cx + s, t) })
+    spine = chaikin([e0, ...wps, e1], false)
+    add(spine, hs)
+    const sp = sampleLine(spine, false), tg = sp.map((p, i) => { const a = sp[Math.max(0, i - 1)], b = sp[Math.min(sp.length - 1, i + 1)]; return { x: p.x, y: p.y, tx: b.x - a.x, ty: b.y - a.y } })
+      .filter((p) => !(inner && pointInRings(p, [inner])))
+    if (hubPt && kind === 'meadow' && plaza && tg.length) hubPt = nearest(hubPt, tg)[0]
+    hub = hubPt ?? undefined
+    // ribs: every other entrance to the nearest point of the spine or the hub, two on opposite sides of the spine that land within 15 m of each other share one join
+    const jobs = es.filter((e) => e.p !== e0 && e.p !== e1).map((e) => ({ e: e.p, bd: bendDraw() })).filter(({ e }) => [e0, e1].every((s) => Math.hypot(s.x - e.x, s.y - e.y) >= 20)).map((j) => ({ ...j, c: nearest(j.e, [...tg, ...hubSamples]), paired: false }))
+    const side = (j: { e: Pt }, t: { x: number; y: number; tx: number; ty: number }) => Math.sign(t.tx * (j.e.y - t.y) - t.ty * (j.e.x - t.x))
+    jobs.forEach((a, i) => {
+      const ta = a.c[0] as (typeof tg)[number]
+      if (!ta || ta.tx === undefined) return
+      for (let n = 0; n < i; n++) { const b = jobs[n], tb = b.c[0] as (typeof tg)[number]; if (!b.paired && tb && tb.tx !== undefined && Math.hypot(ta.x - tb.x, ta.y - tb.y) <= 15 && side(a, ta) !== side(b, tb)) { a.c = [tb, ...a.c]; a.paired = b.paired = true; break } }
+    })
+    for (const j of jobs) pathTo(j.e, j.bd, j.c, lines.flatMap((l) => sampleLine(l, false)))
+  } else if (net === 'web') {
+    const m = es.length >> 1
+    for (let i = 0; i < m; i++) add(bendIn(es[i].p, es[i + m].p, bendDraw()), hr) // the pairs cross where they cross: no guard
+    if (es.length >= 2 && es.length % 2) { const bd = bendDraw(); pathTo(es[es.length - 1].p, bd, nearest(es[es.length - 1].p, lines.flatMap((l) => sampleLine(l, false)))) }
+  } else for (const e of es) pathTo(e.p, bendDraw(), nearest(e.p, hubSamples), lines.flatMap((l) => sampleLine(l, false)))
+  if (kind === 'meadow' && plaza && hub) strips.unshift(geom(Array.from({ length: 8 }, (_, j) => ({ x: hub!.x + 4 * Math.cos((Math.PI * j) / 4), y: hub!.y + 4 * Math.sin((Math.PI * j) / 4) })))) // the meadow's plaza, an 8-gon of 8 m across, before every path
   // lots: each strip clipped to the area and less the strips before it, so the plaza lots do not overlap
   const keep = (r: Pt[]) => Math.abs(ringArea(r)) >= MIN_AREA
-  let pathGeom: Geom = strips.length ? strips.reduce((a, b) => union(a, b)) : []
+  const all = (gs: Geom[]): Geom => (gs.length ? union(gs[0], ...gs.slice(1)) : []) // one clipper run for all of them
+  let pathGeom: Geom = all(strips)
   let paths: Pt[][] = []; const seen: Geom[] = []
   for (const g of strips) {
     const cut = intersection(difference(g, ...seen), areaG)
     paths.push(...solids(cut).filter(keep)); seen.push(g)
   }
-  if (kind === 'lake' && paths.length > 1) { // the edge can cut the shore path in two with no spoke on one piece: that piece is dropped, the rest is one network
-    const comps = solids(paths.map((r) => inflate(ring(r), 0.05)).reduce((a, b) => union(a, b)) as Array<[number, number][][]>)
-    if (comps.length > 1) { const m = (c: Pt[]) => paths.filter((r) => pointInRings(r[0], [c])).reduce((s, r) => s + Math.abs(ringArea(r)), 0), best = comps.reduce((a, b) => (m(b) > m(a) ? b : a)); paths = paths.filter((r) => pointInRings(r[0], [best])); pathGeom = paths.map(geom).reduce((x, y) => union(x, y)) }
+  if (paths.length > 1) { // the edge can cut a hub or a spine in two with no rib on one piece: that piece is dropped, the rest is one network
+    const touch = (r: Pt[], s: Pt[]) => r.some((p) => pointInRings(p, [s]) || distToRing(p, s) <= 0.1) || s.some((p) => distToRing(p, r) <= 0.1)
+    const grp = paths.map((_, i) => i), root = (i: number): number => (grp[i] === i ? i : (grp[i] = root(grp[i])))
+    for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) if (root(i) !== root(j) && touch(paths[i], paths[j])) grp[root(i)] = root(j)
+    const sizes = new Map<number, number>(); paths.forEach((r, i) => sizes.set(root(i), (sizes.get(root(i)) ?? 0) + Math.abs(ringArea(r))))
+    if (sizes.size > 1) { const best = [...sizes].reduce((x, y) => (y[1] > x[1] ? y : x))[0]; paths = paths.filter((_, i) => root(i) === best); pathGeom = all(paths.map(geom)) }
   }
   const green = solids(difference(areaG, pathGeom)).filter(keep)
   const lots: LotOut[] = paths.map((poly) => ({ poly, kind: 'plaza', role: 'path', buildings: [] }))
-  const pathU = paths.length ? paths.map(geom).reduce((x, y) => union(x, y)) : []
+  const pathU = all(paths.map(geom))
   const near = (p: Pt, r: Pt[]) => pointInRings(p, [r]) || distToRing(p, r) < CLEAR
-  const clear = (r: Pt[]) => r.every((p) => pointInRings(p, [area]) && !paths.some((qq) => near(p, qq)) && !(pitchR && near(p, pitchR))) && outside(r) < 1 && !(pathU.length && intersection(geom(r), pathU).length)
+  const clear = (r: Pt[]) => r.every((p) => pointInRings(p, [area]) && !paths.some((qq) => near(p, qq)) && !(pitchR && near(p, pitchR)) && !(pitchIn && pointInRings(p, [pitchIn]))) && outside(r) < 1 && !(pathU.length && intersection(geom(r), pathU).length)
   if (formal && wantPond) for (const f of SHRINK) { if (pond) break; const r = lobed(f, cx, cy); if (r && clear(r)) pond = r }
   if (pond) lots.push({ poly: pond, kind: 'pool', buildings: [] })
   lots.push(...green.map((poly) => ({ poly, kind: 'green' as const, buildings: [] })))
@@ -239,7 +289,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   }
   const blocked = [...paths, ...(pond ? [pond] : []), ...(pav ? [pav] : []), ...(pitchR ? [pitchR] : [])], centres: Pt[] = []
   const T = TREES[kind]
-  const ok = (c: Pt) => pointInRings(c, [area]) && distToRing(c, area) >= CLEAR && !blocked.some((r) => near(c, r)) && centres.every((t) => Math.hypot(t.x - c.x, t.y - c.y) >= TREE_SPACE)
+  const ok = (c: Pt) => pointInRings(c, [area]) && !(pitchIn && pointInRings(c, [pitchIn])) && distToRing(c, area) >= CLEAR && !blocked.some((r) => near(c, r)) && centres.every((t) => Math.hypot(t.x - c.x, t.y - c.y) >= TREE_SPACE)
   const plant = (draw: () => Pt, lim = Infinity): boolean => {
     for (let i = 0; i < TRIES && centres.length < T.cap; i++) {
       const c = draw()
@@ -255,5 +305,5 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
     if (c) for (let n = Math.round(radius); n > 0; n--) plant(() => { const a = rng.next() * 2 * Math.PI, d = radius * Math.sqrt(rng.next()); return { x: c!.x + d * Math.cos(a), y: c!.y + d * Math.sin(a) } })
   }
   if (T.scatter) for (let n = Math.floor(green.reduce((t, r) => t + Math.abs(ringArea(r)), 0) / T.scatter); n > 0; n--) plant(anywhere, T.edge)
-  return { lots, details, kind }
+  return { lots, details, kind, entrances: es.map((e) => e.p), lines, spine, hub, net }
 }
