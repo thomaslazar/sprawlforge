@@ -602,29 +602,39 @@ more.
     and ≥ d + 4.5 m from the edge (d the shore-loop offset below), falling back to ≥ 8 m; `formal`: the box
     centre only, ≥ 3 m off the ring. When the full size fits nowhere the spots are tried again at 0.75 and 0.5
     of every lobe length and width; skipped if none.
-  - entrances (every programme that needs them): points on the area edge at drawn perimeter fractions, each
-    ≥ 25 m from the others and ≥ 10 m from a corner (20 tries each, fewer when they don't fit). A path between
-    two points is a 3 m `plaza` strip clipped to the area inset 3 m: start → midpoint shifted sideways by a
-    drawn ±0.1..0.25 of the distance → end, two corner cuts, straight under 10 m; a path that would leave the
-    area bends the other way, else runs straight. Each path lot is cut by what precedes it, so path lots never
-    overlap.
-  - paths `lake`: a shore loop = the pond ring inflated by a drawn 5..9 m, a full ring with chance 0.5, else a
-    half ring (the band clipped to the half-plane through the pond centroid whose direction is a drawn
-    0..360°, drawn only for the half ring); 3..5 (drawn) entrances, one spoke each to the nearest loop point
-    whose bent path stays 3 m + half its width off the pond (no spoke when none does); loop pieces left
-    without a spoke are dropped, so the path network is one piece.
-  - paths `meadow`: 2..4 (drawn) entrances paired in draw order (1–2, 3–4); with three, the third path runs
-    from entrance 3 to the midpoint of path 1–2; a pair 3–4 that misses path 1–2 runs both ends to its
-    midpoint instead (one network). The middle stays open lawn.
-  - paths `formal` (the 2026-10-21 loop, kept because the user liked it on B5609): a 4 m `plaza` ring along the
-    rectangle inset 0.25 w × 0.25 d from the fit box with corners rounded at radius 0.12 of the smaller inset
-    side, plus one spoke from the middle of a drawn ring side to the fit box edge.
-  - paths `grove`: one path between the two long-axis edge crossings, plus with chance 0.5 a second one between
-    two further drawn entrances.
+  - entrances (every programme; rewritten 2026-10-31, user: "can't you make it so that longer parks have more
+    walkways? … why is it only 4 walkways tops"): n = clamp(round(perimeter / 80), 3, 12) (S < 40 m: clamp(…, 2, 6)),
+    placed evenly with jitter so a long park is covered end to end: a drawn start fraction f₀ in 0..1/n, entrance i
+    at perimeter fraction f₀ + (i + 0.25 + 0.5 · draw) / n; each slides along its edge up to 10 m to get ≥ 10 m from
+    a corner, else is dropped, as is a point < 20 m from an earlier one (every draw is made whatever is dropped).
+  - hub: `lake` the shore loop = the pond ring inflated by a drawn 5..9 m (3 m band), a full ring with chance 0.5,
+    else a half ring (the band clipped to the half-plane through the pond centroid whose direction is a drawn
+    0..360°; the angle is drawn whenever the chance says half, long parks below ignore it and keep the full ring);
+    `formal` the 4 m ring along the rectangle inset 0.25 w × 0.25 d with corners rounded at radius 0.12 of the
+    smaller inset side (the 2026-10-21 loop, kept because the user liked it on B5609); `pitch` a loop around the
+    pitch: the pitch rectangle inflated by a drawn 6..10 m, 3 m band, corners rounded at that offset; `meadow`
+    and `grove` a hub point = the box centre shifted by a drawn ±0.15 w and ±0.15 d, in `meadow` with chance 0.5
+    an 8-gon `plaza` of Ø 8 m on it.
+  - a path between two points is a `plaza` strip clipped to the area inset 3 m: start → midpoint shifted sideways
+    by a drawn ±0.1..0.25 of the distance → end, two corner cuts, straight under 10 m; a path that would leave
+    the area bends the other way, else runs straight. Each strip is cut by the ones before it, so path lots
+    never overlap; after clipping, path pieces not connected to the main network are dropped (one network).
+  - long parks (L/S ≥ 1.8, and every S < 40 m box): a spine, 4 m wide (3 m when S < 40), from the entrance
+    nearest one end crossing of the long axis to the entrance nearest the other (the crossings themselves when
+    none lies within 30 m), through max(1, round(L / 80) − 1) waypoints spaced along the axis, each shifted
+    sideways by a drawn 0.1..0.2 · S with alternating sign (first sign drawn), smoothed by two corner cuts. In
+    `lake`, `pitch` and `formal` parks the spine strip is cut by the hub's inner edge, so it ends on the loop
+    from both sides and the loop carries it past. Every other entrance gets a 3 m rib to the nearest point of
+    the spine ∪ hub centreline; two ribs joining within 15 m from opposite sides snap to one join point (a cross
+    path); an entrance within 20 m of a spine end gets none.
+  - compact parks (L/S < 1.8, S ≥ 40): a drawn `star` (0.6) or `web` (0.4); `lake`, `formal` and `pitch` always
+    use `star` (the draw is made). `star`: every entrance gets a path to the nearest hub-centreline point (in
+    `lake` parks the nearest loop point the path reaches while staying 3 m + half its width off the pond; none →
+    no path). `web`: entrances sorted by perimeter fraction, entrance i paired with entrance i + ⌊n/2⌋ (each in
+    one pair), the leftover one to the nearest existing path point; the paths cross where they cross.
   - `pitch`: a sports pitch 60 × 40 m (40 × 25 m when the fit box is under 90 × 60) centred in the fit box, long
     side on the long axis, in `Landmark.details` as its outline (4 vertices) and halfway line (2 vertices); the
-    lot under it stays `green`. One drawn entrance with a path to the nearest pitch corner, cut back so it ends
-    ≥ 3 m short of the pitch; trees and the pavilion keep 3 m off it.
+    lot under it stays `green`; nothing else inside its loop; trees and the pavilion keep 3 m off it.
   - pavilion (F26, F25): one ring ≤ 60 m² (a 7 × 7 square or an 8.5 m octagon, chance 0.5) at the first of the
     nine candidates (drawn start, in turn) that lies inside the area, ≥ 3 m from every path and off the pond
     and pitch; a pond-less `formal` park takes the ring centre as the first candidate; when none clears, the
@@ -642,7 +652,7 @@ more.
   - the rest `green`; a green lot that pinches on itself is split into its simple parts.
   - Implementation note: clipper2-js 1.2.4 `ClipperOffset` returns self-crossing rings, so `inflate`/`stroke`
     in `src/gen/clip.ts` are unions of edge rectangles and 8-gon discs (shore loop ≥ 3 m off the pond, not the
-    nominal d − 1.5 m). A lake park costs ≈ 100 ms.
+    nominal d − 1.5 m). A lake park costs ≈ 100 ms; the path network adds ≈ 40 ms on 120 × 100.
 - R59. **Names, POIs, clicks**: `landmarkPatterns` gains `supermarket`, `discounter` (the F24 name draw picks
   the pattern list), `clinic`, `park` in both packs (e.g. generic "{surname} Market", "Q-Mart", "{place}
   Clinic", "{place} Park"; shadowrunish "Stuffer Shack", "DocWagon Clinic {place}", "{place} Green"). One POI
