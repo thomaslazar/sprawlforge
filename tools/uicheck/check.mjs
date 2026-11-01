@@ -203,6 +203,7 @@ if (urlAfterDice.searchParams.get('tags') !== urlBeforeDice.searchParams.get('ta
 await waitForSvgChange(svgBeforeDice).catch(() => fail('dice did not change the map (timed out)'))
 
 // pan/zoom survives repeated dense drags (regression: ref race unmounted the app)
+await page.locator('svg').waitFor({ state: 'visible' }) // a dice reroll can leave the svg briefly hidden (flaked 2 of 5 runs)
 const map = await page.locator('svg').boundingBox()
 const mx = map.x + map.width / 2
 const my = map.y + map.height / 2
@@ -428,7 +429,7 @@ await zoomShot(S42Q, 2685, 1928, 300, 'bigbox') // S42 B1203 (bigbox blocks hold
   const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2676.9, 1934.6).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-building: no popover'))
-  const txt = (await page.locator('[data-popover]').innerText().catch(() => '')) || ''
+  const txt = (await page.locator('[data-popover]').innerText().then((s) => s.replace(/^×\n/, '')).catch(() => '')) || ''
   if (!/(A|B|E)\d+/.test(txt) || !txt.includes('bigbox') || !/factory hall|warehouse|logistics depot|superstore|wholesale market|data centre|mall|multiplex|arena hall/i.test(txt.split('\n')[0])) fail(`click-building: popover text ${JSON.stringify(txt)}`)
   if (!txt.split('\n').some((l) => /^B\d+ · BLD\d+/.test(l))) fail(`click-building: no id line in ${JSON.stringify(txt)}`)
   await page.screenshot({ path: `${OUT}/click-building.png` })
@@ -453,7 +454,7 @@ if ((await page.locator('svg [data-details]').count()) < 1) fail('landmark: no d
   const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(888.1, 1922.4).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-landmark: no popover'))
-  const lines = ((await page.locator('[data-popover]').innerText().catch(() => '')) || '').split('\n')
+  const lines = ((await page.locator('[data-popover]').innerText().then((s) => s.replace(/^×\n/, '')).catch(() => '')) || '').split('\n')
   if (!/^cemetery$/i.test(lines[0]) || !lines[1]?.trim()) fail(`click-landmark: popover lines ${JSON.stringify(lines)}`)
   await page.screenshot({ path: `${OUT}/click-landmark.png` })
   await page.keyboard.press('Escape')
@@ -467,7 +468,7 @@ async function parkShot(url, x, y, bx, by, name, re) {
   const at = await page.evaluate(([px, py]) => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } }, [bx, by])
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail(`${name}: no popover`))
-  const txt = (await page.locator('[data-popover]').innerText().catch(() => '')) || ''
+  const txt = (await page.locator('[data-popover]').innerText().then((s) => s.replace(/^×\n/, '')).catch(() => '')) || ''
   if (!re.test(txt.split('\n')[0])) fail(`${name}: popover text ${JSON.stringify(txt)}`)
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
@@ -481,7 +482,7 @@ async function popShot(bx, by, name, re, extra) {
   const at = await page.evaluate(([px, py]) => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } }, [bx, by])
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail(`${name}: no popover`))
-  const lines = ((await page.locator('[data-popover]').innerText().catch(() => '')) || '').split('\n')
+  const lines = ((await page.locator('[data-popover]').innerText().then((s) => s.replace(/^×\n/, '')).catch(() => '')) || '').split('\n')
   if (!re.test(lines[0])) fail(`${name}: first line ${JSON.stringify(lines[0])}`)
   if (extra && !lines.some((l) => extra.test(l))) fail(`${name}: no line ${extra} in ${JSON.stringify(lines)}`)
   if (!lines.some((l) => /^Land value: [0-4] of 4$/.test(l))) fail(`${name}: no land value line in ${JSON.stringify(lines)}`)
@@ -601,6 +602,156 @@ if (!page.url().includes('tags=')) fail('bare url: url was not materialized with
 await page.goto(`${BASE}/?seed=42&tags=coastal,small`)
 await page.waitForSelector('svg')
 if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: no water rendered')
+
+// mobile scene (spec 2026-11-01 T3): 390 x 844 touch context, own page so the desktop flow above is untouched
+{
+  const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  const m = await mctx.newPage()
+  m.setDefaultTimeout(90000)
+  // synthetic PointerEvents with made-up pointerIds are not "active" pointers, so setPointerCapture throws NotFoundError; stub it
+  await m.addInitScript(() => { Element.prototype.setPointerCapture = () => {} })
+  const MQ = S42Q.replace(',medium,', ',small,')
+  const readTransformM = () =>
+    m.locator('.map-viewport').evaluate((el) => {
+      const t = el.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/)
+      return { x: Number(t[1]), y: Number(t[2]), zoom: Number(t[3]) * (parseFloat(el.style.width) || 100) / 100 }
+    })
+  // dispatch a touch PointerEvent on the map container
+  const ptr = (type, id, x, y) =>
+    m.evaluate(([type, id, x, y]) => {
+      document.querySelector('.map').dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, button: 0, isPrimary: id === 1 }))
+    }, [type, id, x, y])
+  const loadM = async (url) => {
+    await m.goto(`${BASE}/?${url}`)
+    await m.waitForSelector('svg [data-buildings]', { state: 'attached' })
+    await m.waitForTimeout(1500)
+  }
+  const mapBoxM = () => m.locator('.map').boundingBox()
+  await loadM(MQ)
+
+  // 1. fits
+  {
+    const b = await mapBoxM()
+    if (b.x < -1 || b.y < -1 || b.x + b.width > 391 || b.y + b.height > 845) fail(`mobile: map box outside 390x844: ${JSON.stringify(b)}`)
+    if ((await m.evaluate(() => document.documentElement.scrollWidth)) > 390) fail('mobile: horizontal overflow at 390')
+  }
+  // 2. collapsed
+  const toggle = m.locator('.sheet-toggle')
+  {
+    const bar = await m.locator('.sheet-bar').boundingBox().catch(() => null)
+    if (!bar || Math.abs(bar.height - 56) > 1) fail(`mobile: sheet bar height ${bar?.height}, expected 56`)
+    if ((await toggle.getAttribute('aria-expanded')) !== 'false' || (await toggle.innerText()) !== 'Settings') fail('mobile: collapsed toggle is not Settings/aria-expanded=false')
+    if (await m.locator('.panel-body').isVisible()) fail('mobile: panel body visible while collapsed')
+    await m.screenshot({ path: `${OUT}/mobile-collapsed.png` })
+  }
+  // 3. open
+  await toggle.click()
+  {
+    if (!(await m.locator('.panel-body').isVisible())) fail('mobile: panel body not visible after Settings')
+    const p = await m.locator('.panel').boundingBox()
+    if (p.height > 0.7 * 844 + 1) fail(`mobile: open sheet ${p.height} px > 70 %`)
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true' || (await toggle.innerText()) !== 'Close') fail('mobile: open toggle is not Close/aria-expanded=true')
+    await m.screenshot({ path: `${OUT}/mobile-open.png` })
+  }
+  // 4. Update collapses the sheet
+  await m.getByRole('button', { name: 'Update' }).click()
+  if ((await m.locator('.panel-open').count()) !== 0) fail('mobile: sheet did not collapse after Update')
+  await m.getByText(/Generating/).waitFor({ state: 'hidden', timeout: 60000 }).catch(() => fail('mobile: generation did not finish'))
+  await m.waitForTimeout(500)
+  // 5. pinch: (145,420)/(245,420) -> (95,420)/(295,420), midpoint (195,420) fixed
+  {
+    const box = await mapBoxM()
+    const before = await readTransformM()
+    await ptr('pointerdown', 1, 145, 420); await ptr('pointerdown', 2, 245, 420)
+    for (let i = 1; i <= 5; i++) { await ptr('pointermove', 1, 145 - 10 * i, 420); await ptr('pointermove', 2, 245 + 10 * i, 420) }
+    await ptr('pointerup', 1, 95, 420); await ptr('pointerup', 2, 295, 420)
+    await m.waitForTimeout(400)
+    const after = await readTransformM()
+    const r = after.zoom / before.zoom
+    if (r < 1.8 || r > 2.2) fail(`mobile: pinch zoom ratio ${r}, expected ~2`)
+    const cx = 195 - box.x, cy = 420 - box.y
+    const ex = cx - (cx - before.x) * r, ey = cy - (cy - before.y) * r
+    if (Math.abs(after.x - ex) > 2 || Math.abs(after.y - ey) > 2) fail(`mobile: pinch not anchored: got (${after.x}, ${after.y}), expected (${ex}, ${ey})`)
+    if ((await m.locator('[data-popover]').count()) !== 0) fail('mobile: pinch opened a popover')
+  }
+  // 6. double tap on bare map
+  {
+    const before = await readTransformM()
+    await ptr('pointerdown', 1, 195, 300); await ptr('pointerup', 1, 195, 300)
+    await m.waitForTimeout(100)
+    await ptr('pointerdown', 1, 195, 300); await ptr('pointerup', 1, 195, 300)
+    await m.waitForTimeout(400)
+    const r = (await readTransformM()).zoom / before.zoom
+    if (r < 1.9 || r > 2.1) fail(`mobile: double tap zoom ratio ${r}, expected ~2`)
+    if ((await m.locator('[data-popover]').count()) !== 0) fail('mobile: double tap left a popover')
+  }
+  // 7. zoom button, anchored at the centre
+  {
+    const box = await mapBoxM()
+    const before = await readTransformM()
+    await m.getByRole('button', { name: 'Zoom in' }).click()
+    await m.waitForTimeout(400)
+    const after = await readTransformM()
+    const r = after.zoom / before.zoom
+    if (r < 1.4 || r > 1.6) fail(`mobile: zoom button ratio ${r}, expected ~1.5`)
+    const cx = box.width / 2, cy = box.height / 2
+    if (Math.abs(after.x - (cx - (cx - before.x) * r)) > 2 || Math.abs(after.y - (cy - (cy - before.y) * r)) > 2) fail('mobile: zoom button not anchored at the centre')
+  }
+  // 8. one-finger pan after the pinch moves the view by the drag distance
+  {
+    const before = await readTransformM()
+    await ptr('pointerdown', 1, 195, 300)
+    for (let i = 1; i <= 4; i++) await ptr('pointermove', 1, 195 + 10 * i, 300 + 5 * i)
+    await ptr('pointerup', 1, 235, 320)
+    await m.waitForTimeout(200)
+    const after = await readTransformM()
+    if (Math.abs(after.x - before.x - 40) > 2 || Math.abs(after.y - before.y - 20) > 2) fail(`mobile: pan after pinch moved (${after.x - before.x}, ${after.y - before.y}), expected (40, 20)`)
+  }
+  // 9. tap a building: reset, zoom buttons to ~x8 at the centre, tap the map centre (the batched building path's bbox is the whole map, so no per-building centre exists)
+  await loadM(MQ.replace('coastal', 'inland').replace(',river', '')) // dry map: seed 42's coast puts open water at the centre
+  for (let i = 0; i < 6; i++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(60) }
+  await m.waitForTimeout(600)
+  {
+    const b = await mapBoxM()
+    // streets and water give no pick: probe a grid around the centre until a tap lands on a lot or building
+    for (const [dx, dy] of [[0, 0], [30, 0], [-30, 0], [0, 30], [0, -30], [60, 60], [-60, -60], [60, -60], [-60, 60], [100, 0], [-100, 0], [0, 100], [0, -100]]) {
+      await m.touchscreen.tap(b.x + b.width / 2 + dx, b.y + b.height / 2 + dy)
+      if (await m.waitForSelector('[data-popover]', { timeout: 700 }).then(() => true).catch(() => false)) break
+      await m.waitForTimeout(350) // keep taps apart: no accidental double tap
+    }
+    if ((await m.locator('[data-popover]').count()) === 0) fail('mobile: no tap in the grid opened a popover')
+    const card = await m.locator('[data-popover]').boundingBox().catch(() => null)
+    if (card) {
+      if (card.y + card.height > 844 - 56 + 1) fail(`mobile: popover overlaps the bar (bottom ${card.y + card.height})`)
+      if (Math.abs(card.x - 8) > 1 || Math.abs(card.x + card.width - 382) > 1) fail(`mobile: popover not 8 px from the sides: ${JSON.stringify(card)}`)
+      if (card.height > 0.4 * 844 + 1) fail(`mobile: popover height ${card.height} > 40 %`)
+    }
+    if (!(await m.locator('[data-popover] [data-popover-close]').isVisible().catch(() => false))) fail('mobile: popover close button not visible')
+    await m.screenshot({ path: `${OUT}/mobile-popover.png` })
+    await m.locator('[data-popover-close]').click()
+    if ((await m.locator('[data-popover]').count()) !== 0) fail('mobile: popover close did not dismiss')
+  }
+  // 10. 360 px
+  await m.setViewportSize({ width: 360, height: 800 })
+  await m.locator('.sheet-toggle').click()
+  for (const n of ['Inland', 'River', 'Lakes']) if (((await m.getByRole('button', { name: n }).getAttribute('aria-pressed')) === 'true') !== (n === 'Inland')) await m.getByRole('button', { name: n }).click() // Inland on, River and Lakes off
+  {
+    if ((await m.evaluate(() => document.documentElement.scrollWidth)) > 360) fail('mobile: horizontal overflow at 360')
+    if (!(await m.locator('.piers-note').isVisible())) fail('mobile: piers-note not visible at 360')
+    if ((await m.locator('.panel-body input[type=number]').evaluate((el) => getComputedStyle(el).fontSize)) !== '16px') fail('mobile: seed input font-size is not 16px')
+    const hs = await m.locator('.panel button').evaluateAll((els) => els.filter((e) => e.offsetParent).map((e) => ({ t: e.textContent, h: e.getBoundingClientRect().height })))
+    for (const x of hs) if (x.h < 36) fail(`mobile: panel button "${x.t}" only ${x.h} px high`)
+    await m.screenshot({ path: `${OUT}/mobile-360.png` })
+  }
+  // 11. bare URL on a narrow viewport defaults to small
+  await m.setViewportSize({ width: 390, height: 844 })
+  await m.goto(`${BASE}/`)
+  await m.waitForSelector('svg')
+  if (!/tags=[^&]*small/.test(decodeURIComponent(m.url()))) fail(`mobile: bare url did not default to small: ${m.url()}`)
+  await m.locator('.sheet-toggle').click()
+  if (!(await m.getByRole('button', { name: 'Small', pressed: true }).isVisible())) fail('mobile: Small chip not pressed on a bare narrow load')
+  await mctx.close()
+}
 
 await browser.close()
 console.log(process.exitCode ? 'uicheck FAILED' : 'uicheck passed')
