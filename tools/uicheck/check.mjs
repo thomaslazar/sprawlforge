@@ -674,6 +674,33 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     if (Math.abs(after.x - ex) > 2 || Math.abs(after.y - ey) > 2) fail(`mobile: pinch not anchored: got (${after.x}, ${after.y}), expected (${ex}, ${ey})`)
     if ((await m.locator('[data-popover]').count()) !== 0) fail('mobile: pinch opened a popover')
   }
+  // 5b. hand-over: lift pointer 1, pointer 2 continues as a pan with no jump
+  {
+    await ptr('pointerdown', 1, 145, 420); await ptr('pointerdown', 2, 245, 420)
+    await ptr('pointermove', 1, 135, 420); await ptr('pointermove', 2, 255, 420)
+    const b0 = await readTransformM()
+    await ptr('pointerup', 1, 135, 420)
+    await ptr('pointermove', 2, 265, 425); await ptr('pointermove', 2, 275, 430)
+    await m.waitForTimeout(200)
+    const b1 = await readTransformM()
+    if (Math.abs(b1.x - b0.x - 20) > 1 || Math.abs(b1.y - b0.y - 10) > 1) fail(`mobile: hand-over pan moved (${b1.x - b0.x}, ${b1.y - b0.y}), expected (20, 10)`)
+    if (Math.abs(b1.zoom / b0.zoom - 1) > 0.001) fail(`mobile: hand-over changed zoom ${b0.zoom} -> ${b1.zoom}`)
+    await ptr('pointerup', 2, 275, 430)
+    if ((await m.locator('[data-popover]').count()) !== 0) fail('mobile: hand-over opened a popover')
+  }
+  // 5c. pointercancel on both clears the gesture; a one-finger drag is then a plain 1:1 pan
+  {
+    await ptr('pointerdown', 1, 145, 420); await ptr('pointerdown', 2, 245, 420)
+    await ptr('pointercancel', 1, 145, 420); await ptr('pointercancel', 2, 245, 420)
+    const c0 = await readTransformM()
+    await ptr('pointerdown', 1, 195, 300)
+    for (let i = 1; i <= 3; i++) await ptr('pointermove', 1, 195 + 10 * i, 300)
+    await ptr('pointerup', 1, 225, 300)
+    await m.waitForTimeout(200)
+    const c1 = await readTransformM()
+    if (Math.abs(c1.x - c0.x - 30) > 1 || Math.abs(c1.y - c0.y) > 1) fail(`mobile: pan after pointercancel moved (${c1.x - c0.x}, ${c1.y - c0.y}), expected (30, 0)`)
+    if (Math.abs(c1.zoom / c0.zoom - 1) > 0.001) fail(`mobile: pan after pointercancel changed zoom ${c0.zoom} -> ${c1.zoom}`)
+  }
   // 6. double tap on bare map
   {
     const before = await readTransformM()
