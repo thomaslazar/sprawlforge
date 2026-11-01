@@ -47,4 +47,15 @@ describe('firstLoadTags', () => {
     expect(t).not.toContain('medium')
     expect(t).not.toContain('large')
   })
+  it('honours a tags-only URL without a size tag', () => {
+    expect(firstLoadTags('?tags=coastal', true)).toEqual([])
+  })
+  it('rolls every non-size group on narrow exactly as on wide', () => {
+    const sizes = ['small', 'medium', 'large']
+    for (const seed of [7, 42, 1234]) {
+      const narrow = materializeTags(seed, firstLoadTags('', true)).filter((t) => !sizes.includes(t))
+      const wide = materializeTags(seed, firstLoadTags('', false)).filter((t) => !sizes.includes(t))
+      expect(narrow).toEqual(wide)
+    }
+  })
 })
