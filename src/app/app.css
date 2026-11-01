@@ -23,3 +23,25 @@
   .panel-open .panel-body { display: block; padding: 0 16px 16px; overflow-y: auto; min-height: 0; }
   .panel-open .sheet-handle { display: block; width: 40px; height: 4px; border-radius: 2px; margin: 6px auto; background: #888; flex: none; }
 }
+
+.popover {
+  position: fixed; padding: 6px 36px 6px 10px; font: 13px/1.4 system-ui, sans-serif;
+  background: #fff; color: #111; border: 1px solid #888; border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3); pointer-events: none;
+}
+.popover [data-popover-close] {
+  position: absolute; top: 0; right: 0; width: 36px; height: 36px; padding: 0;
+  font-size: 20px; line-height: 1; background: transparent; color: inherit; border: 0; cursor: pointer; pointer-events: auto;
+}
+.piers-note { font-size: 11px; opacity: 0.7; }
+
+@media (max-width: 699px) {
+  .popover { left: 8px; right: 8px; bottom: 64px; top: auto; max-width: none; max-height: 40vh; max-height: 40dvh; overflow-y: auto; pointer-events: auto; }
+  .panel button, .panel .chip { min-height: 36px; }
+  .panel input:not([type=checkbox]), .panel select { font-size: 16px; }
+  .panel-body { overflow-x: hidden; }
+  .chips { display: flex; flex-wrap: wrap; }
+  .panel select, .seed-row { width: 100%; box-sizing: border-box; }
+  .export-row { display: flex !important; flex-wrap: wrap; }
+  .panel label select { display: block; }
+}

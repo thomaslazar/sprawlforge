@@ -30,6 +30,13 @@ export function MapView({
   // drag state itself lives in the ref above (read/written mid-gesture
   // without a re-render); this just flips the cursor style at drag start/end
   const [dragging, setDragging] = useState(false)
+  const [secs, setSecs] = useState(0)
+  useEffect(() => {
+    setSecs(0)
+    if (!busy) return
+    const id = setInterval(() => setSecs((n) => n + 1), 1000)
+    return () => clearInterval(id)
+  }, [busy])
   const down = useRef<Pt | null>(null) // client position of the first pointerdown (click threshold)
   const pointers = useRef(new Map<number, Pt>()) // container-relative
   const pinching = useRef(false)
@@ -202,7 +209,7 @@ export function MapView({
             pointerEvents: 'none',
           }}
         >
-          {t.overlay.generating}
+          {secs >= 2 ? t.overlay.generatingSecs(secs) : t.overlay.generating}
         </div>
       )}
     </div>

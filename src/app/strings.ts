@@ -17,6 +17,7 @@ export const strings = {
     map: { zoomIn: 'Zoom in', zoomOut: 'Zoom out' },
     overlay: {
       generating: 'Generating…',
+      generatingSecs: (s: number) => `Generating… ${s} s`,
     },
     tagGroups: {
       terrain: 'Terrain',
@@ -63,6 +64,7 @@ export const strings = {
       pngScale: 'PNG resolution',
     },
     inspect: {
+      closeCard: 'Close',
       fabric: 'Fabric',
       landValue: 'Land value',
       lot: 'Lot',

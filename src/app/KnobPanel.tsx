@@ -50,6 +50,7 @@ function Chip({
   return (
     <button
       type="button"
+      className="chip"
       aria-pressed={pending}
       onClick={onClick}
       disabled={disabled}
@@ -143,7 +144,7 @@ export function KnobPanel({
       <div className="panel-body">
         <label style={{ display: 'block', marginBottom: 12 }}>
           {t.knobs.seed}
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div className="seed-row" style={{ display: 'flex', gap: 6 }}>
             <input
               type="number"
               value={seedInput}
@@ -167,7 +168,7 @@ export function KnobPanel({
         {(Object.keys(TAG_GROUPS) as TagGroup[]).map((group) => (
           <div key={group} style={{ marginBottom: 12 }}>
             <div style={{ marginBottom: 4 }}>{t.tagGroups[group]}</div>
-            <div>
+            <div className="chips">
               {TAG_GROUPS[group].map((tag) => (
                 <Chip
                   key={tag}
@@ -182,7 +183,7 @@ export function KnobPanel({
         ))}
         <div style={{ marginBottom: 12 }}>
           <div style={{ marginBottom: 4 }}>{t.tagGroups.water}</div>
-          <div>
+          <div className="chips">
             {WATER_TAGS.map((tag) => (
               <Chip
                 key={tag}
@@ -195,10 +196,11 @@ export function KnobPanel({
               />
             ))}
           </div>
+          {piersDisabled && <div className="piers-note">{t.tags.piersNeedsWater}</div>}
         </div>
         <div style={{ marginBottom: 12 }}>
           <div style={{ marginBottom: 4 }}>{t.tagGroups.landmarks}</div>
-          <div>
+          <div className="chips">
             {LANDMARK_TAGS.map((tag) => (
               <Chip
                 key={tag}
@@ -247,7 +249,7 @@ export function KnobPanel({
             ))}
           </select>
         </label>
-        <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+        <div className="export-row" style={{ display: 'grid', gap: 8, marginTop: 8 }}>
           <button onClick={() => onExport('svg')}>{t.exports.svg}</button>
           <button onClick={() => onExport('png')}>{t.exports.png}</button>
           <button onClick={() => onExport('pdf')}>{t.exports.pdf}</button>

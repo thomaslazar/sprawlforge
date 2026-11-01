@@ -7,6 +7,7 @@ import { KnobPanel } from './KnobPanel'
 import { SHAPE_NAMES } from '../gen/lots/shapes'
 import { buildingParkingLine, buildingTitle, copyText, describeAt, idLine, landmarkTitle, landValueLine, ownLotLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
+import { useNarrow } from './useNarrow'
 import { MapView } from './MapView'
 import './app.css'
 import { stateFromSearch, stateToSearch, type AppState } from './params'
@@ -125,6 +126,7 @@ export function App() {
   )
 
   // click-to-inspect popover; Escape or a click on bare ground closes it
+  const narrow = useNarrow()
   const [pick, setPick] = useState<{ pick: Pick; at: { x: number; y: number }; p: { x: number; y: number } } | null>(null)
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setPick(null)
@@ -189,21 +191,10 @@ export function App() {
       {pick && (
         <div
           data-popover
-          style={{
-            position: 'fixed',
-            left: Math.min(pick.at.x + 12, window.innerWidth - 272),
-            top: Math.min(pick.at.y + 12, window.innerHeight - 140),
-            maxWidth: 260,
-            padding: '6px 10px',
-            font: '13px/1.4 system-ui, sans-serif',
-            background: '#fff',
-            color: '#111',
-            border: '1px solid #888',
-            borderRadius: 4,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
-            pointerEvents: 'none',
-          }}
+          className="popover"
+          style={narrow ? undefined : { left: Math.min(pick.at.x + 12, window.innerWidth - 272), top: Math.min(pick.at.y + 12, window.innerHeight - 140), maxWidth: 260 }}
         >
+          <button type="button" aria-label={t.inspect.closeCard} data-popover-close onClick={() => setPick(null)}>×</button>
           {pick.pick.arcology || pick.pick.megablock ? (
             <>
               <div><b>{pick.pick.arcology ? t.inspect.arcology : t.inspect.megablock}</b></div>
