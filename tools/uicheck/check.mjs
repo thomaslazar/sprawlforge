@@ -721,7 +721,8 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     }
     if ((await m.locator('[data-popover]').count()) === 0) fail('mobile: no tap in the grid opened a popover')
     const card = await m.locator('[data-popover]').boundingBox().catch(() => null)
-    if (card) {
+    if (!card) fail('mobile: popover has no bounding box')
+    else {
       if (card.y + card.height > 844 - 56 + 1) fail(`mobile: popover overlaps the bar (bottom ${card.y + card.height})`)
       if (Math.abs(card.x - 8) > 1 || Math.abs(card.x + card.width - 382) > 1) fail(`mobile: popover not 8 px from the sides: ${JSON.stringify(card)}`)
       if (card.height > 0.4 * 844 + 1) fail(`mobile: popover height ${card.height} > 40 %`)
