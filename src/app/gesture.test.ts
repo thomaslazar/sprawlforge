@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import { anchoredZoom, dragOffset, doubleTapZoom, isDoubleTap, panTo, pinch, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, type Pt, type View } from './gesture'
+
+const worldAt = (v: View, p: Pt) => ({ x: (p.x - v.x) / v.zoom, y: (p.y - v.y) / v.zoom })
+const same = (a: Pt, b: Pt) => {
+  expect(a.x).toBeCloseTo(b.x)
+  expect(a.y).toBeCloseTo(b.y)
+}
+
+describe('anchoredZoom', () => {
+  it('keeps the world point under the anchor fixed', () => {
+    const v = { x: 30, y: -20, zoom: 2 }
+    const c = { x: 100, y: 80 }
+    const r = anchoredZoom(v, 3, c)
+    same(worldAt(r, c), worldAt(v, c))
+    expect(r.zoom).toBe(3)
+  })
+  it('works at the map centre for the button step', () => {
+    const v = { x: 30, y: -20, zoom: 2 }
+    const c = { x: 200, y: 150 }
+    const r = anchoredZoom(v, v.zoom * ZOOM_STEP, c)
+    same(worldAt(r, c), worldAt(v, c))
+    expect(r.zoom).toBeCloseTo(3)
+  })
+  it('clamps to the zoom range and still anchors', () => {
+    const c = { x: 120, y: 60 }
+    const v = { x: 0, y: 0, zoom: 19 }
+    const r = anchoredZoom(v, 40, c)
+    expect(r.zoom).toBe(MAX_ZOOM)
+    same(worldAt(r, c), worldAt(v, c))
+    expect(anchoredZoom({ x: 0, y: 0, zoom: 1 }, 0.01, c).zoom).toBe(MIN_ZOOM)
+  })
+})
+
+describe('pinch', () => {
+  const P = (x: number, y: number): Pt => ({ x, y })
+  it('spreading fingers zooms about the old midpoint and follows the new one', () => {
+    const v = { x: 0, y: 0, zoom: 1 }
+    const r = pinch(v, [P(100, 100), P(200, 100)], [P(50, 100), P(250, 100)])
+    expect(r.zoom).toBeCloseTo(2)
+    same(worldAt(r, P(150, 100)), worldAt(v, P(150, 100)))
+  })
+  it('moving together only pans', () => {
+    const v = { x: 5, y: 7, zoom: 1.5 }
+    const r = pinch(v, [P(100, 100), P(200, 100)], [P(110, 105), P(210, 105)])
+    expect(r.zoom).toBeCloseTo(1.5)
+    expect(r.x).toBeCloseTo(15)
+    expect(r.y).toBeCloseTo(12)
+  })
+  it('clamps at the max zoom', () => {
+    const r = pinch({ x: 0, y: 0, zoom: 19 }, [P(100, 100), P(110, 100)], [P(0, 100), P(300, 100)])
+    expect(r.zoom).toBe(MAX_ZOOM)
+  })
+  it('zero previous distance returns the view unchanged', () => {
+    const v = { x: 1, y: 2, zoom: 3 }
+    expect(pinch(v, [P(5, 5), P(5, 5)], [P(0, 0), P(9, 9)])).toBe(v)
+  })
+})
+
+describe('pan hand-over', () => {
+  it('does not jump and then moves one to one', () => {
+    const v = { x: 12, y: -8, zoom: 2.5 }
+    const p = { x: 140, y: 90 }
+    const off = dragOffset(v, p)
+    expect(panTo(v, off, p)).toEqual(v)
+    const m = panTo(v, off, { x: p.x + 7, y: p.y + 3 })
+    expect(m.x).toBe(v.x + 7)
+    expect(m.y).toBe(v.y + 3)
+    expect(m.zoom).toBe(v.zoom)
+  })
+})
+
+describe('isDoubleTap', () => {
+  const a = { t: 1000, x: 10, y: 10 }
+  it('applies the time and distance windows', () => {
+    expect(isDoubleTap(null, a)).toBe(false)
+    expect(isDoubleTap(a, { t: 1250, x: 30, y: 10 })).toBe(true)
+    expect(isDoubleTap(a, { t: 1350, x: 10, y: 10 })).toBe(false)
+    expect(isDoubleTap(a, { t: 1250, x: 50, y: 10 })).toBe(false)
+    expect(isDoubleTap(a, { t: 1300, x: 40, y: 10 })).toBe(true)
+  })
+})
+
+describe('doubleTapZoom', () => {
+  it('doubles below 10 and resets at or above', () => {
+    expect(doubleTapZoom(1)).toBe(2)
+    expect(doubleTapZoom(9.9)).toBeCloseTo(19.8)
+    expect(doubleTapZoom(10)).toBe(1)
+    expect(doubleTapZoom(15)).toBe(1)
+  })
+})

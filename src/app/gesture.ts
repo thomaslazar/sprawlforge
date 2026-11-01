@@ -1,0 +1,38 @@
+// Pure gesture math for the map view (no DOM): anchored zoom, pinch, pan, double tap.
+export type View = { x: number; y: number; zoom: number }
+export type Pt = { x: number; y: number }
+
+export const MIN_ZOOM = 0.2
+export const MAX_ZOOM = 20
+export const ZOOM_STEP = 1.5
+
+const clamp = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
+const mid = ([a, b]: [Pt, Pt]): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+const dist = ([a, b]: [Pt, Pt]) => Math.hypot(a.x - b.x, a.y - b.y)
+
+/** zoom to `zoom` (clamped) keeping the world point under screen point `c` fixed */
+export function anchoredZoom(v: View, zoom: number, c: Pt): View {
+  const z = clamp(zoom)
+  const r = z / v.zoom
+  return { x: c.x - (c.x - v.x) * r, y: c.y - (c.y - v.y) * r, zoom: z }
+}
+
+/** two-finger step: scale by the distance ratio about the old midpoint, then follow the midpoint */
+export function pinch(v: View, prev: [Pt, Pt], cur: [Pt, Pt]): View {
+  const d0 = dist(prev)
+  if (d0 === 0) return v
+  const m0 = mid(prev)
+  const m1 = mid(cur)
+  const z = anchoredZoom(v, v.zoom * (dist(cur) / d0), m0)
+  return { ...z, x: z.x + m1.x - m0.x, y: z.y + m1.y - m0.y }
+}
+
+/** pointer-to-view offset at the start of a one-pointer pan (also the pinch hand-over) */
+export const dragOffset = (v: View, p: Pt): Pt => ({ x: p.x - v.x, y: p.y - v.y })
+export const panTo = (v: View, offset: Pt, p: Pt): View => ({ ...v, x: p.x - offset.x, y: p.y - offset.y })
+
+type Tap = { t: number; x: number; y: number }
+export const isDoubleTap = (prev: Tap | null, cur: Tap) =>
+  prev !== null && cur.t - prev.t <= 300 && Math.hypot(cur.x - prev.x, cur.y - prev.y) <= 30
+
+export const doubleTapZoom = (zoom: number) => (zoom >= 10 ? 1 : clamp(zoom * 2))
