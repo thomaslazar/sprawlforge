@@ -5,6 +5,7 @@ export type Pt = { x: number; y: number }
 export const MIN_ZOOM = 0.2
 export const MAX_ZOOM = 20
 export const ZOOM_STEP = 1.5
+export const WHEEL_STEP = 1.15
 
 const clamp = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
 const mid = ([a, b]: [Pt, Pt]): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })

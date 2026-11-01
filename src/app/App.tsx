@@ -8,6 +8,7 @@ import { SHAPE_NAMES } from '../gen/lots/shapes'
 import { buildingParkingLine, buildingTitle, copyText, describeAt, idLine, landmarkTitle, landValueLine, ownLotLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
 import { MapView } from './MapView'
+import './app.css'
 import { stateFromSearch, stateToSearch, type AppState } from './params'
 import { materializeTags, resolveTags, type Tag } from './tags'
 
@@ -62,13 +63,16 @@ export function App() {
   // bare URL gets), staged tags are discarded, not kept;
   // Update = same seed, apply staged tags as-is;
   // Dice = new random seed, tag set untouched.
+  const [sheetOpen, setSheetOpen] = useState(false)
   const reroll = () => {
+    setSheetOpen(false)
     const seed = randomSeed()
     const tags = materializeTags(seed, [])
     setPendingTags(tags)
     update({ ...applied, tags, seed })
   }
   const applyUpdate = () => {
+    setSheetOpen(false)
     const tags = materializeTags(applied.seed, pendingTags)
     setPendingTags(tags)
     update({ ...applied, tags })
@@ -129,6 +133,7 @@ export function App() {
   }, [])
   useEffect(() => setPick(null), [model])
   const onPick = (p: { x: number; y: number }, at: { x: number; y: number }) => {
+    setSheetOpen(false)
     const r = model && describeAt(model, p)
     setPick(r && (r.building || r.landmark || r.lot || r.arcology || r.megablock) ? { pick: r, at, p } : null)
   }
@@ -156,7 +161,7 @@ export function App() {
   }
 
   return (
-    <div style={{ display: 'flex', height: '100vh', margin: 0 }}>
+    <div className="app">
       <KnobPanel
         applied={applied}
         pendingTags={pendingTags}
@@ -171,6 +176,8 @@ export function App() {
         onShowPoisChange={setShowPois}
         onPngScaleChange={setPngScale}
         onExport={onExport}
+        sheetOpen={sheetOpen}
+        onSheetToggle={() => setSheetOpen((o) => !o)}
       />
       <MapView
         svg={svg}

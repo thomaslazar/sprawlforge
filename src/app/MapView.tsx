@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from './strings'
-import { anchoredZoom, dragOffset, doubleTapZoom, isDoubleTap, pinch, panTo, ZOOM_STEP, type Pt, type View } from './gesture'
+import { anchoredZoom, dragOffset, doubleTapZoom, isDoubleTap, pinch, panTo, ZOOM_STEP, WHEEL_STEP, type Pt, type View } from './gesture'
 
 export function MapView({
   svg,
@@ -96,13 +96,10 @@ export function MapView({
       ref={containerRef}
       className="map"
       style={{
-        flex: 1,
-        overflow: 'hidden',
-        position: 'relative',
         cursor: dragging ? 'grabbing' : 'default',
         touchAction: 'none',
       }}
-      onWheel={(e) => applyZoom(viewRef.current.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), local(e))}
+      onWheel={(e) => applyZoom(viewRef.current.zoom * (e.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP), local(e))}
       onPointerDown={(e) => {
         const p = local(e)
         pointers.current.set(e.pointerId, p)
@@ -135,7 +132,10 @@ export function MapView({
           return
         }
         if (!drag.current) return
-        if (down.current && Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) >= 4) onMove?.()
+        if (down.current && Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) >= 4) {
+          lastTap.current = null // a drag between two taps breaks the double tap
+          onMove?.()
+        }
         setBoth(panTo(viewRef.current, drag.current, p))
       }}
       onPointerUp={(e) => {
@@ -164,7 +164,7 @@ export function MapView({
     >
       <div
         className="zoom-buttons"
-        style={{ position: 'absolute', top: 8, right: 8, zIndex: 1 }}
+        style={{ zIndex: 1 }}
         onPointerDown={stop}
         onPointerUp={stop}
       >

@@ -11,6 +11,8 @@ export const strings = {
       dice: '🎲',
       diceLabel: 'New random seed, keep tags',
       showPois: 'Show POIs',
+      settings: 'Settings',
+      close: 'Close',
     },
     map: { zoomIn: 'Zoom in', zoomOut: 'Zoom out' },
     overlay: {

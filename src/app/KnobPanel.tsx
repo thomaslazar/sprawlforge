@@ -25,6 +25,8 @@ interface Props {
   onShowPoisChange: (show: boolean) => void
   onPngScaleChange: (scale: number) => void
   onExport: (kind: 'svg' | 'png' | 'pdf') => void
+  sheetOpen: boolean
+  onSheetToggle: () => void
 }
 
 // two independent visual channels: `pending` (staged chip selection, darker
@@ -84,6 +86,8 @@ export function KnobPanel({
   onShowPoisChange,
   onPngScaleChange,
   onExport,
+  sheetOpen,
+  onSheetToggle,
 }: Props) {
   const setPack = (pack: string) => onChange({ ...applied, pack })
   const setTheme = (theme: string) => onChange({ ...applied, theme })
@@ -118,17 +122,23 @@ export function KnobPanel({
   const piersDisabled = isDry(pendingTags)
 
   return (
-    <div style={{ width: 260, padding: 16, overflowY: 'auto' }}>
-      <h1 style={{ fontSize: 18 }}>{t.appTitle}</h1>
-      <h2 style={{ fontSize: 14, opacity: 0.7 }}>{t.toolTitle}</h2>
-      <div style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
+    <div className={'panel' + (sheetOpen ? ' panel-open' : '')}>
+      <div className="sheet-handle" />
+      <div className="sheet-bar">
         <button onClick={onReroll} disabled={busy} style={{ flex: 1, padding: 8 }}>
           {t.knobs.reroll}
         </button>
         <button onClick={onUpdate} disabled={busy} style={{ flex: 1, padding: 8 }}>
           {t.knobs.update}
         </button>
+        <button className="sheet-toggle" aria-expanded={sheetOpen} onClick={onSheetToggle} style={{ padding: 8 }}>
+          {sheetOpen ? t.knobs.close : t.knobs.settings}
+        </button>
+        <span className="sheet-seed">{applied.seed}</span>
       </div>
+      <div className="panel-body">
+      <h1 style={{ fontSize: 18 }}>{t.appTitle}</h1>
+      <h2 style={{ fontSize: 14, opacity: 0.7 }}>{t.toolTitle}</h2>
       <label style={{ display: 'block', marginBottom: 12 }}>
         {t.knobs.seed}
         <div style={{ display: 'flex', gap: 6 }}>
@@ -239,6 +249,7 @@ export function KnobPanel({
         <button onClick={() => onExport('svg')}>{t.exports.svg}</button>
         <button onClick={() => onExport('png')}>{t.exports.png}</button>
         <button onClick={() => onExport('pdf')}>{t.exports.pdf}</button>
+      </div>
       </div>
     </div>
   )
