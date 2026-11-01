@@ -7,17 +7,19 @@
 .zoom-buttons button { width: 40px; height: 40px; border-radius: 50%; font-size: 20px; padding: 0; }
 
 @media (max-width: 699px) {
-  .app { height: 100vh; height: 100dvh; display: block; }
+  .app { height: 100vh; height: 100dvh; display: block; position: relative; }
   .map { position: absolute; inset: 0; }
   .panel {
     position: fixed; left: 0; right: 0; bottom: 0; width: auto; padding: 0;
-    max-height: 72px; overflow: hidden; background: #fff; color: #111; z-index: 10;
+    max-height: 56px; overflow: hidden; display: flex; flex-direction: column; background: #fff; color: #111; z-index: 10;
   }
   .sheet-bar { height: 56px; margin: 0; align-items: center; padding: 0 12px; box-sizing: border-box; }
   .sheet-toggle { display: block; }
   .sheet-seed { display: block; font-size: 11px; opacity: 0.7; }
+  .panel-title { display: none; }
+  .sheet-bar { flex: none; }
   .panel-body { display: none; }
-  .panel-open { max-height: 70vh; max-height: 70dvh; overflow-y: auto; }
-  .panel-open .panel-body { display: block; padding: 0 16px 16px; }
-  .sheet-handle { display: block; width: 40px; height: 4px; border-radius: 2px; margin: 6px auto; background: #888; }
+  .panel-open { max-height: 70vh; max-height: 70dvh; }
+  .panel-open .panel-body { display: block; padding: 0 16px 16px; overflow-y: auto; min-height: 0; }
+  .panel-open .sheet-handle { display: block; width: 40px; height: 4px; border-radius: 2px; margin: 6px auto; background: #888; flex: none; }
 }
