@@ -7,10 +7,10 @@ import { KnobPanel } from './KnobPanel'
 import { SHAPE_NAMES } from '../gen/lots/shapes'
 import { buildingParkingLine, buildingTitle, copyText, describeAt, idLine, landmarkTitle, landValueLine, ownLotLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
-import { useNarrow } from './useNarrow'
+import { NARROW_QUERY, useNarrow } from './useNarrow'
 import { MapView } from './MapView'
 import './app.css'
-import { stateFromSearch, stateToSearch, type AppState } from './params'
+import { firstLoadTags, stateFromSearch, stateToSearch, type AppState } from './params'
 import { materializeTags, resolveTags, type Tag } from './tags'
 
 // ponytail: crypto.getRandomValues is the one non-seeded random — first-visit seed only
@@ -25,7 +25,8 @@ export function App() {
   // sole place pendingTags flows into applied (see terrain-v2 tag-staging).
   const [applied, setApplied] = useState<AppState>(() => {
     const loaded = stateFromSearch(window.location.search, randomSeed())
-    return { ...loaded, tags: materializeTags(loaded.seed, loaded.tags) }
+    const narrow = typeof window.matchMedia === 'function' && window.matchMedia(NARROW_QUERY).matches
+    return { ...loaded, tags: materializeTags(loaded.seed, [...loaded.tags, ...firstLoadTags(window.location.search, narrow)]) }
   })
   const [pendingTags, setPendingTags] = useState<Tag[]>(applied.tags)
   // display-only, session-scoped (no URL persistence): toggling re-renders
