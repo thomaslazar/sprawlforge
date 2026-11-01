@@ -223,7 +223,7 @@ export function KnobPanel({
         </label>
         <label style={{ display: 'block', marginBottom: 12 }}>
           {t.knobs.pack}
-          <select value={applied.pack} onChange={(e) => setPack(e.target.value)} style={{ width: '100%' }}>
+          <select value={applied.pack} onChange={(e) => setPack(e.target.value)}>
             {Object.values(packs).map((p) => (
               <option key={p.id} value={p.id}>{p.label}</option>
             ))}
@@ -231,7 +231,7 @@ export function KnobPanel({
         </label>
         <label style={{ display: 'block', marginBottom: 12 }}>
           {t.knobs.theme}
-          <select value={applied.theme} onChange={(e) => setTheme(e.target.value)} style={{ width: '100%' }}>
+          <select value={applied.theme} onChange={(e) => setTheme(e.target.value)}>
             {Object.values(themes).map((th) => (
               <option key={th.id} value={th.id}>{th.label}</option>
             ))}
