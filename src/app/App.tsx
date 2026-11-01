@@ -180,7 +180,7 @@ export function App() {
         onPngScaleChange={setPngScale}
         onExport={onExport}
         sheetOpen={sheetOpen}
-        onSheetToggle={() => setSheetOpen((o) => !o)}
+        onSheetToggle={() => { setPick(null); setSheetOpen((o) => !o) }}
       />
       <MapView
         svg={svg}
