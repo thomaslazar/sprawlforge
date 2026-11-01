@@ -87,7 +87,7 @@ describe('placePois', () => {
   describe('landmarks', () => {
     const sq = (x: number, y: number, r: number): Pt[] => rectPoly({ x: x - r, y: y - r, w: 2 * r, h: 2 * r })
     const landmarks = {
-      arcologies: [{ id: 'A01', name: 'Aegis Spire', design: 'rings' as const, angle: 0, center: { x: 100, y: 300 }, radius: 80, footprint: sq(100, 300, 60), plaza: sq(100, 300, 80), ringRoadId: 'R1', access: 'ring' as const, detail: { count: 0, twist: 0 } }],
+      arcologies: [{ id: 'A01', name: 'Aegis Spire', design: 'rings' as const, angle: 0, center: { x: 100, y: 300 }, radius: 80, footprint: sq(100, 300, 60), plaza: sq(100, 300, 80), ringRoadId: 'R1', access: 'ring' as const, ground: 'round' as const, towerAt: { x: 100, y: 300 }, detail: { count: 0, twist: 0 } }],
       megablocks: [{ id: 'M01', name: 'Hive Nine', center: { x: 400, y: 300 }, core: sq(400, 300, 40), footprint: [] }],
     }
     it('one POI per landmark with its name', () => {
@@ -104,6 +104,13 @@ describe('placePois', () => {
       expect(pois.filter((p) => p.type === 'corp_campus')).toHaveLength(1)
       expect(placePois(districts, buildings, pack, base, landmarks).filter((p) => p.type === 'corp_campus')).toHaveLength(0)
       expect(pois.slice(3).map(({ id: _i, ...r }) => r)).toEqual(placePois(districts, buildings, pack, base, landmarks).slice(2).map(({ id: _i, ...r }) => r))
+    })
+    it('a landmark POI sits on its main building (the one with the entrance), not the largest', () => { // M3: tvtower shaft vs annex
+      const shaft: Building = { id: 'BLD0901', blockId: 'B09', districtId: 'D01', shape: 'F13', lotId: 'LOT9', footprint: sq(500, 500, 4), entrance: 0 }
+      const annex: Building = { id: 'BLD0902', blockId: 'B09', districtId: 'D01', shape: 'F13', lotId: 'LOT9', footprint: sq(500, 520, 8) }
+      const site = { id: 'LMK1', kind: 'tvtower' as const, name: 'Spike', blockId: 'B09', districtId: 'D01', center: { x: 500, y: 510 }, angle: 0, ground: sq(500, 510, 25), details: [] }
+      const poi = placePois(districts, [annex, shaft], pack, { ...base, poiDensity: 0 }, undefined, [], [site])
+      expect(poi).toHaveLength(1); expect(poi[0].buildingId).toBe('BLD0901')
     })
     it('landmark POIs survive poiDensity 0', () => {
       expect(placePois(districts, buildings, pack, { ...base, poiDensity: 0 }, landmarks)).toHaveLength(2)

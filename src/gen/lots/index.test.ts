@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Pt } from '../geometry'
-import type { Block, BlockStyle, District, Road, SectorParams } from '../types'
+import type { Arcology, Block, BlockStyle, District, Road, SectorParams } from '../types'
 import { buildable } from './setback'
 import { dryTerrain, pairOverlapMax, rectPoly, circleRing, distToRing } from './fixtures'
 import { ringArea, pointInRings } from '../geometry'
-import { difference, intersection } from '../clip'
-import { fillLots } from './index'
+import { difference, intersection, type Geom } from '../clip'
+import { cutGround, fillLots, inPiece } from './index'
 import { hashSeed, mulberry32 } from '../rng'
 import type { ParkForm } from './parking'
 
@@ -28,7 +28,7 @@ const bigBlock = (id: string, x = 500, y = 500): Block => ({ id, districtId: 'D0
 const street = (x0: number, y0: number, x1: number, y1: number): Road => ({ id: `S${x0}`, class: 'street', points: [{ x: x0, y: y0 }, { x: x1, y: y1 }], width: 9, name: null })
 // first seed whose arcology-rim draw for `arcId` lands on the wanted side of the 0.08 threshold
 const rimSeed = (arcId: string, rim = true) => { for (let seed = 1; seed <= 1000; seed++) if ((mulberry32(hashSeed(seed, 'arcology-rim', arcId)).next() < 0.08) === rim) return seed; throw new Error('no seed') }
-const FABRICS: BlockStyle[] = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'blockfill']
+const FABRICS: BlockStyle[] = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detached', 'villas', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'blockfill', 'officepark']
 
 describe('fillLots', () => {
   it('every building has a lot and every lot its block', () => {
@@ -107,9 +107,23 @@ describe('fillLots', () => {
     const ind: District = { ...resDistrict, id: 'D07', zone: 'industrial' }
     for (const district of [ind, resDistrict]) for (let seed = 1; seed <= 12; seed++) {
       const block: Block = { ...bigBlock('B0', 100, 100), districtId: district.id, poly: rectPoly(100, 100, 150, 150), footprint: rectPoly(100, 100, 150, 150) }
-      const out = fillLots([district], [block], { ...base, seed }, dryTerrain, [])
+      const out = fillLots([district], [block], { ...base, seed }, dryTerrain, [], undefined, undefined, [], [], undefined, false)
       const cover = out.buildings.reduce((t, b) => t + Math.abs(ringArea(b.footprint)), 0) / 22500
       expect(cover >= 0.1 || out.buildings.length >= 3, `${district.zone} seed ${seed}: ${out.blocks[0].style} ${out.buildings.length} bld ${cover.toFixed(3)}`).toBe(true)
+    }
+  })
+})
+
+describe('fillLots arcology ground edge', () => {
+  it('a block cut by an arcology ground takes perimeter, not a whole-block fabric', () => {
+    // corp district, a 300 x 200 block whose east part an embedded round plaza (octagon r 160) covers
+    const corpDistrict: District = { ...resDistrict, id: 'D05', zone: 'corp' }
+    const blockBeside: Block = { ...bigBlock('B0', 100, 100), districtId: 'D05', poly: rectPoly(100, 100, 300, 200), footprint: rectPoly(100, 100, 300, 200) }
+    const plaza = circleRing({ x: 460, y: 200 }, 160, 8)
+    const embeddedRound = { id: 'A01', name: '', design: 'rings', angle: 0, center: { x: 460, y: 200 }, radius: 120, footprint: [], plaza, ringRoadId: '', access: 'embedded', ground: 'round', detail: { count: 0, twist: 0 } } as never
+    for (let seed = 1; seed <= 20; seed++) {
+      const st = fillLots([corpDistrict], [blockBeside], { ...base, seed }, dryTerrain, [], { arcologies: [embeddedRound], megablocks: [] }).blocks[0].style
+      expect(['zeilen', 'tower-park', 'podium', 'bigbox', 'sheds', 'plaza', 'garage', 'blockfill', 'terrace', 'officepark']).not.toContain(st) // officepark joins WHOLE in Task 16
     }
   })
 })
@@ -133,9 +147,9 @@ describe('fillLots parking pass', () => {
       expect(hi.buildings.every((b) => b.parking === 'underground'), `${f} ${seed}`).toBe(true)
       expect(no.buildings.every((b) => b.parking === undefined), `${f} ${seed}`).toBe(true)
     }
-    // parked: served buildings are 'surface', the rest on the street; zeilen with share < 1: the rest underground
+    // parked: served buildings are 'surface', the rest on the street; zeilen (entrance form): the rest underground
     let served = 0, zrest = 0
-    for (let seed = 1; seed <= 6; seed++) for (const [form, f, rest] of [[{ kind: 'retail', mult: 2 }, 'bigbox', 'street'], [{ kind: 'zeilen', share: 0.5 }, 'zeilen', 'underground']] as const) {
+    for (let seed = 1; seed <= 6; seed++) for (const [form, f, rest] of [[{ kind: 'retail', mult: 2 }, 'bigbox', 'street'], [{ kind: 'entrance' }, 'zeilen', 'underground']] as const) {
       const o = run(form, seed, f), ids = new Set(o.lots.flatMap((l) => l.layout?.servesIds ?? []))
       for (const b of o.buildings) expect(b.parking, `${f} ${seed} ${b.id}`).toBe(ids.has(b.id) ? 'surface' : rest)
       if (f === 'bigbox') served += ids.size; else zrest += o.buildings.length - ids.size
@@ -177,5 +191,110 @@ describe('fillLots parking pass', () => {
     }
     expect(n).toBeGreaterThan(2)
   })
+  it('officepark (entrance form): served buildings park on the surface, the rest on the street; a failed office park becomes rows (R60)', () => {
+    let parks = 0, rows = 0
+    for (const w of [100, 130, 160]) for (let seed = 1; seed <= 25; seed++) {
+      const o = run({ kind: 'entrance' }, seed, 'officepark', w), ids = new Set(o.lots.flatMap((l) => l.layout?.servesIds ?? []))
+      if (o.blocks[0].style === 'rows') { rows++; continue }
+      expect(o.blocks[0].style).toBe('officepark'); parks++
+      expect(o.lots.some((l) => l.layout?.kind === 'driveway' && l.layout.path), `${w} ${seed}`).toBe(true)
+      for (const b of o.buildings) expect(b.parking, `${w} ${seed} ${b.id}`).toBe(ids.has(b.id) ? 'surface' : 'street')
+    }
+    expect(parks).toBeGreaterThan(0); expect(rows).toBeGreaterThan(0)
+  })
 })
 
+
+describe('cutGround (R55 amended: the F24 ground leaves the block pieces)', () => {
+  const ground = rectPoly(40, 40, 70, 70)
+  const area = (r: Pt[]) => Math.abs(ringArea(r))
+  const overlap = (p: { poly: Pt[]; holes: Pt[][] }) => intersection([p.poly, ...p.holes].map((r) => r.map((q) => [q.x, q.y] as [number, number])) as Geom, [ground.map((q) => [q.x, q.y] as [number, number])] as Geom).reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
+  it('a plain piece is cut', () => {
+    const r = cutGround({ poly: rectPoly(0, 0, 200, 200), setbacks: [7.5, 7.5, 7.5, 7.5], holes: [] }, ground)
+    expect(r.length).toBeGreaterThan(0); for (const p of r) expect(overlap(p)).toBeLessThanOrEqual(0.5)
+  })
+  it('a holed piece is cut too: no fabric piece overlaps the ground, its hole stays', () => {
+    const hole = rectPoly(140, 140, 30, 30)
+    const r = cutGround({ poly: rectPoly(0, 0, 200, 200), setbacks: [7.5, 7.5, 7.5, 7.5], holes: [hole] }, ground)
+    expect(r.length).toBeGreaterThan(0)
+    for (const p of r) expect(overlap(p)).toBeLessThanOrEqual(0.5)
+    expect(r.reduce((t, p) => t + area(p.poly) - p.holes.reduce((u, h) => u + area(h), 0), 0)).toBeCloseTo(200 * 200 - 900 - 4900, 0)
+    expect(r.some((p) => p.holes.length > 0)).toBe(true)
+  })
+})
+
+describe('F24 block rest (R55 amended): the ground drive and the fabric', () => {
+  it('the rest fabric is laid round the drive: no lot over another, no building on a drive', () => {
+    const road = (id: string, cls: Road['class'], a: Pt, b: Pt): Road => ({ id, class: cls, points: [a, b], width: cls === 'arterial' ? 20 : 9, name: null })
+    // four 200 x 200 blocks along an arterial (the clinic and the R40 pass may claim some; a supermarket takes another)
+    const roads = [road('A1', 'arterial', { x: 0, y: 100 }, { x: 1000, y: 100 }), road('S1', 'street', { x: 0, y: 300 }, { x: 1000, y: 300 }), ...[100, 300, 500, 700, 900].map((x) => road(`S${x}`, 'street', { x, y: 0 }, { x, y: 400 }))]
+    let seen = 0
+    for (let seed = 1; seed <= 6; seed++) {
+      const blks: Block[] = [100, 300, 500, 700].map((x, i) => ({ id: `B000${i + 1}`, districtId: 'D04', poly: rectPoly(x, 100, 200, 200), footprint: rectPoly(x, 100, 200, 200), style: 'rows', alleys: [], flags: {} }))
+      const out = fillLots([resDistrict], blks, { ...base, seed }, dryTerrain, roads)
+      for (const f of out.landmarks.filter((l) => l.kind === 'supermarket')) {
+        seen++
+        const ls = out.lots.filter((l) => l.blockId === f.blockId && l.kind !== 'pool'), drives = ls.filter((l) => l.layout?.kind === 'driveway')
+        for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) expect(pairOverlapMax([ls[i].poly, ls[j].poly]), `seed ${seed} ${ls[i].id}/${ls[j].id}`).toBeLessThanOrEqual(0.5)
+        for (const d of drives) for (const b of out.buildings.filter((x) => x.blockId === f.blockId)) expect(pairOverlapMax([d.poly, b.footprint]), `seed ${seed} ${d.id}/${b.id}`).toBeLessThanOrEqual(0.5)
+      }
+    }
+    expect(seen, 'no supermarket drawn: the case is untested').toBeGreaterThan(0)
+  })
+})
+
+describe('inPiece (gap-fix class 6, review I3)', () => {
+  // a piece with a 10 m slot from its top edge (the clearance of a dead-end street, S782 B14104)
+  const pc: Pt[] = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 }, { x: 55, y: 60 }, { x: 55, y: 20 }, { x: 45, y: 20 }, { x: 45, y: 60 }, { x: 0, y: 60 }]
+  const bld = (x: number, y: number, w: number, d: number) => ({ shape: 'A1', footprint: rectPoly(x, y, w, d), details: [] })
+  it('a fabric lot across the slot is cut to its piece; a building inside a part stays, one across the cut goes', () => {
+    const lot = { poly: rectPoly(30, 30, 40, 20), kind: 'yard' as const, buildings: [bld(32, 32, 10, 15), bld(40, 32, 20, 15)] }
+    const out = inPiece([lot], pc)
+    expect(out).toHaveLength(2)
+    for (const l of out) expect(l.poly.every((v) => pointInRings(v, [pc]) || distToRing(v, pc) <= 0.05)).toBe(true)
+    expect(out.flatMap((l) => l.buildings).map((b) => b.footprint[0].x)).toEqual([32])
+  })
+  it('a lot inside its piece, a pool and a parking lot stay as they are', () => {
+    const inside = { poly: rectPoly(5, 5, 30, 30), kind: 'yard' as const, buildings: [] }, pool = { poly: rectPoly(30, 30, 40, 20), kind: 'pool' as const, buildings: [] }
+    const park = { poly: rectPoly(30, 30, 40, 20), kind: 'parking' as const, buildings: [], parking: { layout: { stalls: 0, angle: 0, bays: [], aisles: [], lanes: [], walkways: [], islands: [], entries: [], servesIds: [], kind: 'lot' as const }, serves: [] } }
+    expect(inPiece([inside, pool, park], pc)).toEqual([inside, pool, park])
+  })
+})
+
+describe('sparse guard perimeter step (gap-fix class 6, review I3)', () => {
+  // S782 B10411 as generated: a slum triangle between two arterials and two streets the rows fallback leaves at one building
+  const sh = (pts: number[][]) => pts.map(([x, y]) => ({ x: x + 3500, y: y + 2750 }))
+  const road = (id: string, cls: Road['class'], pts: number[][]): Road => ({ id, class: cls, width: cls === 'arterial' ? 18 : 9, points: sh(pts), name: null })
+  const fp = sh([[88.2, 61.4], [9.2, 149.4], [14.6, 85.5], [21.5, 28.3], [25.7, 2.8]])
+  const roads = [road('A007', 'arterial', [[148.8, 118.2], [-4.4, -25.5], [-12.2, -31.8]]), road('B017', 'arterial', [[47.8, -45.1], [-20.8, 27.7], [-53.4, 65.6]]), road('S100', 'street', [[9.2, 149.4], [155.1, -13]]), road('F1R', 'street', [[21.5, 28.3], [14.6, 85.5], [4.5, 206.6]])]
+  const slum: District = { ...resDistrict, id: 'D1', zone: 'slum', poly: rectPoly(3000, 2000, 1000, 1000), bounds: { x: 3000, y: 2000, w: 1000, h: 1000 } }
+  const land = { ...dryTerrain, land: [[[[0, 0], [6000, 0], [6000, 6000], [0, 6000]]]] } as typeof dryTerrain
+  const p: SectorParams = { ...base, seed: 782008753, size: 6, density: 0.6, river: true, lakes: true, islands: true, piers: true, theme: 'print' }
+  const block: Block = { id: 'B10411', districtId: 'D1', poly: fp, footprint: fp, style: 'rows', alleys: [], flags: {} }
+  it('a triangle block the rows fallback leaves under 10 % built takes a perimeter', () => {
+    const out = fillLots([slum], [block], p, land, roads, undefined, undefined, [], [], undefined, false), cover = out.buildings.reduce((t, b) => t + Math.abs(ringArea(b.footprint)), 0) / Math.abs(ringArea(fp))
+    expect(out.blocks[0].style).toBe('perimeter'); expect(cover).toBeGreaterThanOrEqual(0.1)
+  })
+  it('an arcology block does not (R39: its ground stays open)', () => {
+    const arc = { id: 'ARC1', name: '', design: 'spire', angle: 0, center: { x: 3530, y: 2830 }, radius: 5, footprint: [], plaza: rectPoly(3000, 2000, 1, 1), ringRoadId: '', access: 'half', ground: 'round', towerAt: { x: 3530, y: 2830 } } as unknown as Arcology
+    expect(fillLots([slum], [block], p, land, roads, { arcologies: [arc], megablocks: [] }, undefined, [], [], undefined, false).blocks[0].style).not.toBe('perimeter')
+  })
+})
+
+describe('open ground (ruling 2026-10-26, S42 B5201)', () => {
+  it('a 0.5 ha block no fabric builds on is one green lot per piece', () => {
+    // S42 B5201 as generated: a bent sliver between the shore (5 m) and an arterial (12 m), about 10 m wide after the setbacks; no fabric builds on it
+    const P = (a: number[][]) => a.map(([x, y]) => ({ x, y }))
+    const fpA = [[493.2, 3232.8], [474.9, 3250], [468.8, 3255.8], [441.7, 3281.3], [437.5, 3285.2], [408.9, 3312.5], [406.3, 3315], [376.9, 3343.8], [344.2, 3375], [312.5, 3405.4], [281.3, 3435.3], [250, 3466], [218.8, 3497.3], [187.5, 3528.2], [156.3, 3558.8], [152.3, 3562.5], [125, 3588], [118.7, 3593.8], [93.8, 3617], [84.9, 3625], [62.5, 3645.8], [51, 3656.3], [31.3, 3674.2], [15.7, 3687.5], [0, 3701.6], [0, 3661.8], [70.4, 3597.8], [144.3, 3530.5], [218.2, 3463.2], [290.7, 3397.2], [362.7, 3324.6], [473.1, 3213.1]]
+    const shore = fpA.slice(0, 25), water = [...shore, [-200, 3950], [800, 3500], shore[0]] as Array<[number, number]>
+    const terrain = { ...dryTerrain, landform: 'coastal', water: [[water]] } as unknown as typeof dryTerrain
+    const road = (id: string, a: number[][]): Road => ({ id, class: 'arterial', width: 18, points: P(a), name: null })
+    const roads = [road('A014', [[0, 3668.5], [4.3, 3661.8], [290.7, 3397.2], [473.1, 3213.1]]), road('A010-b1', [[480.2, 3220.1], [519.3, 3258.4], [588.2, 3330.8]]), road('A010-1', [[298.1, 3041.2], [480.2, 3220.1]])]
+    const ind: District = { ...resDistrict, id: 'D1', zone: 'industrial', poly: rectPoly(0, 3000, 1000, 1000), bounds: { x: 0, y: 3000, w: 1000, h: 1000 } }
+    const block: Block = { id: 'B5201', districtId: 'D1', poly: P(fpA), footprint: P(fpA), style: 'rows', alleys: [], flags: {} }
+    for (let seed = 42; seed < 46; seed++) {
+      const out = fillLots([ind], [block], { ...base, seed, landform: 'coastal' }, terrain, roads, undefined, undefined, [], [], undefined, false)
+      expect(out.buildings, `seed ${seed}`).toEqual([]); expect(out.lots.map((l) => [l.kind, l.role]), `seed ${seed}`).toEqual([['green', 'open']]); expect(out.blocks[0].style, `seed ${seed}`).toBe('rows')
+    }
+  })
+})

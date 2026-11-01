@@ -5,7 +5,7 @@ import { getTheme } from '../render/theme'
 import type { GenRequest, GenResponse } from './genWorker'
 import { KnobPanel } from './KnobPanel'
 import { SHAPE_NAMES } from '../gen/lots/shapes'
-import { buildingParkingLine, buildingTitle, copyText, describeAt, idLine, landValueLine, ownLotLine, parkingLine, type Pick } from './inspect'
+import { buildingParkingLine, buildingTitle, copyText, describeAt, idLine, landmarkTitle, landValueLine, ownLotLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
 import { MapView } from './MapView'
 import { stateFromSearch, stateToSearch, type AppState } from './params'
@@ -130,7 +130,7 @@ export function App() {
   useEffect(() => setPick(null), [model])
   const onPick = (p: { x: number; y: number }, at: { x: number; y: number }) => {
     const r = model && describeAt(model, p)
-    setPick(r && (r.building || r.lot || r.arcology || r.megablock) ? { pick: r, at, p } : null)
+    setPick(r && (r.building || r.landmark || r.lot || r.arcology || r.megablock) ? { pick: r, at, p } : null)
   }
 
   const exportName = `sprawlforge-sector-${params.seed}`
@@ -202,6 +202,11 @@ export function App() {
               <div><b>{pick.pick.arcology ? t.inspect.arcology : t.inspect.megablock}</b></div>
               <div>{(pick.pick.arcology ?? pick.pick.megablock)!.name}</div>
               {pick.pick.arcology && <div>{t.inspect.design}: {pick.pick.arcology.design} · {t.inspect.access}: {pick.pick.arcology.access}</div>}
+            </>
+          ) : pick.pick.landmark ? (
+            <>
+              <div><b>{landmarkTitle(pick.pick.landmark)}</b></div>
+              <div>{pick.pick.landmark.name}</div>
             </>
           ) : (
             <>

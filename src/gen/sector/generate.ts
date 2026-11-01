@@ -1,6 +1,6 @@
 import { bboxOf, boxOf, bspSplit, onWindowEdge, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
-import { generateName } from '../names/names'
+import { generateName, nameLandmarks } from '../names/names'
 import { getPack } from '../names/packs'
 import { hashSeed, mulberry32 } from '../rng'
 import {
@@ -20,6 +20,7 @@ import { GENERATOR_VERSION, type Block, type District, type HighwaySegment, type
 import { placePiers } from './piers'
 import { placePois } from './pois'
 import { selectCompounds } from '../landmarks/compounds'
+import { claimGround } from '../landmarks/grounds'
 import { difference, intersection } from '../clip'
 import { dryRuns, inWater, landM2 as landM2Of, markWetSpans, nearWater } from './bridges'
 import { streetWaterAnchor, traceRoads } from './streets'
@@ -455,12 +456,20 @@ export function generateSector(params: SectorParams): SectorModel {
   const { faces, infill, dropped } = infillFaces(facesFor([...hw, ...arterials, ...minorAll], boundaries, terrain), minorAll, arterials, highway, terrain, sizeM, [...arcologies.filter((a) => a.access === 'ring'), ...megablocks].map((l) => l.center), [...megablocks.map((k) => k.core), ...arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza)])
   const infillIds = new Set(infill.map((r) => r.id))
   const welded = weldAll([...minorAll.filter((r) => !dropped.has(r.id)), ...infill], [...hw, ...arterials, ...ramps], infillIds)
-  const prunedStreets = finalStreetPrune(welded, [...hw, ...arterials, ...ramps], terrain, sizeM, decayEnds, infillIds)
+  // the prune trims a dangling end back to its last crossing: a shallow crossing then leaves the trimmed street running beside the other one (seed 42 S243~S327), so weld once more
+  const prunedStreets = weldAll(finalStreetPrune(welded, [...hw, ...arterials, ...ramps], terrain, sizeM, decayEnds, infillIds), [...hw, ...arterials, ...ramps], infillIds)
   const minor = prunedStreets.filter((r) => !infillIds.has(r.id.split('-')[0]))
   const infillKept = prunedStreets.filter((r) => infillIds.has(r.id.split('-')[0]))
-  const rawBlocks = cutNestedBlocks(toBlocks(faces, districts))
+  // R38: a district ground claims its blocks and clears its streets before anything is laid on them
+  let rawBlocks = cutNestedBlocks(toBlocks(faces, districts))
+  let minorKept = [...minor, ...infillKept]
+  const arcs = arcologies.map((a) => {
+    const r = claimGround(a, rawBlocks, districts, minorKept)
+    rawBlocks = r.blocks; minorKept = r.streets
+    return r.arcology
+  })
 
-  const roads = markWetSpans([...hw, ...arterials, ...minor, ...infillKept, ...ramps], terrain)
+  const roads = markWetSpans([...hw, ...arterials, ...minorKept, ...ramps], terrain)
 
   const nameRng = mulberry32(hashSeed(params.seed, 'names'))
   const namedDistricts = districts.map((d) => ({
@@ -477,20 +486,21 @@ export function generateSector(params: SectorParams): SectorModel {
   })
 
   // last draws on the names stream, so district and street names stay as they were
-  const namedArcologies = arcologies.map((a) => ({ ...a, name: generateName(nameRng.pick(pack.arcologyPatternsByDesign[a.design] ?? pack.arcologyPatterns), pack.tables, nameRng) }))
+  const namedArcologies = arcs.map((a) => ({ ...a, name: generateName(nameRng.pick(pack.arcologyPatternsByDesign[a.design] ?? pack.arcologyPatterns), pack.tables, nameRng) }))
   const namedMegablocks = megablocks.map((m) => ({ ...m, name: generateName(nameRng.pick(pack.megablockPatterns), pack.tables, nameRng) }))
 
-  // compound names come after the landmark names, still the last draws
+  // compound names, then the landmark names (R44): the last draws on the names stream
   const compoundNames = (n: number) => Array.from({ length: n }, () => generateName(nameRng.pick(pack.compoundPatterns), pack.tables, nameRng))
 
   const frontageRoads = roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
-  const compoundPicks = selectCompounds(namedDistricts, rawBlocks, params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies, megablocks })
-  const { buildings, lots, blocks, megablockCores: cores, compounds } = fillLots(namedDistricts, rawBlocks, params, terrain, roads, { arcologies, megablocks }, hw[0], frontageRoads, compoundPicks)
+  const compoundPicks = selectCompounds(namedDistricts, rawBlocks, params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies: arcs, megablocks })
+  const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks, arcologyDetails } = fillLots(namedDistricts, rawBlocks, params, terrain, roads, { arcologies: arcs, megablocks }, hw[0], frontageRoads, compoundPicks)
   const names = compoundNames(compounds.length)
   const compoundsOut = compounds.map((c, i) => ({ ...c, name: names[i] }))
+  const landmarksOut = nameLandmarks(landmarks, pack, nameRng)
   const megablocksOut = namedMegablocks.map((m) => ({ ...m, core: cores.get(m.id) ?? m.core, footprint: cores.get(m.id) ?? [] }))
   const finalDistricts = deriveDistricts(namedDistricts, blocks)
-  const pois = placePois(finalDistricts, buildings, pack, params, { arcologies: namedArcologies, megablocks: megablocksOut }, compoundsOut)
+  const pois = placePois(finalDistricts, buildings, pack, params, { arcologies: namedArcologies, megablocks: megablocksOut }, compoundsOut, landmarksOut)
   const piers = placePiers(finalDistricts, terrain, params)
 
   return {
@@ -509,8 +519,9 @@ export function generateSector(params: SectorParams): SectorModel {
     lots,
     pois,
     piers,
-    arcologies: namedArcologies,
+    arcologies: namedArcologies.map((a) => (arcologyDetails.has(a.id) ? { ...a, details: arcologyDetails.get(a.id) } : a)),
     megablocks: megablocksOut,
     compounds: compoundsOut,
+    landmarks: landmarksOut,
   }
 }

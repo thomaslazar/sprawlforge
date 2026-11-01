@@ -20,12 +20,12 @@ const fail = (msg) => {
 }
 // chip labels are just capitalized tag ids (see strings.ts t.tags) — used to
 // assert the pressed chip set matches the url's tags param exactly
-const TAG_LABEL = (tag) => tag.charAt(0).toUpperCase() + tag.slice(1)
+const TAG_LABEL = (tag) => (tag === 'parkground' ? 'Park ground' : tag.charAt(0).toUpperCase() + tag.slice(1))
 const ALL_TAGS = [
   'inland', 'coastal', 'bay', 'river', 'lakes', 'islands',
   'small', 'medium', 'large', 'sparse', 'dense', 'packed',
   'corp-run', 'balanced', 'fringe', 'quiet', 'normal', 'lively',
-  'planned', 'mixed', 'sprawl', 'piers', 'arcology', 'megablock',
+  'planned', 'mixed', 'sprawl', 'piers', 'arcology', 'megablock', 'parkground',
 ]
 // generation now round-trips through a worker (async) — an action that
 // should regenerate the map needs to wait for the new svg, not assume it
@@ -367,6 +367,14 @@ if (!(await page.getByRole('button', { name: 'Arcology', pressed: true }).isVisi
   fail('arcology chip not pressed from URL tags')
 const arcSig = (await page.locator('svg [data-arcology]').evaluateAll((els) => els.map((e) => `${e.dataset.design}/${e.dataset.access ?? ''}`))).sort().join()
 
+// parkground tag: forces park arcology grounds on any seed
+await page.goto(`${BASE}/?seed=42&tags=inland,corp-run,arcology,parkground`)
+await page.waitForSelector('svg')
+await page.screenshot({ path: `${OUT}/landmarks-park-ground.png` })
+if ((await page.locator('svg [data-arcology][data-ground="park"]').count()) < 1) fail('parkground: no park-ground arcology rendered')
+if (!(await page.getByRole('button', { name: 'Park ground', pressed: true }).isVisible()))
+  fail('park ground chip not pressed from URL tags')
+
 await page.goto(`${BASE}/?seed=7&tags=bay,fringe,megablock`)
 await page.waitForSelector('svg')
 await page.screenshot({ path: `${OUT}/landmarks-megablock.png` })
@@ -410,14 +418,14 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.screenshot({ path: `${OUT}/buildings-${name}.png` })
 }
 const S42Q = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print'
-await zoomShot(S42Q, 3486, 3472, 300, 'perimeter') // S42 B5201
-await zoomShot(S42Q, 2707, 1916, 300, 'terrace') // S42 B1012
-await zoomShot(S42Q, 2857, 3244, 300, 'zeilen') // S42 B4601
-await zoomShot(S42Q, 2416, 2571, 300, 'podium') // S42 B2405 (podium blocks hold one building each)
-await zoomShot(S42Q, 2985, 1951, 300, 'bigbox') // S42 B0734 (bigbox blocks hold 1-3 buildings; probe: tools/uicheck/probe.mts)
-// click-to-inspect: the view is still on S42 B0734 — click its factory hall (BLD6558, an A2 at 2955.5,1971.3 m after the parking v2 re-roll)
+await zoomShot(S42Q, 3482, 3456, 300, 'perimeter') // S42 B5601
+await zoomShot(S42Q, 2740, 2673, 300, 'terrace') // S42 B3601
+await zoomShot(S42Q, 1420, 3131, 300, 'zeilen') // S42 B4107 (variant lpair: a pair of L slabs, shape A25; the other S42 variants are plain, staggered, angled, across, parkTower)
+await zoomShot(S42Q, 775, 3442, 300, 'podium') // S42 B5013 (block-form podium, full form: one lot, one A19 slab with an organic 14-vertex edge and 2 towers; no full-form podium reaches 95 % of its piece on S42, the 2 m inset costs 5-15 %, this one fills 89 %)
+await zoomShot(S42Q, 2685, 1928, 300, 'bigbox') // S42 B1203 (bigbox blocks hold 1-3 buildings; probe: tools/uicheck/probe.mts)
+// click-to-inspect: the view is on S42 B1203 — click its factory hall (BLD6904 since the final fix wave, an A2 at 2676.9,1934.6 m)
 {
-  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2955.5, 1971.3).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
+  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2676.9, 1934.6).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-building: no popover'))
   const txt = (await page.locator('[data-popover]').innerText().catch(() => '')) || ''
@@ -430,7 +438,28 @@ await zoomShot(S42Q, 2985, 1951, 300, 'bigbox') // S42 B0734 (bigbox blocks hold
   await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 60, at.y, { steps: 6 }); await page.mouse.up()
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: dragging the map did not close the popover')
 }
-await zoomShot('seed=2&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 2535, 1271, 300, 'villas') // seed 2 B0602 (no villas on S42/S2268/S426)
+await zoomShot(S42Q, 1019, 1514, 300, 'supermarket') // S42 LMK4 B0233 (supermarket landmark, hall + lot, block keeps its fabric)
+await zoomShot(S42Q, 2971, 3085, 300, 'clinic') // S42 LMK3 B4801 (clinic landmark)
+await zoomShot(S42Q, 2077, 2671, 800, 'arcology-park') // S42 ARC1 (park ground, twins, embedded; drawn on S42, no parkground tag needed)
+// phase B arcology grounds and a landmark on other seeds (same tags as S42Q): first 4 km seed with the ground (scratch: temp/buildings/scenes-b.mts)
+const SQ = (seed) => `seed=${seed}&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print`
+await zoomShot(SQ(3), 1480, 1614, 600, 'arcology-round') // seed 3 ARC1 (round ground, satellites, half ring road)
+await zoomShot(SQ(2), 2063, 2362, 600, 'arcology-square') // seed 2 ARC1 (square ground, crescent, ring road)
+await zoomShot(SQ(4), 1488, 2447, 800, 'arcology-district') // seed 4 ARC1 (district ground, ziggurat, claimed blocks)
+await zoomShot(SQ(5), 888, 1922, 400, 'landmark') // seed 5 LMK2 B2501 (cemetery with drawn details)
+if ((await page.locator('svg [data-details]').count()) < 1) fail('landmark: no details rendered')
+// click-landmark: seed 5 LMK2 is a cemetery with no building (a ground only), so the click is its centre (888.1, 1922.4 m; scratch temp/t19/c.mts)
+{
+  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(888.1, 1922.4).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
+  await page.mouse.click(at.x, at.y)
+  await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-landmark: no popover'))
+  const lines = ((await page.locator('[data-popover]').innerText().catch(() => '')) || '').split('\n')
+  if (!/^cemetery$/i.test(lines[0]) || !lines[1]?.trim()) fail(`click-landmark: popover lines ${JSON.stringify(lines)}`)
+  await page.screenshot({ path: `${OUT}/click-landmark.png` })
+  await page.keyboard.press('Escape')
+  if ((await page.locator('[data-popover]').count()) !== 0) fail('click-landmark: Escape did not close the popover')
+}
+await zoomShot(SQ(15), 1710, 1477, 300, 'villas') // seed 15 B0483 (10 villas; seeds 1-14 have none that big, none on S42/S2268/S426)
 // parking lots (spec 2026-10-16): zoom on a lot, assert the bays render, click it, the popover's first line names it
 async function parkShot(url, x, y, bx, by, name, re) {
   await zoomShot(url, x, y, 300, name)
@@ -443,9 +472,9 @@ async function parkShot(url, x, y, bx, by, name, re) {
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
-await parkShot(S42Q, 445, 2919, 446.6, 2957.1, 'parking-bigbox', /^Parking lot · \d+ stalls/) // S42Q B3506 (front lot with fire lane)
-await parkShot(S42Q, 603, 2348, 647.0, 2372.4, 'parking-courtyard', /^Parking lot · \d+ stalls/) // S42Q B1703 (shophouse courtyard lot)
-await parkShot('seed=6&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 428, 1003, 395.3, 1020.9, 'parking-driveways', /^Driveway$/) // seed 6 (arcology) B3401 (detached driveways; the app's seed 42 has none)
+await parkShot(S42Q, 2685, 1928, 2723.2, 1915.2, 'parking-bigbox', /^Parking lot · \d+ stalls/) // S42Q B1203 (factory hall A2, front lot LOT10396 with fire lane: 34 stalls, 1 lane; re-derived in the final fix wave: B4303 holds yards only now)
+await parkShot(S42Q, 452, 1569, 437.9, 1617.9, 'parking-courtyard', /^Parking lot · \d+ stalls/) // S42Q B0408 (shophouse courtyard lot, 4 stalls, 49 m from the block centre)
+await parkShot(S42Q, 3735, 3340, 3700.9, 3355.9, 'parking-driveways', /^Driveway$/) // S42Q B3002 (perimeter block: lot LOT05592 plus two driveways, LOT05593 at the click point; the app's seed 42 URL has none, this one does)
 // parking v2 scenes on the user's URL (S42U, no arcology): zoom, then popShot per click point; popover line checks. Re-derive with tools/uicheck/probe.mts
 const S42U = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river&pack=generic&theme=print'
 async function popShot(bx, by, name, re, extra) {
@@ -462,14 +491,26 @@ async function popShot(bx, by, name, re, extra) {
 await zoomShot(S42U, 1402, 2372, 300, 'parking-industrial') // S42U B2501 (docks hall: employee lot + truck yard)
 await popShot(1441.8, 2334.7, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /)
 await popShot(1381.8, 2337.9, 'parking-industrial-yard', /^Truck yard$/)
-await zoomShot(S42U, 154, 957, 300, 'parking-zeilen') // S42U B0202 (zeilen estate: a lot beside its slab, no garage row; the unserved slab parks underground)
-await popShot(169.2, 931.7, 'parking-zeilen-lot', /^Parking lot · \d+ stalls/)
-await popShot(152.5, 969.7, 'parking-zeilen-slab', /./, /^Underground parking$/)
-await zoomShot(S42U, 1454, 3165, 300, 'parking-pooled') // S42U B4701 (pooled garage F14; hidden parking in B4702, same corp district)
-await popShot(1458.9, 3162.3, 'parking-pooled-garage', /^Parking garage · ~\d+ stalls on 4 decks$/)
-await popShot(1419.0, 3209.2, 'parking-pooled-hidden', /./, /^Underground parking$/)
+await zoomShot(S42U, 154, 957, 300, 'parking-zeilen') // S42U B0202 (zeilen estate: lots beside its slabs, no garage row; every slab parks on the surface now)
+await popShot(186.1, 936.7, 'parking-zeilen-lot', /^Parking lot · \d+ stalls/)
+await zoomShot(S42U, 794, 1596, 300, 'parking-zeilen-underground') // S42U B0227 (zeilen estate with no lots: both A25 slabs park underground)
+await popShot(816.7, 1563.0, 'parking-zeilen-slab', /./, /^Underground parking$/)
+await zoomShot(S42U, 2750, 2825, 300, 'parking-pooled') // S42U B3403 (pooled garage F14 at 2755.9,2896.0; hidden parking in B3401's BLD2618, same district)
+await popShot(2755.9, 2896.0, 'parking-pooled-garage', /^Parking garage · ~\d+ stalls on 4 decks$/)
+await popShot(2710.3, 2755.8, 'parking-pooled-hidden', /./, /^Underground parking$/)
 await zoomShot(S42U, 2029, 2231, 300, 'parking-retail') // S42U B2302 (retail strip lot on the strip's own street, ruling R3, not on the arterial)
 await popShot(2099.2, 2248.9, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
+await zoomShot(S42Q, 3603, 3091, 220, 'park') // S42Q B3004 (R57 park, 137 x 170 m, the largest lake programme: shore path round a lobed pond, a star spoke per entrance, clustered trees (full or half ring: check the screenshot); B5609 draws a pitch now; scratch: temp/visual/park-v2.mts)
+{ // scoped to B3004 (centre 3602.5, 3091.1; 137 x 170 m): the subpaths of the merged lot / detail paths that start inside it
+  const inBlock = await page.evaluate(() => {
+    const sub = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean)).map((r) => r.replace('Z', '').split('L').map((q) => q.split(',').map(Number))).filter((r) => Math.abs(r[0][0] - 3602.5) < 70 && Math.abs(r[0][1] - 3091.1) < 86)
+    return { pool: sub('svg path[data-lots="pool"]').length, plaza: sub('svg path[data-lots="plaza"]').length, trees: sub('svg path[data-details]').filter((r) => r.length === 6).length, pavilions: sub('svg path[data-details]').filter((r) => r.length !== 6).length }
+  })
+  if (inBlock.pool < 1) fail(`park: no pool lot in B3004 (${JSON.stringify(inBlock)})`)
+  if (inBlock.plaza < 5) fail(`park: fewer than 5 plaza lots in B3004 (${JSON.stringify(inBlock)})`) // wave D: the shore path plus one star spoke per entrance (5 entrances, model check 6 lots: B3004's perimeter / 80)
+  if (inBlock.trees < 10) fail(`park: fewer than 10 trees in B3004 (${JSON.stringify(inBlock)})`)
+  if (inBlock.pavilions < 1) fail(`park: no pavilion in B3004 (${JSON.stringify(inBlock)})`)
+}
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707
 

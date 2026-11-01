@@ -50,6 +50,12 @@ describe('landmark toggles', () => {
     expect(DEFAULT_PARAMS).toMatchObject({ arcology: false, megablock: false })
     expect(normalizeTags(['inland', 'arcology', 'megablock'])).toEqual(['inland', 'arcology', 'megablock'])
   })
+  it('parkground forces the arcology ground, stays a free toggle, is never materialized', () => {
+    expect(resolveTags(['parkground'])).toEqual({ ...DEFAULT_PARAMS, arcologyGround: 'park' })
+    expect(DEFAULT_PARAMS).not.toHaveProperty('arcologyGround')
+    expect(normalizeTags(['inland', 'parkground'])).toEqual(['inland', 'parkground'])
+    for (const seed of [1, 2, 42, 999]) expect(materializeTags(seed, [])).not.toContain('parkground')
+  })
 })
 
 describe('normalizeTags', () => {

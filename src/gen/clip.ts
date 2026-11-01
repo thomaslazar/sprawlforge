@@ -113,3 +113,23 @@ export const unionPositive = (ring: Ring): MultiPolygon => {
   const sol: Paths64 = []
   return c.execute(ClipType.Union, FillRule.Positive, sol) ? toMulti(sol) : []
 }
+
+// clipper2-js 1.2.4's ClipperOffset returns self-crossing rings, so offsets are a union of sausages: the shape, a rectangle along every edge and an 8-gon disc on every vertex
+const sausage = (pts: Ring, closed: boolean, d: number): Polygon[] => {
+  const out: Polygon[] = []
+  const n = closed ? pts.length : pts.length - 1
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length], l = Math.hypot(bx - ax, by - ay)
+    if (l < 1e-9) continue
+    const nx = (-(by - ay) / l) * d, ny = ((bx - ax) / l) * d
+    out.push([[[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]]])
+  }
+  for (const [x, y] of pts) out.push([Array.from({ length: 8 }, (_, j): [number, number] => [x + d * Math.cos((Math.PI * j) / 4), y + d * Math.sin((Math.PI * j) / 4)])])
+  return out
+}
+
+/** a closed ring grown by d > 0 metres, round corners */
+export const inflate = (r: Ring, d: number): MultiPolygon => union([r], ...sausage(r, true, d))
+
+/** an open polyline as a strip of width 2 * hw metres with round ends and joins */
+export const stroke = (line: Ring, hw: number): MultiPolygon => { const [first, ...rest] = sausage(line, false, hw); return union(first, ...rest) }

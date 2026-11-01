@@ -38,6 +38,8 @@ export const SHAPES: Record<string, ShapeDef> = {
   A21: def([0.45, 0.75], 30, 18, [CORP, COM], ['dense', 'packed'], R),
   A22: def([0.25, 0.45], 50, 18, [CORP], ['packed'], R),
   A23: def([0.6, 0.9], 30, 24, [COM, CORP], ['dense', 'packed'], R),
+  A24: def(null, 44, 14, [], 'any', R), // offset slab (zeilen `offset`): laid by layZeilen, never chosen (R50)
+  A25: def(null, 30, 24, [], 'any', R), // slab L (zeilen `lpair`): laid by layZeilen, never chosen (R50)
   B1: def(null, 8, 8, [MIX, COM, CORP], ['dense', 'packed'], C), // block mass (blockfill): the piece's outline between party walls
   B1T: def(null, 8, 8, [COM, CORP], ['packed'], C), // a block mass carrying towers (rendered as towers)
 }
@@ -47,12 +49,12 @@ export const SHAPE_NAMES: Record<string, string> = {
   A1: 'rectangle', A2: 'square', A3: 'long slab', A4: 'L', A5: 'U', A6: 'T', A7: 'H', A8: 'comb / E', A9: 'courtyard ring',
   A10: 'open courtyard C', A11: 'point tower', A12: 'round tower', A13: 'oval tower', A14: 'cross / plus', A15: 'trapezoid corner',
   A16: 'triangle (flatiron)', A17: 'rounded rectangle', A18: 'hall', A19: 'tower on podium', A20: 'notched rectangle', A21: 'D-shape',
-  A22: 'stadium', A23: 'big-radius rounded rect', B1: 'block mass', B1T: 'block mass with towers',
+  A22: 'stadium', A23: 'big-radius rounded rect', A24: 'offset slab', A25: 'slab L', B1: 'block mass', B1T: 'block mass with towers',
   E1: 'corner-tower house', E2: 'house with garage', E3: 'slab with roof towers', E4: 'bay composite', E5: 'stepped tower', E6: 'hall with head building', G1: 'garage row',
 }
 
 /** R25 */
-export const CURVED_OR_SLANTED: ReadonlySet<string> = new Set(['A11', 'A12', 'A13', 'A15', 'A16', 'A17', 'A19', 'A21', 'A22', 'A23', 'B1', 'B1T', 'E4']) // A19: its podium may be a D, stadium or rounded template; E4: the composite with a bay (R25)
+export const CURVED_OR_SLANTED: ReadonlySet<string> = new Set(['A11', 'A12', 'A13', 'A15', 'A16', 'A17', 'A19', 'A21', 'A22', 'A23', 'B1', 'B1T', 'E4', ...Array.from({ length: 23 }, (_, i) => `F${i + 1}`).filter((id) => id !== 'F14')]) // F1-F23 (landmarks; F14 is the rectangular garage deck); A19: its podium may be a D, stadium or rounded template; E4: the composite with a bay (R25)
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 /** clamp(x, lo, hi) snapped to 2 m (lo and hi are even) */
@@ -75,6 +77,17 @@ const uShape = (w: number, d: number, l: number, b: number): Pt[] =>
 
 /** wall thickness of A9 / A10, hole at least 10 m */
 const wallOf = (w: number, d: number): number => Math.min(par(0.25 * Math.min(w, d), 8, 14), (Math.min(w, d) - 10) / 2)
+
+/** R50: the offset slab's shift across, and the t of the catalogue A25 */
+const SHIFT = 3, CATALOGUE_T = 12
+/** zeilen `offset` (R51 D): n segments of 2 x floor(L / 2n) m along x, each t deep, every second one shifted 3 m across (`sign` -1: the others); counter-clockwise from the box corner, box (n x segment) x (t + 3) */
+export function offsetSlab(L: number, t: number, n: 2 | 3, sign: 1 | -1): Pt[] {
+  const s = 2 * Math.floor(L / (2 * n)), yo = (i: number) => (i % 2 ? (sign > 0 ? SHIFT : 0) : sign > 0 ? 0 : SHIFT), ks = Array.from({ length: n }, (_, i) => i)
+  return [...ks.flatMap((i) => [P(i * s, yo(i)), P((i + 1) * s, yo(i))]), ...[...ks].reverse().flatMap((i) => [P((i + 1) * s, yo(i) + t), P(i * s, yo(i) + t)])]
+}
+
+/** zeilen `lpair` (R51 F): a bar b x t along x and a wing t x l along y from x = 0 (R50: arm = t), counter-clockwise */
+export const lSlab = (b: number, l: number, t: number): Pt[] => [P(0, 0), P(b, 0), P(b, t), P(t, t), P(t, l), P(0, l)]
 
 type Built = { footprint: Pt[]; details: Pt[][] }
 const plain = (footprint: Pt[]): Built => ({ footprint, details: [] })
@@ -129,6 +142,8 @@ function build(id: string, w: number, d: number, rng: Rng): Built {
       return { footprint: base.footprint, details: boxes.map(([x, y, bw, bd, k]) => build(kinds[k], bw, bd, rng).footprint.map((p) => P(p.x + x, p.y + y))) }
     }
     case 'A20': { const n = par(0.25 * Math.min(w, d), 6, 10); return plain([P(0, 0), P(w, 0), P(w, d - n), P(w - n, d - n), P(w - n, d), P(0, d)]) }
+    case 'A24': return plain(offsetSlab(w, d - SHIFT, w < 60 ? 2 : 3, 1))
+    case 'A25': return plain(lSlab(w, d, CATALOGUE_T))
     case 'A21': { const r = d / 2; return plain([P(0, 0), ...arcPts(w - r, r, r, r, -90, 90, 12), P(0, d)]) }
     case 'A22': { const r = d / 2; return plain([...arcPts(w - r, r, r, r, -90, 90, 12), ...arcPts(r, r, r, r, 90, 270, 12)]) }
   }
@@ -137,9 +152,9 @@ function build(id: string, w: number, d: number, rng: Rng): Built {
 
 /**
  * Up to n boxes (w x d from `size`, drawn per try) inside `base` (its own axis-aligned frame), at least `margin` inside it
- * and `apart` from each other, at independent random positions on the 2 m grid; 40 tries per box. Returns [x, y, w, d, try index of the size draw].
+ * and `apart` from each other, at independent random positions on the 2 m grid (and passing `ok`, when given); 40 tries per box. Returns [x, y, w, d, try index of the size draw].
  */
-export function placeBoxes(base: Pt[], n: number, size: () => [number, number], margin: number, apart: number, rng: Rng): Array<[number, number, number, number, number]> {
+export function placeBoxes(base: Pt[], n: number, size: () => [number, number], margin: number, apart: number, rng: Rng, ok?: (x: number, y: number, w: number, d: number) => boolean): Array<[number, number, number, number, number]> {
   const xs = base.map((p) => p.x), ys = base.map((p) => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
   const closed = [...base, base[0]], out: Array<[number, number, number, number, number]> = []
   let draws = 0
@@ -154,7 +169,7 @@ export function placeBoxes(base: Pt[], n: number, size: () => [number, number], 
     if (w > x1 - x0 - 2 * margin || d > y1 - y0 - 2 * margin) continue
     const x = x0 + margin + 2 * rng.int(0, Math.floor((x1 - x0 - 2 * margin - w) / 2)), y = y0 + margin + 2 * rng.int(0, Math.floor((y1 - y0 - 2 * margin - d) / 2))
     if (out.some(([bx, by, bw, bd]) => Math.max(bx - x - w, x - bx - bw, by - y - d, y - by - bd) < apart)) continue
-    if (!inside(x, y, w, d)) continue
+    if (!inside(x, y, w, d) || (ok && !ok(x, y, w, d))) continue
     out.push([x, y, w, d, k])
     break
   }
@@ -169,6 +184,30 @@ export function podiumBase(w: number, d: number, rng: Rng): { id: string; footpr
   const long = ['A3', 'A21', 'A22'].includes(id), turn = long ? d > w : rng.chance(0.5)
   const f = build(id, turn ? d : w, turn ? w : d, rng).footprint
   return { id, footprint: turn ? f.map((p) => P(p.y, p.x)).reverse() : f }
+}
+
+/**
+ * Closes every edge shorter than `min` m (a corner sticking out between two wings): its two ends become the crossing of the neighbouring edges.
+ * An edge stays when the neighbours are (near) parallel or the crossing would move an end by more than `maxMove` m (the 2 m rule). At most one pass per vertex.
+ */
+export function closeShortEdges(r: Pt[], min = 3, maxMove = 2): Pt[] {
+  let f = r
+  for (let n = r.length; n > 0 && f.length > 3; n--) {
+    const m = f.length
+    let next: Pt[] | null = null
+    for (let i = 0; i < m && !next; i++) {
+      const a = f[(i + m - 1) % m], b = f[i], c = f[(i + 1) % m], e = f[(i + 2) % m]
+      if (Math.hypot(b.x - c.x, b.y - c.y) >= min) continue
+      const d1x = b.x - a.x, d1y = b.y - a.y, d2x = e.x - c.x, d2y = e.y - c.y, den = d1x * d2y - d1y * d2x
+      if (Math.abs(den) < 1e-6 * Math.hypot(d1x, d1y) * Math.hypot(d2x, d2y)) continue
+      const t = ((c.x - a.x) * d2y - (c.y - a.y) * d2x) / den, q = { x: a.x + t * d1x, y: a.y + t * d1y }
+      if (Math.hypot(q.x - b.x, q.y - b.y) > maxMove || Math.hypot(q.x - c.x, q.y - c.y) > maxMove) continue
+      next = f.filter((_, j) => j !== i && j !== (i + 1) % m); next.splice(i + 1 === m ? next.length : i, 0, q)
+    }
+    if (!next) break
+    f = next
+  }
+  return f
 }
 
 /** drops repeated and collinear vertices */

@@ -1,6 +1,6 @@
 import type { Pt, Rect } from './geometry'
 
-export const GENERATOR_VERSION = 12
+export const GENERATOR_VERSION = 13
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -60,6 +60,8 @@ export interface SectorParams {
   /** pier/harbor decoration pass (spec §4, last task) */
   piers: boolean
   arcology: boolean
+  /** forces every arcology ground (tag `parkground`); absent = drawn per R35 */
+  arcologyGround?: ArcologyGround
   megablock: boolean
   /** flavor pack id */
   pack: string
@@ -106,17 +108,26 @@ export interface Road {
 export type ArcologyDesign = 'rings' | 'ziggurat' | 'cluster' | 'satellites' | 'twins' | 'crescent' | 'stack'
 /** how the street network meets an arcology: full K ring, open half ring, a boulevard passing by, or none (plaza sits in ordinary fabric) */
 export type ArcologyAccess = 'ring' | 'half' | 'boulevard' | 'embedded'
+/** R35: round, square (ring road, shifted tower) district or park (embedded; claimed blocks) */
+export type ArcologyGround = 'round' | 'square' | 'district' | 'park'
 export type RingShape = 'circle' | 'square' | 'octagon'
 export interface Arcology {
   id: string; name: string; design: ArcologyDesign; angle: number; center: Pt; radius: number
   footprint: Pt[]; plaza: Pt[]; ringRoadId: string
   access: ArcologyAccess
+  ground: ArcologyGround
+  /** where the design stands: the ground centre, shifted along the ground's x axis on square grounds */
+  towerAt: Pt
+  /** set when a district claim found no block and the ground fell back to round */
+  groundFallback?: true
   /** ring access only */
   ringShape?: RingShape
   /** half / boulevard: 0 or PI, which side of the field angle the road lies on */
   side?: number
   /** randomised design detail: count per design (cluster 5-8, satellites 4-7, ziggurat 3-4, stack 3-4), twist in radians added to the rotation */
   detail: { count: number; twist: number }
+  /** R58: the tree rings of a `park` ground's green (no pavilion) */
+  details?: Pt[][]
 }
 export interface Megablock { id: string; name: string; center: Pt; core: Pt[]; footprint: Pt[] }
 export type LandmarkFlags = Partial<{ arcology: string; megablock: string; compound: string }>
@@ -137,13 +148,13 @@ export interface District {
   flags: LandmarkFlags
 }
 
-export type BlockStyle = 'perimeter' | 'terrace' | 'shophouse' | 'rows' | 'zeilen' | 'detached' | 'villas'
-  | 'tower-park' | 'podium' | 'bigbox' | 'sheds' | 'plaza' | 'garage' | 'strip' | 'megablock' | 'compound' | 'blockfill'
+export type BlockStyle = 'arcology' | 'perimeter' | 'terrace' | 'shophouse' | 'rows' | 'zeilen' | 'detached' | 'villas'
+  | 'tower-park' | 'podium' | 'bigbox' | 'sheds' | 'plaza' | 'garage' | 'strip' | 'megablock' | 'compound' | 'blockfill' | 'officepark' | 'landmark' | 'park'
 
 export type LotKind = 'building' | 'parking' | 'plaza' | 'yard' | 'green' | 'pool'
 /** a parking lot's drawn parts, meters (bay ring convention: see lots/parking.ts) */
-export interface ParkingLayout { stalls: number; angle: number; bays: Pt[][]; aisles: Pt[][]; lanes: Pt[][]; walkways: Pt[][]; islands: Pt[][]; entries: Pt[][]; servesIds: string[]; kind: 'lot' | 'driveway' | 'garages' | 'deck' }
-export interface Lot { id: string; blockId: string; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout; apron?: Pt[] }
+export interface ParkingLayout { stalls: number; angle: number; bays: Pt[][]; aisles: Pt[][]; lanes: Pt[][]; walkways: Pt[][]; islands: Pt[][]; entries: Pt[][]; servesIds: string[]; kind: 'lot' | 'driveway' | 'garages' | 'deck'; /** a drive's centreline, street end first (R61.8) */ path?: Pt[]; /** the drive is an R61.8e fallback stub */ stub?: true; /** the drive is a lot's straight aisle extension to the street (R61.8d): an access that is not a drive access */ extension?: true; /** the rows R61.8e dropped from the fronts this lot's buildings face, one ring each, carried by one kept lot (T26 exempts an uncovered end over such a ring at its own facade; T34 counts them with the stubs) */ droppedRows?: Pt[][]; /** a drive network unioned from several drives (R61.8, one outline per network): every drive's centreline, an entry's street end first, `path` the first of them; on a lot: the centrelines of joins under 12 m2 its ring took in */ paths?: Pt[][]; /** a network's `paths` one by one: an R61.8e stub, an R61.8d extension, an R61.8f detour access, or any other drive (entry, join) */ pathKinds?: Array<'drive' | 'stub' | 'extension' | 'detour'>; /** a network's `paths` one by one: 3 where that drive's search took its two-bend path only after every straight and one-bend candidate failed `driveOk` (as `legs`), else 0 */ pathLegs?: number[]; /** R61.8 fewest bends: set to 3 on a drive (or the network holding it) whose two-bend path the search took only after every straight and one-bend candidate failed `driveOk` */ legs?: number }
+export interface Lot { id: string; blockId: string; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout; apron?: Pt[]; /** R47/R58: a park path or a C4 walkway (plaza lots), or the setback margin of a C4 park ground (green, no contents); 'open': the open ground of a block no fabric builds on (one green lot per piece, ruling 2026-10-26) */ role?: 'path' | 'walkway' | 'margin' | 'open' }
 
 export interface Block {
   id: string
@@ -172,6 +183,8 @@ export interface Building {
   lotId: string
   /** extra rings drawn on the roof (courtyards, pools, parking rings) */
   details?: Pt[][]
+  /** edge index of the entrance side (edge i runs footprint[i] -> footprint[i + 1]); phase B buildings only */
+  entrance?: number
   /** how the building parks its cars, when it is told (popover) */
   parking?: 'surface' | 'underground' | 'street' | 'garage'
 }
@@ -206,6 +219,14 @@ export interface Compound {
   gate: [Pt, Pt]
 }
 
+export const LANDMARK_KINDS = ['church', 'cathedral', 'temple', 'mosque', 'cityhall', 'theatre', 'museum', 'campus', 'prison', 'powerplant', 'waterworks', 'watertower', 'tvtower', 'mall', 'stadium', 'arena', 'fairground', 'cemetery', 'fortress', 'datafort', 'biodome', 'droneport', 'supermarket', 'clinic', 'park'] as const
+export type LandmarkKind = (typeof LANDMARK_KINDS)[number]
+/** the kinds the R40 draw may pick (the rest are local landmarks, §4.6) */
+export const R40_KINDS: LandmarkKind[] = LANDMARK_KINDS.slice(0, 22)
+
+/** a landmark ground (R43): one block, one ground rectangle `ground` with x axis `angle` */
+export interface Landmark { id: string; kind: LandmarkKind; variant?: 'discounter'; name: string; blockId: string; districtId: string; center: Pt; angle: number; ground: Pt[]; details: Pt[][] }
+
 export interface SectorModel {
   meta: {
     seed: number
@@ -226,4 +247,5 @@ export interface SectorModel {
   arcologies: Arcology[]
   megablocks: Megablock[]
   compounds: Compound[]
+  landmarks: Landmark[]
 }

@@ -1,4 +1,6 @@
 import { hashSeed, mulberry32 } from '../rng'
+import { ringArea } from '../geometry'
+import { LANDMARK_DEFS } from './landmark-defs'
 import type { Block, BlockStyle, Building, District, ZoneType } from '../types'
 
 type Z = ZoneType
@@ -16,16 +18,29 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
   strip: { _: ['roadside store', 'motel', 'drive-in', 'filling station'] },
   'tower-park': { _: ['residential tower'], corp: ['office tower'], entertainment: ['hotel tower'] },
   podium: { _: ['corporate headquarters', 'hotel tower'] },
+  officepark: { _: ['office block'] },
   blockfill: { _: ['courtyard block'], industrial: ['factory block'] },
   garage: { _: ['parking garage'] },
   plaza: { _: ['pavilion', 'kiosk'] },
+  arcology: { _: ['arcology annex'] },
   megablock: { _: ['hive cell'] },
   compound: { _: ['compound building', 'barracks', 'depot'] },
+  landmark: { _: ['landmark'] },
+  park: { _: ['park'] },
 }
+
+// the labels come from landmark-defs, not landmark-table: landmark-table imports layout, layout imports parking, and parking imports uses (and reads USES at load)
+const label = (id: string) => Object.values(LANDMARK_DEFS).find((d) => d.id === id)?.label
+/** R46 annex names in an arcology block */
+const ANNEX: Record<string, string> = { A11: 'office tower', A3: 'office block', A21: 'conference hall', A22: 'atrium hall' }
+/** F24 hall area below which the supermarket is a discounter (m2) */
+const DISCOUNTER_M2 = 1100
 
 /** plain-language use of a building, deterministic from its id (lowercase; capitalise for display) */
 export function useName(b: Building, block: Block, district: District): string {
-  const shape: string[] | undefined = b.shape === 'A19' ? ['corporate headquarters', 'hotel tower'] : b.shape === 'F14' ? ['parking garage'] : b.shape === 'G1' ? ['garage row'] : b.shape === 'hive' ? ['hive cell'] : undefined
+  if (/^F\d+$/.test(b.shape) && b.shape !== 'F14') return b.shape === 'F24' && Math.abs(ringArea(b.footprint)) < DISCOUNTER_M2 ? 'discounter' : label(b.shape) ?? 'landmark'
+  if ((block.style === 'arcology' || block.style === 'plaza') && block.flags?.arcology && ANNEX[b.shape]) return ANNEX[b.shape] // a ground block, not a non-ring arcology's built rim
+  const shape: string[] | undefined = b.shape === 'A19' ? ['corporate headquarters', 'hotel tower'] : b.shape === 'F14' ? ['parking garage'] : b.shape === 'A11' && block.style === 'zeilen' ? ['residential tower'] : b.shape === 'A11' && block.style === 'officepark' ? ['office tower'] : b.shape === 'G1' ? ['garage row'] : b.shape === 'hive' ? ['hive cell'] : undefined
   const t = USES[block.style]
   const list = shape ?? t[district.zone] ?? t._!
   return mulberry32(hashSeed(0, 'use', b.id)).pick(list)

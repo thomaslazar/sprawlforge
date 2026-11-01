@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Pt } from '../geometry'
+import { pointInRings, type Pt } from '../geometry'
 import { buildRoadField } from '../streets/field'
 import { traceHighway } from '../streets/highway'
 import { distToPolyline } from '../terrain/rivers'
@@ -103,8 +103,10 @@ describe('placeLandmarks', () => {
   })
   it('access kinds vary, designs x access never repeat, same seed gives the same access', () => {
     // 4 km inland corp 0.85: seed 42 embedded, 7 embedded + ring, 11 half + ring, 5 ring + boulevard, 13 boulevard x2
+    // buildings re-roll (v13): grounds override access (square -> ring, district -> embedded), so seeds [42, 7, 11, 5, 13] no longer reach all four kinds: SEEDS adds 3 (half) and 16 (boulevard)
+    const SEEDS = [42, 7, 11, 5, 13, 3, 16]
     const kinds = new Set<string>()
-    for (const seed of [42, 7, 11, 5, 13]) {
+    for (const seed of SEEDS) {
       const { out } = run(mk({ seed, corpDominance: 0.85 }))
       expect(run(mk({ seed, corpDominance: 0.85 })).out).toEqual(out)
       for (const a of out.arcologies) {
@@ -145,7 +147,8 @@ describe('placeLandmarks', () => {
       expect(r.id).toBe(base.ringRoadId)
       expect(r.points).toHaveLength(n)
       expect(r.points.at(-1)).toEqual(r.points[0])
-      for (const p of r.points) expect(d(p, base.center)).toBeLessThanOrEqual(R * 1.3)
+      // buildings re-roll (v13): R * 1.3 -> R * SQRT2 (the square ring's corner radius is 30 m, so its corners reach 1.28 R and beyond)
+      for (const p of r.points) expect(d(p, base.center)).toBeLessThanOrEqual(R * Math.SQRT2)
     }
     // the square's sides are R from the centre along the field angle
     const sq = at({ access: 'ring', ringShape: 'square', angle: 0 }).points
@@ -169,5 +172,44 @@ describe('placeLandmarks', () => {
     }
     const field = buildRoadField(p, terrain, 4000)
     expect(placeLandmarks(p, terrain, 4000, undefined, field)).toEqual({ arcologies: [], megablocks: [] })
+  })
+})
+
+describe('arcology grounds', () => {
+  it('ground types', () => {                                        // T18
+    const n = { round: 0, square: 0, district: 0, park: 0 }                 // runs on placeLandmarks (before any claim), so no fallback arcology appears here
+    for (let seed = 1; seed <= 200; seed++) {
+      const as = run(mk({ seed, arcology: true })).out.arcologies
+      const pairs = as.map((a) => `${a.design}/${a.ground}`); expect(new Set(pairs).size, `seed ${seed}`).toBe(pairs.length)
+      for (const a of as) n[a.ground]++
+    }
+    const t = n.round + n.square + n.district + n.park
+    for (const [g, w] of [['round', 0.30], ['square', 0.25], ['district', 0.20], ['park', 0.25]] as const) expect(Math.abs(n[g] / t - w), g).toBeLessThanOrEqual(0.06)   // R35
+  }, 1_800_000)
+  it('arcologyGround forces every ground', () => {
+    let seen = 0
+    for (let seed = 1; seed <= 20; seed++) for (const a of run(mk({ seed, arcology: true, arcologyGround: 'park' })).out.arcologies) { seen++; expect(a.ground, `seed ${seed}`).toBe('park') }
+    expect(seen, 'no arcology placed').toBeGreaterThan(0)
+  })
+  it('access follows the ground', () => {
+    for (let seed = 1; seed <= 60; seed++) for (const a of run(mk({ seed, arcology: true })).out.arcologies) {
+      if (a.ground === 'square') {
+        expect(a.access).toBe('ring'); expect(a.ringShape).toBe('square'); expect(a.side).toBeUndefined()
+        const sh = Math.min(0.25 * a.radius, 30), dx = a.towerAt.x - a.center.x, dy = a.towerAt.y - a.center.y
+        expect(Math.abs(Math.abs(dx * Math.cos(a.angle) + dy * Math.sin(a.angle)) - sh)).toBeLessThan(0.01); expect(Math.abs(-dx * Math.sin(a.angle) + dy * Math.cos(a.angle))).toBeLessThan(0.01)
+        expect(a.plaza).toHaveLength(4); for (const p of a.plaza) expect(Math.abs(d(p, a.center) - (a.radius + 40) * Math.SQRT2)).toBeLessThan(0.01)
+      } else expect(a.towerAt).toEqual(a.center)
+      if (a.ground === 'district' || a.ground === 'park') { expect(a.access).toBe('embedded'); expect(a.ringShape).toBeUndefined() }
+      if (a.ground === 'round' && a.access === 'ring') expect(['circle', 'octagon']).toContain(a.ringShape)
+    }
+  }, 1_800_000)
+  it('square ring has 30 m corners and holds the ground', () => {
+    let a: Arcology | undefined
+    for (let seed = 1; seed <= 60 && !a; seed++) a = run(mk({ seed, arcology: true })).out.arcologies.find((x) => x.ground === 'square')
+    expect(a).toBeDefined()
+    const ring = ringRoad(a!)!.points, r = a!.radius
+    // the 12-point corner arc has no vertex on the diagonal (11 steps), so the max sits 0.07 m short: tolerance 0.1 m
+    expect(Math.abs(Math.max(...ring.map((p) => d(p, a!.center))) - ((r + 30) * Math.SQRT2 + 30))).toBeLessThan(0.1)
+    for (const p of a!.plaza) expect(pointInRings(p, [ring])).toBe(true)
   })
 })

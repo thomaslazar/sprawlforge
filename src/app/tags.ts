@@ -15,7 +15,7 @@ export const TAG_GROUPS = {
 export type TagGroup = keyof typeof TAG_GROUPS
 // river/lakes/islands/piers are free toggles: independently selectable, no
 // group, no exclusion — see normalizeTags.
-export const FREE_TAGS = ['river', 'lakes', 'islands', 'piers', 'arcology', 'megablock'] as const
+export const FREE_TAGS = ['river', 'lakes', 'islands', 'piers', 'arcology', 'megablock', 'parkground'] as const
 export type Tag = (typeof TAG_GROUPS)[TagGroup][number] | (typeof FREE_TAGS)[number]
 
 /** numeric/param effect of each tag; absent group = default values */
@@ -28,6 +28,7 @@ const TAG_EFFECTS: Record<string, Partial<SectorParams>> = {
   planned: { irregularity: 0.15 }, mixed: { irregularity: 0.5 }, sprawl: { irregularity: 0.85 },
   river: { river: true }, lakes: { lakes: true }, islands: { islands: true }, piers: { piers: true },
   arcology: { arcology: true }, megablock: { megablock: true },
+  parkground: { arcologyGround: 'park' },
 }
 
 export const DEFAULT_PARAMS: Omit<SectorParams, 'seed' | 'pack' | 'theme'> = {

@@ -102,3 +102,19 @@ it('pooled garage title', () => {
   // 4 decks x 2400 m2 / 25 m2 = 384 stalls, shown to the 10
   expect(buildingTitle({ ...b, footprint: fp, parking: 'garage' }, model.blocks.find((k) => k.id === b.blockId)!, model.districts.find((d) => d.id === b.districtId)!)).toBe('Parking garage · ~380 stalls on 4 decks')
 })
+
+it('a point in a landmark ground picks the landmark', () => {
+  expect(model.landmarks.some((l) => l.kind === 'park')).toBe(true)
+  for (const l of model.landmarks) {
+    const r = describeAt(model, l.center)!
+    expect(r.landmark?.id).toBe(l.id)
+    expect(r.arcology).toBeUndefined()
+  }
+  const l = model.landmarks.find((x) => x.kind !== 'park' && model.buildings.some((b) => b.blockId === x.blockId && /^F\d/.test(b.shape)))!
+  const main = model.buildings.find((b) => b.blockId === l.blockId && /^F\d/.test(b.shape))!
+  const r = describeAt(model, ringCentroid(main.footprint))!
+  expect(r.landmark?.id).toBe(l.id)
+  expect(r.building?.id).toBe(main.id)
+  const park = model.landmarks.find((x) => x.kind === 'park')!
+  expect(describeAt(model, park.center)?.landmark?.id).toBe(park.id)
+})

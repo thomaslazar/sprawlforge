@@ -5,7 +5,7 @@ import { inWater } from '../sector/bridges'
 import type { RoadField } from '../streets/field'
 import { distToPolyline } from '../terrain/rivers'
 import { designShape, openingOf } from './designs'
-import type { Arcology, ArcologyAccess, ArcologyDesign, Megablock, RingShape, Road, SectorParams, Terrain } from '../types'
+import type { Arcology, ArcologyAccess, ArcologyGround, ArcologyDesign, Megablock, Road, SectorParams, Terrain } from '../types'
 
 export interface Landmarks { arcologies: Arcology[]; megablocks: Megablock[] }
 
@@ -43,8 +43,8 @@ export function ringRoad(a: Arcology): Road | null {
   }
   if (a.ringShape === 'octagon') points = octagon(a.center, r, a.angle)
   else if (a.ringShape === 'square') {
-    // rounded square, corner radius 0.3 r: four 12-point corner arcs joined by the straight sides
-    const c = 0.3 * r, o = r - c
+    // rounded square, corner radius 30 m (R37): four 12-point corner arcs joined by the straight sides
+    const c = 30, o = r - c
     points = []
     for (let q = 0; q < 4; q++) {
       const base = a.angle + q * (Math.PI / 2) + Math.PI / 4, k = { x: a.center.x + o * Math.SQRT2 * Math.cos(base), y: a.center.y + o * Math.SQRT2 * Math.sin(base) }
@@ -89,6 +89,7 @@ export function placeLandmarks(
   // 'landmarks' (placement: counts, radii, jitters), 'design' (shuffle), 'access' (access/ringShape/side), 'detail' (count/twist)
   const designRng = mulberry32(hashSeed(params.seed, 'landmarks', 'design'))
   const accessRng = mulberry32(hashSeed(params.seed, 'landmarks', 'access'))
+  const groundRng = mulberry32(hashSeed(params.seed, 'landmarks', 'ground'))
   const detailRng = mulberry32(hashSeed(params.seed, 'landmarks', 'detail'))
   // placement draw order is fixed: arcology count, radii, megablock count, jitters, megaRadii
   const nArc = Math.max(drawCount(rng, ARCOLOGIES, params.corpDominance, sizeM), params.arcology ? 1 : 0)
@@ -126,18 +127,34 @@ export function placeLandmarks(
   for (let i = order.length - 1; i > 0; i--) { const j = designRng.int(0, i); [order[i], order[j]] = [order[j], order[i]] }
   // access: own stream; weights 40/20/20/20
   const ACCESS: ArcologyAccess[] = ['ring', 'half', 'boulevard', 'embedded']
-  const SHAPES: RingShape[] = ['circle', 'square', 'octagon']
-  const used = new Set<string>()
+  const GROUNDS: ArcologyGround[] = ['round', 'square', 'district', 'park']
+  const used = new Set<string>(), usedGround = new Set<string>()
+  const groundOf = arcCentres.map((_, i) => {
+    // R35 weights 30 / 25 / 20 / 25; a (design, ground) pair already in the sector walks on
+    const u = groundRng.next()
+    let k = u < 0.3 ? 0 : u < 0.55 ? 1 : u < 0.75 ? 2 : 3
+    const design = order[i % order.length]
+    // the parkground tag forces the ground; the draw above still happens, so every other stream stays aligned
+    if (!params.arcologyGround) for (let n = 0; n < 4 && usedGround.has(`${design}/${GROUNDS[k]}`); n++) k = (k + 1) % 4
+    const ground = params.arcologyGround ?? GROUNDS[k]
+    usedGround.add(`${design}/${ground}`)
+    return { ground, shift: ground === 'square' ? (groundRng.chance(0.5) ? 1 : -1) : 0 }
+  })
   const angleOf = arcCentres.map((c) => { const m = field.sample(c).major; return Math.atan2(m.y, m.x) })
   const accessOf = arcCentres.map((_, i) => {
     const r = accessRng.next()
+    const round = groundOf[i].ground === 'round'
     let k = r < 0.4 ? 0 : Math.min(3, 1 + Math.floor((r - 0.4) / 0.2))
     // no two arcologies share a (design, access) pair while another pair is free: walk on from the drawn slot
     const design = order[i % order.length]
-    for (let n = 0; n < 4 && used.has(`${design}/${ACCESS[k]}`); n++) k = (k + 1) % 4
-    used.add(`${design}/${ACCESS[k]}`)
+    // the (design, access) walk applies to round grounds only
+    if (round) {
+      for (let n = 0; n < 4 && used.has(`${design}/${ACCESS[k]}`); n++) k = (k + 1) % 4
+      used.add(`${design}/${ACCESS[k]}`)
+    }
     const access = ACCESS[k]
-    const ringShape = access === 'ring' ? SHAPES[Math.min(2, Math.floor(accessRng.next() * 3))] : undefined
+    // the access stream draws as ever; a square or district ground then overrides (R36-R38)
+    const shapeDraw = access === 'ring' ? accessRng.next() : 0
     let side = access === 'half' || access === 'boulevard' ? (accessRng.next() < 0.5 ? 0 : Math.PI) : undefined
     // a boulevard follows the field, so it must run tangentially there or it rams the plaza and is pruned: flip to the other side if the drawn one doesn't
     if (access === 'boulevard') {
@@ -149,7 +166,10 @@ export function placeLandmarks(
       const t0 = angleOf[i] + side!
       if (!tangential(t0) && tangential(t0 + Math.PI)) side = side === 0 ? Math.PI : 0
     }
-    return { access, ringShape, side }
+    const g = groundOf[i].ground
+    if (g === 'square') return { access: 'ring' as const, ringShape: 'square' as const, side: undefined }
+    if (g === 'district' || g === 'park') return { access: 'embedded' as const, ringShape: undefined, side: undefined }
+    return { access, ringShape: access === 'ring' ? (shapeDraw < 0.5 ? 'circle' as const : 'octagon' as const) : undefined, side }
   })
   // details: own stream, two per arcology whatever the design
   const COUNTS: Record<ArcologyDesign, [number, number]> = { rings: [0, 0], twins: [0, 0], crescent: [0, 0], ziggurat: [3, 4], cluster: [5, 8], satellites: [4, 7], stack: [3, 4] }
@@ -162,10 +182,17 @@ export function placeLandmarks(
     const radius = radii[i]
     const angle = angleOf[i]
     const design = order[i % order.length]
+    const { ground, shift } = groundOf[i]
+    const sh = shift * Math.min(0.25 * radius, 30)
+    const towerAt = { x: center.x + sh * Math.cos(angle), y: center.y + sh * Math.sin(angle) }
+    const h = (radius + 40) * Math.SQRT2
+    const plaza = ground === 'square'
+      ? Array.from({ length: 4 }, (_, q) => ({ x: center.x + h * Math.cos(angle + Math.PI / 4 + (q * Math.PI) / 2), y: center.y + h * Math.sin(angle + Math.PI / 4 + (q * Math.PI) / 2) }))
+      : octagon(center, radius + 40, angle)
     return {
-      id: `ARC${i + 1}`, name: '', design, angle, center, radius,
-      footprint: designShape(design, center, radius, angle, details[i], openingOf(angle, accessOf[i].side, details[i].twist)).outline,
-      plaza: octagon(center, radius + 40, angle),
+      id: `ARC${i + 1}`, name: '', design, angle, center, radius, ground, towerAt,
+      footprint: designShape(design, towerAt, radius, angle, details[i], openingOf(angle, accessOf[i].side, details[i].twist)).outline,
+      plaza,
       ringRoadId: `${RING_ID_PREFIX}${i + 1}`,
       ...accessOf[i], detail: details[i],
     }

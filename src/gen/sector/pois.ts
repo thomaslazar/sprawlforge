@@ -2,7 +2,7 @@ import { pointInRings, ringCentroid } from '../geometry'
 import type { FlavorPack } from '../names/names'
 import { generateName } from '../names/names'
 import { hashSeed, mulberry32 } from '../rng'
-import type { Arcology, Building, Compound, District, Megablock, Poi, SectorParams } from '../types'
+import type { Arcology, Building, Compound, District, Landmark, Megablock, Poi, SectorParams } from '../types'
 
 export function placePois(
   districts: District[],
@@ -11,6 +11,7 @@ export function placePois(
   params: SectorParams,
   landmarks: { arcologies: Arcology[]; megablocks: Megablock[] } = { arcologies: [], megablocks: [] },
   compounds: Compound[] = [],
+  sites: Landmark[] = [],
 ): Poi[] {
   const rng = mulberry32(hashSeed(params.seed, 'pois'))
   const pois: Poi[] = []
@@ -30,14 +31,22 @@ export function placePois(
     pois.push({ id: id(), buildingId: '', districtId: d?.id ?? c.districtId, type: 'corp_campus', name: c.name, at: c.center })
   }
 
+  // R59: one POI per landmark, typed by its kind, on its main building (Contents[0], the one landmarkLots gives the entrance; a park has none: at the centre)
+  const isHall = (b: Building) => /^F\d+$/.test(b.shape) && b.shape !== 'F14'
+  for (const l of sites) {
+    const hall = buildings.find((b) => b.blockId === l.blockId && isHall(b) && b.entrance !== undefined)
+    pois.push({ id: id(), buildingId: hall?.id ?? '', districtId: l.districtId, type: l.kind, name: l.name, at: hall ? ringCentroid(hall.footprint) : l.center })
+  }
+
   // poiDensity <= 0 disables the lottery — the per-district count formula
   // floors at 1, so it can't express "none" on its own; defensive guard, not
   // currently reachable via any tag (poi visibility is a display-only toggle)
   if (params.poiDensity <= 0) return pois
+  const landBlocks = new Set(sites.map((l) => l.blockId))
   const plazas = landmarks.arcologies.map((a) => a.plaza)
 
   for (const district of districts) {
-    const candidates = buildings.filter((b) => b.districtId === district.id
+    const candidates = buildings.filter((b) => b.districtId === district.id && !landBlocks.has(b.blockId) && !isHall(b)
       && !plazas.some((p) => pointInRings(ringCentroid(b.footprint), [p]))
       && !landmarks.megablocks.some((m) => m.footprint.length > 0 && pointInRings(ringCentroid(b.footprint), [m.footprint])))
     const types = pack.poiTypes.filter((t) => t.zones.includes(district.zone) && t.type !== 'arcology' && t.type !== 'megablock' && t.type !== 'corp_campus')

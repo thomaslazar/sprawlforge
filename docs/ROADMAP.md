@@ -75,6 +75,11 @@ that are not blobs, wetlands, reservoirs/dams, varied shore types (cliff,
 beach, quay, mudflat), and seed-to-seed variety as the acceptance test.
 Everything downstream (bridges, highway water exits, shore zoning, piers,
 lots on the waterline) reattaches to the new waterline model.
+- Bay + river (user, 2026-10-29): the `bay` tag is a modulated circle of
+  radius 1800 m (`src/gen/terrain/field.ts` BAY_RADIUS) and the river leaves
+  it as one band — together they read as "a giant sperm". The bay must lose
+  the round pocket (lobed/angular shore like the park ponds, R58 lobe chain
+  scaled up, headlands) and the river must not attach as a tail.
 
 ## Deferred (explicit v1 excludes — do not forget)
 
@@ -110,6 +115,29 @@ lots on the waterline) reattaches to the new waterline model.
     offshore band along the coast, scale count with wet area, vary radii
     — islands as a coastal feature with intent, no extra knob.
 - **Ships and harbor props** — ocean-going vessels, docks, shipping infrastructure.
+  - Docks district content (user, 2026-10-29): the `docks` zone is already
+    shore-only (zoning weight 0 inland) and piers only go on shore docks
+    districts, but its blocks use the plain industrial fabric; the only
+    maritime content is the use label (sheds in a docks zone draw "boat
+    shed" / "cold store", e.g. S42Q B2506, 170 m from the water), keyed on
+    the zone, not on the block touching the waterline. No shipyard, dry
+    dock, quay wall, crane row, fish market or ferry terminal exists, and a
+    "boat shed" may sit at the district's inland edge. Give docks its own fabric and uses keyed on the
+    waterline (R33-style quay strip, slipways, basins from the water
+    rework), so a docks district reads as a harbour, not a renamed
+    industrial estate.
+  - **Waterfront content everywhere** (user, 2026-10-29: "make more maritime
+    focused stuff appear near water things"). Key maritime content on the
+    block touching the waterline, in every zone, not on the docks zone
+    alone: docks/industrial shore → shipyard, dry dock, slipway, crane
+    row, container stack, cold store, fish market, harbour office;
+    residential/slum shore → boathouse, houseboat row, fishing jetty,
+    riverside allotments, bathing place; entertainment/corp shore →
+    marina, promenade, beach club, ferry terminal, river restaurant,
+    waterfront plaza; any shore → quay wall or beach strip, lighthouse or
+    harbour master on headlands, water police, river lock on rivers.
+    Shore blocks draw from these pools first; landmark sites gain a
+    "shore" slot like the existing centre/park slots.
 - **Transit lines** — rail/metro/monorail layer. Good v2 candidate for
   sector maps.
 - **3D anything.**
@@ -181,6 +209,12 @@ and both name pools repeating quickly.
 - **More names, less repetition** — POI and district name pools are too small
   and the patterns repeat; see "Massively extend flavor-pack name tables"
   and "Name uniqueness check" above, which this rework should absorb.
+  - District suffixes must fit the district (user, 2026-10-29: "so many
+    '* Docks' away from water"). Today `{place}` is one flat table drawn
+    blind to the zone. Key the suffix on the district's zone and water
+    adjacency: Docks/Wharf/Quay only for districts touching water,
+    Yards/Works for industrial, Heights/Gardens/Terrace for residential,
+    Row/Strip/Quarter for commercial.
 
 Order: brainstorm the POI system first (what a POI is, how many, which
 tags), then labels/rendering, then the name tables.
@@ -330,6 +364,14 @@ are one round of their own, after the building pass:
   for fabrics other than megablock; roof details beyond podium towers and
   sawtooth; parking stripes aligned per lot without the 5° rounding;
   landmark variants by flavour pack (e.g. shrine instead of church).
+  - Bare block cores behind a shophouse ring (user, 2026-10-30, S42Q B2802
+    "weird pink area"): the shophouse fabric builds one row along every
+    street side and nothing behind it, so a 10.7 ha entertainment block
+    keeps 5.6 ha of bare ground that shows the zone tint (print: pale
+    pink). The 10 %-built re-lay does not fire because the rim is 30 %
+    built. Fix with the rear lanes above: on blocks ≥ 2 ha, cut a lane
+    behind the ring and lay the core with rows/sheds/courtyards, or split
+    the block in the street pass.
 
 - **Property fence lines on blocks** (user, 2026-10-16) — draw fence lines
   along property boundaries inside blocks, especially industrial ones, but
@@ -354,6 +396,17 @@ are one round of their own, after the building pass:
   1000–2500 m² with its own lot) placed by district demand in residential
   and commerce districts, the way the Stadtbergen reference has discounters
   next to the apartment slabs (user, 2026-10-19).
+
+- **Estate access next to an aisle end** (wave B review, 2026-10-29) — the
+  first access of an R61 block is drawn on a street side's chord, blind to
+  the lots; on a merged gap lot (S42 B4804) the entry lands beside the lot's
+  long side and the join runs a U along it. Rank the access point by the
+  join it gets (fewest bends to the nearest aisle end) before drawing it.
+
+- **Park towers without a lot** (Task 15b review, 2026-10-26) — a zeilen
+  `parkTower` A11 tower that gets no R61 lot now flips its whole block
+  underground (all or none); 5 of 12 no-lot blocks in the unit sweep. Give
+  the tower its own single lot or a shared one with the nearest slab.
 
 - **City styles from real references** (later round) — the generator should
   support a variety of real-world styles: German suburb (Stadtbergen: slabs +
@@ -455,3 +508,38 @@ are one round of their own, after the building pass:
 
 - Custom domain (sprawlforge.*) — Pages deploy exists now (`.github/workflows/deploy.yml`); decide.
 - Community flavor packs — loading third-party pack JSON from file/URL.
+
+- **Phase B leftovers** (T20 and the final fix wave, 2026-10-27).
+  - Landmark layouts are fixed per kind; variants by flavour pack stay open.
+  - Park variety (beyond the four ground types and the lobed ponds and the two park styles),
+    street parking drawn and the city styles stay as listed in spec §7.
+  - Ratchets re-pinned at the measured value with the cause `gap fix`:
+    VISIBLE S782 / S426 / S2268, ROWRES_SHARE S42 / S2268, IND_SHARE
+    S2268, CORP_SURF S782 D68. They mark where phase B raised the baseline;
+    tightening them is a later pass.
+  - SPARSE now counts fabric blocks only (S42 20, S782 54). Its earlier
+    rise to 40 / 125 was the R57 park blocks.
+  - The seed 42 / 500 street reds in `generate.test.ts` were caused by the
+    four-type ground draw (embedded access re-traces the streets), not
+    pre-existing:
+    - The K road tests force a round ground.
+    - The doubled pair is fixed: a second weld after the final prune.
+    - Free ends, decay ends and roadless block sides are re-pinned to the
+      re-traced network.
+  - Red and untouched: the perf budgets (4 km 16.1 s, 6 km 41 s measured on
+    a stalled, loaded machine; the gap fix measured 14.4 s and 40.6 s
+    unloaded).
+  - Refactor before the next round touches them:
+    - Split `fillLots` along its three ground branches.
+    - Split `estateDrives` (about 310 lines) along its steps a–f.
+    - One helper each for the "estate drives, then cut the rest" sequence
+      and for the `plazas` filter (index.ts, buildings.test.ts,
+      generate.test.ts).
+  - A join merged into a lot keeps its centreline in `paths` but no
+    `pathKinds` / `pathLegs` entry, so a two-bend merged join escapes the
+    zeilen two-bend check.
+  - Untested:
+    - R41 zone eligibility: a `zoneHit` unit test and a zone clause in T21.
+    - The C4 park-ground trees in `Arcology.details`: an svg render test.
+  - Dead-end street stubs (`-g` runs) are left at a district or park ground
+    edge (seed 42: S112-g2, S248-g1, S292-g1, S326-g1).

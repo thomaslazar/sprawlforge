@@ -22,6 +22,16 @@ export const shadowrunish: FlavorPack = {
   },
   megablockPatterns: ['{adj} Sprawl Block', 'The {adj} Warrens', '{adj} Housing Stack', '{adj} Barrens Tower'],
   compoundPatterns: ['{corpA} Campus', '{corpA} Research Park', '{corpA} Corporate Compound', 'The {corpA} Enclave'],
+  landmarkPatterns: {
+    ...generic.landmarkPatterns,
+    powerplant: ['{corpA} Power Station', 'Renraki-{adj} Reactor'],
+    datafort: ['{corpA} Data Fort', '{corpA} Datahaven'],
+    droneport: ['{corpA} Droneport', 'Aztek Drone Hub {adj}'],
+    supermarket: ['Stuffer Shack', 'Stuffer Shack {adj}'],
+    discounter: ['Q-Mart', 'Cut-Rate {adj}'],
+    clinic: ['DocWagon Clinic {place}', '{corpA} Trauma Center'],
+    park: ['{place} Green', '{adj} Commons'],
+  },
   poiTypes: [
     ...generic.poiTypes.filter((p) => p.type !== 'arcology' && p.type !== 'megablock' && p.type !== 'corp_campus'),
     { type: 'talismonger', label: 'Talismonger', zones: ['slum', 'residential', 'entertainment'], namePatterns: ['{adj} Talismans', '{street} Charms'] },

@@ -51,10 +51,10 @@ export function demandOf(footprintM2: number, buildings: number, fabric: BlockSt
   return fabric === 'villas' || fabric === 'detached' ? 2 * buildings : Math.round(footprintM2 / 100 * useK(fabric, zone))
 }
 
-export type ParkForm = { kind: 'retail'; mult: number } | { kind: 'deck' } | { kind: 'industrial' } | { kind: 'zeilen'; share: number } | { kind: 'tower' } | { kind: 'garageRow' } | { kind: 'gap'; court: boolean } | { kind: 'driveway' } | { kind: 'hidden' } | { kind: 'street' } | { kind: 'none' }
-export type StrategyRow = 'retail' | 'industrial' | 'zeilen' | 'tower-park' | 'rows' | 'courtyard' | 'houses' | 'podium' | 'none'
+export type ParkForm = { kind: 'retail'; mult: number } | { kind: 'deck' } | { kind: 'industrial' } | { kind: 'entrance' } | { kind: 'tower' } | { kind: 'garageRow' } | { kind: 'gap'; court: boolean } | { kind: 'driveway' } | { kind: 'hidden' } | { kind: 'street' } | { kind: 'none' }
+export type StrategyRow = 'retail' | 'industrial' | 'zeilen' | 'tower-park' | 'officepark' | 'rows' | 'courtyard' | 'houses' | 'podium' | 'none'
 
-const ROW_OF: Partial<Record<BlockStyle, StrategyRow>> = { strip: 'retail', sheds: 'industrial', terrace: 'rows', rows: 'rows', perimeter: 'courtyard', shophouse: 'courtyard', blockfill: 'courtyard', villas: 'houses', detached: 'houses', zeilen: 'zeilen', 'tower-park': 'tower-park', podium: 'podium' }
+const ROW_OF: Partial<Record<BlockStyle, StrategyRow>> = { strip: 'retail', sheds: 'industrial', terrace: 'rows', rows: 'rows', perimeter: 'courtyard', shophouse: 'courtyard', blockfill: 'courtyard', villas: 'houses', detached: 'houses', zeilen: 'zeilen', officepark: 'officepark', 'tower-park': 'tower-park', podium: 'podium' }
 export function strategyRow(fabric: BlockStyle, zone: ZoneType): StrategyRow {
   if (fabric === 'bigbox') return zone === 'industrial' || zone === 'docks' ? 'industrial' : 'retail'
   return ROW_OF[fabric] ?? 'none'
@@ -75,7 +75,8 @@ const rowsCell = (p: number) => c({ kind: 'garageRow' }, { p, alt: { kind: 'stre
 export const STRATEGY: Record<StrategyRow, readonly [Cell, Cell, Cell, Cell, Cell]> = {
   retail: five(retail(1, 3), retail(1, 3), retail(1, 2), DECK_OR_1X, DECK_OR_1X),
   industrial: all(c({ kind: 'industrial' }, { p: 0.9, alt: { kind: 'street' } })),
-  zeilen: five(...Array(3).fill(c({ kind: 'zeilen', share: 0.5 })) as [Cell, Cell, Cell], ...Array(2).fill(c({ kind: 'zeilen', share: 0.35 })) as [Cell, Cell]),
+  zeilen: all(c({ kind: 'entrance' })), // R61: full-front lots at the entrances, whatever the land value
+  officepark: all(c({ kind: 'entrance' })), // R60: the same, no hidden share
   'tower-park': five(c({ kind: 'tower' }), c({ kind: 'tower' }), c({ kind: 'deck' }, { p: 0.5, alt: { kind: 'hidden' } }), HIDDEN, HIDDEN),
   rows: five(rowsCell(0.4), rowsCell(0.4), rowsCell(0.2), STREET, HIDDEN),
   courtyard: five(c({ kind: 'gap', court: false }, { courtP: 0.3 }), c({ kind: 'gap', court: false }, { courtP: 0.3 }), c({ kind: 'gap', court: false }), HIDDEN, HIDDEN),
@@ -111,7 +112,7 @@ export function planFor(form: ParkForm, demand: number, footprintM2: number, max
     retail: () => form.kind === 'retail' ? form.mult * footprintM2 : 0,
     deck: () => footprintM2,
     industrial: () => Math.max(25 * demand, 507),
-    zeilen: () => form.kind === 'zeilen' ? form.share * footprintM2 : 0,
+    entrance: () => openM2, // R61 sizes the lots itself (full front); the open ground is only the cap
     tower: () => Math.min(25 * demand, 2 * maxFp),
     garageRow: () => 36 * Math.max(6, Math.min(16, demand)),
     gap: () => 25 * demand,
@@ -154,8 +155,10 @@ interface Strip { lo: number; hi: number; s0: number; s1: number; aisle: number;
  * P9/P10: modules (bay 5 | aisle 6 | bay 5), fire lane or walkway, islands, entries inside a rectangle.
  * Works in a frame where `front` is y = 0; `street` is the edge the entries open on.
  * `single`: when no double module fits, one single bay (aisle 6 | bay 5 = 11 m across, >= 4 stalls along, user ruling 2026-10-17).
+ * `'front'` (R61): the same bay lies against the `front` edge, the aisle on the far side; the entry is at the aisle's end on `street`, or flush along it when that is `back`.
+ * `whole` (landmark ground lots, visual wave B ruling): one lot, no walkway between modules or across the rows, the modules side by side with the rest at the margins.
  */
-export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng, single = false): ParkingLayout {
+export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng, single: boolean | 'front' = false, whole = false): ParkingLayout {
   if (street === front) throw new Error('street edge equals the served edge')
   const { stall, bay, aisle, module: M, lane: LANE, walk, island: ISL } = PARK
   const c = Math.cos(box.angle), s = Math.sin(box.angle)
@@ -192,15 +195,15 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
   const mods: number[] = [] // cross-axis start of each module
   let walkAt: number | null = null, halves: Array<[number, number]> = [[aLo, aHi]]
   if (perp) {
-    let n = Math.floor((W - 3) / M), wk = true
+    let n = Math.floor((W - (whole ? 0 : 3)) / M), wk = !whole
     if (n === 0) { n = 1; wk = false }
     const pad = (W - M * n - (wk ? walk : 0)) / 2, after = Math.ceil(n / 2)
     for (let i = 0; i < n; i++) mods.push(pad + M * i + (wk && i >= after ? walk : 0))
     if (wk) { walkAt = pad + M * after; out.walkways.push(rect(walkAt, y0, walkAt + walk, D)) }
   } else {
-    const n = Math.floor(Dp / M)
-    for (let i = 0; i < n; i++) mods.push(y0 + M * i)
-    if (n >= 2) {
+    const n = Math.floor(Dp / M), rest = whole ? (Dp - M * n) / 2 : 0
+    for (let i = 0; i < n; i++) mods.push(y0 + rest + M * i)
+    if (n >= 2 && !whole) {
       const h = (W - walk) / 2
       halves = [[0, h], [W - h, W]]
       out.walkways.push(rect(h, y0, W - h, D))
@@ -270,20 +273,21 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
    * ponytail: one entry even past 40 stalls (100 m of bay); a second at the far end when such lots show up
    */
   function singleBay(): ParkingLayout {
-    const S = PARK.single, opts = ([['y', W, Dp], ['x', Dp, W]] as const).filter(([, cr, al]) => cr >= S && al >= PARK.singleW).sort((a, b) => b[2] - a[2])
+    const S = PARK.single, atFront = single === 'front', opts = ([['y', W, Dp], ['x', Dp, W]] as const).filter(([ax, cr, al]) => (!atFront || ax === 'x') && cr >= S && al >= PARK.singleW).sort((a, b) => b[2] - a[2])
     if (!opts.length) return out
     if (y0 > 0) (lane === 'fire' ? out.lanes : out.walkways).push(rect(0, 0, W, y0))
     const ax = opts[0][0], P = (t: number, c: number) => (ax === 'y' ? W2(c, t) : W2(t, c))
     const [aLo, aHi] = ax === 'y' ? [y0, D] : [0, W], [cLo, cHi] = ax === 'y' ? [0, W] : [y0, D]
     const across = (ax === 'y') === (E === 'back'), hiE = E === 'back' || E === 'end' // E at the rows' end / E on the high cross side
-    const a0 = across ? cLo + (cHi - cLo - S) / 2 : hiE ? cHi - aisle : cLo, a1 = a0 + aisle // the aisle across
-    const low = !across && hiE, bA = low ? a0 : a1, bF = low ? a0 - bay : a1 + bay // the bay's edge on the aisle and its far edge (below the aisle when it is flush on a high E)
+    const a0 = atFront || (!across && hiE) ? cHi - aisle : across ? cLo + (cHi - cLo - S) / 2 : cLo, a1 = a0 + aisle // the aisle across
+    const low = atFront || (!across && hiE), bA = low ? a0 : a1, bF = low ? a0 - bay : a1 + bay // the bay's edge on the aisle and its far edge (below the aisle when it is flush on a high E)
     out.aisles.push(ax === 'y' ? rect(a0, aLo, a1, aHi) : rect(aLo, a0, aHi, a1))
     const n = Math.floor((aHi - aLo) / stall), t1 = aLo + n * stall
     let bayRing = [P(aLo, bA), P(t1, bA), P(t1, bF), P(aLo, bF)]
     if (ringArea(bayRing) < 0) bayRing = [P(t1, bA), P(aLo, bA), P(aLo, bF), P(t1, bF)]
     out.bays.push(bayRing); out.stalls = n
-    if (across) { const m = (a0 + a1) / 2; ent(Math.max(cLo, m - PARK.entry / 2), Math.min(cHi, m + PARK.entry / 2)) }
+    if (atFront && across) ent(a0, a1)
+    else if (across) { const m = (a0 + a1) / 2; ent(Math.max(cLo, m - PARK.entry / 2), Math.min(cHi, m + PARK.entry / 2)) }
     else ent(r < 0.5 ? aLo : aHi - PARK.entry, r < 0.5 ? aLo + PARK.entry : aHi)
     return out
   }

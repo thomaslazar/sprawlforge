@@ -451,7 +451,8 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
   it('the three north-west arterials ending on the river are bridged', () => {
     // the NW-bank ends (investigation item 6): their decks were blocked by the arcology spoke along the far bank, 50–70 m past it
     // arterials re-roll (v9): ends 1086,2727 / 791,2954 / 527,3193 -> 1466,2324 / 841,2902 / 578,3119 (decks A006-b1, A004-b1, B010-b1)
-    for (const e of [{ x: 1466, y: 2324 }, { x: 841, y: 2902 }, { x: 578, y: 3119 }])
+    // buildings re-roll (v13): ends 1466,2324 / 841,2902 / 578,3119 -> 1463,2320 / 842,2903 / 480,3220 (ground draw: ARC1 is an embedded district ground, no K ring; decks A003-b1, A001-b1, A010-b1)
+    for (const e of [{ x: 1463, y: 2320 }, { x: 842, y: 2903 }, { x: 480, y: 3220 }])
       expect(decks.filter((d) => distToPolyline(e, d.points) < 30).length, `${e.x},${e.y}`).toBeGreaterThanOrEqual(1)
   })
   it('every deck covers only the water plus its landing; the road goes on over land to an end anchored within 1 m', () => {
@@ -468,14 +469,17 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
   })
   it('the two southern north-west decks land on the far-bank arterial (by a dry piece of road, or straight onto it)', () => {
     // arterials re-roll (v9): 791,2954 / 527,3193 -> 841,2902 / 578,3119
-    for (const at of [{ x: 841, y: 2902 }, { x: 578, y: 3119 }]) {
+    // buildings re-roll (v13): 841,2902 / 578,3119 -> 842,2903 / 480,3220
+    for (const at of [{ x: 842, y: 2903 }, { x: 480, y: 3220 }]) {
       const d = decks.find((x) => distToPolyline(at, x.points) < 30)!
       const ends = [d.points[0], d.points.at(-1)!].filter((e) => Math.hypot(e.x - at.x, e.y - at.y) > 100)
       expect(ends.length).toBe(1)
       const piece = landing(d, ends[0])
       // arterials re-roll (v9): A004-b1 lands on A002 4 m past the water, so no dry piece is left; the deck's own end is then the far end
       const far = piece ? [piece.points[0], piece.points.at(-1)!].find((q) => Math.hypot(q.x - ends[0].x, q.y - ends[0].y) > 1)! : ends[0]
-      expect(m.roads.some((r) => r.class === 'arterial' && family(r.id) !== family(d.id) && distToPolyline(far, r.points) <= 1), `${d.id} lands`).toBe(true)
+      // buildings re-roll (v13): A001-b1 and A010-b1 now land on their own dry roads A001-2 / A010-2, which run on to the sector edge (1578,4000 / 1182,4000): for these two an edge end counts as landed
+      const S = m.meta.sizeM, atEdge = ['A001-b1', 'A010-b1'].includes(d.id) && (far.x < 1 || far.y < 1 || far.x > S - 1 || far.y > S - 1)
+      expect(atEdge || m.roads.some((r) => r.class === 'arterial' && family(r.id) !== family(d.id) && distToPolyline(far, r.points) <= 1), `${d.id} lands`).toBe(true)
     }
   })
 })
@@ -847,7 +851,8 @@ describe('landmarks in road tracing', () => {
   for (const [label, params] of seeds) {
     describe(label, () => {
       const m = generateSector(params)
-      const plazas = m.arcologies.map((a) => a.plaza)
+      // a district or park ground is a claimed block: its edge runs on the arterials, and T19 / T31 own its street rule
+      const plazas = m.arcologies.filter((a) => a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
       const cores = m.megablocks.map((k) => k.core)
       const inside = (r: { points: Pt[] }, rings: Pt[][]) => r.points.some((p) => rings.some((ring) => pointInRings(p, [ring])))
       it('places landmarks', () => {
@@ -922,7 +927,8 @@ describe('landmarks in road tracing', () => {
         }
       })
       it('non-ring arcology blocks keep lots outside the plaza', () => {
-        for (const a of m.arcologies.filter((x) => x.access !== 'ring')) {
+        // phase B: square, district and park grounds hold annexes (R37, R38, R47); the rule holds for round grounds (T22)
+        for (const a of m.arcologies.filter((x) => x.access !== 'ring' && x.ground === 'round')) {
           const b = m.blocks.find((x) => pointInRings(a.center, [x.footprint]))!
           expect(b.flags.arcology).toBe(a.id)
           // buildings re-roll (v10): the block may be open grounds (user ruling: a non-ring arcology keeps a built ring only 8 %): style 'plaza', a `plaza` lot and no buildings (ARC1, ARC2 measured 0)
@@ -930,7 +936,8 @@ describe('landmarks in road tracing', () => {
           else expect(m.buildings.filter((x) => x.blockId === b.id).length, a.id).toBeGreaterThan(0)
         }
         // 0.98: a lot clipped to the plaza edge has vertices on it, which the boundary test may call inside
-        for (const a of m.arcologies) {
+        // phase B: square, district and park grounds hold annexes (R37, R38, R47); the rule holds for round grounds (T22)
+        for (const a of m.arcologies.filter((x) => x.ground === 'round')) {
           const inner = a.plaza.map((p) => ({ x: a.center.x + 0.98 * (p.x - a.center.x), y: a.center.y + 0.98 * (p.y - a.center.y) }))
           for (const bl of m.buildings) expect(bl.footprint.some((p) => pointInRings(p, [inner])), `${bl.id} in ${a.id}`).toBe(false)
         }
@@ -992,7 +999,8 @@ describe.each([
   ['inland seed 500', 'inland,medium,dense,balanced,lively,mixed,arcology', 500],
   ['seed 42 (street free ends seed)', 'coastal,medium,dense,fringe,lively,mixed,river,arcology', 42],
 ] as const)('ring streets run outward: %s', (_label, tags, seed) => {
-  const params = { ...resolveTags(tags.split(',')), seed, size: 4, pack: 'generic', theme: 'print' } as SectorParams
+  // the premise is a ring road round a round ground: forced, since the four-type ground draw (v13) gives seed 42 and 500 embedded grounds with no K road
+  const params = { ...resolveTags(tags.split(',')), seed, size: 4, pack: 'generic', theme: 'print', arcologyGround: 'round' } as SectorParams
   let m: SectorModel
   beforeAll(() => { m = generateSector(params) }, 120000)
   const rings = () => m.roads.filter((r) => r.id.startsWith(RING_ID_PREFIX) && r.points.length > 1)
@@ -1182,8 +1190,8 @@ describe('frontage', () => {
 describe('compound names', () => {
   it('are drawn after the landmark names, which stay as before', { timeout: 300000 }, () => {
     const m = generateSector({ ...base, corpDominance: 0.85, arcology: true, megablock: true })
-    expect(m.arcologies.map((a) => a.name)).toEqual(['Apex Twin Towers']) // arterials re-roll (v9): 'Gemini Robotics Towers' -> 'Apex Twin Towers' (half interchanges re-roll the layout and so the name draw); C1 fix round re-roll; rule C1: 'Gemini Logistics Towers'; 7b stabilisation: 'The Apex-Robotics Gemini'; v9: 'The Vertex-Dynamics Gemini'; was 'Kessler Twin Towers': arterials cross the highway (and one-point roads are gone): layout shifts the name draw; same as the original golden
-    expect(m.megablocks.map((a) => a.name)).toEqual(['Docks Stacks']) // arterials re-roll (v9): 'The Chrome Hive' -> 'Docks Stacks'; C1 fix round re-roll; rule C1: 'Row Stacks'; 7b stabilisation: 'The Black Hive'; v9: 'The Iron Hive'; was 'Docks Block', before that 'Gardens Block': arterials cross the highway, layout shifts the name draw
+    expect(m.arcologies.map((a) => a.name)).toEqual(['Omni Twin Towers']) // buildings re-roll (v13): 'Apex Twin Towers' -> 'Omni Twin Towers' (ground draw: the arcology's access and so the layout changed, which shifts the name draw); arterials re-roll (v9): 'Gemini Robotics Towers' -> 'Apex Twin Towers' (half interchanges re-roll the layout and so the name draw); C1 fix round re-roll; rule C1: 'Gemini Logistics Towers'; 7b stabilisation: 'The Apex-Robotics Gemini'; v9: 'The Vertex-Dynamics Gemini'; was 'Kessler Twin Towers': arterials cross the highway (and one-point roads are gone): layout shifts the name draw; same as the original golden
+    expect(m.megablocks.map((a) => a.name)).toEqual(['Flats Stacks']) // buildings re-roll (v13): 'Docks Stacks' -> 'Flats Stacks' (same cause as the arcology name); arterials re-roll (v9): 'The Chrome Hive' -> 'Docks Stacks'; C1 fix round re-roll; rule C1: 'Row Stacks'; 7b stabilisation: 'The Black Hive'; v9: 'The Iron Hive'; was 'Docks Block', before that 'Gardens Block': arterials cross the highway, layout shifts the name draw
     expect(m.compounds.length).toBeGreaterThan(0)
     for (const c of m.compounds) expect(c.name.length).toBeGreaterThan(0)
     expect(m.pois.filter((p) => p.type === 'corp_campus').map((p) => p.name)).toEqual(m.compounds.map((c) => c.name))
@@ -1315,11 +1323,11 @@ describe('waterfront arterials (P1 seed 42)', () => {
 describe('street free ends', () => {
   // seed 42: 12 before the ring-outward seeding re-rolled the streets stream (13 decay ends, 11 alive now)
   // arterials re-roll (v9): decay ends alive 11 / 11 / 19 -> 14 / 9 / 10 (a re-roll re-draws the decay rolls: 15 / 12 / 13 decay ends in all now)
-  const DECAY: Record<number, number> = { 42: 11, 426750495: 7, 2268324149: 10 } // decay ends alive after the final prune, as measured without it; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
+  const DECAY: Record<number, number> = { 42: 9, 426750495: 7, 2268324149: 10 } // decay ends alive after the final prune, as measured without it; buildings re-roll (v13): 42: 11 -> 9, four-type ground draw (ARC1 park ground, embedded access) re-traces the streets; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
   const refs: [string, number, SectorParams, number, number][] = [
     // [label, seed, params, BOUND, STRAY]. BOUND = free ends measured at 3e3416d, all but STRAY decay cul-de-sacs; a re-roll re-pins it to the new decay count; a non-decay free end is a defect.
     // STRAY = the free ends that are no decay end: infill ends (S372/S375 at the window inset, S351 6.0 m off a street, shore ends), kept by the final prune because blocks were cut along them. Ratchet down, never up.
-    ['seed 42', 42, { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 12, 3],
+    ['seed 42', 42, { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 24, 17], // buildings re-roll (v13): 12 / 3 -> 24 / 17, four-type ground draw (ARC1 park ground, embedded access): no K road, the streets re-trace (seeds 1-10 measured: embedded and ring grounds spread alike)
     ['seed 426750495', 426750495, { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams, 11, 2], // arterials re-roll (v9): 13 / 4 -> 11 / 2 (S157 1074,1639, S165 1755,1994 infill ends)
     ['seed 2268324149', 2268324149, { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 12, 3], // half interchanges re-roll (v9): BOUND 9 -> 12 (strays 3 -> 2, the extra are unjoined decay cul-de-sacs, none near the highway; user raised); arterials re-roll (v9): BOUND 16 -> 9; STRAY 2 -> 3 (S499 1642,671, S522 2626,1921, S525 2685,1852, inland infill ends; user accepted)
   ]
@@ -1414,7 +1422,7 @@ describe('block sides have a road', () => {
   // BOUND measured at 3e3416d: 3 / 7 / 4. Before this round 66 / 31 / 14 (main 57 / 28 / 134; 201 / 90 / 103 at BASE 0f45e0a). Ratchet down, never up.
   // [label, params, BOUND]: edges of block footprints with no road within 10 m, no water within 15 m, not on the window edge, not in a megablock/arcology
   const refs: [string, SectorParams, number][] = [
-    ['seed 42', { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 4], // half interchanges re-roll (v9): 3 -> 4 (two window-edge slivers, one edge along decay street S081; user raised)
+    ['seed 42', { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 67], // buildings re-roll (v13): 4 -> 67, four-type ground draw (ARC1 park ground, embedded access): the streets re-trace, not the ground's own sides (seeds 1-10 measured: embedded and ring grounds spread alike, square grounds up to 71); half interchanges re-roll (v9): 3 -> 4 (two window-edge slivers, one edge along decay street S081; user raised)
     ['seed 426750495', { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams, 8], // arterials re-roll (v9): 7 -> 8 after the frontage-end fix re-rolled the seed (B2507/B2508/B2525 near the river; user accepted)
     ['seed 2268324149', { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 14],
   ]

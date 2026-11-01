@@ -13,6 +13,14 @@ describe('parking layout box', () => {
   const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
   const boxOf = (p: Pt[]) => ({ x0: Math.min(...p.map((q) => q.x)), x1: Math.max(...p.map((q) => q.x)), y0: Math.min(...p.map((q) => q.y)), y1: Math.max(...p.map((q) => q.y)) })
   const long = (p: Pt[]) => { const b = boxOf(p); return b.x1 - b.x0 > b.y1 - b.y0 ? 'x' : 'y' }
+  it('a single front bay lies on the front edge', () => {
+    const box = { origin: { x: 0, y: 0 }, angle: 0, w: 60, d: 11 }
+    for (const street of ['start', 'end', 'back'] as const) {
+      const l = layoutBox(box, 'front', street, 'none', mulberry32(1), 'front')
+      expect(l.stalls).toBeGreaterThan(0); for (const b of l.bays) expect(Math.max(...b.map((p) => p.y))).toBeLessThanOrEqual(5 + 1e-6)
+      for (const a of l.aisles) expect(Math.min(...a.map((p) => p.y))).toBeGreaterThanOrEqual(5 - 1e-6)
+    }
+  })
   it('every front: all rings inside the box, lane against the served edge, entries on the street edge', () => {
     const box = B(40, 30), near = (p: Pt, [a, b]: [Pt, Pt]) => { const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))); return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) }
     for (const front of ['front', 'back', 'start', 'end'] as const) {
@@ -181,7 +189,7 @@ describe('parking strategy', () => {
     }
   })
   it('every cell of the table is reachable and well-formed', () => {
-    const rep: Record<string, [BlockStyle, ZoneType]> = { retail: ['strip', 'residential'], industrial: ['sheds', 'industrial'], zeilen: ['zeilen', 'residential'], 'tower-park': ['tower-park', 'corp'], rows: ['rows', 'residential'], courtyard: ['perimeter', 'residential'], houses: ['villas', 'residential'], podium: ['podium', 'corp'], none: ['plaza', 'corp'] }
+    const rep: Record<string, [BlockStyle, ZoneType]> = { retail: ['strip', 'residential'], industrial: ['sheds', 'industrial'], zeilen: ['zeilen', 'residential'], officepark: ['officepark', 'corp'], 'tower-park': ['tower-park', 'corp'], rows: ['rows', 'residential'], courtyard: ['perimeter', 'residential'], houses: ['villas', 'residential'], podium: ['podium', 'corp'], none: ['plaza', 'corp'] }
     for (const [row, cells] of Object.entries(STRATEGY)) for (let v = 0; v < 5; v++) {
       const cell = cells[v], [f, z] = rep[row]
       expect(strategyRow(f, z), row).toBe(row)
@@ -195,18 +203,20 @@ describe('parking strategy', () => {
           const [lo, hi] = cell.mult ?? [(cell.form as { mult: number }).mult, (cell.form as { mult: number }).mult]
           expect(d.mult, `${row} ${v} mult`).toBeGreaterThanOrEqual(lo); expect(d.mult, `${row} ${v} mult`).toBeLessThanOrEqual(hi)
         }
-        if (d.kind === 'zeilen') { const zf = cell.form as { share: number }; expect(d.share).toBe(zf.share) }
       }
       if (cell.mult && cell.mult[0] < cell.mult[1]) { const m = draws.map((d) => (d as { mult: number }).mult); expect(Math.min(...m), `${row} ${v} lo`).toBeLessThan(cell.mult[0] + 0.2); expect(Math.max(...m), `${row} ${v} hi`).toBeGreaterThan(cell.mult[1] - 0.2) }
       const courts = draws.filter((d) => d.kind === 'gap' && d.court).length / N
       expect(Math.abs(courts - (cell.courtP ?? 0)), `${row} ${v} court`).toBeLessThanOrEqual(0.08)
     }
   })
+  it('zeilen parks at the entrance at every land value', () => {
+    for (let v = 0; v < 5; v++) for (let i = 0; i < 20; i++) expect(strategyFor({ fabric: 'zeilen', zone: 'residential' }, v, mulberry32(i))).toEqual({ kind: 'entrance' })
+  })
   it('plan area by form', () => {
     const p = (f: ParkForm, d = 20, F = 1000, mx = 600, o = 1e5) => planFor(f, d, F, mx, o, mulberry32(1))
     expect(p({ kind: 'retail', mult: 2 })!.area).toBe(2000); expect(p({ kind: 'retail', mult: 2 }, 20, 1000, 600, 1500)!.area).toBe(1500)
     expect(p({ kind: 'industrial' }, 10)!.area).toBe(507); expect(p({ kind: 'industrial' }, 40)!.area).toBe(1000)
-    expect(p({ kind: 'zeilen', share: 0.5 })!.area).toBe(500); expect(p({ kind: 'tower' }, 100)!.area).toBe(1200)
+    expect(p({ kind: 'entrance' }, 10, 1000, 500, 800)!.area).toBe(800); expect(p({ kind: 'tower' }, 100)!.area).toBe(1200)
     expect(p({ kind: 'garageRow' }, 2)).toBeNull(); expect(p({ kind: 'garageRow' }, 20)!.area).toBe(576); expect(p({ kind: 'gap', court: false })!.area).toBe(500)
     expect(p({ kind: 'driveway' }, 0)!.area).toBe(0)
     for (const k of ['hidden', 'street', 'none'] as const) expect(p({ kind: k })).toBeNull()

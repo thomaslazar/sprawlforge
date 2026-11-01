@@ -1,5 +1,5 @@
 import { difference, intersection, type Geom } from '../clip'
-import { boxOf, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Box, type Pt } from '../geometry'
+import { boxOf, pointInRings, ringArea, ringCentroid, segmentsIntersect, type Box, type Pt } from '../geometry'
 import { distToPolyline } from '../terrain/rivers'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
@@ -7,14 +7,19 @@ import { simplifyFace } from '../streets/graph'
 import { RoadIndex } from '../streets/trace'
 import { isStripBlock, megablockOf, ringArcologyOf } from '../streets/lots'
 import { fractalNoise2D } from '../terrain/noise'
-import type { Arcology, Block, BlockStyle, Compound, District, Lot, Building, Megablock, Road, SectorParams, Terrain } from '../types'
+import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type District, type Landmark, type Lot, type Building, type Megablock, type Road, type SectorParams, type Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
-import { accepted, fitBox } from './fitbox'
+import { accepted, boxRing, fitBox, subBox } from './fitbox'
+import { districtGroundLots, groundRest, nearestRoadPt, parkGroundLots, squareGroundLots, visitorLot } from './arcology'
+import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
-import { buildLot, fillerOf, garageFits, layoutPiece, type BlockCtx, type Bld, type LotOut } from './layout'
+import { pickClinic, pickLandmarks, pickParks, pickSupermarkets, type LocalOpts } from './landmark-sites'
+import { CONTENTS, LANDMARK_DEFS, landmarkLots } from './landmark-table'
+import { parkContents } from './parks'
+import { buildLot, fillerOf, garageFits, layoutPiece, officeParkOk, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
-import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, type SetbackCtx } from './setback'
+import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const toRing = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
@@ -23,19 +28,50 @@ const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 const WHOLE = new Set<BlockStyle>(Object.keys(MIN_FIT) as BlockStyle[])
 const MIN_LOT_AREA = 0.5
+/** a C4 green smaller than this stays plain green (paths over a sliver would pave it) */
+const PARK_MIN = 400
 const boxesMeet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 
-/** R1: simplifyFace, then Douglas-Peucker at 2 m on the closed ring */
-function simplified(fp: Pt[]): Pt[] {
-  const f = simplifyFace(fp)
-  const s = simplifyPolyline([...f, f[0]], 2).slice(0, -1)
-  return s.length >= 3 ? s : f
-}
-
 /** R22: the face minus the plazas that touch or cross its boundary (a plaza wholly inside stays a hole of the piece, see `holesIn`); outer rings only */
-function cutPlazas(fp: Pt[], plazas: Pt[][]): Pt[][] {
+/** a block outline cut by the plaza grounds that reach it (exported for the sector tests' piece model) */
+export function cutPlazas(fp: Pt[], plazas: Pt[][]): Pt[][] {
   const hit = plazas.filter((pl) => !inside(pl, fp) && (pl.some((p) => pointInRings(p, [fp])) || fp.some((p) => pointInRings(p, [pl])) || pointInRings(ringCentroid(pl), [fp])))
   return hit.length ? difference([toRing(fp)], ...hit.map((pl) => [toRing(pl)] as Geom)).map((pg) => fromRing(pg[0])) : [fp]
+}
+/** R55 (amended 2026-10-23): a piece less the landmark ground, as pieces; an edge on the ground has setback SETBACK.ground, any other keeps the setback of the piece edge it lies on */
+export function cutGround(p: { poly: Pt[]; setbacks: number[]; holes: Pt[][] }, ground: Pt[]): Array<{ poly: Pt[]; setbacks: number[]; holes: Pt[][] }> {
+  const onEdge = (m: Pt) => p.poly.findIndex((a, i) => distToPolyline(m, [a, p.poly[(i + 1) % p.poly.length]]) <= 0.05)
+  // a ground clear of the piece edge stays a hole of the piece, as a plaza does (piecesOf); the piece's own holes stay holes
+  return difference([toRing(p.poly), ...p.holes.map(toRing)] as Geom, [toRing(ccw(ground))] as Geom).flatMap((pg) => {
+    const poly = ccw(fromRing(pg[0])), holes = pg.slice(1).map((r) => ccw(fromRing(r)))
+    if (Math.abs(ringArea(poly)) < 200) return []
+    return [{ poly, holes, setbacks: poly.map((a, j) => { const b = poly[(j + 1) % poly.length], k = onEdge({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); return k < 0 ? SETBACK.ground : p.setbacks[k] }) }]
+  })
+}
+/**
+ * lots that leave their piece (a fabric lays its lots on chords and fit boxes, so a slot the road clearance cuts for a dead-end street inside the block, S782 B14104, is crossed):
+ * cut to the piece, a building kept only where it lies inside a part (0.05 m); parking lots and drives keep their own rules (an estate drive crosses the setback band by design)
+ */
+export function inPiece(out: LotOut[], piece: Pt[]): LotOut[] {
+  return out.flatMap((l) => {
+    if (l.kind === 'pool' || l.parking) return [l]
+    // cheap first: a lot leaves its piece only when a lot vertex lies outside it or an edge of each crosses
+    const bx = boxOf(l.poly)
+    if (l.poly.every((v) => pointInRings(v, [piece])) && !piece.some((a, i) => { const b = piece[(i + 1) % piece.length]; return Math.max(a.x, b.x) >= bx.x0 && Math.min(a.x, b.x) <= bx.x1 && Math.max(a.y, b.y) >= bx.y0 && Math.min(a.y, b.y) <= bx.y1 && l.poly.some((c, j) => segmentsIntersect(a, b, c, l.poly[(j + 1) % l.poly.length])) })) return [l]
+    if (areaOfGeom(difference([toRing(ccw(l.poly))], [toRing(ccw(piece))])) <= 0.5) return [l]
+    return solids(intersection([toRing(ccw(l.poly))], [toRing(ccw(piece))])).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA)
+      .map((poly) => ({ ...l, poly, buildings: l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, [...poly, poly[0]]) <= 0.05)) }))
+  })
+}
+const areaOfGeom = (g: ReturnType<typeof difference>): number => g.reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0)
+const FRONT = 40 // m: the F24 strip in front of the ground, toward its street (a bent street side lies up to its sagitta off the chord the ground sits on)
+/** the part of a piece inside a landmark ground (its largest), edges keeping the setback of the piece edge they lie on, SETBACK.ground elsewhere; null when no part has a street side */
+function groundPart(p: { poly: Pt[]; setbacks: number[]; holes: Pt[][] }, ground: Pt[]): { poly: Pt[]; setbacks: number[]; holes: Pt[][] } | null {
+  const onEdge = (m: Pt) => p.poly.findIndex((a, i) => distToPolyline(m, [a, p.poly[(i + 1) % p.poly.length]]) <= 0.05)
+  const poly = intersection([toRing(p.poly)], [toRing(ccw(ground))]).map((pg) => ccw(fromRing(pg[0]))).reduce<Pt[]>((b, r) => (Math.abs(ringArea(r)) > Math.abs(ringArea(b)) ? r : b), [])
+  if (poly.length < 3) return null
+  const setbacks = poly.map((a, j) => { const b = poly[(j + 1) % poly.length], k = onEdge({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); return k < 0 ? SETBACK.ground : p.setbacks[k] })
+  return setbacks.some((s) => s >= 7) ? { poly, setbacks, holes: [] } : null
 }
 const inside = (inner: Pt[], outer: Pt[]) => inner.every((p) => pointInRings(p, [outer]))
 
@@ -50,11 +86,12 @@ export function fillLots(
   frontage: Road[] = [],
   compoundsIn: Array<{ blockId: string; gateToward: Pt }> = [],
   forceStyle?: BlockStyle,
-): { buildings: Building[]; lots: Lot[]; blocks: Block[]; megablockCores: Map<string, Pt[]>; compounds: Compound[]; rejected: number } {
+  withLandmarks = true, // unit tests of the fabrics switch the R40 pass off
+): { buildings: Building[]; lots: Lot[]; blocks: Block[]; megablockCores: Map<string, Pt[]>; compounds: Compound[]; landmarks: Landmark[]; arcologyDetails: Map<string, Pt[][]>; rejected: number } {
   const sizeM = params.size * 1000
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))
-  const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring').map((a) => a.plaza)
+  const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
   const index = new RoadIndex(100)
   for (const r of roads) if (r.class !== 'highway') index.add(r.id, r.points, r.class)
   const sctx: SetbackCtx = { index, highway, terrain, sizeM, grounds: plazas }
@@ -65,6 +102,7 @@ export function fillLots(
   const outBlocks: Block[] = []
   const megablockCores = new Map<string, Pt[]>()
   const compounds: Compound[] = []
+  const arcologyDetails = new Map<string, Pt[][]>()
   let rejected = 0
 
   /** numbers the lots, gates their buildings and appends everything */
@@ -75,7 +113,7 @@ export function fillLots(
       if (ps.length === 1 && ps[0].length === l.poly.length) return [l]
       return ps.map((poly) => {
         const bs = l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
-        return { poly, kind: (l.buildings.length && !bs.length) || l.parking ? fillerOf(fabric, ctx.zone, 'interior') : l.kind, buildings: bs, dirty: true }
+        return { poly, kind: (l.buildings.length && !bs.length) || l.parking ? fillerOf(fabric, ctx.zone, 'interior') : l.kind, ...(l.role ? { role: l.role } : {}), buildings: bs, dirty: true }
       })
     })
     // a mended ring came from a degenerate clipper result and may claim a neighbour's ground: an empty one gives it back
@@ -102,7 +140,7 @@ export function fillLots(
         if (!accepted(fp)) { rejected++; continue }
         const id = `BLD${String(buildings.length + 1).padStart(4, '0')}`
         ids.push(id)
-        const bld: Building = { id, blockId: block.id, districtId: district.id, footprint: fp, shape: b.shape, lotId, ...(b.details.length ? { details: b.details } : {}) }
+        const bld: Building = { id, blockId: block.id, districtId: district.id, footprint: fp, shape: b.shape, lotId, ...(b.details.length ? { details: b.details } : {}), ...(b.entrance !== undefined ? { entrance: ccwEntrance(b.footprint, b.entrance).e } : {}) }
         buildings.push(bld)
         idOf.set(b, id); bldOf.set(id, bld)
       }
@@ -110,6 +148,7 @@ export function fillLots(
       const lot: Lot = { id: lotId, blockId: block.id, poly, kind, buildingIds: ids }
       lots.push(lot)
       if (l.apron) lot.apron = l.apron
+      if (l.role) lot.role = l.role
       if (l.parking) parked.push([lot, l])
     }
     // P4: the served buildings are numbered now (a gate-dropped one is simply missing)
@@ -120,8 +159,59 @@ export function fillLots(
     }
   }
 
+  /** R22 cut, R1 simplify, R2 setbacks, R3 buildable: the pieces of a block (memoised: the ring branch and the fabric branch ask alike) */
+  type Piece = { poly: Pt[]; setbacks: number[]; holes: Pt[][] }
+  const pieceMemo = new Map<string, Piece[]>()
+  const piecesOf = (block: Block): Piece[] => {
+    const memo = pieceMemo.get(block.id)
+    if (memo) return memo
+    const pieces: Piece[] = []
+    for (const cut of cutPlazas(ccw(simplifyR1(block.footprint)), plazas)) {
+      const fp = ccw(cut), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
+      for (const poly0 of buildable(fp, sb)) {
+        // a plaza clear of the piece edge stays a hole the lots face, 6 m (the ground setback) out, less where the piece is too tight; one reaching the edge is cut out
+        const covered = (pl: Pt[], d: number) => difference([toRing(ccw(outset(ccw(pl), d + 1.5)))], [toRing(poly0)]).length === 0 // 1.5 m to spare: the clipper misreads a hole that nearly touches its piece
+        const grounds = plazas.map((pl) => ccw(outset(ccw(pl), [SETBACK.ground, 4, 2, 0].find((d) => covered(pl, d)) ?? SETBACK.ground)))
+          .filter((h) => h.some((p) => pointInRings(p, [poly0])) || poly0.some((p) => pointInRings(p, [h])))
+        const clear = roadClearance(poly0, sctx)
+        const polys = grounds.length || clear.length ? difference([toRing(poly0)], ...[...grounds, ...clear].map((h) => [toRing(h)] as Geom)) : [[[...toRing(poly0), toRing(poly0)[0]]]]
+        for (const pg of polys) for (const poly of simpleParts(ccw(fromRing(pg[0])))) { // a road strip's disc can pinch a piece
+          const holes = pg.slice(1).map((r) => ccw(fromRing(r))).filter((h) => pointInRings(h[0], [poly]))
+          if (ringArea(poly) >= 200) pieces.push({ poly, setbacks: pieceSetbacks(poly, fp, sb), holes })
+        }
+      }
+    }
+    pieceMemo.set(block.id, pieces)
+    return pieces
+  }
+
+  // R40: the landmark sites, picked before any block is laid; their blocks are forced after the arcology branches
+  const stripMemo = new Map<string, boolean>(), isStrip = (b: Block) => { if (!stripMemo.has(b.id)) stripMemo.set(b.id, isStripBlock(b, highway, frontage)); return stripMemo.get(b.id)! }
+  const excluded = (b: Block) => !!(ringArcologyOf(b, landmarks) || megablockOf(b, landmarks) || compoundsIn.some((k) => k.blockId === b.id) || isStrip(b) || b.flags.arcology
+    || landmarks?.arcologies.some((a) => a.access !== 'ring' && pointInRings(a.center, [b.footprint])))
+  const fit = (b: Block) => {
+    const ps = piecesOf(b).filter((p) => !p.holes.length).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+    if (!ps.length) return null
+    const sides = sidesOf(ps[0].poly, ps[0].setbacks)
+    const box = fitBox(ps[0].poly, sides.reduce((s, x) => (dist(...x.chord) > dist(...s.chord) ? x : s)).chord)
+    const at = boxRing(box).reduce((t, p) => ({ x: t.x + p.x / 4, y: t.y + p.y / 4 }), { x: 0, y: 0 })
+    return inWater(terrain, at) ? null : { pieces: ps.map((p) => p.poly), box, sides }
+  }
+  const on = withLandmarks && !forceStyle
+  const centres = (landmarks?.arcologies ?? []).map((a) => a.center)
+  const r40 = !on ? [] : pickLandmarks(blocks, districts, sizeM, R40_KINDS.filter((k) => CONTENTS[k]), mulberry32(hashSeed(params.seed, 'landmark-grounds')), { excluded, centres, fit })
+  // R54: then the clinic, then the supermarkets, every pick claiming its block; landmark blocks are forced before the garage pool
+  const local: LocalOpts = { excluded, claimed: new Set(r40.map((s) => s.block.id)), fit, sizeM }
+  const clinic = !on ? null : pickClinic(blocks, districts, [...centres, ...r40.map((s) => subBox(s.ground, s.ground.w / 2, s.ground.d / 2, 0, 0).origin)], local)
+  const supers = !on ? [] : pickSupermarkets(blocks, districts, local)
+  // R57: then the parks (the density class as the block loop draws it)
+  const densityOf = (b: Block) => { const c = ringCentroid(b.footprint); return densityClass(clamp01(0.6 * params.density + 0.6 * neighbourhood(c.x / 500, c.y / 500) - 0.1)) }
+  const sites = [...r40, ...(clinic ? [clinic] : []), ...supers, ...(on ? pickParks(blocks, districts, densityOf, local) : [])]
+  const siteOf = new Map(sites.map((s, i) => [s.block.id, { ...s, id: `LMK${i + 1}` }]))
+  const landmarksOut: Landmark[] = []
+
   // every block collects (pass 0 and the sparse guard), then V5 pools garages, then the closures finish and emit in block order
-  const finish: Array<() => void> = [], pool: PoolBlock[] = []
+  const finish: Array<() => void> = [], pool: PoolBlock[] = [], landmarkOwn = new Set<Lot>()
   const arterials = roads.filter((r) => r.class === 'arterial')
   for (const block of blocks) {
     const district = districtById.get(block.districtId)
@@ -131,13 +221,74 @@ export function fillLots(
     const dc = densityClass(d)
     const lv = landValue(district.zone, cc, sizeM, dc)
     const ctx: BlockCtx = {
-      zone: sheetZone(district.zone, dc), density: dc,
-      rng: { lots: stream('lots', block), shapes: stream('shapes', block), composites: stream('composites', block) },
+      zone: sheetZone(district.zone, dc), density: dc, footprint: block.footprint,
+      rng: { lots: stream('lots', block), shapes: stream('shapes', block), composites: stream('composites', block),
+        get fabric() { return stream('variant', block) } }, // a fresh stream per read: every lay of the block draws the same form, and no fabric draw moves
+    }
+    const dArc = block.style === 'arcology' ? landmarks?.arcologies.find((a) => a.ground === 'district' && a.id === block.flags.arcology) : undefined
+    if (dArc) {
+      // R38 / R48 C3: the claimed ground: annexes, plaza, green and the visitor lot on the main piece; the estate drive joins the lot to the street
+      const fp = ccw(simplifyR1(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
+      const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+      let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'plaza', buildings: [] }]
+      if (ps.length) {
+        const sides = sidesOf(ps[0].poly, ps[0].setbacks)
+        const out = districtGroundLots(dArc, block.footprint, ps.map((p) => p.poly), sides, mulberry32(hashSeed(params.seed, 'arcology-annex', dArc.id)), stream('landmark-contents', block))
+        const vis = out.find((l) => l.parking && l.parking.layout.stalls > 0)
+        const est = vis ? estateDrives(ps[0].poly, sides, [vis], out.filter((l) => l.buildings.length).map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint, keep: [vis], strict: true }) : null
+        const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
+        const rest = out.filter((l) => l !== vis).flatMap((l): LotOut[] => l.buildings.length || !drives.length ? [l] : solids(difference([toRing(ccw(l.poly))], ...drives)).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly) => ({ ...l, poly })))
+        const fixed = [...rest, ...(est ? [...est.lots, ...est.drives] : vis ? [vis] : [])]
+        groundLots = [...fixed, ...groundRest(block.footprint, fixed.map((l) => l.poly))]
+      }
+      finish.push(() => {
+        emit(block, district, 'arcology', ctx, groundLots)
+        outBlocks.push({ ...block, style: 'arcology', alleys: [], flags: { ...block.flags, arcology: dArc.id }, landValue: lv })
+      })
+      continue
+    }
+    const pArc = block.style === 'arcology' ? landmarks?.arcologies.find((a) => a.ground === 'park' && a.id === block.flags.arcology) : undefined
+    if (pArc) {
+      // R47 / R48 C4: the claimed ground: plaza within r + 30, annexes in the green, one drive to the road, the visitor lot beside it; the setback margin is green too
+      const fp = ccw(simplifyR1(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
+      const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+      let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'green', buildings: [] }]
+      if (ps.length) {
+        const cr = stream('landmark-contents', block)
+        const res = parkGroundLots(pArc, block.footprint, ps.map((p) => p.poly), nearestRoadPt(pArc.center, roads, 600), mulberry32(hashSeed(params.seed, 'arcology-annex', pArc.id)), cr, (fp) => !inWater(terrain, ringCentroid(fp)) && accepted(ccw(fp)))
+        // R47 / R58: each green (a sliver stays plain green) gets paths, pond and trees, no pavilion; the trees go to `arcologyDetails`
+        const greens = new Set(res.green), out = res.lots.filter((l) => !greens.has(l.poly)), trees: Pt[][] = []
+        for (const g of res.green) {
+          if (Math.abs(ringArea(g)) < PARK_MIN) { out.push({ poly: g, kind: 'green', buildings: [] }); continue }
+          const pc = parkContents(g, cr, { pavilion: false })
+          out.push(...pc.lots); trees.push(...pc.details)
+        }
+        arcologyDetails.set(pArc.id, trees)
+        groundLots = [...out, ...groundRest(block.footprint, out.map((l) => l.poly)).map((l) => ({ ...l, kind: 'green' as const, role: 'margin' as const }))]
+      }
+      finish.push(() => {
+        emit(block, district, 'arcology', ctx, groundLots)
+        outBlocks.push({ ...block, style: 'arcology', alleys: [], flags: { ...block.flags, arcology: pArc.id }, landValue: lv })
+      })
+      continue
     }
     const arc = ringArcologyOf(block, landmarks)
     if (arc) {
+      // R48 C1/C2: the main piece holds the visitor lot (and, on a square ground, the annexes); the estate drive joins the lot to the street; the rest is plaza
+      let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'plaza', buildings: [] }]
+      const main = piecesOf(block).filter((p) => !p.holes.length).reduce<Piece | null>((b, p) => (!b || ringArea(p.poly) > ringArea(b.poly) ? p : b), null)
+      if (main) {
+        const sides = sidesOf(main.poly, main.setbacks)
+        const vis = visitorLot(main.poly, sides, nearestRoadPt(arc.center, roads), arc.towerAt, stream('landmark-contents', block))
+        // the annexes are drawn first so the drive keeps clear of them
+        const annex = arc.ground === 'square' ? squareGroundLots(arc, block.footprint, mulberry32(hashSeed(params.seed, 'arcology-annex', arc.id)), vis).filter((l) => l.buildings.length) : []
+        // the visitor lot is kept: an unreachable one gets the estate's own stub
+        const est = vis ? estateDrives(main.poly, sides, [vis], annex.map((l) => l.poly), stream('parking-v2', block), { footprint: block.footprint, keep: [vis], strict: true }) : null
+        const fixed = [...annex, ...(est ? [...est.lots, ...est.drives] : [])]
+        if (fixed.length) groundLots = [...fixed, ...groundRest(block.footprint, fixed.map((l) => l.poly))]
+      }
       finish.push(() => {
-        emit(block, district, 'plaza', ctx, [{ poly: block.footprint, kind: 'plaza', buildings: [] }])
+        emit(block, district, 'plaza', ctx, groundLots)
         outBlocks.push({ ...block, style: 'plaza', alleys: [], flags: { ...block.flags, arcology: arc.id }, landValue: lv })
       })
       continue
@@ -145,7 +296,7 @@ export function fillLots(
     const mega = megablockOf(block, landmarks)
     const comp = mega ? undefined : compoundsIn.find((k) => k.blockId === block.id)
     if (comp) {
-      const fp = ccw(simplified(block.footprint))
+      const fp = ccw(simplifyR1(block.footprint))
       const within = buildable(fp, edgeSetbacks(fp, sctx, simplifyFace(block.footprint))).flatMap((b) => {
         const clear = roadClearance(b, sctx)
         return clear.length ? difference([toRing(b)], ...clear.map((h) => [toRing(h)] as Geom)).map((pg) => ccw(fromRing(pg[0]))) : [b]
@@ -164,26 +315,61 @@ export function fillLots(
       }
     }
 
-    // R22 cut, R1 simplify, R2 setbacks, R3 buildable
+    const site = siteOf.get(block.id)
+    if (site?.kind === 'park') {
+      // R57 / R58: the whole block is the park: the largest piece with its contents, every other piece green
+      const [big, ...others] = site.pieces, cr = stream('landmark-contents', block), park = parkContents(big, cr, { pavilion: true })
+      const lotsOut: LotOut[] = [...park.lots, ...others.map((poly): LotOut => ({ poly, kind: 'green', buildings: [] }))]
+      landmarksOut.push({ id: site.id, kind: 'park', name: '', blockId: block.id, districtId: district.id, center: ringCentroid(big), angle: site.ground.angle, ground: ccw(big), details: park.details })
+      finish.push(() => {
+        emit(block, district, 'park', ctx, lotsOut)
+        outBlocks.push({ ...block, style: 'park', alleys: [], landValue: lv })
+      })
+      continue
+    }
+    let rest: Piece[] | null = null // F24: what the block keeps of its fabric once the ground is cut out
+    if (site) {
+      // R42 / R48: the ground and its contents, the rest of the pieces yard (F24: the rest keeps the block's fabric); the estate drive joins the parking lots to the street, carving the green and yard it crosses
+      const def = LANDMARK_DEFS[site.kind], cr = stream('landmark-contents', block), [gw, gd] = def.ground
+      const c = CONTENTS[site.kind]!(gw, gd, cr), ground = c.depth ? { ...site.ground, d: c.depth } : site.ground
+      const f24 = site.kind === 'supermarket'
+      // F24: the ground and the strip in front of it out to the piece edge (the ground sits on the side's chord, the edge may bend away from it) leave the fabric
+      const front = f24 ? boxRing({ ...ground, origin: { x: ground.origin.x + Math.sin(ground.angle) * FRONT, y: ground.origin.y - Math.cos(ground.angle) * FRONT }, d: ground.d + FRONT }) : []
+      if (f24) rest = piecesOf(block).flatMap((p) => cutGround(p, front))
+      const out = landmarkLots(def.id, c, ground, rest?.length ? [] : site.pieces, cr) // no rest piece: the remnants stay yard lots
+      const main0 = piecesOf(block).find((p) => p.poly === site.pieces[0])!
+      // so the drives stay on the ground and that strip (the block rest keeps its fabric), the strip's open part a yard
+      const gp = rest?.length ? groundPart(main0, front) : null, main = gp ?? main0
+      if (gp) out.lots.push(...solids(difference([toRing(gp.poly)], [toRing(ccw(boxRing(ground)))])).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly): LotOut => ({ poly, kind: 'yard', buildings: [] })))
+      const parked = out.lots.filter((l) => l.parking)
+      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint, keep: parked, strict: true }) : null // a landmark's R48 lots are part of its design: never dropped
+      const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
+      // an entry at a ground corner may cross into the rest, and with no ground part (the strip has no street side) the drives run on the whole piece: the rest's fabric is laid round them
+      if (rest?.length && est) rest = est.drives.reduce((ps, d) => ps.flatMap((p) => cutGround(p, d.poly)), rest!)
+      const lotsOut = [...out.lots.filter((l) => !l.parking).flatMap((l): LotOut[] => {
+        if (!drives.length) return [l]
+        return solids(difference([toRing(ccw(l.poly))], ...drives)).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly) => ({ ...l, poly, buildings: l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) }))
+      }), ...(est ? [...est.lots, ...est.drives] : parked)]
+      landmarksOut.push({ id: site.id, kind: site.kind, ...(c.variant ? { variant: c.variant } : {}), name: '', blockId: block.id, districtId: district.id, center: ringCentroid(boxRing(ground)), angle: ground.angle, ground: boxRing(ground), details: out.details })
+      if (rest?.length) {
+        finish.push(() => {
+          const b0 = lots.length
+          emit(block, district, 'landmark', ctx, lotsOut)
+          for (const l of lots.slice(b0)) landmarkOwn.add(l)
+        })
+      } else {
+        finish.push(() => {
+          emit(block, district, 'landmark', ctx, lotsOut)
+          outBlocks.push({ ...block, style: 'landmark', alleys: [], landValue: lv })
+        })
+        continue
+      }
+    }
+
     const home = landmarks?.arcologies.find((a) => a.access !== 'ring' && pointInRings(a.center, [block.footprint]))
     // an arcology without a ring road keeps a built ring round its grounds in 8 % of cases (once per arcology), else the grounds stay open
     const rim = !home || mulberry32(hashSeed(params.seed, 'arcology-rim', home.id)).next() < 0.08
-    const pieces: Array<{ poly: Pt[]; setbacks: number[]; holes: Pt[][] }> = []
-    for (const cut of cutPlazas(ccw(simplified(block.footprint)), plazas)) {
-      const fp = ccw(cut), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
-      for (const poly0 of buildable(fp, sb)) {
-        // a plaza clear of the piece edge stays a hole the lots face, 6 m (the ground setback) out, less where the piece is too tight; one reaching the edge is cut out
-        const covered = (pl: Pt[], d: number) => difference([toRing(ccw(outset(ccw(pl), d + 1.5)))], [toRing(poly0)]).length === 0 // 1.5 m to spare: the clipper misreads a hole that nearly touches its piece
-        const grounds = plazas.map((pl) => ccw(outset(ccw(pl), [SETBACK.ground, 4, 2, 0].find((d) => covered(pl, d)) ?? SETBACK.ground)))
-          .filter((h) => h.some((p) => pointInRings(p, [poly0])) || poly0.some((p) => pointInRings(p, [h])))
-        const clear = roadClearance(poly0, sctx)
-        const polys = grounds.length || clear.length ? difference([toRing(poly0)], ...[...grounds, ...clear].map((h) => [toRing(h)] as Geom)) : [[[...toRing(poly0), toRing(poly0)[0]]]]
-        for (const pg of polys) for (const poly of simpleParts(ccw(fromRing(pg[0])))) { // a road strip's disc can pinch a piece
-          const holes = pg.slice(1).map((r) => ccw(fromRing(r))).filter((h) => pointInRings(h[0], [poly]))
-          if (ringArea(poly) >= 200) pieces.push({ poly, setbacks: pieceSetbacks(poly, fp, sb), holes })
-        }
-      }
-    }
+    const pieces = rest ?? piecesOf(block)
     const strip = !mega && isStripBlock(block, highway, frontage)
 
     if (mega) {
@@ -207,6 +393,8 @@ export function fillLots(
         const fp = ccw(b.footprint)
         return v + (!inWater(terrain, ringCentroid(fp)) && accepted(fp) ? Math.abs(ringArea(fp)) : 0)
       }, 0), 0)
+      /** the buildings emit will keep (dry, accepted): fewer than two make no office park */
+      const dryB = (b: Bld) => { const fp = ccw(b.footprint); return !inWater(terrain, ringCentroid(fp)) && accepted(fp) }
       /** every piece laid out with its drawn fabric, or `fb` for all of them (the sparse-block fallback) */
       const lay = (fb?: BlockStyle) => {
         let st: BlockStyle = 'rows', grounds = false
@@ -220,17 +408,20 @@ export function fillLots(
           const deep = !fb && strip && Math.min(box.w, box.d) >= 80
           const pick = deep ? fabricRng.pick(['sheds', 'bigbox', 'strip'] as const) : 'strip'
           let fabric: BlockStyle = fb ?? (strip ? (fits(pick) ? pick : 'strip') : forceStyle ?? chooseFabric(ctx.zone, dc, fabricCell(params.seed, cc), fabricRng, fits))
-          // R39: a ground-side block gets a built front; a piece around a plaza hole needs a fabric that builds every side (terrace keeps two)
-          if (home && rim && !strip && !forceStyle && (WHOLE.has(fabric) || fabric === 'terrace')) fabric = 'perimeter'
+          // R39: a piece with an edge on a ground gets a built front; a piece around a plaza hole needs a fabric that builds every side (terrace keeps two)
+          if (!strip && !forceStyle && p.setbacks.some((v) => v === SETBACK.ground) && (WHOLE.has(fabric) || fabric === 'terrace')) fabric = 'perimeter'
           if (p.holes.length && (!STRIP_PARAMS[fabric] || fabric === 'terrace')) fabric = 'perimeter'
           let out = p.holes.length
             ? stripLots(p.poly, sides, STRIP_PARAMS[fabric]!(ctx.rng.lots), ctx.rng.lots, p.holes).map((l) => buildLot(l, fabric, ctx))
             : layoutPiece(p.poly, sides, fabric, ctx)
+          // R60: fewer than two office buildings, or none to drive to, is no office park: the piece is laid as rows
+          if (fabric === 'officepark' && !officeParkOk(out, dryB)) { fabric = 'rows'; out = layoutPiece(p.poly, sides, fabric, ctx) }
+          out = inPiece(out, p.poly)
           // a strip block never comes out empty: the strip layout, then lots on its longest side whatever its setback (no vacancy draw); a fallback piece takes the latter too
           const built = () => out.some((l) => l.buildings.length)
           if ((strip || fb) && !p.holes.length && !built()) {
-            if (!fb && fabric !== 'strip') { fabric = 'strip'; out = layoutPiece(p.poly, sides, fabric, ctx) }
-            if (!built()) out = stripLots(p.poly, sides, { ...STRIP_PARAMS.strip!(ctx.rng.lots), sides: () => [sides.findIndex((s) => s.chord === longest)] }, ctx.rng.lots).map((l) => buildLot(l, 'strip', ctx))
+            if (!fb && fabric !== 'strip') { fabric = 'strip'; out = inPiece(layoutPiece(p.poly, sides, fabric, ctx), p.poly) }
+            if (!built()) out = inPiece(stripLots(p.poly, sides, { ...STRIP_PARAMS.strip!(ctx.rng.lots), sides: () => [sides.findIndex((s) => s.chord === longest)] }, ctx.rng.lots).map((l) => buildLot(l, 'strip', ctx)), p.poly)
           }
           if (k === 0 && st !== 'plaza') st = fabric
           return [fabric, out]
@@ -242,8 +433,14 @@ export function fillLots(
       // a block of 0.5 ha or more under 10 % built reads as a hole in the city: lay it out again as sheds (industrial, docks) or rows, keep the fuller one
       const blockArea = Math.abs(ringArea(block.footprint))
       if (!forceStyle && !laid.grounds && blockArea >= 5000 && laid.area < 0.1 * blockArea) {
-        const again = lay(ctx.zone === 'industrial' ? 'sheds' : 'rows')
-        if (again.area > laid.area) laid = again
+        // still under it (a triangle no row fits, S782 B10411): perimeter, which builds every side
+        for (const fb of [ctx.zone === 'industrial' ? 'sheds' : 'rows', ...(home ? [] : ['perimeter'] as const)] as const) { // not round an arcology ground: it stays open (R39)
+          if (laid.area >= 0.1 * blockArea) break
+          const again = lay(fb)
+          if (again.area > laid.area) laid = again
+        }
+        // every fabric, the perimeter step included, builds nothing (S42 B5201, a 10 m sliver): open ground, one green lot over each piece (ruling 2026-10-26)
+        if (!home && !laid.res.some(([, out]) => out.some((l) => l.buildings.length))) laid = { ...laid, res: laid.res.map(([f], k): [BlockStyle, LotOut[]] => [f, [{ poly: pieces[k].poly, kind: 'green', role: 'open', buildings: [] }]]) }
       }
       // parking: the form on its own stream (v2), pass 1 re-lays the main piece with the plan (P2)
       let form: ParkForm = { kind: 'none' }, demand = 0, maxFp = 0
@@ -260,7 +457,7 @@ export function fillLots(
         demand = demandOf(laid.area, laid.res.reduce((n, [, o]) => n + keptN(o), 0), f, district.zone)
         maxFp = Math.max(0, ...laid.res.flatMap(([, o]) => o.flatMap((l) => l.buildings.map((b) => Math.abs(ringArea(b.footprint))))))
         const arterialDist = arterials.reduce((m, r) => Math.min(m, distToPolyline(cc, r.points)), Infinity)
-        pool.push({ id: block.id, districtId: district.id, zone: district.zone, landValue: lv, hidden: form.kind === 'hidden', demand, arterialDist, fits: garageFits(mp.poly, sidesOf(mp.poly, mp.setbacks)) })
+        if (!rest) pool.push({ id: block.id, districtId: district.id, zone: district.zone, landValue: lv, hidden: form.kind === 'hidden', demand, arterialDist, fits: garageFits(mp.poly, sidesOf(mp.poly, mp.setbacks)) })
       }
       finish.push(() => {
       if (main >= 0 && garages.has(block.id)) {
@@ -276,7 +473,7 @@ export function fillLots(
         const f = laid.res[main][0], mp = pieces[main]
         const open = pieces.reduce((t, p) => t + Math.abs(ringArea(p.poly)) - p.holes.reduce((u, h) => u + Math.abs(ringArea(h)), 0), 0)
         const plan = planFor(form, demand, laid.area, maxFp, open - laid.area, rngP)
-        const again = plan ? layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan }) : null
+        const again = plan ? inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan }), mp.poly) : null
         // discarded when it leaves no building where pass 0 had one, or takes a 0.5 ha block under 10 % built (the sparse-block guard's floor)
         const after = laid.area - kept(laid.res[main][1]) + (again ? kept(again) : 0)
         // ground the re-lay paves (lots, truck yards; decks and garage rows count as their buildings) is in use, not a hole: it counts toward the guard's floor, for at most half of it
@@ -290,18 +487,28 @@ export function fillLots(
         })
         // pass 1 replaces pass 0 only when it parks: a re-lay without a lot would re-roll the buildings for nothing (streams continue)
         const parks = !!again && again.some((l) => l.parking)
-        if (again && parks && sound && !gone && !(blockArea >= 5000 && (after + paved < Math.min(laid.area, 0.1 * blockArea) || after < 0.5 * Math.min(laid.area, 0.1 * blockArea)))) laid.res[main] = [f, again]
+        // R60: an office park whose parking re-lay is unusable (see officeParkOk); a null `again` or the sparse-block guard's rejection keep pass 0
+        const opBad = f === 'officepark' && !!again && !officeParkOk(again, dryB, true)
+        if (again && parks && sound && !gone && !opBad && !(blockArea >= 5000 && (after + paved < Math.min(laid.area, 0.1 * blockArea) || after < 0.5 * Math.min(laid.area, 0.1 * blockArea)))) laid.res[main] = [f, again]
+        // an office park whose parking re-lay fails is not kept bare (T32: a lot at every entrance): the piece is laid as rows
+        else if (opBad) { laid.res[main] = ['rows', inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), 'rows', ctx), mp.poly)]; if (main === 0) laid.st = 'rows' }
       }
       const b0 = buildings.length
       for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
-      // what no lot serves: hidden and thin-zeilen blocks park underground, any other form but none on the street
+      // what no lot serves: hidden and zeilen blocks (R61: a lone slab without room, a dropped lot) park underground, any other form but none on the street
       // a deck's F14 and a garage row's G1 stand on their own lot: that lot says how they park
       const own = new Set(lots.filter((l) => l.blockId === block.id && (l.layout?.kind === 'deck' || l.layout?.kind === 'garages')).map((l) => l.id))
       if (main >= 0) for (const b of buildings.slice(b0)) {
         if (own.has(b.lotId)) continue
         // a deck form whose deck fits nowhere parks nothing on the surface: its buildings park hidden (lv 3-4 branch)
         if (form.kind === 'hidden' || (form.kind === 'deck' && !laid.res[main][1].some((l) => l.parking))) b.parking = 'underground'
-        else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'zeilen' && form.share < 1 ? 'underground' : 'street'
+        else if (!b.parking && form.kind !== 'none') b.parking = form.kind === 'entrance' && laid.res[main][0] === 'zeilen' ? 'underground' : 'street'
+      }
+      // T26 (amended 2026-10-23): a zeilen block parks all or none, here too: where emit dropped a lot after the layout (a ring it could not mend, a lot under MIN_LOT_AREA) the block flips as a whole
+      const mine = buildings.slice(b0)
+      if (main >= 0 && form.kind === 'entrance' && laid.res[main][0] === 'zeilen' && mine.some((b) => b.parking === 'underground') && mine.some((b) => b.parking === 'surface')) {
+        for (const b of mine) b.parking = 'underground'
+        for (const l of lots) if (l.blockId === block.id && l.layout && !landmarkOwn.has(l)) { l.kind = fillerOf('zeilen', ctx.zone, 'interior'); delete l.layout }
       }
       outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
       })
@@ -310,5 +517,5 @@ export function fillLots(
   const garages = poolGarages(pool)
   for (const f of finish) f()
 
-  return { buildings, lots, blocks: outBlocks, megablockCores, compounds, rejected }
+  return { buildings, lots, blocks: outBlocks, megablockCores, compounds, landmarks: landmarksOut.sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), arcologyDetails, rejected }
 }

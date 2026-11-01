@@ -6,6 +6,8 @@ import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
 import { breakOf, renderSector } from './svg'
 import { getTheme, themes } from './theme'
+import { layoutBox } from '../gen/lots/parking'
+import { mulberry32 } from '../gen/rng'
 
 const rectPoly = (r: Rect): Pt[] => [
   { x: r.x, y: r.y }, { x: r.x + r.w, y: r.y },
@@ -78,7 +80,7 @@ describe('renderSector', () => {
     buildings: [], lots: [],
     pois,
     piers: [],
-    arcologies: [], megablocks: [], compounds: [],
+    arcologies: [], megablocks: [], compounds: [], landmarks: [],
   })
   const poi = (id: string, name: string, x: number, y: number, type = 'x') => ({
     id, buildingId: `BLD${id}`, districtId: 'D01', type, name, at: { x, y },
@@ -117,7 +119,7 @@ describe('renderSector', () => {
     buildings: [], lots: [],
     pois: [],
     piers: [{ id: 'PR01', points: [{ x: 700, y: 500 }, { x: 760, y: 500 }], width: 6 }],
-    arcologies: [], megablocks: [], compounds: [],
+    arcologies: [], megablocks: [], compounds: [], landmarks: [],
   }
 
   it('scopes the glow filter to highway/arterial road strokes only, never labels or poi markers', () => {
@@ -138,7 +140,7 @@ describe('renderSector', () => {
       buildings: [], lots: [],
       pois: [poi('P01', 'Alpha Tower', 500, 600)],
       piers: [],
-      arcologies: [], megablocks: [], compounds: [],
+      arcologies: [], megablocks: [], compounds: [], landmarks: [],
     }
     const svg = renderSector(glowModel, theme)
     // highway and arterial polylines carry the glow filter
@@ -158,7 +160,7 @@ describe('renderSector', () => {
       meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: base, sizeM: 1000, metroSeed: 1 },
       terrain: { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]], riverSlice: null },
       roads: [{ id: 'RH', class: 'highway', points: [{ x: 0, y: 500 }, { x: 900, y: 500 }], width: 20, name: 'Highway', bridge: false, segments: [seg(0, 0.34, 'ground'), seg(0.34, 0.67, 'elevated'), seg(0.67, 1, 'sunken')] }],
-      districts: [], blocks: [], buildings: [], lots: [], pois: [], piers: [], arcologies: [], megablocks: [], compounds: [],
+      districts: [], blocks: [], buildings: [], lots: [], pois: [], piers: [], arcologies: [], megablocks: [], compounds: [], landmarks: [],
     }
     const svg = renderSector(m, theme)
     const group = (l: string) => svg.match(new RegExp(`<g data-level="${l}">[\\s\\S]*?</g>`))![0]
@@ -365,8 +367,10 @@ describe('lots and details', () => {
       const styles = new Set(m.lots.filter((l) => l.layout?.bays.length).map((l) => m.blocks.find((b) => b.id === l.blockId)!.style))
       for (const st of styles) expect(svg).toContain(`<path data-parking-bays="${st}"`)
       const bays = m.lots.flatMap((l) => l.layout?.bays ?? []), d = [...svg.matchAll(/<path data-parking-bays="[^"]*" d="([^"]*)"/g)].map((x) => x[1]).join(' ')
-      expect(d.split('M').length - 1).toBe(bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 2, 0))
-      const towers = m.buildings.filter((b) => ['A19', 'E3', 'E5'].includes(b.shape) && b.details?.length)
+      const ticks = bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 1, 0) // k + 1 ticks per bay, then its far edge unless that is a module seam
+      expect(d.split('M').length - 1).toBeGreaterThanOrEqual(ticks); expect(d.split('M').length - 1).toBeLessThanOrEqual(ticks + bays.length)
+      // the renderer's isTower also counts B1T (a tower on a podium, v13 grounds put one in the S42 model)
+      const towers = m.buildings.filter((b) => ['A19', 'E3', 'E5', 'B1T'].includes(b.shape) && b.details?.length)
       if (towers.length) {
         const d = svg.match(/<path data-towers="1" d="([^"]*)" fill="#/)![1]
         expect(d.split('M').length - 1).toBe(towers.reduce((a, b) => a + b.details!.length, 0))
@@ -375,6 +379,19 @@ describe('lots and details', () => {
       expect(podiumCount(svg)).toBe(m.buildings.filter((b) => b.shape === 'A19').length)
       expect(svg).toContain('<pattern id="podium-hatch"')
     }
+  })
+  it('module seams carry no stroke: one lot reads as one lot', () => { // visual wave B ruling (P1 B4801)
+    const L = layoutBox({ origin: { x: 100, y: 100 }, angle: 0, w: 70, d: 32 }, 'back', 'front', 'none', mulberry32(1), false, true), at = model.lots.find((l) => l.layout)!
+    const svg = renderSector({ ...model, lots: [{ ...at, poly: rectPoly({ x: 100, y: 100, w: 70, h: 32 }), layout: L }] }, getTheme('print'))
+    const d = svg.match(/<path data-parking-bays="[^"]*" d="([^"]*)"/)![1], ticks = L.bays.reduce((t, b) => t + Math.round(Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) / 2.5) + 1, 0)
+    expect(L.bays).toHaveLength(4); expect(d.split('M').length - 1).toBe(ticks + 2) // two outer far edges; the back-to-back pair at y 116 is the seam
+    expect(d).not.toMatch(/,116L[\d.]+,116/)
+  })
+  it('a partial seam: the longer bay strokes its far edge only past the shorter one', () => { // review finding 7
+    const P = (x: number, y: number) => ({ x, y }), at = model.lots.find((l) => l.layout)!
+    const L = { ...at.layout!, bays: [[P(100, 105), P(110, 105), P(110, 110), P(100, 110)], [P(120, 115), P(100, 115), P(100, 110), P(120, 110)]], walkways: [], islands: [], entries: [], aisles: [] }
+    const d = renderSector({ ...model, lots: [{ ...at, poly: rectPoly({ x: 100, y: 100, w: 20, h: 20 }), layout: L }] }, getTheme('print')).match(/<path data-parking-bays="[^"]*" d="([^"]*)"/)![1]
+    expect(d).toContain('M110,110L120,110'); expect(d).not.toMatch(/M100,110L1[12]0,110|M120,110L100,110/) // the 10 m past the short bay stays, the seam goes
   })
   it('an 8 m entry paints as a 6 m break, a 3 m driveway entry stays (M8)', () => {
     const len = (r: { x: number; y: number }[]) => Math.max(...r.map((p, i) => Math.hypot(r[(i + 1) % 4].x - p.x, r[(i + 1) % 4].y - p.y)))
@@ -395,6 +412,16 @@ describe('lots and details', () => {
 })
 
 describe('landmarks', () => {
+  it('landmark details are drawn', { timeout: 300000 }, () => {
+    const m = generateSector({ ...base, seed: 426750495, size: 2, landform: 'inland', density: 0.7, river: true, pack: 'generic', theme: 'print' })
+    const l = m.landmarks.find((x) => x.details.length > 0)!
+    expect(l).toBeDefined()
+    const ia = renderSector(m, getTheme('print'), { interactive: true })
+    const d = ia.match(/<path data-details="1" d="([^"]*)"/)![1]
+    expect(d).toContain(`M${Math.round(l.details[0][0].x * 100) / 100},${Math.round(l.details[0][0].y * 100) / 100}L`)
+    const sum = [...ia.matchAll(/<path data-buildings="1" data-count="(\d+)"/g)].reduce((a, x) => a + Number(x[1]), 0)
+    expect(sum + frontageCount(ia) + podiumCount(ia) + (ia.match(/<polygon points=[^>]*stroke-width="0.5"/g) ?? []).length).toBe(m.buildings.length)
+  })
   const corp = generateSector({ ...base, landform: 'inland', corpDominance: 0.85 })
   const fringe = generateSector({ ...base, seed: 7, landform: 'bay', corpDominance: 0.15 })
   it('landmark names print once as text (no duplicate POI label)', { timeout: 90000 }, () => {
@@ -410,7 +437,7 @@ describe('landmarks', () => {
       const center = { x: 150 + i * 150, y: 500 }
       const detail = { count: counts[i], twist: 0.2 }
       const s = designShape(design, center, 60, 0.3, detail)
-      return { id: `ARC${i + 1}`, name: design, design, angle: 0.3, center, radius: 60, footprint: s.outline, plaza: s.outline, ringRoadId: `K${i + 1}`, access: 'ring' as const, detail }
+      return { id: `ARC${i + 1}`, name: design, design, angle: 0.3, center, radius: 60, footprint: s.outline, plaza: s.outline, ringRoadId: `K${i + 1}`, access: 'ring' as const, ground: 'round' as const, towerAt: center, detail }
     })
     const withArc = { ...model, arcologies, megablocks: [] }
     const svg = renderSector(withArc, getTheme('neon'))
