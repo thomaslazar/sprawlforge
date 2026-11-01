@@ -32,6 +32,12 @@ describe('anchoredZoom', () => {
   })
 })
 
+describe('constants', () => {
+  it('are pinned to the spec values', () => {
+    expect([MIN_ZOOM, MAX_ZOOM, ZOOM_STEP]).toEqual([0.2, 20, 1.5])
+  })
+})
+
 describe('pinch', () => {
   const P = (x: number, y: number): Pt => ({ x, y })
   it('spreading fingers zooms about the old midpoint and follows the new one', () => {
@@ -39,6 +45,19 @@ describe('pinch', () => {
     const r = pinch(v, [P(100, 100), P(200, 100)], [P(50, 100), P(250, 100)])
     expect(r.zoom).toBeCloseTo(2)
     same(worldAt(r, P(150, 100)), worldAt(v, P(150, 100)))
+  })
+  it('zooming while the midpoint moves anchors at the previous midpoint, then pans', () => {
+    const v = { x: 40, y: -15, zoom: 1.5 }
+    const m0 = P(150, 100)
+    const m1 = P(160, 120)
+    const r = pinch(v, [P(100, 100), P(200, 100)], [P(60, 120), P(260, 120)])
+    expect(r.zoom).toBeCloseTo(3)
+    // world point under the old midpoint now sits under the new midpoint
+    same(worldAt(r, m1), worldAt(v, m0))
+    // pure zoom about m0 then the (10,20) midpoint delta
+    const z = anchoredZoom(v, 3, m0)
+    expect(r.x).toBeCloseTo(z.x + 10)
+    expect(r.y).toBeCloseTo(z.y + 20)
   })
   it('moving together only pans', () => {
     const v = { x: 5, y: 7, zoom: 1.5 }
@@ -58,9 +77,10 @@ describe('pinch', () => {
 })
 
 describe('pan hand-over', () => {
-  it('does not jump and then moves one to one', () => {
-    const v = { x: 12, y: -8, zoom: 2.5 }
-    const p = { x: 140, y: 90 }
+  it('does not jump after a pinch and then moves one to one', () => {
+    const P = (x: number, y: number): Pt => ({ x, y })
+    const v = pinch({ x: 12, y: -8, zoom: 2.5 }, [P(100, 100), P(200, 100)], [P(60, 110), P(260, 110)])
+    const p = { x: 260, y: 110 } // finger that stays down
     const off = dragOffset(v, p)
     expect(panTo(v, off, p)).toEqual(v)
     const m = panTo(v, off, { x: p.x + 7, y: p.y + 3 })
