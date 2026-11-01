@@ -27,12 +27,14 @@
 .popover {
   position: fixed; padding: 6px 36px 6px 10px; font: 13px/1.4 system-ui, sans-serif;
   background: #fff; color: #111; border: 1px solid #888; border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.3); pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3); pointer-events: none; z-index: 20;
 }
 .popover [data-popover-close] {
-  position: absolute; top: 0; right: 0; width: 36px; height: 36px; padding: 0;
+  position: sticky; top: 0; float: right; margin: -6px -36px -30px 0; width: 36px; height: 36px; padding: 0;
   font-size: 20px; line-height: 1; background: transparent; color: inherit; border: 0; cursor: pointer; pointer-events: auto;
 }
+.seed-row { display: flex; gap: 6px; }
+.export-row { display: grid; gap: 8px; margin-top: 8px; }
 .piers-note { font-size: 11px; opacity: 0.7; }
 
 @media (max-width: 699px) {
@@ -42,6 +44,5 @@
   .panel-body { overflow-x: hidden; }
   .chips { display: flex; flex-wrap: wrap; }
   .panel select, .seed-row { width: 100%; box-sizing: border-box; }
-  .export-row { display: flex !important; flex-wrap: wrap; }
-  .panel label select { display: block; }
+  .export-row { display: flex; flex-wrap: wrap; }
 }

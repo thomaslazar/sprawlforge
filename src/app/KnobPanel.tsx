@@ -144,7 +144,7 @@ export function KnobPanel({
       <div className="panel-body">
         <label style={{ display: 'block', marginBottom: 12 }}>
           {t.knobs.seed}
-          <div className="seed-row" style={{ display: 'flex', gap: 6 }}>
+          <div className="seed-row">
             <input
               type="number"
               value={seedInput}
@@ -242,14 +242,13 @@ export function KnobPanel({
           <select
             value={pngScale}
             onChange={(e) => onPngScaleChange(Number(e.target.value))}
-            style={{ width: '100%' }}
           >
             {[1, 2, 4].map((s) => (
               <option key={s} value={s}>{s}×</option>
             ))}
           </select>
         </label>
-        <div className="export-row" style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+        <div className="export-row">
           <button onClick={() => onExport('svg')}>{t.exports.svg}</button>
           <button onClick={() => onExport('png')}>{t.exports.png}</button>
           <button onClick={() => onExport('pdf')}>{t.exports.pdf}</button>
