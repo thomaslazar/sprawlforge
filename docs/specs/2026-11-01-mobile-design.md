@@ -27,7 +27,7 @@ said otherwise.
   the pan follows the midpoint's movement. When a pointer lifts, the gesture continues as a pan with the
   remaining one, with no jump. A pinch never counts as a click.
 - M3. **Double tap** (two taps within 300 ms and 30 px of each other, pointer type touch or mouse) zooms in
-  ×2 at the tap point; a double tap at zoom ≥ 10 zooms out to 1 instead. A double tap never opens the popover.
+  ×2 at the tap point; a double tap at zoom ≥ 10 zooms out to 1 instead. A double tap never leaves a popover open (the first tap may open one; the second clears it).
 - M4. **Zoom buttons**: two round 40 px buttons `+` / `−` in the map's top right corner (all widths; no
   hover-only control on the map), each a ×1.5 step anchored at the map centre, aria-labels "Zoom in" /
   "Zoom out".
@@ -44,7 +44,8 @@ said otherwise.
   plus the seed in small text. **Expanded**: the full panel scrolls inside a sheet of at most 70 % of the viewport
   height, with a 4 px handle on top; the toggle reads `Close`.
 - P3. The sheet collapses after `Reroll` or `Update` (the user wants to see the map) and on a tap on the map.
-- P4. Wide (≥ 700 px): unchanged side panel 260 px, always open; the toggle and handle are hidden.
+- P4. Wide (≥ 700 px): unchanged side panel 260 px, always open whatever the sheet state (a resize across the
+  breakpoint needs no reset); the toggle and handle are hidden.
 - P5. The layout styles move out of inline `style` into `src/app/app.css` (classes `app`, `panel`, `panel-open`,
   `sheet-bar`, `map`, `zoom-buttons`, `popover`); the media query lives there. Component-local styles that do
   not depend on the breakpoint may stay inline.
@@ -74,8 +75,9 @@ said otherwise.
 
 ## 8. First load on a phone
 
-- F1. With no URL parameters and a narrow viewport the first load uses `size: small` (2 km) instead of
-  `medium`; a URL with parameters is honoured as is (links stay deterministic). Measured on this dev box
+- F1. With no URL parameters and a narrow viewport the first load uses `size: small` (2 km): the size tag is
+  forced to `small` before the tags are materialised (a bare URL otherwise rolls small/medium/large); a URL
+  with parameters is honoured as is (links stay deterministic). Measured on this dev box
   (2026-11-01, quiet, node): see §10; a phone is slower still, so the small default keeps the first map under
   the wait a user tolerates.
 
