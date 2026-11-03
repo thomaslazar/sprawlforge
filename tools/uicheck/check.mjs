@@ -136,6 +136,7 @@ await page.waitForTimeout(400)
 // reset pan/zoom (and drop to a 2 km sector: every check below is size-agnostic) for the rest of the checks below (which assume load defaults)
 await page.goto(`${BASE}/?seed=42&tags=coastal,small&pack=generic&theme=neon`)
 await page.waitForSelector('svg')
+await page.waitForSelector('svg [data-buildings]', { state: 'attached' }).catch(() => fail('lod: desktop 2 km map has no buildings at zoom 1'))
 
 // Show POIs toggle (off by default): instant display filter, no reroll/regeneration — url
 // stays put and no 'Generating…' busy flip, just the markers appearing
@@ -448,16 +449,14 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.screenshot({ path: `${OUT}/buildings-${name}.png` })
 }
 const S42Q = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print'
-// M9: at zoom 1 the 4 km map carries no lots or buildings (small svg); from zoom 2 the buildings are there
+// M9: desktop Chromium has the 30000 budget: the 4 km map is drawn in full at zoom 1 (the iOS budget is pinned in the mobile scene)
 await page.goto(`${BASE}/?${S42Q}`)
-await page.waitForSelector('svg [data-streets]', { state: 'attached' })
+await page.waitForSelector('svg [data-buildings]', { state: 'attached' }).catch(() => fail('lod: desktop 4 km map has no buildings at zoom 1'))
 await page.waitForTimeout(1500)
-if ((await page.locator('svg [data-buildings]').count()) !== 0) fail('lod: buildings rendered at zoom 1')
 {
   const len = await page.locator('svg').evaluate((e) => e.innerHTML.length)
-  if (len >= 400000) fail(`lod: zoom-1 svg is ${len} chars, expected < 400000`)
+  if (len <= 2000000) fail(`lod: desktop zoom-1 svg is ${len} chars, expected > 2000000`)
 }
-await toDetail(page)
 await zoomShot(S42Q, 3482, 3456, 300, 'perimeter') // S42 B5601
 await zoomShot(S42Q, 2740, 2673, 300, 'terrace') // S42 B3601
 await zoomShot(S42Q, 1420, 3131, 300, 'zeilen') // S42 B4107 (variant lpair: a pair of L slabs, shape A25; the other S42 variants are plain, staggered, angled, across, parkTower)
@@ -644,7 +643,7 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
 
 // mobile scene (spec 2026-11-01 T3): 390 x 844 touch context, own page so the desktop flow above is untouched
 {
-  const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1' }) // the iOS detail budget applies
   const m = await mctx.newPage()
   m.setDefaultTimeout(90000)
   // synthetic PointerEvents with made-up pointerIds are not "active" pointers, so setPointerCapture throws NotFoundError; stub it
@@ -833,6 +832,12 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
   }
   // M9: the 4 km map on a phone, four zoom-ins (zoom ~ 5): the svg stays under 1 MB
   await loadM(S42Q)
+  await m.waitForTimeout(1000)
+  if ((await m.locator('svg [data-buildings]').count()) !== 0) fail('mobile: buildings rendered at zoom 1 on the 4 km map')
+  {
+    const len = await m.locator('svg').evaluate((e) => e.innerHTML.length)
+    if (len >= 400000) fail(`mobile: zoom-1 4 km svg is ${len} chars, expected < 400000`)
+  }
   for (let i = 0; i < 4; i++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(60) }
   await m.waitForTimeout(1500)
   {
