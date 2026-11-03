@@ -50,9 +50,8 @@ await page.goto(`${BASE}/?seed=42&tags=coastal,large&pack=generic&theme=neon`)
 await page.waitForSelector('svg')
 
 // whole map fits the viewport on load (no initial zoom-in)
-const initialBox = await page.locator('svg').boundingBox()
-if (initialBox.height > 901 || initialBox.width > 1401)
-  fail(`map does not fit viewport on load: ${initialBox.width}x${initialBox.height}`)
+const initialFit = await page.evaluate(() => { const m = document.querySelector('.map-viewport svg').getScreenCTM(); const r = document.querySelector('.map').getBoundingClientRect(); return { px: m.a * 4000, side: Math.min(r.width, r.height) } })
+if (initialFit.px > initialFit.side + 1) fail(`map does not fit viewport on load: ${initialFit.px} px sector in ${initialFit.side} px`)
 
 // the interactive svg draws no scale bar; the live overlay shows one instead
 if ((await page.locator('svg text').allTextContents()).some((t) => /^[\d.]+ ?(m|km)$/.test(t.trim())))
@@ -95,6 +94,8 @@ const ctmOf = () => {
   return { x: m.e - r.left, y: m.f - r.top, zoom: m.a }
 }
 const readTransform = () => page.evaluate(ctmOf)
+// world metres -> client px via the svg's screen matrix (the svg element is 2x the viewport, so its bounding box says nothing)
+const screenOf = (x, y) => page.evaluate(([x, y]) => { const m = document.querySelector('.map-viewport svg').getScreenCTM(); const q = new DOMPoint(x, y).matrixTransform(m); return { x: q.x, y: q.y } }, [x, y])
 const mapContainerBox = await page.locator('.map-viewport').locator('xpath=..').boundingBox()
 const zx = mapContainerBox.x + 200
 const zy = mapContainerBox.y + 150
@@ -416,10 +417,8 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.waitForSelector('svg [data-buildings]', { state: 'attached' })
   await page.waitForTimeout(1500) // the worker result lands and the view settles
   await page.getByLabel('Show POIs').uncheck()
-  const box = await page.locator('.map-viewport svg').first().boundingBox()
-  const side = Math.min(box.width, box.height) // the square map is letterboxed inside the svg box
-  const px = box.x + (box.width - side) / 2 + (x / 4000) * side, py = box.y + (box.height - side) / 2 + (y / 4000) * side
-  await page.mouse.move(px, py)
+  const at0 = await screenOf(x, y)
+  await page.mouse.move(at0.x, at0.y)
   const z = (await readTransform()).zoom
   for (let i = 0; i < 60 && (await readTransform()).zoom / z < 4000 / sizeM; i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(30) }
   await page.waitForTimeout(600)
@@ -540,8 +539,8 @@ if ((await countAttr(page, 'svg [data-junctions]')) < 20) fail('arterials-grid: 
 if ((await countAttr(page, 'svg [data-ramps]')) < 6) fail('arterials-grid: fewer than 6 ramps (spec 2026-10-12 §7 phase 3)')
 // half interchange (spec §6): seed 42's planned grid has one on the arterial B004 that meets the highway at map metres x 1576, y 297 (ramps R013/R014 lie south-west of it); wheel-zoom there to ~900 m visible (the top map edge clamps the view)
 await page.getByLabel('Show POIs').uncheck()
-const svgBoxH = await page.locator('.map-viewport svg').first().boundingBox()
-await page.mouse.move(svgBoxH.x + (1576 / 4000) * svgBoxH.width, svgBoxH.y + (297 / 4000) * svgBoxH.height)
+const atH = await screenOf(1576, 297)
+await page.mouse.move(atH.x, atH.y)
 const zh = (await readTransform()).zoom
 for (let i = 0; i < 40 && (await readTransform()).zoom / zh < 4000 / 900; i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(30) }
 await page.waitForTimeout(600)
@@ -555,8 +554,8 @@ await page.goto(`${BASE}/?seed=42&tags=coastal,medium,dense,fringe,lively,mixed,
 await page.waitForSelector('svg')
 await page.getByLabel('Show POIs').uncheck()
 // wheel-zoom (semantic zoom: labels re-render smaller) at the map point x 2150, y 2125 until ~600 m of the 4000 m map are visible
-const svgBox = await page.locator('.map-viewport svg').first().boundingBox()
-await page.mouse.move(svgBox.x + (2150 / 4000) * svgBox.width, svgBox.y + (2125 / 4000) * svgBox.height)
+const at1 = await screenOf(2150, 2125)
+await page.mouse.move(at1.x, at1.y)
 const z0 = (await readTransform()).zoom
 for (let i = 0; i < 40 && (await readTransform()).zoom / z0 < 4000 / 600; i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(30) }
 await page.waitForTimeout(600) // gesture settles, labels re-render
@@ -569,8 +568,8 @@ await page.getByLabel('Show POIs').uncheck()
 await page.screenshot({ path: `${OUT}/highway-levels-full.png` })
 for (const lv of ['sunken', 'ground', 'elevated'])
   if ((await page.locator(`svg [data-level="${lv}"]`).count()) < 1) fail(`highway-levels: no ${lv} stretch rendered`)
-const svgBox2 = await page.locator('.map-viewport svg').first().boundingBox()
-await page.mouse.move(svgBox2.x + (1709 / 4000) * svgBox2.width, svgBox2.y + (1111 / 4000) * svgBox2.height)
+const at2 = await screenOf(1709, 1111)
+await page.mouse.move(at2.x, at2.y)
 const zz = (await readTransform()).zoom
 for (let i = 0; i < 40 && (await readTransform()).zoom / zz < 4000 / 600; i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(30) }
 await page.waitForTimeout(600)
