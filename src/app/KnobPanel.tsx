@@ -133,7 +133,7 @@ export function KnobPanel({
         <button onClick={onReroll} disabled={busy} style={{ flex: 1, padding: 8 }}>
           {t.knobs.reroll}
         </button>
-        <button onClick={onUpdate} disabled={busy} style={{ flex: 1, padding: 8 }}>
+        <button className="sheet-update" onClick={onUpdate} disabled={busy} style={{ flex: 1, padding: 8 }}>
           {t.knobs.update}
         </button>
         <button className="sheet-toggle" aria-expanded={sheetOpen} onClick={onSheetToggle} style={{ padding: 8 }}>
