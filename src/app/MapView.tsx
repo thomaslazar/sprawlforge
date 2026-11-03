@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from './strings'
 import { scaleBar } from './scale'
-import { anchoredZoom, dragOffset, doubleTapZoom, isDoubleTap, pinch, panTo, ZOOM_STEP, WHEEL_STEP, type Pt, type View } from './gesture'
+import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, pinch, panTo, viewBoxFor, ZOOM_STEP, WHEEL_STEP, type Pt, type View } from './gesture'
 
 export function MapView({
   svg,
@@ -50,28 +50,61 @@ export function MapView({
   // callback is delayed.
   const zoomDebounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(zoomDebounce.current), [])
-  // "Baked" zoom: during a zoom gesture the map scales via CSS transform
-  // (cheap, but the compositor just upscales its cached raster, so Safari
-  // shows a blurry map until… never — it does not re-rasterize a will-change
-  // layer). Once the gesture settles (same debounce as the label re-render)
-  // the zoom is baked into the viewport's real size and the transform scale
-  // drops back to ~1, so the SVG is laid out and painted at full resolution.
-  const [baked, setBaked] = useState(1)
+  // "Baked" zoom: during a gesture the map scales via CSS transform relative to
+  // bakedView (cheap, but the compositor only upscales its cached raster). After
+  // the settle (same debounce as the label re-render) the view is baked into the
+  // SVG's viewBox and the transform drops back to identity, so the SVG repaints
+  // sharp. The element itself always stays viewport-sized: growing it with the
+  // zoom makes a multi-thousand-px composited layer, and Safari runs out of
+  // tile memory (black patterns, then the page is killed; iPhone 12 mini).
+  const [bakedView, setBakedView] = useState<View>(view)
+  const [size, setSize] = useState({ cw: 0, ch: 0 })
+  // sector side in metres: the svg's own viewBox is "0 0 S S"
+  const S = useMemo(() => Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1]) || 1, [svg])
+  useLayoutEffect(() => {
+    const el = containerRef.current!
+    let first = true
+    const ro = new ResizeObserver(() => {
+      const cw = el.clientWidth
+      const ch = el.clientHeight
+      setSize({ cw, ch })
+      if (first && cw && ch) {
+        first = false
+        const v = initialView(cw, ch, S)
+        viewRef.current = v
+        setView(v)
+        setBakedView(v)
+      }
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // layout effect: a label re-render replaces the svg (viewBox back to 0 0 S S); repaint the window before paint
+  useLayoutEffect(() => {
+    const el = containerRef.current?.querySelector('svg')
+    if (!el || !size.cw || !size.ch) return
+    const b = viewBoxFor(bakedView, size.cw, size.ch, S)
+    el.setAttribute('viewBox', `${b.x} ${b.y} ${b.w} ${b.h}`)
+  }, [svg, bakedView, size, S])
 
   // live scale overlay: px per metre read off the rendered svg (CSS transform + viewBox fit included)
   const [bar, setBar] = useState(() => scaleBar(0))
   useEffect(() => {
-    const measure = () => setBar(scaleBar(containerRef.current?.querySelector('svg')?.getScreenCTM()?.a ?? 0))
+    const measure = () => {
+      const n = scaleBar(containerRef.current?.querySelector('svg')?.getScreenCTM()?.a ?? 0)
+      setBar((o) => (o.label === n.label && o.px === n.px ? o : n))
+    }
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
-  }, [view, baked, svg])
+  }, [view, bakedView, svg, size])
 
   // the one settle path (wheel, pinch, double tap, buttons)
   const settle = (zoom: number) => {
     clearTimeout(zoomDebounce.current)
     zoomDebounce.current = setTimeout(() => {
-      setBaked(zoom)
+      setBakedView(viewRef.current)
       onZoom?.(zoom)
     }, 150)
   }
@@ -153,7 +186,9 @@ export function MapView({
           lastTap.current = null // a drag between two taps breaks the double tap
           onMove?.()
         }
-        setBoth(panTo(viewRef.current, drag.current, p))
+        const nv = panTo(viewRef.current, drag.current, p)
+        setBoth(nv)
+        settle(nv.zoom) // pan bakes too: the element is viewport-sized, so a moved window must be re-rendered
       }}
       onPointerUp={(e) => {
         const d0 = down.current
@@ -195,16 +230,13 @@ export function MapView({
       <div
         className="map-viewport"
         style={{
-          transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom / baked})`,
+          transform: `translate(${view.x - bakedView.x}px, ${view.y - bakedView.y}px) scale(${view.zoom / bakedView.zoom})`,
           transformOrigin: '0 0',
-          width: `${baked * 100}%`,
-          height: `${baked * 100}%`,
-          willChange: 'transform',
         }}
         dangerouslySetInnerHTML={{ __html: svg }}
       />
       {bar.label && (
-        <div className="scale-bar" aria-label={t.map.scale}>
+        <div className="scale-bar" role="img" aria-label={t.map.scale}>
           <span style={{ width: `${bar.px}px` }} />
           {bar.label}
         </div>

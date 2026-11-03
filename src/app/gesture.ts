@@ -37,3 +37,15 @@ export const isDoubleTap = (prev: Tap | null, cur: Tap) =>
   prev !== null && cur.t - prev.t <= 300 && Math.hypot(cur.x - prev.x, cur.y - prev.y) <= 30
 
 export const doubleTapZoom = (zoom: number) => (zoom >= 10 ? 1 : clamp(zoom * 2))
+
+/** view at load: the S-metre sector square fitted and centred in a cw x ch container (zoom 1) */
+export function initialView(cw: number, ch: number, S: number): View {
+  const fit = Math.min(cw, ch) / S
+  return { x: (cw - S * fit) / 2, y: (ch - S * fit) / 2, zoom: 1 }
+}
+
+/** the svg viewBox (metres) that shows view `v` in a cw x ch container */
+export function viewBoxFor(v: View, cw: number, ch: number, S: number) {
+  const k = (Math.min(cw, ch) / S) * v.zoom
+  return { x: -v.x / k, y: -v.y / k, w: cw / k, h: ch / k }
+}

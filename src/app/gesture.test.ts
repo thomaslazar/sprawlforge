@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anchoredZoom, dragOffset, doubleTapZoom, isDoubleTap, panTo, pinch, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, type Pt, type View } from './gesture'
+import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, panTo, pinch, viewBoxFor, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, type Pt, type View } from './gesture'
 
 const worldAt = (v: View, p: Pt) => ({ x: (p.x - v.x) / v.zoom, y: (p.y - v.y) / v.zoom })
 const same = (a: Pt, b: Pt) => {
@@ -107,5 +107,36 @@ describe('doubleTapZoom', () => {
     expect(doubleTapZoom(9.9)).toBeCloseTo(19.8)
     expect(doubleTapZoom(10)).toBe(1)
     expect(doubleTapZoom(15)).toBe(1)
+  })
+})
+
+describe('viewBox baking', () => {
+  it('initialView centres the sector square', () => {
+    const v = initialView(390, 844, 2000)
+    expect(v.x).toBeCloseTo(0)
+    expect(v.y).toBeCloseTo(227)
+    expect(v.zoom).toBe(1)
+  })
+  it('viewBoxFor the initial view shows the letterboxed window', () => {
+    const b = viewBoxFor(initialView(390, 844, 2000), 390, 844, 2000)
+    expect(b.x).toBeCloseTo(0, 1)
+    expect(b.y).toBeCloseTo(-1164.1, 1)
+    expect(b.w).toBeCloseTo(2000, 1)
+    expect(b.h).toBeCloseTo(4328.2, 1)
+  })
+  it('zooming x2 at the centre gives the centred 1000 m window', () => {
+    const v = anchoredZoom(initialView(400, 400, 2000), 2, { x: 200, y: 200 })
+    const b = viewBoxFor(v, 400, 400, 2000)
+    expect([b.x, b.y, b.w, b.h].map(Math.round)).toEqual([500, 500, 1000, 1000])
+    expect(b.x).toBeCloseTo(500, 2)
+    expect(b.w).toBeCloseTo(1000, 2)
+  })
+  it('a pan moves the window by the opposite px / fit', () => {
+    const v0 = initialView(400, 400, 2000)
+    const b0 = viewBoxFor(v0, 400, 400, 2000)
+    const b1 = viewBoxFor(panTo(v0, dragOffset(v0, { x: 0, y: 0 }), { x: 20, y: 10 }), 400, 400, 2000)
+    const fit = 400 / 2000
+    expect(b1.x - b0.x).toBeCloseTo(-20 / fit)
+    expect(b1.y - b0.y).toBeCloseTo(-10 / fit)
   })
 })
