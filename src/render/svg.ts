@@ -33,11 +33,12 @@ function unseamed(p2: Pt, p3: Pt, bays: Pt[][]): Array<[Pt, Pt]> {
 }
 
 /** parking lots with a layout (lot fill stays in data-lots): walkways, islands, stall ticks per block style, kerb, entries (the break) */
-function renderParking(model: SectorModel, theme: Theme, out: string[]): void {
+function renderParking(model: SectorModel, theme: Theme, out: string[], keep: (r: Pt[]) => boolean): void {
   const style = new Map(model.blocks.map((b) => [b.id, b.style]))
   const aprons: string[] = [], walks: string[] = [], isl: string[] = [], kerb: string[] = [], ent: string[] = []
   const bays = new Map<string, string[]>()
   for (const l of model.lots) {
+    if (!keep(l.poly)) continue
     if (l.apron) aprons.push(ringD(l.apron))
     const L = l.layout
     if (!L) continue
@@ -113,6 +114,10 @@ export interface RenderOpts {
   /** on-screen view: batched paths and halo strokes instead of blur filters
    * (cheap pan/zoom); export keeps full per-element detail */
   interactive?: boolean
+  /** false: no lots, buildings, details, towers or parking (level of detail, default true) */
+  detail?: boolean
+  /** world metres; detail elements whose bounding box misses it are skipped (default whole map) */
+  window?: { x: number; y: number; w: number; h: number }
 }
 
 export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts = {}): string {
@@ -122,6 +127,20 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const fontD = (S * 0.018) / labelZoom
   const fontP = (S * 0.011) / labelZoom
   const interactive = !!opts.interactive
+  const detail = opts.detail !== false
+  const win = opts.window
+  // bounding box of a ring against the window; no window keeps everything
+  const keep = (r: Pt[]): boolean => {
+    if (!win) return true
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (const p of r) {
+      if (p.x < x0) x0 = p.x
+      if (p.x > x1) x1 = p.x
+      if (p.y < y0) y0 = p.y
+      if (p.y > y1) y1 = p.y
+    }
+    return x1 >= win.x && x0 <= win.x + win.w && y1 >= win.y && y0 <= win.y + win.h
+  }
 
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${S}" font-family="system-ui, sans-serif">`,
@@ -236,11 +255,11 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   }
   out.push('</g>')
 
-  for (const k of ['yard', 'plaza', 'green', 'pool', 'parking'] as const) {
-    const ls = model.lots.filter((l) => l.kind === k)
+  for (const k of detail ? (['yard', 'plaza', 'green', 'pool', 'parking'] as const) : []) {
+    const ls = model.lots.filter((l) => l.kind === k && keep(l.poly))
     if (ls.length) out.push(`<path data-lots="${k}" data-count="${ls.length}" d="${ls.map((l) => ringD(l.poly)).join(' ')}" fill="${theme.lot[k]}"/>`)
   }
-  renderParking(model, theme, out)
+  if (detail) renderParking(model, theme, out, keep)
 
   renderCompounds(model, theme, out)
 
@@ -249,7 +268,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const notLandmark = hive.size || strip.size ? model.buildings.filter((b) => !hive.has(b.id) && !strip.has(b.id)) : model.buildings
   // podiums (A19) are hatched, drawn in one path in both modes; their towers follow as ordinary building fill
   const podiums = notLandmark.filter((b) => b.shape === 'A19')
-  const generic = podiums.length ? notLandmark.filter((b) => b.shape !== 'A19') : notLandmark
+  const generic = (podiums.length ? notLandmark.filter((b) => b.shape !== 'A19') : notLandmark).filter((b) => detail && keep(b.footprint))
   if (interactive) {
     const byDistrict = new Map<string, string[]>()
     for (const b of generic) {
@@ -271,13 +290,14 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     }
   }
 
-  if (podiums.length)
-    out.push(`<path data-podiums="1" d="${podiums.map((b) => ringD(b.footprint)).join(' ')}" fill="url(#podium-hatch)" stroke="${theme.building.stroke}" stroke-width="1"/>`)
+  const shownPodiums = detail ? podiums.filter((b) => keep(b.footprint)) : []
+  if (shownPodiums.length)
+    out.push(`<path data-podiums="1" d="${shownPodiums.map((b) => ringD(b.footprint)).join(' ')}" fill="url(#podium-hatch)" stroke="${theme.building.stroke}" stroke-width="1"/>`)
   // podium/roof towers are solid in the building fill; every other detail ring stays an outline
   const isTower = (b: { shape: string }) => b.shape === 'A19' || b.shape === 'E3' || b.shape === 'E5' || b.shape === 'B1T'
-  const ringsD = (bs: typeof model.buildings) => bs.flatMap((b) => (b.details ?? []).map(ringD)).join(' ')
-  const towerD = ringsD(model.buildings.filter(isTower))
-  const detailD = [ringsD(model.buildings.filter((b) => !isTower(b))), ...model.landmarks.flatMap((l) => l.details).map(ringD), ...model.arcologies.flatMap((a) => a.details ?? []).map(ringD)].filter(Boolean).join(' ')
+  const ringsD = (bs: typeof model.buildings) => bs.flatMap((b) => (b.details ?? []).filter(keep).map(ringD)).join(' ')
+  const towerD = detail ? ringsD(model.buildings.filter(isTower)) : ''
+  const detailD = !detail ? '' : [ringsD(model.buildings.filter((b) => !isTower(b))), ...model.landmarks.flatMap((l) => l.details).filter(keep).map(ringD), ...model.arcologies.flatMap((a) => a.details ?? []).filter(keep).map(ringD)].filter(Boolean).join(' ')
   if (towerD)
     out.push(`<path data-towers="1" d="${towerD}" fill="${theme.building.fill}" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
   if (detailD)

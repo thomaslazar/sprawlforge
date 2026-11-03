@@ -542,3 +542,37 @@ describe('xml well-formedness', () => {
     }
   })
 })
+
+describe('level of detail', () => {
+  const small = generateSector({ ...base, size: 2 })
+  const theme = getTheme('neon')
+  const S = small.meta.sizeM
+  it('detail:false drops lots, buildings, details, towers and parking but keeps streets, water, labels', () => {
+    for (const interactive of [false, true]) {
+      const svg = renderSector(small, theme, { interactive, detail: false })
+      expect(svg).not.toMatch(/data-(lots|buildings|details|towers|podiums|parking-[a-z]+|truck-aprons)=/)
+      expect(svg).not.toContain('<polygon data-id="BLD')
+      expect(svg).toContain('data-water')
+      expect(svg).toContain('<text')
+      expect(svg).toContain(interactive ? 'data-streets' : '<polyline')
+    }
+  })
+  // the coastal seed-42 land lies in the bottom half, so the window is the bottom-left quarter
+  it('a window culls detail outside it and keeps detail inside', () => {
+    const half = S / 2
+    const inside = small.buildings.find((b) => b.footprint.every((p) => p.x < half - 10 && p.y > half + 10))
+    const outside = small.buildings.find((b) => b.footprint.every((p) => p.x > half + 10 && p.y > half + 10))
+    expect(inside).toBeDefined()
+    expect(outside).toBeDefined()
+    const svg = renderSector(small, theme, { window: { x: 0, y: half, w: half, h: half } })
+    const full = renderSector(small, theme)
+    expect(full).toContain(`<polygon data-id="${outside!.id}"`)
+    expect(svg).toContain(`<polygon data-id="${inside!.id}"`)
+    expect(svg).not.toContain(`<polygon data-id="${outside!.id}"`)
+    expect(svg.length).toBeLessThan(full.length)
+  })
+  it('export output is unchanged by the default options', () => {
+    expect(renderSector(small, theme)).toBe(renderSector(small, theme, { detail: true }))
+    expect(renderSector(small, theme)).toBe(renderSector(small, theme, { window: undefined }))
+  })
+})

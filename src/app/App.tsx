@@ -11,6 +11,7 @@ import { debugEnabled, dlog } from './debugLog'
 import { DebugOverlay } from './DebugOverlay'
 import { NARROW_QUERY, useNarrow } from './useNarrow'
 import { MapView } from './MapView'
+import { rectContains, type Rect } from './gesture'
 import './app.css'
 import { firstLoadTags, stateFromSearch, stateToSearch, type AppState } from './params'
 import { materializeTags, resolveTags, type Tag } from './tags'
@@ -122,7 +123,11 @@ export function App() {
 
   // semantic zoom: labels re-render per zoom band (1|2|4|8) so more of them
   // fit as you zoom in; generation itself never re-runs for this
-  const [labelZoom, setLabelZoom] = useState(1)
+  // level of detail: below zoom 2 no lots/buildings/details/parking; above, only
+  // those inside `window` (the visible rect plus one screen) — iOS crashes repainting the full svg
+  const [lod, setLod] = useState<{ labelZoom: number; detail: boolean; window?: Rect }>({ labelZoom: 1, detail: false })
+  const onView = (v: { labelZoom: number; detail: boolean; visible: Rect; window: Rect }) =>
+    setLod((o) => (o.labelZoom === v.labelZoom && o.detail === v.detail && (!v.detail || (o.window && rectContains(o.window, v.visible)))) ? o : { labelZoom: v.labelZoom, detail: v.detail, window: v.detail ? v.window : undefined })
   // memoized so the {...model} spread doesn't mint a new object every App
   // re-render while POIs are hidden (would invalidate the svg memo below)
   const visibleModel = useMemo(
@@ -133,11 +138,12 @@ export function App() {
     () => {
       if (!visibleModel) return ''
       const t0 = performance.now()
-      const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom, interactive: true })
-      dlog(`svg render ${Math.round(performance.now() - t0)} ms ${out.length >> 10} kB labelZoom=${labelZoom}`)
+      const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, detail: lod.detail, window: lod.window })
+      const w = lod.window
+      dlog(`render window=${w ? `(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)})` : 'all'} detail=${lod.detail} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom}`)
       return out
     },
-    [visibleModel, params.theme, labelZoom],
+    [visibleModel, params.theme, lod],
   )
 
   // click-to-inspect popover; Escape or a click on bare ground closes it
@@ -202,7 +208,7 @@ export function App() {
         busy={busy}
         onPick={onPick}
         onMove={() => setPick(null)}
-        onZoom={(z) => setLabelZoom(Math.min(8, Math.max(1, 2 ** Math.floor(Math.log2(z)))))}
+        onView={onView}
       />
       {pick && (
         <div

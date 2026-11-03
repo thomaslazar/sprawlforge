@@ -2,18 +2,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from './strings'
 import { dlog } from './debugLog'
 import { scaleBar } from './scale'
-import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, pinch, panTo, viewBoxFor, ZOOM_STEP, WHEEL_STEP, type Pt, type View } from './gesture'
+import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, pinch, panTo, viewBoxFor, detailBandFor, renderWindowFor, visibleRectFor, ZOOM_STEP, WHEEL_STEP, type Pt, type Rect, type View } from './gesture'
 
 export function MapView({
   svg,
   busy,
-  onZoom,
+  onView,
   onPick,
   onMove,
 }: {
   svg: string
   busy?: boolean
-  onZoom?: (zoom: number) => void
+  /** at every settle (zoom and pan): the label band, whether detail is drawn, the visible world rect and the render window around it */
+  onView?: (v: { labelZoom: number; detail: boolean; visible: Rect; window: Rect }) => void
   /** a click (pointer moved < 4 px): map metres under it, plus the client position for the popover */
   onPick?: (p: { x: number; y: number }, at: { x: number; y: number }) => void
   /** the map is being panned (past the click threshold) or zoomed */
@@ -46,7 +47,7 @@ export function MapView({
   const panFrom = useRef<View | null>(null)
   const prevPair = useRef<[Pt, Pt] | null>(null)
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null)
-  // onZoom triggers a labelZoom band re-render in the parent (SVG rebuild);
+  // onView can trigger an svg re-render in the parent (SVG rebuild);
   // debounce it trailing ~150ms so a zoom gesture settles before that
   // happens, instead of rebuilding on every band crossing mid-gesture. The
   // transform itself (view.zoom, below) stays synchronous — only this
@@ -111,11 +112,20 @@ export function MapView({
   }, [view, bakedView, svg, size])
 
   // the one settle path (wheel, pinch, double tap, buttons)
-  const settle = (zoom: number) => {
+  const settle = () => {
     clearTimeout(zoomDebounce.current)
     zoomDebounce.current = setTimeout(() => {
-      setBakedView(viewRef.current)
-      onZoom?.(zoom)
+      const v = viewRef.current
+      setBakedView(v)
+      const el = containerRef.current
+      if (!el) return
+      const [cw, ch] = [el.clientWidth, el.clientHeight]
+      onView?.({
+        labelZoom: Math.min(8, Math.max(1, 2 ** Math.floor(Math.log2(v.zoom)))),
+        detail: detailBandFor(v.zoom),
+        visible: visibleRectFor(v, cw, ch, S),
+        window: renderWindowFor(v, cw, ch, S),
+      })
     }, 150)
   }
   const applyZoom = (zoom: number, c: Pt, via: 'wheel' | 'dbltap' | 'button') => {
@@ -123,7 +133,7 @@ export function MapView({
     dlog(`zoom ${viewRef.current.zoom.toFixed(2)}→${zoom.toFixed(2)} via ${via}`)
     const nv = anchoredZoom(viewRef.current, zoom, c)
     setBoth(nv)
-    settle(nv.zoom)
+    settle()
   }
   const local = (e: { clientX: number; clientY: number }): Pt => {
     const r = containerRef.current!.getBoundingClientRect()
@@ -197,7 +207,7 @@ export function MapView({
           const nv = pinch(viewRef.current, prev, cur)
           if (nv.zoom !== viewRef.current.zoom && !pinchLogged.current) { pinchLogged.current = true; dlog(`zoom ${viewRef.current.zoom.toFixed(2)}→${nv.zoom.toFixed(2)} via pinch`) }
           setBoth(nv)
-          settle(nv.zoom)
+          settle()
           return
         }
         if (!drag.current) return
@@ -207,7 +217,7 @@ export function MapView({
         }
         const nv = panTo(viewRef.current, drag.current, p)
         setBoth(nv)
-        settle(nv.zoom) // pan bakes too: the element is viewport-sized, so a moved window must be re-rendered
+        settle() // pan bakes too: the element is viewport-sized, so a moved window must be re-rendered
       }}
       onPointerUp={(e) => {
         const d0 = down.current
