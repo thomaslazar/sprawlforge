@@ -435,7 +435,9 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.mouse.move(at0.x, at0.y)
   const z = (await readTransform()).zoom
   for (let i = 0; i < 60 && (await readTransform()).zoom / z < 4000 / sizeM; i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(30) }
-  await page.waitForSelector('svg [data-buildings]', { state: 'attached' }) // detail renders from zoom 2
+  // a dense core holds more than the detail budget in its window at this size: zoom further (same cursor point) until the detail appears
+  for (let i = 0; i < 12 && !(await page.waitForSelector('svg [data-buildings]', { state: 'attached', timeout: 1500 }).then(() => true).catch(() => false)); i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(300) }
+  await page.waitForSelector('svg [data-buildings]', { state: 'attached', timeout: 5000 })
   await page.waitForTimeout(600)
   const view = await page.locator('.map-viewport').locator('xpath=..').boundingBox() // drag the point (still under the cursor) to the view centre
   await page.mouse.down(); await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2, { steps: 8 }); await page.mouse.up()
