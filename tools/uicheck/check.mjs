@@ -160,7 +160,7 @@ if (!(await page.getByRole('button', { name: 'Small', pressed: true }).isVisible
 
 // click a chip in another group → stages the tag (pressed) but does NOT
 // regenerate: no url change, no map change, until Update
-await toDetail(page) // density only shows in the detail groups, so the Update diff needs zoom >= 2
+await toDetail(page) // no-op on desktop (budget 30000 draws everything); guards a lower budget
 const urlBeforeStage = page.url()
 const svgBeforeStage = await page.locator('svg').innerHTML()
 await page.getByRole('button', { name: 'Packed' }).click()
@@ -436,9 +436,7 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.mouse.move(at0.x, at0.y)
   const z = (await readTransform()).zoom
   for (let i = 0; i < 60 && (await readTransform()).zoom / z < 4000 / sizeM; i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(30) }
-  // a dense core holds more than the detail budget in its window at this size: zoom further (same cursor point) until the detail appears
-  for (let i = 0; i < 12 && !(await page.waitForSelector('svg [data-buildings]', { state: 'attached', timeout: 1500 }).then(() => true).catch(() => false)); i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(300) }
-  await page.waitForSelector('svg [data-buildings]', { state: 'attached', timeout: 5000 })
+  await page.waitForSelector('svg [data-buildings]', { state: 'attached', timeout: 5000 }).catch(() => fail(`buildings-${name}: no detail at ${sizeM} m (over the detail budget?)`))
   await page.waitForTimeout(600)
   const view = await page.locator('.map-viewport').locator('xpath=..').boundingBox() // drag the point (still under the cursor) to the view centre
   await page.mouse.down(); await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2, { steps: 8 }); await page.mouse.up()
@@ -838,11 +836,30 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     const len = await m.locator('svg').evaluate((e) => e.innerHTML.length)
     if (len >= 400000) fail(`mobile: zoom-1 4 km svg is ${len} chars, expected < 400000`)
   }
-  for (let i = 0; i < 4; i++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(60) }
-  await m.waitForTimeout(1500)
+  // zoom (buttons) until the iOS budget lets the detail appear, then the svg must still be under the ~1 MB crash line
   {
+    let n = 0
+    for (; n < 12 && (await m.locator('svg [data-buildings]').count()) === 0; n++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(700) }
+    await m.waitForTimeout(1000)
+    if ((await m.locator('svg [data-buildings]').count()) === 0) fail('mobile: no buildings after 12 zoom-in clicks on the 4 km map (iOS budget never lets detail appear)')
     const len = await m.locator('svg').evaluate((e) => e.innerHTML.length)
-    if (len >= 1000000) fail(`mobile: 4 km svg is ${len} chars at zoom ~5, expected < 1000000`)
+    if (len >= 1000000) fail(`mobile: 4 km svg is ${len} chars when detail appears (after ${n} clicks), expected < 1000000`)
+  }
+  // rotation: 390 x 844 -> 844 x 390 at the load view keeps the map fitted and centred (the world point at the screen centre stays put)
+  await loadM(MQ)
+  {
+    const a = await readTransformM()
+    await m.setViewportSize({ width: 844, height: 390 })
+    await m.waitForTimeout(1500)
+    const b = await readTransformM()
+    const side = 390 // min(cw, ch) is the same in both orientations, so the scale is unchanged
+    if (Math.abs(b.zoom / a.zoom - 1) > 0.001) fail(`mobile: rotation changed the scale ${a.zoom} -> ${b.zoom}`)
+    if (Math.abs(b.x - (a.x + (844 - 390) / 2)) > 2 || Math.abs(b.y - (a.y - (844 - 390) / 2)) > 2) fail(`mobile: rotation did not re-centre: (${a.x}, ${a.y}) -> (${b.x}, ${b.y})`)
+    if (b.x < -1 || b.y < -1 || b.x + side > 845 || b.y + side > 391) fail(`mobile: map not inside the landscape container: ${JSON.stringify(b)}`)
+    if ((await m.locator('svg [data-streets]').count()) < 1) fail('mobile: no svg content after rotation')
+    await m.screenshot({ path: `${OUT}/mobile-landscape.png` })
+    await m.setViewportSize({ width: 390, height: 844 })
+    await m.waitForTimeout(1000)
   }
   // 10. 360 px
   await m.setViewportSize({ width: 360, height: 800 })

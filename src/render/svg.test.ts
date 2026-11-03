@@ -582,8 +582,15 @@ describe('level of detail', () => {
     // no window (export): everything, whatever the budget
     expect(renderSector(small, theme, { interactive: true, detailBudget: 0 })).toContain('data-buildings')
   })
-  it('export output is unchanged by the default options', () => {
-    expect(renderSector(small, theme)).toBe(renderSector(small, theme, { detail: true }))
-    expect(renderSector(small, theme)).toBe(renderSector(small, theme, { window: undefined }))
+  it('export svg is byte-identical to the pinned hash', () => {
+    // FNV-1a over the whole export svg (print theme, small map). Pinned at the value the pre-LOD renderer (eb0ffdd) also produced:
+    // change it ONLY with an intentional export change.
+    const fnv = (str: string) => {
+      let h = 0x811c9dc5
+      for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0
+      return h.toString(16)
+    }
+    const out = renderSector(small, getTheme('print'))
+    expect(fnv(out)).toBe('aa81b0a6')
   })
 })
