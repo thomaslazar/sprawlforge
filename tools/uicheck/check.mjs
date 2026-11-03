@@ -45,6 +45,12 @@ const waitForSvgChange = (prevHtml, timeout = 60000) =>
     { timeout },
   )
 
+// level of detail (spec M9): buildings, lots, details and parking exist only from zoom 2; zoom in with the buttons (1.5 x per click) until they do
+const toDetail = async (pg) => {
+  for (let i = 0; i < 2; i++) { await pg.getByRole('button', { name: 'Zoom in' }).click(); await pg.waitForTimeout(60) }
+  await pg.waitForSelector('svg [data-buildings]', { state: 'attached' })
+}
+
 // fixed seed → reproducible assertions
 await page.goto(`${BASE}/?seed=42&tags=coastal,large&pack=generic&theme=neon`)
 await page.waitForSelector('svg')
@@ -71,6 +77,7 @@ if ((await page.locator('svg text').allTextContents()).some((t) => /^[\d.]+ ?(m|
   await page.waitForTimeout(400)
 }
 
+await toDetail(page)
 const buildings = await countAttr(page, 'svg [data-buildings]')
 if (buildings < 50) fail(`expected a dense map, got ${buildings} buildings`)
 
@@ -331,6 +338,7 @@ for (const { tags, shot, wet, bridge, seed = 42 } of TERRAIN_SWEEP) {
   await page.waitForSelector('svg')
   await page.screenshot({ path: `${OUT}/terrain-${shot}.png` })
 
+  await toDetail(page)
   const bld = await countAttr(page, 'svg [data-buildings]')
   if (bld < 1) fail(`terrain ${tags}: no buildings rendered`)
 
@@ -356,6 +364,7 @@ for (const { tags, shot, wet, bridge, seed = 42 } of TERRAIN_SWEEP) {
 await page.goto(`${BASE}/?seed=42&tags=coastal,planned`)
 await page.waitForSelector('svg')
 await page.screenshot({ path: `${OUT}/streets-planned.png` })
+await toDetail(page)
 const svgPlanned = await page.locator('svg').innerHTML()
 if ((await countAttr(page, 'svg [data-buildings]')) < 50)
   fail('planned: too few buildings')
@@ -367,6 +376,7 @@ if ((await countAttr(page, 'svg [data-junctions]')) < 20) fail('planned: too few
 await page.goto(`${BASE}/?seed=42&tags=coastal,sprawl,small`)
 await page.waitForSelector('svg')
 await page.screenshot({ path: `${OUT}/streets-sprawl.png` })
+await toDetail(page)
 if ((await countAttr(page, 'svg [data-buildings]')) < 50)
   fail('sprawl: too few buildings')
 if ((await page.locator('svg').innerHTML()) === svgPlanned)
@@ -414,13 +424,14 @@ if ((await page.locator('svg [data-compound]').count()) < 1) fail('corp-run: no 
 // building fabrics (spec 2026-10-15): wheel-zoom to ~sizeM visible at a map point (all maps here are 4000 m), assert lots and buildings render
 async function zoomShot(url, x, y, sizeM, name) {
   await page.goto(`${BASE}/?${url}`)
-  await page.waitForSelector('svg [data-buildings]', { state: 'attached' })
+  await page.waitForSelector('svg [data-streets]', { state: 'attached' })
   await page.waitForTimeout(1500) // the worker result lands and the view settles
   await page.getByLabel('Show POIs').uncheck()
   const at0 = await screenOf(x, y)
   await page.mouse.move(at0.x, at0.y)
   const z = (await readTransform()).zoom
   for (let i = 0; i < 60 && (await readTransform()).zoom / z < 4000 / sizeM; i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(30) }
+  await page.waitForSelector('svg [data-buildings]', { state: 'attached' }) // detail renders from zoom 2
   await page.waitForTimeout(600)
   const view = await page.locator('.map-viewport').locator('xpath=..').boundingBox() // drag the point (still under the cursor) to the view centre
   await page.mouse.down(); await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2, { steps: 8 }); await page.mouse.up()
@@ -431,6 +442,16 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.screenshot({ path: `${OUT}/buildings-${name}.png` })
 }
 const S42Q = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print'
+// M9: at zoom 1 the 4 km map carries no lots or buildings (small svg); from zoom 2 the buildings are there
+await page.goto(`${BASE}/?${S42Q}`)
+await page.waitForSelector('svg [data-streets]', { state: 'attached' })
+await page.waitForTimeout(1500)
+if ((await page.locator('svg [data-buildings]').count()) !== 0) fail('lod: buildings rendered at zoom 1')
+{
+  const len = await page.locator('svg').evaluate((e) => e.innerHTML.length)
+  if (len >= 400000) fail(`lod: zoom-1 svg is ${len} chars, expected < 400000`)
+}
+await toDetail(page)
 await zoomShot(S42Q, 3482, 3456, 300, 'perimeter') // S42 B5601
 await zoomShot(S42Q, 2740, 2673, 300, 'terrace') // S42 B3601
 await zoomShot(S42Q, 1420, 3131, 300, 'zeilen') // S42 B4107 (variant lpair: a pair of L slabs, shape A25; the other S42 variants are plain, staggered, angled, across, parkTower)
@@ -631,7 +652,7 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     }, [type, id, x, y])
   const loadM = async (url) => {
     await m.goto(`${BASE}/?${url}`)
-    await m.waitForSelector('svg [data-buildings]', { state: 'attached' })
+    await m.waitForSelector('svg [data-streets]', { state: 'attached' }) // no buildings below zoom 2
     await m.waitForTimeout(1500)
   }
   const mapBoxM = () => m.locator('.map').boundingBox()
@@ -791,6 +812,18 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     await m.screenshot({ path: `${OUT}/mobile-popover.png` })
     await m.locator('[data-popover-close]').click()
     if ((await m.locator('[data-popover]').count()) !== 0) fail('mobile: popover close did not dismiss')
+  }
+  // M9: at zoom >= 2 a pan of more than one screen leaves the render window, so the svg content is re-rendered
+  {
+    const before = await m.locator('svg').evaluate((e) => e.innerHTML)
+    for (let g = 0; g < 2; g++) {
+      await ptr('pointerdown', 1, 350, 400)
+      for (let i = 1; i <= 5; i++) await ptr('pointermove', 1, 350 - 50 * i, 400)
+      await ptr('pointerup', 1, 100, 400)
+      await m.waitForTimeout(400)
+    }
+    await m.waitForTimeout(600)
+    if ((await m.locator('svg').evaluate((e) => e.innerHTML)) === before) fail('mobile: svg content unchanged after a pan of more than one screen at zoom >= 2')
   }
   // 10. 360 px
   await m.setViewportSize({ width: 360, height: 800 })
