@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, panTo, pinch, viewBoxFor, renderWindowFor, visibleRectFor, rectContains, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, type Pt, type View } from './gesture'
+import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, panTo, pinch, viewBoxFor, renderWindowFor, visibleRectFor, rectContains, clampRect, resizeView, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, type Pt, type View } from './gesture'
 
 const worldAt = (v: View, p: Pt) => ({ x: (p.x - v.x) / v.zoom, y: (p.y - v.y) / v.zoom })
 const same = (a: Pt, b: Pt) => {
@@ -158,5 +158,44 @@ describe('render window', () => {
     expect(rectContains(o, { x: 10, y: 10, w: 80, h: 80 })).toBe(true)
     expect(rectContains(o, { x: 10, y: 10, w: 100, h: 80 })).toBe(false)
     expect(rectContains(o, { x: -1, y: 10, w: 5, h: 5 })).toBe(false)
+    expect(rectContains(o, o)).toBe(true)
+  })
+  it('one edge clamps: zoomed 4x near the left edge', () => {
+    const v = anchoredZoom(initialView(400, 400, 2000), 4, { x: 0, y: 200 }) // world x 0 at the anchor
+    const r = visibleRectFor(v, 400, 400, 2000)
+    expect(r.x).toBeCloseTo(0); expect(r.w).toBeCloseTo(500)
+    const w = renderWindowFor(v, 400, 400, 2000)
+    expect(w.x).toBe(0)
+    expect(w.w).toBeCloseTo(750) // left edge clamped, right edge +250 m
+    expect(w.y).toBeCloseTo(r.y - 250); expect(w.h).toBeCloseTo(1000)
+  })
+  it.each([[390, 844, 2000], [390, 844, 4000], [1400, 900, 2000], [1400, 900, 4000]])(
+    'at the initial view, the clamped visible rect is contained in the render window (%i x %i, S %i)',
+    (cw, ch, S) => {
+      const v = initialView(cw, ch, S)
+      const vis = clampRect(visibleRectFor(v, cw, ch, S), S)
+      expect(rectContains(renderWindowFor(v, cw, ch, S), vis)).toBe(true)
+      expect(rectContains(renderWindowFor(v, cw, ch, S), visibleRectFor(v, cw, ch, S))).toBe(cw === ch) // unclamped is outside, the bug
+    },
+  )
+  it('clampRect cuts to the map', () => {
+    expect(clampRect({ x: -10, y: 5, w: 50, h: 300 }, 100)).toEqual({ x: 0, y: 5, w: 40, h: 95 })
+    expect(clampRect({ x: 200, y: 0, w: 10, h: 10 }, 100).w).toBe(0)
+  })
+})
+
+describe('resizeView', () => {
+  it('rotating at the initial view keeps the map centred and fitted', () => {
+    const v = resizeView(initialView(390, 844, 2000), { cw: 390, ch: 844 }, { cw: 844, ch: 390 })
+    const e = initialView(844, 390, 2000)
+    expect(v.x).toBeCloseTo(e.x); expect(v.y).toBeCloseTo(e.y); expect(v.zoom).toBe(1)
+  })
+  it('keeps the world point at the screen centre when zoomed', () => {
+    const o = { cw: 400, ch: 800 }, n = { cw: 800, ch: 400 }
+    const v = { x: -300, y: -120, zoom: 3 }
+    const k = (c: { cw: number; ch: number }) => (Math.min(c.cw, c.ch) / 2000) * v.zoom
+    const nv = resizeView(v, o, n)
+    expect((n.cw / 2 - nv.x) / k(n)).toBeCloseTo((o.cw / 2 - v.x) / k(o))
+    expect((n.ch / 2 - nv.y) / k(n)).toBeCloseTo((o.ch / 2 - v.y) / k(o))
   })
 })

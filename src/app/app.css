@@ -3,7 +3,7 @@
 .sheet-handle, .sheet-toggle, .sheet-seed { display: none; }
 .sheet-bar { display: flex; gap: 8px; margin: 12px 0; }
 .map { flex: 1; position: relative; overflow: hidden; }
-.map-viewport { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; will-change: transform; } /* one screen of overscan on every side */
+.map-viewport { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; will-change: transform; } /* half a screen of overscan on every side */
 .scale-bar { position: absolute; left: 8px; bottom: 8px; z-index: 5; pointer-events: none; font: 11px/1.2 system-ui, sans-serif; color: #111; background: rgba(255, 255, 255, 0.85); padding: 4px 6px; border-radius: 4px; }
 .scale-bar span { display: block; height: 5px; margin-bottom: 2px; border: 2px solid #111; border-top: 0; box-sizing: border-box; }
 .zoom-buttons { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 8px; }

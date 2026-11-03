@@ -128,6 +128,13 @@ export function App() {
   // and none at all above DETAIL_BUDGET elements — iOS crashes repainting ~1 MB of svg per step.
   // No window yet = the whole map.
   const [lod, setLod] = useState<{ labelZoom: number; window?: Rect }>({ labelZoom: 1 })
+  // a map of another size: the window is in the old map's metres, drop it (MapView re-fits and emits a new one)
+  const sizeM = model?.meta.sizeM
+  const [lodSize, setLodSize] = useState(sizeM)
+  if (lodSize !== sizeM) {
+    setLodSize(sizeM)
+    setLod({ labelZoom: 1 })
+  }
   const onView = (v: { labelZoom: number; visible: Rect; window: Rect }) =>
     setLod((o) => (o.labelZoom === v.labelZoom && o.window && rectContains(o.window, v.visible) ? o : { labelZoom: v.labelZoom, window: v.window }))
   // memoized so the {...model} spread doesn't mint a new object every App
@@ -143,7 +150,7 @@ export function App() {
       const S = visibleModel.meta.sizeM
       const w = lod.window ?? { x: 0, y: 0, w: S, h: S }
       const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, window: w, detailBudget })
-      dlog(`render window=(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)}) detail=${/data-(buildings|lots)=/.test(out) ? 'on' : 'off'} count=${detailCount(visibleModel, w)} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom}`)
+      if (debugEnabled) dlog(`render window=(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)}) detail=${/data-(buildings|lots)=/.test(out) ? 'on' : 'off'} count=${detailCount(visibleModel, w)} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom}`)
       return out
     },
     [visibleModel, params.theme, lod],

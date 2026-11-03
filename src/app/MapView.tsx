@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from './strings'
 import { dlog } from './debugLog'
 import { scaleBar } from './scale'
-import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, pinch, panTo, viewBoxFor, renderWindowFor, visibleRectFor, ZOOM_STEP, WHEEL_STEP, type Pt, type Rect, type View } from './gesture'
+import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, pinch, panTo, viewBoxFor, renderWindowFor, visibleRectFor, clampRect, resizeView, ZOOM_STEP, WHEEL_STEP, type Pt, type Rect, type View } from './gesture'
 
 export function MapView({
   svg,
@@ -58,7 +58,7 @@ export function MapView({
   // bakedView (cheap, but the compositor only upscales its cached raster). After
   // the settle (same debounce as the label re-render) the view is baked into the
   // SVG's viewBox and the transform drops back to identity, so the SVG repaints
-  // sharp. The element itself stays 2x the viewport (one screen of overscan per side,
+  // sharp. The element itself stays 2x the viewport (half a screen of overscan per side,
   // so a drag shows no edge before the settle) at every zoom: growing it with the
   // zoom makes a multi-thousand-px composited layer, and Safari runs out of
   // tile memory (black patterns, then the page is killed; iPhone 12 mini).
@@ -66,25 +66,35 @@ export function MapView({
   const [size, setSize] = useState({ cw: 0, ch: 0 })
   // sector side in metres: the svg's own viewBox is "0 0 S S"
   const S = useMemo(() => Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1]) || 1, [svg])
+  const sizeRef = useRef({ cw: 0, ch: 0 })
+  const SRef = useRef(S)
+  SRef.current = S
+  const reanchor = (v: View) => {
+    viewRef.current = v
+    setView(v)
+    setBakedView(v)
+    settleRef.current()
+  }
   useLayoutEffect(() => {
     const el = containerRef.current!
-    let first = true
     const ro = new ResizeObserver(() => {
-      const cw = el.clientWidth
-      const ch = el.clientHeight
-      setSize({ cw, ch })
-      if (first && cw && ch) {
-        first = false
-        const v = initialView(cw, ch, S)
-        viewRef.current = v
-        setView(v)
-        setBakedView(v)
-      }
+      const n = { cw: el.clientWidth, ch: el.clientHeight }
+      if (!n.cw || !n.ch) return
+      const o = sizeRef.current
+      sizeRef.current = n
+      setSize(n)
+      // first size: fit the map; later (rotation, window resize): keep the map where it was, then re-emit the window
+      reanchor(o.cw && o.ch ? resizeView(viewRef.current, o, n) : initialView(n.cw, n.ch, SRef.current))
     })
     ro.observe(el)
     return () => ro.disconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // a map of another size (size tag): its metres differ, so fit it again
+  useEffect(() => {
+    const { cw, ch } = sizeRef.current
+    if (cw && ch) reanchor(initialView(cw, ch, S))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [S])
   // layout effect: a re-render may replace the svg (viewBox back to 0 0 S S); repaint the window before paint
   useLayoutEffect(() => {
     const el = containerRef.current?.querySelector('svg')
@@ -122,11 +132,13 @@ export function MapView({
       const [cw, ch] = [el.clientWidth, el.clientHeight]
       onView?.({
         labelZoom: Math.min(8, Math.max(1, 2 ** Math.floor(Math.log2(v.zoom)))),
-        visible: visibleRectFor(v, cw, ch, S),
+        visible: clampRect(visibleRectFor(v, cw, ch, S), S), // the part of the map on screen: the window is clamped too
         window: renderWindowFor(v, cw, ch, S),
       })
     }, 150)
   }
+  const settleRef = useRef(settle)
+  settleRef.current = settle
   const applyZoom = (zoom: number, c: Pt, via: 'wheel' | 'dbltap' | 'button') => {
     onMove?.()
     dlog(`zoom ${viewRef.current.zoom.toFixed(2)}→${zoom.toFixed(2)} via ${via}`)
