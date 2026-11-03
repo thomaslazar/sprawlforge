@@ -156,6 +156,7 @@ if (!(await page.getByRole('button', { name: 'Small', pressed: true }).isVisible
 
 // click a chip in another group → stages the tag (pressed) but does NOT
 // regenerate: no url change, no map change, until Update
+await toDetail(page) // density only shows in the detail groups, so the Update diff needs zoom >= 2
 const urlBeforeStage = page.url()
 const svgBeforeStage = await page.locator('svg').innerHTML()
 await page.getByRole('button', { name: 'Packed' }).click()
