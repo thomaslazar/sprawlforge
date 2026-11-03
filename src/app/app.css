@@ -3,8 +3,8 @@
 .sheet-handle, .sheet-toggle, .sheet-seed { display: none; }
 .sheet-bar { display: flex; gap: 8px; margin: 12px 0; }
 .map { flex: 1; position: relative; overflow: hidden; }
-.scale-bar { position: absolute; left: 8px; bottom: 8px; z-index: 5; pointer-events: none; font: 11px/1.2 system-ui, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
-.scale-bar span { display: block; height: 5px; margin-bottom: 2px; border: 2px solid #fff; border-top: 0; box-sizing: border-box; filter: drop-shadow(0 0 2px #000); }
+.scale-bar { position: absolute; left: 8px; bottom: 8px; z-index: 5; pointer-events: none; font: 11px/1.2 system-ui, sans-serif; color: #111; background: rgba(255, 255, 255, 0.85); padding: 4px 6px; border-radius: 4px; }
+.scale-bar span { display: block; height: 5px; margin-bottom: 2px; border: 2px solid #111; border-top: 0; box-sizing: border-box; }
 .zoom-buttons { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 8px; }
 .zoom-buttons button { width: 40px; height: 40px; border-radius: 50%; font-size: 20px; padding: 0; }
 
