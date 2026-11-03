@@ -37,6 +37,7 @@ said otherwise.
   pointer positions: `anchoredZoom`, `pinch`, `isDoubleTap`) with unit tests; MapView only wires events to it.
 - M7. The interactive map draws no scale bar in the SVG; MapView shows a live scale overlay bottom left (round lengths 1/2/5 × 10ⁿ m, ≤ 150 px, labelled in m or km, from the SVG's screen CTM) on all widths; exports keep the drawn bar. Ruling 2026-11-03 (user).
 - M8. Zoom is baked into the SVG viewBox after the settle; the map element stays at twice the viewport size (one screen of overscan on every side) at every zoom (Safari runs out of tile memory and kills the page when the element grows with the zoom — iPhone 12 mini, 2026-11-03). Ruling 2026-11-03 (user).
+- M9. The interactive map renders with level of detail: below zoom 2 no lots, buildings, details, towers or parking (one pixel is 10 m on a phone at 4 km); from zoom 2 the detail groups are culled to the visible window plus one screen of margin, re-rendered when the view leaves that window or the band changes. Exports render everything. Reason: iOS's GPU process crashes repainting the full 2.6 MB SVG of a 4 km map (measured 2026-11-03, Web Inspector); page memory was never the limit. Ruling 2026-11-03 (user).
 
 ## 4. Panel as a bottom sheet (narrow)
 
