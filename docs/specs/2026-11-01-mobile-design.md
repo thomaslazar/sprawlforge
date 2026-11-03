@@ -36,6 +36,7 @@ said otherwise.
 - M6. The gesture math lives in a pure module `src/app/gesture.ts` (functions over `{x, y, zoom}` views and
   pointer positions: `anchoredZoom`, `pinch`, `isDoubleTap`) with unit tests; MapView only wires events to it.
 - M7. The interactive map draws no scale bar in the SVG; MapView shows a live scale overlay bottom left (round lengths 1/2/5 × 10ⁿ m, ≤ 150 px, labelled in m or km, from the SVG's screen CTM) on all widths; exports keep the drawn bar. Ruling 2026-11-03 (user).
+- M8. Zoom is baked into the SVG viewBox after the settle; the map element stays viewport-sized at every zoom (Safari runs out of tile memory and kills the page when the element grows with the zoom — iPhone 12 mini, 2026-11-03). Ruling 2026-11-03 (user).
 
 ## 4. Panel as a bottom sheet (narrow)
 
