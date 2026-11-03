@@ -35,6 +35,7 @@ said otherwise.
   and buttons.
 - M6. The gesture math lives in a pure module `src/app/gesture.ts` (functions over `{x, y, zoom}` views and
   pointer positions: `anchoredZoom`, `pinch`, `isDoubleTap`) with unit tests; MapView only wires events to it.
+- M7. The interactive map draws no scale bar in the SVG; MapView shows a live scale overlay bottom left (round lengths 1/2/5 × 10ⁿ m, ≤ 150 px, labelled in m or km, from the SVG's screen CTM) on all widths; exports keep the drawn bar. Ruling 2026-11-03 (user).
 
 ## 4. Panel as a bottom sheet (narrow)
 
@@ -43,6 +44,7 @@ said otherwise.
 - P2. **Collapsed** (default): a 56 px bar with `Reroll`, `Update` and a `Settings` toggle button (aria-expanded),
   plus the seed in small text. **Expanded**: the full panel scrolls inside a sheet of at most 70 % of the viewport
   height, with a 4 px handle on top; the toggle reads `Close`.
+  Ruling 2026-11-03: Update is hidden on the collapsed bar and shown in the bar only while the sheet is open (tags can only be staged inside the sheet); desktop unchanged.
 - P3. The sheet collapses after `Reroll` or `Update` (the user wants to see the map) and on a tap on the map.
 - P4. Wide (≥ 700 px): unchanged side panel 260 px, always open whatever the sheet state (a resize across the
   breakpoint needs no reset); the toggle and handle are hidden.
