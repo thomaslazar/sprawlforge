@@ -80,13 +80,14 @@ export function MapView({
     return () => ro.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // layout effect: a label re-render replaces the svg (viewBox back to 0 0 S S); repaint the window before paint
+  // layout effect: a re-render may replace the svg (viewBox back to 0 0 S S); repaint the window before paint
   useLayoutEffect(() => {
     const el = containerRef.current?.querySelector('svg')
     if (!el || !size.cw || !size.ch) return
     const b = viewBoxFor(bakedView, size.cw, size.ch, S)
-    el.setAttribute('viewBox', `${b.x} ${b.y} ${b.w} ${b.h}`)
-  }, [svg, bakedView, size, S])
+    const vb = `${b.x} ${b.y} ${b.w} ${b.h}`
+    if (el.getAttribute('viewBox') !== vb) el.setAttribute('viewBox', vb)
+  }) // no deps: runs after every commit, so a replaced svg never paints at the wrong window
 
   // live scale overlay: px per metre read off the rendered svg (CSS transform + viewBox fit included)
   const [bar, setBar] = useState(() => scaleBar(0))
@@ -141,6 +142,8 @@ export function MapView({
   }
   const stop = (e: React.PointerEvent) => e.stopPropagation()
 
+  // gesture transform about the element origin: a screen point p moves to view + r * (p - baked)
+  const r = view.zoom / bakedView.zoom
   return (
     <div
       ref={containerRef}
@@ -230,7 +233,7 @@ export function MapView({
       <div
         className="map-viewport"
         style={{
-          transform: `translate(${view.x - bakedView.x}px, ${view.y - bakedView.y}px) scale(${view.zoom / bakedView.zoom})`,
+          transform: `translate(${view.x - bakedView.x * r}px, ${view.y - bakedView.y * r}px) scale(${r})`,
           transformOrigin: '0 0',
         }}
         dangerouslySetInnerHTML={{ __html: svg }}
