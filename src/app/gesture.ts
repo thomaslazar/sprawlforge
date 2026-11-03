@@ -44,8 +44,8 @@ export function initialView(cw: number, ch: number, S: number): View {
   return { x: (cw - S * fit) / 2, y: (ch - S * fit) / 2, zoom: 1 }
 }
 
-/** the svg viewBox (metres) that shows view `v` in a cw x ch container */
+/** the svg viewBox (metres) of the 2cw x 2ch element (one screen of overscan each side) that shows view `v` */
 export function viewBoxFor(v: View, cw: number, ch: number, S: number) {
   const k = (Math.min(cw, ch) / S) * v.zoom
-  return { x: -v.x / k, y: -v.y / k, w: cw / k, h: ch / k }
+  return { x: (-cw / 2 - v.x) / k, y: (-ch / 2 - v.y) / k, w: (2 * cw) / k, h: (2 * ch) / k }
 }

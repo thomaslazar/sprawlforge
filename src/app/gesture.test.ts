@@ -119,17 +119,18 @@ describe('viewBox baking', () => {
   })
   it('viewBoxFor the initial view shows the letterboxed window', () => {
     const b = viewBoxFor(initialView(390, 844, 2000), 390, 844, 2000)
-    expect(b.x).toBeCloseTo(0, 1)
-    expect(b.y).toBeCloseTo(-1164.1, 1)
-    expect(b.w).toBeCloseTo(2000, 1)
-    expect(b.h).toBeCloseTo(4328.2, 1)
+    expect(b.x).toBeCloseTo(-1000, 1)
+    expect(b.y).toBeCloseTo(-3328.2, 1)
+    expect(b.w).toBeCloseTo(4000, 1)
+    expect(b.h).toBeCloseTo(8656.4, 1)
   })
-  it('zooming x2 at the centre gives the centred 1000 m window', () => {
+  it('zooming x2 at the centre gives the overscanned window', () => {
     const v = anchoredZoom(initialView(400, 400, 2000), 2, { x: 200, y: 200 })
     const b = viewBoxFor(v, 400, 400, 2000)
-    expect([b.x, b.y, b.w, b.h].map(Math.round)).toEqual([500, 500, 1000, 1000])
-    expect(b.x).toBeCloseTo(500, 2)
-    expect(b.w).toBeCloseTo(1000, 2)
+    expect(b.x).toBeCloseTo(0, 2)
+    expect(b.y).toBeCloseTo(0, 2)
+    expect(b.w).toBeCloseTo(2000, 2)
+    expect(b.h).toBeCloseTo(2000, 2)
   })
   it('a pan moves the window by the opposite px / fit', () => {
     const v0 = initialView(400, 400, 2000)

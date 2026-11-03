@@ -114,11 +114,11 @@ if (Math.abs(afterZoom.x - expectedX) > 1 || Math.abs(afterZoom.y - expectedY) >
     `wheel zoom is not cursor-anchored: got (${afterZoom.x}, ${afterZoom.y}), ` +
       `expected (${expectedX}, ${expectedY})`,
   )
-// baked zoom: once the gesture settles the zoom lives in the viewBox, the element stays screen-sized
+// baked zoom: once the gesture settles the zoom lives in the viewBox, the element stays 2x screen-sized
 await page.waitForTimeout(400)
 {
   const vp = await page.locator('.map-viewport').boundingBox()
-  if (Math.abs(vp.width - mapContainerBox.width) > 1 || Math.abs(vp.height - mapContainerBox.height) > 1) fail(`viewport grew with zoom: ${JSON.stringify(vp)} vs ${JSON.stringify(mapContainerBox)}`)
+  if (Math.abs(vp.width - 2 * mapContainerBox.width) > 2 || Math.abs(vp.height - 2 * mapContainerBox.height) > 2) fail(`viewport grew with zoom: ${JSON.stringify(vp)} vs ${JSON.stringify(mapContainerBox)}`)
   const settled = await readTransform()
   if (Math.abs(settled.zoom / afterZoom.zoom - 1) > 0.001) fail(`bake changed the rendered zoom: ${afterZoom.zoom} -> ${settled.zoom}`)
 }
@@ -715,6 +715,16 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     if (Math.abs(c1.x - c0.x - 30) > 1 || Math.abs(c1.y - c0.y) > 1) fail(`mobile: pan after pointercancel moved (${c1.x - c0.x}, ${c1.y - c0.y}), expected (30, 0)`)
     if (Math.abs(c1.zoom / c0.zoom - 1) > 0.001) fail(`mobile: pan after pointercancel changed zoom ${c0.zoom} -> ${c1.zoom}`)
   }
+  // 5d. overscan: a quick one-finger drag (+120, +80, inside the 150 ms settle) never exposes an edge
+  {
+    const mb = await mapBoxM()
+    await ptr('pointerdown', 1, 150, 300)
+    for (let i = 1; i <= 4; i++) await ptr('pointermove', 1, 150 + 30 * i, 300 + 20 * i)
+    const vp = await m.locator('.map-viewport').boundingBox()
+    if (vp.x > mb.x + 0.5 || vp.y > mb.y + 0.5 || vp.x + vp.width < mb.x + mb.width - 0.5 || vp.y + vp.height < mb.y + mb.height - 0.5) fail(`mobile: blank strip mid-drag: viewport ${JSON.stringify(vp)} vs map ${JSON.stringify(mb)}`)
+    await ptr('pointerup', 1, 270, 380)
+    await m.waitForTimeout(400)
+  }
   // 6. double tap on bare map
   {
     const before = await readTransformM()
@@ -753,10 +763,10 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
   for (let i = 0; i < 3; i++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(60) }
   await m.waitForTimeout(600)
   {
-    // M8: the element stays screen-sized and the zoom lives in the viewBox
+    // M8: the element stays 2x screen-sized and the zoom lives in the viewBox
     const vp = await m.locator('.map-viewport').boundingBox()
     const mb = await mapBoxM()
-    if (Math.abs(vp.width - mb.width) > 1 || Math.abs(vp.height - mb.height) > 1 || Math.abs(vp.x - mb.x) > 1 || Math.abs(vp.y - mb.y) > 1) fail(`mobile: viewport not screen-sized after 3 zoom-ins: ${JSON.stringify(vp)} vs ${JSON.stringify(mb)}`)
+    if (Math.abs(vp.width - 2 * mb.width) > 2 || Math.abs(vp.height - 2 * mb.height) > 2) fail(`mobile: viewport not 2x screen-sized after 3 zoom-ins: ${JSON.stringify(vp)} vs ${JSON.stringify(mb)}`)
     const vb = (await m.locator('.map-viewport svg').getAttribute('viewBox')).split(' ').map(Number)
     if (vb[0] === 0 && vb[1] === 0 && vb[2] === vb[3]) fail('mobile: svg viewBox still the full sector after zooming')
   }

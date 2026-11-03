@@ -54,7 +54,8 @@ export function MapView({
   // bakedView (cheap, but the compositor only upscales its cached raster). After
   // the settle (same debounce as the label re-render) the view is baked into the
   // SVG's viewBox and the transform drops back to identity, so the SVG repaints
-  // sharp. The element itself always stays viewport-sized: growing it with the
+  // sharp. The element itself stays 2x the viewport (one screen of overscan per side,
+  // so a drag shows no edge before the settle) at every zoom: growing it with the
   // zoom makes a multi-thousand-px composited layer, and Safari runs out of
   // tile memory (black patterns, then the page is killed; iPhone 12 mini).
   const [bakedView, setBakedView] = useState<View>(view)
@@ -142,7 +143,7 @@ export function MapView({
   }
   const stop = (e: React.PointerEvent) => e.stopPropagation()
 
-  // gesture transform about the element origin: a screen point p moves to view + r * (p - baked)
+  // gesture transform about the screen origin: a screen point p moves to view + r * (p - baked)
   const r = view.zoom / bakedView.zoom
   return (
     <div
@@ -234,7 +235,7 @@ export function MapView({
         className="map-viewport"
         style={{
           transform: `translate(${view.x - bakedView.x * r}px, ${view.y - bakedView.y * r}px) scale(${r})`,
-          transformOrigin: '0 0',
+          transformOrigin: `${size.cw / 2}px ${size.ch / 2}px`, // the screen origin, in element coordinates (overscan is half a screen)
         }}
         dangerouslySetInnerHTML={{ __html: svg }}
       />
