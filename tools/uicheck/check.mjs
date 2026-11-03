@@ -852,10 +852,10 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     await m.setViewportSize({ width: 844, height: 390 })
     await m.waitForTimeout(1500)
     const b = await readTransformM()
-    const side = 390 // min(cw, ch) is the same in both orientations, so the scale is unchanged
-    if (Math.abs(b.zoom / a.zoom - 1) > 0.001) fail(`mobile: rotation changed the scale ${a.zoom} -> ${b.zoom}`)
-    if (Math.abs(b.x - (a.x + (844 - 390) / 2)) > 2 || Math.abs(b.y - (a.y - (844 - 390) / 2)) > 2) fail(`mobile: rotation did not re-centre: (${a.x}, ${a.y}) -> (${b.x}, ${b.y})`)
-    if (b.x < -1 || b.y < -1 || b.x + side > 845 || b.y + side > 391) fail(`mobile: map not inside the landscape container: ${JSON.stringify(b)}`)
+    const c = await mapBoxM() // the wide layout has a side panel, so the container is narrower than the viewport
+    const side = Math.min(c.width, c.height) // = 390 here, so the scale is unchanged
+    if (Math.abs(b.zoom / a.zoom - side / 390) > 0.001) fail(`mobile: rotation changed the scale ${a.zoom} -> ${b.zoom} (container ${JSON.stringify(c)})`)
+    if (Math.abs(b.x - (c.width - side) / 2) > 2 || Math.abs(b.y - (c.height - side) / 2) > 2) fail(`mobile: rotation did not re-centre: (${a.x}, ${a.y}) -> (${b.x}, ${b.y}) in ${c.width} x ${c.height}`)
     if ((await m.locator('svg [data-streets]').count()) < 1) fail('mobile: no svg content after rotation')
     await m.screenshot({ path: `${OUT}/mobile-landscape.png` })
     await m.setViewportSize({ width: 390, height: 844 })
