@@ -10,6 +10,7 @@ import { t } from './strings'
 import { debugEnabled, dlog } from './debugLog'
 import { DebugOverlay } from './DebugOverlay'
 import { NARROW_QUERY, useNarrow } from './useNarrow'
+import { detailBudget } from './platform'
 import { MapView } from './MapView'
 import { rectContains, type Rect } from './gesture'
 import './app.css'
@@ -141,7 +142,7 @@ export function App() {
       const t0 = performance.now()
       const S = visibleModel.meta.sizeM
       const w = lod.window ?? { x: 0, y: 0, w: S, h: S }
-      const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, window: w })
+      const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, window: w, detailBudget })
       dlog(`render window=(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)}) detail=${/data-(buildings|lots)=/.test(out) ? 'on' : 'off'} count=${detailCount(visibleModel, w)} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom}`)
       return out
     },
