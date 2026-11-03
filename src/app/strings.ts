@@ -14,7 +14,7 @@ export const strings = {
       settings: 'Settings',
       close: 'Close',
     },
-    map: { zoomIn: 'Zoom in', zoomOut: 'Zoom out' },
+    map: { zoomIn: 'Zoom in', zoomOut: 'Zoom out', scale: 'Map scale' },
     overlay: {
       generating: 'Generating…',
       generatingSecs: (s: number) => `Generating… ${s} s`,

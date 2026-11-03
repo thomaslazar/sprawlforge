@@ -47,6 +47,9 @@ describe('renderSector', () => {
     const big = generateSector({ ...base, size: 6 })
     expect(renderSector(big, getTheme('neon'))).toContain('1 km')
   })
+  it('draws no scale bar in the interactive svg (MapView overlays one)', () => {
+    expect(renderSector(model, getTheme('neon'), { interactive: true })).not.toMatch(/>(500 m|1 km)</)
+  })
   it('themes change output', () => {
     expect(renderSector(model, getTheme('neon'))).not.toBe(renderSector(model, getTheme('print')))
   })

@@ -424,14 +424,17 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     }
   }
 
-  const barM = model.meta.params.size < 5 ? 500 : 1000
-  const barLabel = barM === 500 ? '500 m' : '1 km'
-  const bx = S * 0.03
-  const by = S * 0.97
-  out.push(
-    `<line x1="${n(bx)}" y1="${n(by)}" x2="${n(bx + barM)}" y2="${n(by)}" stroke="${theme.scaleBar}" stroke-width="${n(S * 0.003)}"/>`,
-    `<text x="${n(bx)}" y="${n(by - S * 0.008)}" fill="${theme.scaleBar}" font-size="${n(fontP)}">${barLabel}</text>`,
-  )
+  // the interactive map shows a live overlay (MapView) instead; exports keep the drawn bar
+  if (!interactive) {
+    const barM = model.meta.params.size < 5 ? 500 : 1000
+    const barLabel = barM === 500 ? '500 m' : '1 km'
+    const bx = S * 0.03
+    const by = S * 0.97
+    out.push(
+      `<line x1="${n(bx)}" y1="${n(by)}" x2="${n(bx + barM)}" y2="${n(by)}" stroke="${theme.scaleBar}" stroke-width="${n(S * 0.003)}"/>`,
+      `<text x="${n(bx)}" y="${n(by - S * 0.008)}" fill="${theme.scaleBar}" font-size="${n(fontP)}">${barLabel}</text>`,
+    )
+  }
 
   out.push('</svg>')
   return out.join('')

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from './strings'
+import { scaleBar } from './scale'
 import { anchoredZoom, dragOffset, doubleTapZoom, isDoubleTap, pinch, panTo, ZOOM_STEP, WHEEL_STEP, type Pt, type View } from './gesture'
 
 export function MapView({
@@ -56,6 +57,15 @@ export function MapView({
   // the zoom is baked into the viewport's real size and the transform scale
   // drops back to ~1, so the SVG is laid out and painted at full resolution.
   const [baked, setBaked] = useState(1)
+
+  // live scale overlay: px per metre read off the rendered svg (CSS transform + viewBox fit included)
+  const [bar, setBar] = useState(() => scaleBar(0))
+  useEffect(() => {
+    const measure = () => setBar(scaleBar(containerRef.current?.querySelector('svg')?.getScreenCTM()?.a ?? 0))
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [view, baked, svg])
 
   // the one settle path (wheel, pinch, double tap, buttons)
   const settle = (zoom: number) => {
@@ -193,6 +203,12 @@ export function MapView({
         }}
         dangerouslySetInnerHTML={{ __html: svg }}
       />
+      {bar.label && (
+        <div className="scale-bar" aria-label={t.map.scale}>
+          <span style={{ width: `${bar.px}px` }} />
+          {bar.label}
+        </div>
+      )}
       {busy && (
         // pointerEvents: 'none' — a generation in flight must never block
         // pan/drag on the (still visible, now slightly dimmed) previous map
