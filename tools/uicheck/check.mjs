@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 
 const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:4173'
@@ -54,9 +54,23 @@ const initialBox = await page.locator('svg').boundingBox()
 if (initialBox.height > 901 || initialBox.width > 1401)
   fail(`map does not fit viewport on load: ${initialBox.width}x${initialBox.height}`)
 
-// the one 6 km generation: big-sector smoke check (scale bar present)
-if (!(await page.locator('svg text').allTextContents()).some((t) => /^[\d.]+ ?(m|km)$/.test(t.trim())))
-  fail('large sector: no scale bar label in svg')
+// the interactive svg draws no scale bar; the live overlay shows one instead
+if ((await page.locator('svg text').allTextContents()).some((t) => /^[\d.]+ ?(m|km)$/.test(t.trim())))
+  fail('interactive svg still draws a scale bar')
+{
+  const bar = page.locator('.scale-bar')
+  if (!(await bar.isVisible())) fail('scale overlay not visible')
+  const text0 = (await bar.innerText()).trim()
+  if (!/^\d+ (m|km)$/.test(text0)) fail(`scale overlay text "${text0}" is not "<n> m|km"`)
+  const w0 = (await bar.locator('span').boundingBox()).width
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await page.waitForTimeout(400)
+  const text1 = (await bar.innerText()).trim()
+  const w1 = (await bar.locator('span').boundingBox()).width
+  if (text1 === text0 && Math.abs(w1 - w0) < 1) fail(`scale overlay did not change after Zoom in: "${text0}" ${w0}px`)
+  await page.getByRole('button', { name: 'Zoom out' }).click()
+  await page.waitForTimeout(400)
+}
 
 const buildings = await countAttr(page, 'svg [data-buildings]')
 if (buildings < 50) fail(`expected a dense map, got ${buildings} buildings`)
@@ -259,6 +273,7 @@ for (const [label, ext] of [
   const filename = dl.suggestedFilename()
   if (!filename.startsWith('sprawlforge-sector-')) fail(`${label} filename ${filename} missing prefix`)
   await dl.saveAs(`${OUT}/export.${ext}`)
+  if (ext === 'svg' && !/>(\d+ m|\d+ km)</.test(readFileSync(`${OUT}/export.svg`, 'utf8'))) fail('exported svg lost its drawn scale bar')
 }
 
 // piers chip gates on wet terrain: disabled + auto-unstaged when explicitly
@@ -642,6 +657,10 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     if (!bar || Math.abs(bar.height - 56) > 1) fail(`mobile: sheet bar height ${bar?.height}, expected 56`)
     if ((await toggle.getAttribute('aria-expanded')) !== 'false' || (await toggle.innerText()) !== 'Settings') fail('mobile: collapsed toggle is not Settings/aria-expanded=false')
     if (await m.locator('.panel-body').isVisible()) fail('mobile: panel body visible while collapsed')
+    if (await m.getByRole('button', { name: 'Update' }).isVisible()) fail('mobile: Update visible on the collapsed bar')
+    const sb = await m.locator('.scale-bar').boundingBox().catch(() => null)
+    if (!sb || !(await m.locator('.scale-bar').isVisible())) fail('mobile: scale overlay not visible')
+    else if (sb.y + sb.height > bar.y + 0.5) fail(`mobile: scale overlay bottom ${sb.y + sb.height} not above sheet bar top ${bar.y}`)
     await m.screenshot({ path: `${OUT}/mobile-collapsed.png` })
   }
   // 3. open
@@ -651,6 +670,7 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     const p = await m.locator('.panel').boundingBox()
     if (p.height > 0.7 * 844 + 1) fail(`mobile: open sheet ${p.height} px > 70 %`)
     if ((await toggle.getAttribute('aria-expanded')) !== 'true' || (await toggle.innerText()) !== 'Close') fail('mobile: open toggle is not Close/aria-expanded=true')
+    if (!(await m.getByRole('button', { name: 'Update' }).isVisible())) fail('mobile: Update not visible in the open sheet')
     await m.screenshot({ path: `${OUT}/mobile-open.png` })
   }
   // 4. Update collapses the sheet
