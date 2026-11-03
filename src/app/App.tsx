@@ -7,6 +7,8 @@ import { KnobPanel } from './KnobPanel'
 import { SHAPE_NAMES } from '../gen/lots/shapes'
 import { buildingParkingLine, buildingTitle, copyText, describeAt, idLine, landmarkTitle, landValueLine, ownLotLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
+import { debugEnabled, dlog } from './debugLog'
+import { DebugOverlay } from './DebugOverlay'
 import { NARROW_QUERY, useNarrow } from './useNarrow'
 import { MapView } from './MapView'
 import './app.css'
@@ -18,6 +20,8 @@ function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0]
 }
 
+// the URL is rewritten from state; keep ?debug so a reload stays in debug mode
+const keepDebug = (q: string) => (debugEnabled ? `${q}${q.includes('?') ? '&' : '?'}debug=1` : q)
 
 export function App() {
   // `applied` drives the visible map + URL. `pendingTags` is the chip
@@ -46,11 +50,13 @@ export function App() {
   const [busy, setBusy] = useState(true)
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
+  const genStart = useRef(0)
 
   useEffect(() => {
     const worker = new Worker(new URL('./genWorker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = (e: MessageEvent<GenResponse>) => {
       if (e.data.id !== requestIdRef.current) return
+      dlog(`gen done ${Math.round(performance.now() - genStart.current)} ms model≈${debugEnabled ? JSON.stringify(e.data.model).length >> 10 : 0} kB`)
       setModel(e.data.model)
       setBusy(false)
     }
@@ -82,13 +88,13 @@ export function App() {
   const rerollSeed = () => update({ ...applied, seed: randomSeed() })
 
   useEffect(() => {
-    window.history.replaceState(null, '', stateToSearch(applied))
+    window.history.replaceState(null, '', keepDebug(stateToSearch(applied)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const update = (s: AppState) => {
     setApplied(s)
-    window.history.replaceState(null, '', stateToSearch(s))
+    window.history.replaceState(null, '', keepDebug(stateToSearch(s)))
   }
 
   // theme is a render-side concern only (see SectorParams) — keyed apart
@@ -109,6 +115,8 @@ export function App() {
   useEffect(() => {
     const id = ++requestIdRef.current
     setBusy(true)
+    genStart.current = performance.now()
+    dlog(`gen start seed=${genParams.seed} size=${genParams.size}`)
     workerRef.current?.postMessage({ id, params: genParams } satisfies GenRequest)
   }, [genParams])
 
@@ -122,7 +130,13 @@ export function App() {
     [model, showPois],
   )
   const svg = useMemo(
-    () => (visibleModel ? renderSector(visibleModel, getTheme(params.theme), { labelZoom, interactive: true }) : ''),
+    () => {
+      if (!visibleModel) return ''
+      const t0 = performance.now()
+      const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom, interactive: true })
+      dlog(`svg render ${Math.round(performance.now() - t0)} ms ${out.length >> 10} kB labelZoom=${labelZoom}`)
+      return out
+    },
     [visibleModel, params.theme, labelZoom],
   )
 
@@ -165,6 +179,7 @@ export function App() {
 
   return (
     <div className="app">
+      {debugEnabled && <DebugOverlay />}
       <KnobPanel
         applied={applied}
         pendingTags={pendingTags}

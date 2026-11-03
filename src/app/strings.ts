@@ -14,6 +14,7 @@ export const strings = {
       settings: 'Settings',
       close: 'Close',
     },
+    debug: { copy: 'Copy', clear: 'Clear' },
     map: { zoomIn: 'Zoom in', zoomOut: 'Zoom out', scale: 'Map scale' },
     overlay: {
       generating: 'Generating…',

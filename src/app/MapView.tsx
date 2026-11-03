@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from './strings'
+import { dlog } from './debugLog'
 import { scaleBar } from './scale'
 import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, pinch, panTo, viewBoxFor, ZOOM_STEP, WHEEL_STEP, type Pt, type View } from './gesture'
 
@@ -41,6 +42,8 @@ export function MapView({
   const down = useRef<Pt | null>(null) // client position of the first pointerdown (click threshold)
   const pointers = useRef(new Map<number, Pt>()) // container-relative
   const pinching = useRef(false)
+  const pinchLogged = useRef(false) // one pinch log per gesture, not per move
+  const panFrom = useRef<View | null>(null)
   const prevPair = useRef<[Pt, Pt] | null>(null)
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null)
   // onZoom triggers a labelZoom band re-render in the parent (SVG rebuild);
@@ -87,7 +90,12 @@ export function MapView({
     if (!el || !size.cw || !size.ch) return
     const b = viewBoxFor(bakedView, size.cw, size.ch, S)
     const vb = `${b.x} ${b.y} ${b.w} ${b.h}`
-    if (el.getAttribute('viewBox') !== vb) el.setAttribute('viewBox', vb)
+    if (el.getAttribute('viewBox') !== vb) {
+      el.setAttribute('viewBox', vb)
+      const t0 = performance.now()
+      dlog(`bake view=(${Math.round(bakedView.x)},${Math.round(bakedView.y)},${bakedView.zoom.toFixed(2)}) viewBox=${vb}`)
+      requestAnimationFrame(() => requestAnimationFrame(() => dlog(`painted ${Math.round(performance.now() - t0)} ms after bake`)))
+    }
   }) // no deps: runs after every commit, so a replaced svg never paints at the wrong window
 
   // live scale overlay: px per metre read off the rendered svg (CSS transform + viewBox fit included)
@@ -110,8 +118,9 @@ export function MapView({
       onZoom?.(zoom)
     }, 150)
   }
-  const applyZoom = (zoom: number, c: Pt) => {
+  const applyZoom = (zoom: number, c: Pt, via: 'wheel' | 'dbltap' | 'button') => {
     onMove?.()
+    dlog(`zoom ${viewRef.current.zoom.toFixed(2)}→${zoom.toFixed(2)} via ${via}`)
     const nv = anchoredZoom(viewRef.current, zoom, c)
     setBoth(nv)
     settle(nv.zoom)
@@ -134,7 +143,11 @@ export function MapView({
     if (pointers.current.size >= 2) prevPair.current = pair()
     else if (pointers.current.size === 1) drag.current = dragOffset(viewRef.current, [...pointers.current.values()][0])
     else {
+      const f = panFrom.current
+      if (f && !pinching.current && (f.x !== viewRef.current.x || f.y !== viewRef.current.y)) dlog(`pan end dx=${Math.round(viewRef.current.x - f.x)} dy=${Math.round(viewRef.current.y - f.y)}`)
+      panFrom.current = null
       pinching.current = false
+      pinchLogged.current = false
       prevPair.current = null
       drag.current = null
       down.current = null
@@ -153,7 +166,7 @@ export function MapView({
         cursor: dragging ? 'grabbing' : 'default',
         touchAction: 'none',
       }}
-      onWheel={(e) => applyZoom(viewRef.current.zoom * (e.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP), local(e))}
+      onWheel={(e) => applyZoom(viewRef.current.zoom * (e.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP), local(e), 'wheel')}
       onPointerDown={(e) => {
         const p = local(e)
         pointers.current.set(e.pointerId, p)
@@ -161,6 +174,7 @@ export function MapView({
         if (pointers.current.size === 1) {
           down.current = { x: e.clientX, y: e.clientY }
           drag.current = dragOffset(viewRef.current, p)
+          panFrom.current = viewRef.current
           setDragging(true)
         } else {
           if (pointers.current.size === 2) {
@@ -181,6 +195,7 @@ export function MapView({
           const cur = pair()
           prevPair.current = cur
           const nv = pinch(viewRef.current, prev, cur)
+          if (nv.zoom !== viewRef.current.zoom && !pinchLogged.current) { pinchLogged.current = true; dlog(`zoom ${viewRef.current.zoom.toFixed(2)}→${nv.zoom.toFixed(2)} via pinch`) }
           setBoth(nv)
           settle(nv.zoom)
           return
@@ -202,7 +217,7 @@ export function MapView({
           const tap = { t: e.timeStamp, x: p.x, y: p.y }
           if (isDoubleTap(lastTap.current, tap)) {
             lastTap.current = null
-            applyZoom(doubleTapZoom(viewRef.current.zoom), p)
+            applyZoom(doubleTapZoom(viewRef.current.zoom), p, 'dbltap')
           } else {
             lastTap.current = tap
             const svg = e.currentTarget.querySelector('svg')
@@ -224,10 +239,10 @@ export function MapView({
         onPointerDown={stop}
         onPointerUp={stop}
       >
-        <button type="button" aria-label={t.map.zoomIn} onClick={() => applyZoom(viewRef.current.zoom * ZOOM_STEP, centre())}>
+        <button type="button" aria-label={t.map.zoomIn} onClick={() => applyZoom(viewRef.current.zoom * ZOOM_STEP, centre(), 'button')}>
           +
         </button>
-        <button type="button" aria-label={t.map.zoomOut} onClick={() => applyZoom(viewRef.current.zoom / ZOOM_STEP, centre())}>
+        <button type="button" aria-label={t.map.zoomOut} onClick={() => applyZoom(viewRef.current.zoom / ZOOM_STEP, centre(), 'button')}>
           −
         </button>
       </div>
