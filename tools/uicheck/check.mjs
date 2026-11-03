@@ -87,13 +87,14 @@ if (pois !== 0) fail(`POIs rendered by default: ${pois}`)
 // the DOM before and after a wheel tick and check it against the formula
 // (newX = c.x - (c.x - oldX) * newZoom/oldZoom, same for y) rather than
 // relying on hit-testing a specific element.
-const readTransform = () =>
-  page.locator('.map-viewport').evaluate((el) => {
-    const m = el.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/)
-    // effective zoom: once a gesture settles the zoom is baked into the width
-    // (scale back to 1), so it may be read on either side of the bake
-    return { x: Number(m[1]), y: Number(m[2]), zoom: Number(m[3]) * (parseFloat(el.style.width) || 100) / 100 }
-  })
+const ctmOf = () => {
+  // the svg's screen matrix (container-relative): valid mid-gesture (CSS transform) and settled (viewBox baked)
+  const svg = document.querySelector('.map-viewport svg')
+  const r = svg.closest('.map').getBoundingClientRect()
+  const m = svg.getScreenCTM()
+  return { x: m.e - r.left, y: m.f - r.top, zoom: m.a }
+}
+const readTransform = () => page.evaluate(ctmOf)
 const mapContainerBox = await page.locator('.map-viewport').locator('xpath=..').boundingBox()
 const zx = mapContainerBox.x + 200
 const zy = mapContainerBox.y + 150
@@ -113,17 +114,14 @@ if (Math.abs(afterZoom.x - expectedX) > 1 || Math.abs(afterZoom.y - expectedY) >
     `wheel zoom is not cursor-anchored: got (${afterZoom.x}, ${afterZoom.y}), ` +
       `expected (${expectedX}, ${expectedY})`,
   )
-// baked zoom: once the gesture settles the zoom moves from the CSS scale
-// into the viewport's real size (scale back to ~1, width = zoom × 100 %) so
-// the SVG is painted at full resolution instead of an upscaled raster
+// baked zoom: once the gesture settles the zoom lives in the viewBox, the element stays screen-sized
 await page.waitForTimeout(400)
-const baked = await page.locator('.map-viewport').evaluate((el) => {
-  const m = el.style.transform.match(/scale\(([-\d.]+)\)/)
-  return { scale: Number(m[1]), width: el.style.width }
-})
-if (Math.abs(baked.scale - 1) > 0.01) fail(`zoom not baked into the viewport after settling: scale ${baked.scale}`)
-if (Math.abs(parseFloat(baked.width) - afterZoom.zoom * 100) > 0.01)
-  fail(`baked viewport width ${baked.width} != ${afterZoom.zoom * 100}%`)
+{
+  const vp = await page.locator('.map-viewport').boundingBox()
+  if (Math.abs(vp.width - mapContainerBox.width) > 1 || Math.abs(vp.height - mapContainerBox.height) > 1) fail(`viewport grew with zoom: ${JSON.stringify(vp)} vs ${JSON.stringify(mapContainerBox)}`)
+  const settled = await readTransform()
+  if (Math.abs(settled.zoom / afterZoom.zoom - 1) > 0.001) fail(`bake changed the rendered zoom: ${afterZoom.zoom} -> ${settled.zoom}`)
+}
 // reset pan/zoom (and drop to a 2 km sector: every check below is size-agnostic) for the rest of the checks below (which assume load defaults)
 await page.goto(`${BASE}/?seed=42&tags=coastal,small&pack=generic&theme=neon`)
 await page.waitForSelector('svg')
@@ -626,11 +624,7 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
   // synthetic PointerEvents with made-up pointerIds are not "active" pointers, so setPointerCapture throws NotFoundError; stub it
   await m.addInitScript(() => { Element.prototype.setPointerCapture = () => {} })
   const MQ = S42Q.replace(',medium,', ',small,')
-  const readTransformM = () =>
-    m.locator('.map-viewport').evaluate((el) => {
-      const t = el.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/)
-      return { x: Number(t[1]), y: Number(t[2]), zoom: Number(t[3]) * (parseFloat(el.style.width) || 100) / 100 }
-    })
+  const readTransformM = () => m.evaluate(ctmOf)
   // dispatch a touch PointerEvent on the map container
   const ptr = (type, id, x, y) =>
     m.evaluate(([type, id, x, y]) => {
@@ -756,7 +750,17 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
   }
   // 9. tap a building: reset, zoom buttons to ~x8 at the centre, tap the map centre (the batched building path's bbox is the whole map, so no per-building centre exists)
   await loadM(MQ.replace('coastal', 'inland').replace(',river', '')) // dry map: seed 42's coast puts open water at the centre
-  for (let i = 0; i < 6; i++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(60) }
+  for (let i = 0; i < 3; i++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(60) }
+  await m.waitForTimeout(600)
+  {
+    // M8: the element stays screen-sized and the zoom lives in the viewBox
+    const vp = await m.locator('.map-viewport').boundingBox()
+    const mb = await mapBoxM()
+    if (Math.abs(vp.width - mb.width) > 1 || Math.abs(vp.height - mb.height) > 1 || Math.abs(vp.x - mb.x) > 1 || Math.abs(vp.y - mb.y) > 1) fail(`mobile: viewport not screen-sized after 3 zoom-ins: ${JSON.stringify(vp)} vs ${JSON.stringify(mb)}`)
+    const vb = (await m.locator('.map-viewport svg').getAttribute('viewBox')).split(' ').map(Number)
+    if (vb[0] === 0 && vb[1] === 0 && vb[2] === vb[3]) fail('mobile: svg viewBox still the full sector after zooming')
+  }
+  for (let i = 0; i < 3; i++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(60) }
   await m.waitForTimeout(600)
   {
     const b = await mapBoxM()
