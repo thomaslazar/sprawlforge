@@ -1,6 +1,6 @@
 // ?debug=1: on-page log, mirrored synchronously to localStorage so it survives
 // an iOS page kill (no JS error, no Web Inspector). Every call is a no-op otherwise.
-export const debugEnabled = new URLSearchParams(location.search).has('debug')
+export const debugEnabled = ['1', 'true', ''].includes(new URLSearchParams(location.search).get('debug') ?? 'off')
 
 const KEY = 'sprawlforge-debug'
 const MAX = 200
@@ -47,6 +47,10 @@ export function subscribeLog(l: () => void): () => void {
 export const logSnapshot = (): string[] => snapshot
 
 export function clearLog(): void {
+  lines.length = 0
+  prev.length = 0
+  snapshot = []
+  listeners.forEach((l) => l())
   try {
     localStorage.removeItem(KEY)
   } catch {

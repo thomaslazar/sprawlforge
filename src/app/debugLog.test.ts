@@ -61,4 +61,21 @@ describe('debugLog', () => {
     m.dlog('x')
     expect(setItem).not.toHaveBeenCalled()
   })
+
+  it('clear empties the log, notifies, and a later life has no history', async () => {
+    const m = await load()
+    m.dlog('x')
+    const l = vi.fn()
+    m.subscribeLog(l)
+    m.clearLog()
+    expect(l).toHaveBeenCalled()
+    expect(m.logSnapshot()).toEqual([])
+    expect(store['sprawlforge-debug']).toBeUndefined()
+    expect((await load()).dlogHistory()).toEqual([])
+  })
+
+  it.each([['?debug=0', false], ['?debug=1', true], ['?debug=true', true], ['?debug', true], ['', false]])('flag %s', async (search, on) => {
+    vi.stubGlobal('location', { search })
+    expect((await load()).debugEnabled).toBe(on)
+  })
 })
