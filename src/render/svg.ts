@@ -107,6 +107,29 @@ const POI_RANK: Record<string, number> = {
   bar: 9,
 }
 
+/** most lots + buildings inside the render window for which the interactive map still draws the detail groups (iOS crashes repainting ~1 MB of SVG per step) */
+export const DETAIL_BUDGET = 6000
+
+/** the ring's bounding box meets the window */
+function inWindow(r: Pt[], win: { x: number; y: number; w: number; h: number }): boolean {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const p of r) {
+    if (p.x < x0) x0 = p.x
+    if (p.x > x1) x1 = p.x
+    if (p.y < y0) y0 = p.y
+    if (p.y > y1) y1 = p.y
+  }
+  return x1 >= win.x && x0 <= win.x + win.w && y1 >= win.y && y0 <= win.y + win.h
+}
+
+/** lots and buildings inside the window: what the detail budget counts */
+export function detailCount(model: SectorModel, win: { x: number; y: number; w: number; h: number }): number {
+  let n = 0
+  for (const l of model.lots) if (inWindow(l.poly, win)) n++
+  for (const b of model.buildings) if (inWindow(b.footprint, win)) n++
+  return n
+}
+
 export interface RenderOpts {
   /** viewport zoom band (1|2|4|8): labels shrink in world units so they stay
    * constant on screen, freeing room — more labels appear as you zoom in */
@@ -114,8 +137,10 @@ export interface RenderOpts {
   /** on-screen view: batched paths and halo strokes instead of blur filters
    * (cheap pan/zoom); export keeps full per-element detail */
   interactive?: boolean
-  /** false: no lots, buildings, details, towers or parking (level of detail, default true) */
+  /** false forces the detail groups off; otherwise a window with more than the budget of lots and buildings in it draws none (no window: everything) */
   detail?: boolean
+  /** test hook, default DETAIL_BUDGET */
+  detailBudget?: number
   /** world metres; detail elements whose bounding box misses it are skipped (default whole map) */
   window?: { x: number; y: number; w: number; h: number }
 }
@@ -127,20 +152,9 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const fontD = (S * 0.018) / labelZoom
   const fontP = (S * 0.011) / labelZoom
   const interactive = !!opts.interactive
-  const detail = opts.detail !== false
   const win = opts.window
-  // bounding box of a ring against the window; no window keeps everything
-  const keep = (r: Pt[]): boolean => {
-    if (!win) return true
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-    for (const p of r) {
-      if (p.x < x0) x0 = p.x
-      if (p.x > x1) x1 = p.x
-      if (p.y < y0) y0 = p.y
-      if (p.y > y1) y1 = p.y
-    }
-    return x1 >= win.x && x0 <= win.x + win.w && y1 >= win.y && y0 <= win.y + win.h
-  }
+  const keep = (r: Pt[]): boolean => !win || inWindow(r, win)
+  const detail = opts.detail !== false && (!win || detailCount(model, win) <= (opts.detailBudget ?? DETAIL_BUDGET))
 
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${S}" font-family="system-ui, sans-serif">`,

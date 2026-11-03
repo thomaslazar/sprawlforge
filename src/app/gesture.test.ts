@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, panTo, pinch, viewBoxFor, renderWindowFor, visibleRectFor, rectContains, detailBandFor, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, type Pt, type View } from './gesture'
+import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, panTo, pinch, viewBoxFor, renderWindowFor, visibleRectFor, rectContains, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, type Pt, type View } from './gesture'
 
 const worldAt = (v: View, p: Pt) => ({ x: (p.x - v.x) / v.zoom, y: (p.y - v.y) / v.zoom })
 const same = (a: Pt, b: Pt) => {
@@ -146,21 +146,17 @@ describe('render window', () => {
   it('at load is the whole map, clamped', () => {
     expect(renderWindowFor(initialView(390, 844, 2000), 390, 844, 2000)).toEqual({ x: 0, y: 0, w: 2000, h: 2000 })
   })
-  it('at zoom 4 about the centre: 500 m visible, 1500 m window', () => {
+  it('at zoom 4 about the centre: 500 m visible, 1000 m window', () => {
     const v = anchoredZoom(initialView(400, 400, 2000), 4, { x: 200, y: 200 })
     const r = visibleRectFor(v, 400, 400, 2000)
     expect(r.x).toBeCloseTo(750); expect(r.y).toBeCloseTo(750); expect(r.w).toBeCloseTo(500); expect(r.h).toBeCloseTo(500)
     const w = renderWindowFor(v, 400, 400, 2000)
-    expect(w.x).toBeCloseTo(250); expect(w.y).toBeCloseTo(250); expect(w.w).toBeCloseTo(1500); expect(w.h).toBeCloseTo(1500)
+    expect(w.x).toBeCloseTo(500); expect(w.y).toBeCloseTo(500); expect(w.w).toBeCloseTo(1000); expect(w.h).toBeCloseTo(1000)
   })
   it('rectContains', () => {
     const o = { x: 0, y: 0, w: 100, h: 100 }
     expect(rectContains(o, { x: 10, y: 10, w: 80, h: 80 })).toBe(true)
     expect(rectContains(o, { x: 10, y: 10, w: 100, h: 80 })).toBe(false)
     expect(rectContains(o, { x: -1, y: 10, w: 5, h: 5 })).toBe(false)
-  })
-  it('detail band starts at zoom 2', () => {
-    expect(detailBandFor(1.9)).toBe(false)
-    expect(detailBandFor(2)).toBe(true)
   })
 })

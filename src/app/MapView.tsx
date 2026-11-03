@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from './strings'
 import { dlog } from './debugLog'
 import { scaleBar } from './scale'
-import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, pinch, panTo, viewBoxFor, detailBandFor, renderWindowFor, visibleRectFor, ZOOM_STEP, WHEEL_STEP, type Pt, type Rect, type View } from './gesture'
+import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, pinch, panTo, viewBoxFor, renderWindowFor, visibleRectFor, ZOOM_STEP, WHEEL_STEP, type Pt, type Rect, type View } from './gesture'
 
 export function MapView({
   svg,
@@ -13,8 +13,8 @@ export function MapView({
 }: {
   svg: string
   busy?: boolean
-  /** at every settle (zoom and pan): the label band, whether detail is drawn, the visible world rect and the render window around it */
-  onView?: (v: { labelZoom: number; detail: boolean; visible: Rect; window: Rect }) => void
+  /** at every settle (zoom and pan): the label band, the visible world rect and the render window around it */
+  onView?: (v: { labelZoom: number; visible: Rect; window: Rect }) => void
   /** a click (pointer moved < 4 px): map metres under it, plus the client position for the popover */
   onPick?: (p: { x: number; y: number }, at: { x: number; y: number }) => void
   /** the map is being panned (past the click threshold) or zoomed */
@@ -122,7 +122,6 @@ export function MapView({
       const [cw, ch] = [el.clientWidth, el.clientHeight]
       onView?.({
         labelZoom: Math.min(8, Math.max(1, 2 ** Math.floor(Math.log2(v.zoom)))),
-        detail: detailBandFor(v.zoom),
         visible: visibleRectFor(v, cw, ch, S),
         window: renderWindowFor(v, cw, ch, S),
       })

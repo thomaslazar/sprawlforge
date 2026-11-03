@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SectorModel, SectorParams } from '../gen/types'
-import { renderSector } from '../render/svg'
+import { detailCount, renderSector } from '../render/svg'
 import { getTheme } from '../render/theme'
 import type { GenRequest, GenResponse } from './genWorker'
 import { KnobPanel } from './KnobPanel'
@@ -123,11 +123,12 @@ export function App() {
 
   // semantic zoom: labels re-render per zoom band (1|2|4|8) so more of them
   // fit as you zoom in; generation itself never re-runs for this
-  // level of detail: below zoom 2 no lots/buildings/details/parking; above, only
-  // those inside `window` (the visible rect plus one screen) — iOS crashes repainting the full svg
-  const [lod, setLod] = useState<{ labelZoom: number; detail: boolean; window?: Rect }>({ labelZoom: 1, detail: false })
-  const onView = (v: { labelZoom: number; detail: boolean; visible: Rect; window: Rect }) =>
-    setLod((o) => (o.labelZoom === v.labelZoom && o.detail === v.detail && (!v.detail || (o.window && rectContains(o.window, v.visible)))) ? o : { labelZoom: v.labelZoom, detail: v.detail, window: v.detail ? v.window : undefined })
+  // level of detail: the svg holds only the detail inside `window` (visible rect plus half a screen),
+  // and none at all above DETAIL_BUDGET elements — iOS crashes repainting ~1 MB of svg per step.
+  // No window yet = the whole map.
+  const [lod, setLod] = useState<{ labelZoom: number; window?: Rect }>({ labelZoom: 1 })
+  const onView = (v: { labelZoom: number; visible: Rect; window: Rect }) =>
+    setLod((o) => (o.labelZoom === v.labelZoom && o.window && rectContains(o.window, v.visible) ? o : { labelZoom: v.labelZoom, window: v.window }))
   // memoized so the {...model} spread doesn't mint a new object every App
   // re-render while POIs are hidden (would invalidate the svg memo below)
   const visibleModel = useMemo(
@@ -138,9 +139,10 @@ export function App() {
     () => {
       if (!visibleModel) return ''
       const t0 = performance.now()
-      const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, detail: lod.detail, window: lod.window })
-      const w = lod.window
-      dlog(`render window=${w ? `(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)})` : 'all'} detail=${lod.detail} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom}`)
+      const S = visibleModel.meta.sizeM
+      const w = lod.window ?? { x: 0, y: 0, w: S, h: S }
+      const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, window: w })
+      dlog(`render window=(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)}) detail=${/data-(buildings|lots)=/.test(out) ? 'on' : 'off'} count=${detailCount(visibleModel, w)} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom}`)
       return out
     },
     [visibleModel, params.theme, lod],

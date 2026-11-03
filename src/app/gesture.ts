@@ -58,15 +58,12 @@ export function visibleRectFor(v: View, cw: number, ch: number, S: number): Rect
   return { x: -v.x / k, y: -v.y / k, w: cw / k, h: ch / k }
 }
 
-/** the visible rect grown by one screen on every side (3 x 3 screens), clamped to the map */
+/** the visible rect grown by half a screen on every side (2 x 2 screens), clamped to the map */
 export function renderWindowFor(v: View, cw: number, ch: number, S: number): Rect {
   const r = visibleRectFor(v, cw, ch, S)
-  const x0 = Math.max(0, r.x - r.w), y0 = Math.max(0, r.y - r.h)
-  const x1 = Math.min(S, r.x + 2 * r.w), y1 = Math.min(S, r.y + 2 * r.h)
+  const x0 = Math.max(0, r.x - r.w / 2), y0 = Math.max(0, r.y - r.h / 2)
+  const x1 = Math.min(S, r.x + 1.5 * r.w), y1 = Math.min(S, r.y + 1.5 * r.h)
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
 export const rectContains = (o: Rect, i: Rect) => i.x >= o.x && i.y >= o.y && i.x + i.w <= o.x + o.w && i.y + i.h <= o.y + o.h
-
-/** lots, buildings, details and parking are drawn from zoom 2 (one pixel is 10 m on a phone at 4 km below that) */
-export const detailBandFor = (zoom: number) => zoom >= 2
