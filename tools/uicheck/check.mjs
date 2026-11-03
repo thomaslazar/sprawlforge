@@ -45,10 +45,13 @@ const waitForSvgChange = (prevHtml, timeout = 60000) =>
     { timeout },
   )
 
-// level of detail (spec M9): buildings, lots, details and parking exist only from zoom 2; zoom in with the buttons (1.5 x per click) until they do
+// level of detail (spec M9): the detail groups (lots, buildings, details, parking) are drawn only when at most 6000 lots and buildings fall inside the render window; zoom in with the buttons (1.5 x per click) until they appear
 const toDetail = async (pg) => {
-  for (let i = 0; i < 2; i++) { await pg.getByRole('button', { name: 'Zoom in' }).click(); await pg.waitForTimeout(60) }
-  await pg.waitForSelector('svg [data-buildings]', { state: 'attached' })
+  for (let i = 0; i < 8 && (await pg.locator('svg [data-buildings]').count()) === 0; i++) {
+    await pg.getByRole('button', { name: 'Zoom in' }).click()
+    await pg.waitForSelector('svg [data-buildings]', { state: 'attached', timeout: 1500 }).catch(() => {})
+  }
+  if ((await pg.locator('svg [data-buildings]').count()) === 0) fail('lod: no buildings after 8 zoom-in clicks')
 }
 
 // fixed seed → reproducible assertions
@@ -825,6 +828,14 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     }
     await m.waitForTimeout(600)
     if ((await m.locator('svg').evaluate((e) => e.innerHTML)) === before) fail('mobile: svg content unchanged after a pan of more than one screen at zoom >= 2')
+  }
+  // M9: the 4 km map on a phone, four zoom-ins (zoom ~ 5): the svg stays under 1 MB
+  await loadM(S42Q)
+  for (let i = 0; i < 4; i++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(60) }
+  await m.waitForTimeout(1500)
+  {
+    const len = await m.locator('svg').evaluate((e) => e.innerHTML.length)
+    if (len >= 1000000) fail(`mobile: 4 km svg is ${len} chars at zoom ~5, expected < 1000000`)
   }
   // 10. 360 px
   await m.setViewportSize({ width: 360, height: 800 })
