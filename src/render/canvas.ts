@@ -25,8 +25,8 @@ function trace(ctx: CanvasRenderingContext2D, rings: Pt[][]): void {
 
 /** draws the detail groups (lots by kind, then generic buildings, then podiums) of `model` inside `box` (metres) onto `ctx`, whose canvas is `w` x `h` device px covering `box` */
 export function drawDetail(ctx: CanvasRenderingContext2D, model: SectorModel, theme: Theme, box: Rect, w: number, h: number): { lots: number; buildings: number } {
-  const k = w / box.w
-  if (Math.abs(h / box.h - k) > 1e-6) throw new Error('canvas and box aspect differ')
+  const k = w / box.w // device px are rounded, so the aspect check is loose
+  if (Math.abs(h / box.h / k - 1) > 1e-2) throw new Error('canvas and box aspect differ')
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, w, h)
   ctx.setTransform(k, 0, 0, k, -box.x * k, -box.y * k)

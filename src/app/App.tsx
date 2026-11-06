@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SectorModel, SectorParams } from '../gen/types'
-import { detailCount, renderSector } from '../render/svg'
+import { detailCount, overBudget, renderSector } from '../render/svg'
+import { drawDetail } from '../render/canvas'
 import { getTheme } from '../render/theme'
 import type { GenRequest, GenResponse } from './genWorker'
 import { KnobPanel } from './KnobPanel'
@@ -151,10 +152,17 @@ export function App() {
       const S = visibleModel.meta.sizeM
       const w = lod.window ?? { x: 0, y: 0, w: S, h: S }
       const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, window: w, detailBudget })
-      if (debugEnabled) dlog(`render window=(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)}) detail=${/data-(buildings|lots)=/.test(out) ? 'on' : 'off'} count=${detailCount(visibleModel, w)} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom}`)
+      if (debugEnabled) dlog(`render window=(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)}) detail=${/data-(buildings|lots)=/.test(out) ? 'on' : 'off'} count=${detailCount(visibleModel, w)} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom} raster=${overBudget(visibleModel, w, detailBudget) ? 'on' : 'off'}`)
       return out
     },
     [visibleModel, params.theme, lod],
+  )
+
+  // over the budget the svg drops lots and buildings; MapView draws them as a bitmap instead
+  const over = !!visibleModel && !!lod.window && overBudget(visibleModel, lod.window, detailBudget)
+  const raster = useMemo(
+    () => (over && visibleModel ? (ctx: CanvasRenderingContext2D, box: Rect, w: number, h: number) => drawDetail(ctx, visibleModel, getTheme(params.theme), box, w, h) : null),
+    [over, visibleModel, params.theme],
   )
 
   // click-to-inspect popover; Escape or a click on bare ground closes it
@@ -220,6 +228,7 @@ export function App() {
         onPick={onPick}
         onMove={() => setPick(null)}
         onView={onView}
+        raster={raster}
       />
       {pick && (
         <div

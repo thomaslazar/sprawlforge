@@ -1,7 +1,7 @@
 import { DETAIL_BUDGET } from '../render/svg'
 
-/** desktop browsers never crashed (window culling alone speeds up zoomed views); the cap exists only for iOS WebKit */
-export const DETAIL_BUDGET_DESKTOP = Infinity
+/** above it desktop draws the detail as a bitmap too: fast pan/zoom on huge maps; the 4 km map (about 24k) stays vector at zoom 1 */
+export const DETAIL_BUDGET_DESKTOP = 30000
 
 /** iOS / iPadOS WebKit (iPadOS reports itself as a Mac with touch points) — the one platform whose GPU process dies on big repaints */
 export function isIosWebKit(ua: string, platform: string, maxTouchPoints: number): boolean {
