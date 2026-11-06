@@ -45,7 +45,7 @@ const waitForSvgChange = (prevHtml, timeout = 60000) =>
     { timeout },
   )
 
-// level of detail (spec M9): the detail groups (lots, buildings, details, parking) are drawn only when at most 6000 lots and buildings fall inside the render window; zoom in with the buttons (1.5 x per click) until they appear
+// level of detail (spec M9): on iOS (budget 6000, desktop has no cap) lots/parking/towers/details are drawn only when at most 6000 lots and buildings fall inside the render window, buildings while they alone fit; zoom in with the buttons (1.5 x per click) until they appear
 const toDetail = async (pg) => {
   for (let i = 0; i < 8 && (await pg.locator('svg [data-buildings]').count()) === 0; i++) {
     await pg.getByRole('button', { name: 'Zoom in' }).click()
@@ -160,7 +160,7 @@ if (!(await page.getByRole('button', { name: 'Small', pressed: true }).isVisible
 
 // click a chip in another group → stages the tag (pressed) but does NOT
 // regenerate: no url change, no map change, until Update
-await toDetail(page) // no-op on desktop (budget 30000 draws everything); guards a lower budget
+await toDetail(page) // no-op on desktop (desktop has no budget, draws everything); guards a lower budget
 const urlBeforeStage = page.url()
 const svgBeforeStage = await page.locator('svg').innerHTML()
 await page.getByRole('button', { name: 'Packed' }).click()
@@ -447,7 +447,7 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.screenshot({ path: `${OUT}/buildings-${name}.png` })
 }
 const S42Q = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print'
-// M9: desktop Chromium has the 30000 budget: the 4 km map is drawn in full at zoom 1 (the iOS budget is pinned in the mobile scene)
+// M9: desktop Chromium has no detail cap: the 4 km map is drawn in full at zoom 1 (the iOS budget is pinned in the mobile scene)
 await page.goto(`${BASE}/?${S42Q}`)
 await page.waitForSelector('svg [data-buildings]', { state: 'attached' }).catch(() => fail('lod: desktop 4 km map has no buildings at zoom 1'))
 await page.waitForTimeout(1500)

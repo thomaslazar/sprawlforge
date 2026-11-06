@@ -1,7 +1,7 @@
 import { DETAIL_BUDGET } from '../render/svg'
 
-/** desktop browsers repaint the full 4 km map (≈24k lots + buildings) without trouble; the cap only has to bite on iOS WebKit */
-export const DETAIL_BUDGET_DESKTOP = 30000
+/** desktop browsers never crashed (window culling alone speeds up zoomed views); the cap exists only for iOS WebKit */
+export const DETAIL_BUDGET_DESKTOP = Infinity
 
 /** iOS / iPadOS WebKit (iPadOS reports itself as a Mac with touch points) — the one platform whose GPU process dies on big repaints */
 export function isIosWebKit(ua: string, platform: string, maxTouchPoints: number): boolean {
