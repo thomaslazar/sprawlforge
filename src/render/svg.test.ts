@@ -4,7 +4,7 @@ import type { Pt, Rect } from '../gen/geometry'
 import { GENERATOR_VERSION, type SectorModel, type SectorParams } from '../gen/types'
 import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
-import { breakOf, detailCount, DETAIL_BUDGET, renderSector } from './svg'
+import { breakOf, buildingCount, detailCount, DETAIL_BUDGET, renderSector } from './svg'
 import { getTheme, themes } from './theme'
 import { layoutBox } from '../gen/lots/parking'
 import { mulberry32 } from '../gen/rng'
@@ -571,13 +571,23 @@ describe('level of detail', () => {
     expect(svg).not.toContain(`<polygon data-id="${outside!.id}"`)
     expect(svg.length).toBeLessThan(full.length)
   })
-  it('the budget decides: a window holding more lots and buildings than it draws no detail, else it does', () => {
+  it('the budget tiers: lots and ornament go first, buildings stay while they alone fit, then nothing', () => {
     const win = { x: 0, y: 0, w: S, h: S }
     const n = detailCount(small, win)
-    expect(n).toBeGreaterThan(100)
-    expect(renderSector(small, theme, { interactive: true, window: win, detailBudget: n - 1 })).not.toMatch(/data-(lots|buildings|details|parking-[a-z]+)=/)
-    expect(renderSector(small, theme, { interactive: true, window: win, detailBudget: n })).toContain('data-buildings')
-    expect(renderSector(small, theme, { interactive: true, window: win, detailBudget: n, detail: false })).not.toContain('data-buildings')
+    const b = buildingCount(small, win)
+    expect(b).toBeGreaterThan(0)
+    expect(b).toBeLessThan(n)
+    const r = (o: object) => renderSector(small, theme, { interactive: true, window: win, ...o })
+    const svgN = r({ detailBudget: n })
+    expect(svgN).toContain('data-lots')
+    expect(svgN).toContain('data-buildings')
+    const svgN1 = r({ detailBudget: n - 1 })
+    expect(svgN1).not.toMatch(/data-(lots|parking-[a-z]+|towers|details)=/)
+    expect(svgN1).toContain('data-buildings')
+    const svgB1 = r({ detailBudget: b - 1 })
+    expect(svgB1).not.toContain('data-buildings')
+    expect(svgB1).not.toContain('data-podiums')
+    expect(r({ detailBudget: n, detail: false })).not.toContain('data-buildings')
     expect(DETAIL_BUDGET).toBe(6000)
     // no window (export): everything, whatever the budget
     expect(renderSector(small, theme, { interactive: true, detailBudget: 0 })).toContain('data-buildings')

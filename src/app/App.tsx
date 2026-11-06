@@ -125,7 +125,8 @@ export function App() {
   // semantic zoom: labels re-render per zoom band (1|2|4|8) so more of them
   // fit as you zoom in; generation itself never re-runs for this
   // level of detail: the svg holds only the detail inside `window` (visible rect plus half a screen),
-  // and none at all above DETAIL_BUDGET elements — iOS crashes repainting ~1 MB of svg per step.
+  // and over the iOS budget (platform.ts; desktop has none) lots/parking/towers/details go first, then buildings
+  // once they alone exceed it — iOS crashes repainting ~1 MB of svg per step.
   // No window yet = the whole map.
   const [lod, setLod] = useState<{ labelZoom: number; window?: Rect }>({ labelZoom: 1 })
   // a map of another size: the window is in the old map's metres, drop it (MapView re-fits and emits a new one)
