@@ -40,12 +40,12 @@ const ALL_TAGS = [
 // 6 km sector takes 13-23 s in a throttled devcontainer
 const waitForSvgChange = (prevHtml, timeout = 60000) =>
   page.waitForFunction(
-    (prev) => document.querySelector('svg')?.innerHTML !== prev,
+    (prev) => document.querySelector('.map-viewport')?.innerHTML !== prev,
     prevHtml,
     { timeout },
   )
 
-// level of detail (spec M9): on iOS (budget 6000, desktop has no cap) lots/parking/towers/details are drawn only when at most 6000 lots and buildings fall inside the render window, buildings while they alone fit; zoom in with the buttons (1.5 x per click) until they appear
+// level of detail (spec M9, M10): on iOS (budget 6000, desktop 30000) the svg draws lots/parking/towers/details only when at most that many lots and buildings fall inside the render window, buildings while they alone fit; over it a canvas layer draws them as a bitmap; zoom in with the buttons (1.5 x per click) until they appear
 const toDetail = async (pg) => {
   for (let i = 0; i < 8 && (await pg.locator('svg [data-buildings]').count()) === 0; i++) {
     await pg.getByRole('button', { name: 'Zoom in' }).click()
@@ -162,12 +162,12 @@ if (!(await page.getByRole('button', { name: 'Small', pressed: true }).isVisible
 // regenerate: no url change, no map change, until Update
 await toDetail(page) // no-op on desktop (desktop has no budget, draws everything); guards a lower budget
 const urlBeforeStage = page.url()
-const svgBeforeStage = await page.locator('svg').innerHTML()
+const svgBeforeStage = await page.locator('.map-viewport').innerHTML()
 await page.getByRole('button', { name: 'Packed' }).click()
 if (!(await page.getByRole('button', { name: 'Packed', pressed: true }).isVisible()))
   fail('packed chip not pressed after click')
 if (page.url() !== urlBeforeStage) fail('clicking a chip changed the url before update')
-if ((await page.locator('svg').innerHTML()) !== svgBeforeStage)
+if ((await page.locator('.map-viewport').innerHTML()) !== svgBeforeStage)
   fail('clicking a chip regenerated the map before update')
 
 // Update applies the staged tag with the SAME seed: url gains the tag, seed
@@ -178,7 +178,7 @@ if (!page.url().includes('packed')) fail('update did not apply staged packed tag
 if (new URL(page.url()).searchParams.get('seed') !== seedBeforeUpdate)
   fail('update changed the seed in the url')
 await waitForSvgChange(svgBeforeStage).catch(() => fail('update did not change map (timed out)'))
-const svgAfterUpdate = await page.locator('svg').innerHTML()
+const svgAfterUpdate = await page.locator('.map-viewport').innerHTML()
 
 // click the now-active chip again → stages removal (unpressed), again no
 // regen/url change until the next Update
@@ -186,7 +186,7 @@ await page.getByRole('button', { name: 'Packed' }).click()
 if (!(await page.getByRole('button', { name: 'Packed', pressed: false }).isVisible()))
   fail('packed chip still pressed after deselect')
 if (!page.url().includes('packed')) fail('deselecting a chip changed the url before update')
-if ((await page.locator('svg').innerHTML()) !== svgAfterUpdate)
+if ((await page.locator('.map-viewport').innerHTML()) !== svgAfterUpdate)
   fail('deselecting a chip regenerated the map before update')
 
 // Update applies the staged removal: url loses it, map changes again
@@ -199,7 +199,7 @@ await waitForSvgChange(svgAfterUpdate).catch(() => fail('update did not change m
 // bare URL gets). Staged chips are NOT kept — the pressed set after Reroll
 // must equal exactly whatever the fresh roll put in the url, nothing staged
 // beforehand survives on its own.
-const svgBeforeReroll = await page.locator('svg').innerHTML()
+const svgBeforeReroll = await page.locator('.map-viewport').innerHTML()
 const seedBeforeReroll = new URL(page.url()).searchParams.get('seed')
 await page.getByRole('button', { name: 'Packed' }).click() // stage packed (must NOT survive the reroll)
 await page.getByRole('button', { name: 'Reroll' }).click()
@@ -218,7 +218,7 @@ await waitForSvgChange(svgBeforeReroll).catch(() => fail('reroll did not change 
 
 // Dice: new random seed, tag set in the url untouched
 const urlBeforeDice = new URL(page.url())
-const svgBeforeDice = await page.locator('svg').innerHTML()
+const svgBeforeDice = await page.locator('.map-viewport').innerHTML()
 await page.getByRole('button', { name: 'New random seed, keep tags' }).click()
 const urlAfterDice = new URL(page.url())
 if (urlAfterDice.searchParams.get('seed') === urlBeforeDice.searchParams.get('seed'))
@@ -228,8 +228,8 @@ if (urlAfterDice.searchParams.get('tags') !== urlBeforeDice.searchParams.get('ta
 await waitForSvgChange(svgBeforeDice).catch(() => fail('dice did not change the map (timed out)'))
 
 // pan/zoom survives repeated dense drags (regression: ref race unmounted the app)
-await page.locator('svg').waitFor({ state: 'visible' }) // a dice reroll can leave the svg briefly hidden (flaked 2 of 5 runs)
-const map = await page.locator('svg').boundingBox()
+await page.locator('svg').first().waitFor({ state: 'visible' }) // a dice reroll can leave the svg briefly hidden (flaked 2 of 5 runs)
+const map = await page.locator('svg').first().boundingBox()
 const mx = map.x + map.width / 2
 const my = map.y + map.height / 2
 
@@ -251,14 +251,14 @@ for (let round = 0; round < 8; round++) {
   await page.mouse.move(mx, my, { steps: 12 })
   await page.mouse.up()
 }
-if ((await page.locator('svg').count()) !== 1) fail('map vanished after pan/zoom drags')
+if ((await page.locator('.map-viewport').count()) !== 1) fail('map vanished after pan/zoom drags')
 if ((await page.locator('#root').textContent()).includes('hit an error')) fail('error boundary tripped during pan')
 
 // theme switch: assert each theme renders its distinct bg color, then screenshot
 const THEME_BG = { print: '#ffffff', blueprint: '#0b2e59', neon: '#0a0c12', synthwave: '#14091f', 'tokyo-night': '#1a1b26' }
 for (const [theme, bgHex] of Object.entries(THEME_BG)) {
   await page.getByLabel(/Theme/).selectOption(theme)
-  const svg = await page.locator('svg').innerHTML()
+  const svg = await page.locator('.map-viewport').innerHTML()
   if (!svg.includes(bgHex)) fail(`theme ${theme}: bg color ${bgHex} not found in rendered svg`)
   await page.screenshot({ path: `${OUT}/${theme}.png`, fullPage: true })
 }
@@ -313,7 +313,7 @@ if (await piersChip.isDisabled()) fail('piers chip stayed disabled for inland+la
 // reroll busy feedback: catching the transient overlay reliably in headless
 // CI is racy, so this only checks the observable end state — the map
 // actually changed and the overlay is gone once it settles.
-const svgBeforeBusyReroll = await page.locator('svg').innerHTML()
+const svgBeforeBusyReroll = await page.locator('.map-viewport').innerHTML()
 await page.getByRole('button', { name: 'Reroll' }).click()
 await waitForSvgChange(svgBeforeBusyReroll).catch(() => fail('reroll did not change the map (timed out)'))
 if (await page.getByText('Generating…').isVisible().catch(() => false))
@@ -370,7 +370,7 @@ await page.goto(`${BASE}/?seed=42&tags=coastal,planned`)
 await page.waitForSelector('svg')
 await page.screenshot({ path: `${OUT}/streets-planned.png` })
 await toDetail(page)
-const svgPlanned = await page.locator('svg').innerHTML()
+const svgPlanned = await page.locator('.map-viewport').innerHTML()
 if ((await countAttr(page, 'svg [data-buildings]')) < 50)
   fail('planned: too few buildings')
 if (!(await page.getByRole('button', { name: 'Planned', pressed: true }).isVisible()))
@@ -384,7 +384,7 @@ await page.screenshot({ path: `${OUT}/streets-sprawl.png` })
 await toDetail(page)
 if ((await countAttr(page, 'svg [data-buildings]')) < 50)
   fail('sprawl: too few buildings')
-if ((await page.locator('svg').innerHTML()) === svgPlanned)
+if ((await page.locator('.map-viewport').innerHTML()) === svgPlanned)
   fail('planned and sprawl render identically')
 
 // cyberpunk landmarks: corp-run inland has arcologies, fringe bay has megablocks
@@ -427,6 +427,16 @@ await page.screenshot({ path: `${OUT}/compound.png` })
 if ((await page.locator('svg [data-compound]').count()) < 1) fail('corp-run: no compound rendered')
 
 // building fabrics (spec 2026-10-15): wheel-zoom to ~sizeM visible at a map point (all maps here are 4000 m), assert lots and buildings render
+// non-transparent pixels of the raster detail layer, sampled every 16th pixel (0 when empty or unsized)
+const rasterPixels = (pg) =>
+  pg.evaluate(() => {
+    const c = document.querySelector('canvas.map-detail')
+    if (!c || !c.width || !c.height) return 0
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+    let n = 0
+    for (let i = 3; i < d.length; i += 64) if (d[i]) n++
+    return n
+  })
 async function zoomShot(url, x, y, sizeM, name) {
   await page.goto(`${BASE}/?${url}`)
   await page.waitForSelector('svg [data-streets]', { state: 'attached' })
@@ -447,12 +457,13 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.screenshot({ path: `${OUT}/buildings-${name}.png` })
 }
 const S42Q = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print'
-// M9: desktop Chromium has no detail cap: the 4 km map is drawn in full at zoom 1 (the iOS budget is pinned in the mobile scene)
+// M9: desktop budget is 30000: the 4 km map (about 24k) is drawn as vector in full at zoom 1, no raster layer (the iOS budget is pinned in the mobile scene)
 await page.goto(`${BASE}/?${S42Q}`)
 await page.waitForSelector('svg [data-buildings]', { state: 'attached' }).catch(() => fail('lod: desktop 4 km map has no buildings at zoom 1'))
 await page.waitForTimeout(1500)
+if ((await rasterPixels(page)) !== 0) fail('lod: desktop 4 km map drew a raster layer at zoom 1')
 {
-  const len = await page.locator('svg').evaluate((e) => e.innerHTML.length)
+  const len = await page.locator('.map-viewport').evaluate((e) => e.innerHTML.length)
   if (len <= 2000000) fail(`lod: desktop zoom-1 svg is ${len} chars, expected > 2000000`)
 }
 await zoomShot(S42Q, 3482, 3456, 300, 'perimeter') // S42 B5601
@@ -818,7 +829,7 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
   }
   // M9: at zoom >= 2 a pan of more than one screen leaves the render window, so the svg content is re-rendered
   {
-    const before = await m.locator('svg').evaluate((e) => e.innerHTML)
+    const before = await m.locator('.map-viewport').evaluate((e) => e.innerHTML)
     for (let g = 0; g < 2; g++) {
       await ptr('pointerdown', 1, 350, 400)
       for (let i = 1; i <= 5; i++) await ptr('pointermove', 1, 350 - 50 * i, 400)
@@ -826,14 +837,16 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
       await m.waitForTimeout(400)
     }
     await m.waitForTimeout(600)
-    if ((await m.locator('svg').evaluate((e) => e.innerHTML)) === before) fail('mobile: svg content unchanged after a pan of more than one screen at zoom >= 2')
+    if ((await m.locator('.map-viewport').evaluate((e) => e.innerHTML)) === before) fail('mobile: svg content unchanged after a pan of more than one screen at zoom >= 2')
   }
   // M9: the 4 km map on a phone, four zoom-ins (zoom ~ 5): the svg stays under 1 MB
   await loadM(S42Q)
   await m.waitForTimeout(1000)
   if ((await m.locator('svg [data-buildings]').count()) !== 0) fail('mobile: buildings rendered at zoom 1 on the 4 km map')
+  if ((await rasterPixels(m)) === 0) fail('mobile: raster detail missing at zoom 1')
+  await m.screenshot({ path: `${OUT}/mobile-raster.png` })
   {
-    const len = await m.locator('svg').evaluate((e) => e.innerHTML.length)
+    const len = await m.locator('.map-viewport').evaluate((e) => e.innerHTML.length)
     if (len >= 400000) fail(`mobile: zoom-1 4 km svg is ${len} chars, expected < 400000`)
   }
   // zoom (buttons) until the iOS budget lets the detail appear, then the svg must still be under the ~1 MB crash line
@@ -841,8 +854,9 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     let n = 0
     for (; n < 12 && (await m.locator('svg [data-buildings]').count()) === 0; n++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(700) }
     await m.waitForTimeout(1000)
+    if ((await rasterPixels(m)) !== 0) fail('mobile: raster not cleared under budget')
     if ((await m.locator('svg [data-buildings]').count()) === 0) fail('mobile: no buildings after 12 zoom-in clicks on the 4 km map (iOS budget never lets detail appear)')
-    const len = await m.locator('svg').evaluate((e) => e.innerHTML.length)
+    const len = await m.locator('.map-viewport').evaluate((e) => e.innerHTML.length)
     if (len >= 1000000) fail(`mobile: 4 km svg is ${len} chars when detail appears (after ${n} clicks), expected < 1000000`)
   }
   // rotation: 390 x 844 -> 844 x 390 at the load view keeps the map fitted and centred (the world point at the screen centre stays put)
