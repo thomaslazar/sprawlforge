@@ -45,7 +45,7 @@ const waitForSvgChange = (prevHtml, timeout = 60000) =>
     { timeout },
   )
 
-// level of detail (spec M9, M10): on iOS (budget 6000, desktop 30000) the svg draws lots/parking/towers/details only when at most that many lots and buildings fall inside the render window, buildings while they alone fit; over it a canvas layer draws them as a bitmap; zoom in with the buttons (1.5 x per click) until they appear
+// level of detail (spec M9, M10): on iOS (budget 6000, desktop 30000) one threshold: the svg draws every detail group only when at most that many lots and buildings fall inside the render window, and none over it, where a canvas layer draws lots and buildings as a bitmap; zoom in with the buttons (1.5 x per click) until the svg groups appear
 const toDetail = async (pg) => {
   for (let i = 0; i < 8 && (await pg.locator('svg [data-buildings]').count()) === 0; i++) {
     await pg.getByRole('button', { name: 'Zoom in' }).click()
@@ -353,7 +353,7 @@ for (const { tags, shot, wet, bridge, seed = 42 } of TERRAIN_SWEEP) {
     // presence alone isn't enough (rec 4) — [data-water] is a <use> onto
     // #water-shape; a real multi-ring water body serializes to a long path,
     // an empty/degenerate one wouldn't
-    const waterD = await page.locator('svg #water-shape').getAttribute('d')
+    const waterD = await page.locator('svg #water-shape').first().getAttribute('d')
     if (!waterD || waterD.length <= 100)
       fail(`terrain ${tags}: water-shape path looks empty (${waterD?.length ?? 0} chars)`)
   }

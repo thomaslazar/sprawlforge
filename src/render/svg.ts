@@ -107,7 +107,7 @@ const POI_RANK: Record<string, number> = {
   bar: 9,
 }
 
-/** detail budget tiers (interactive map, iOS crashes repainting ~1 MB of SVG per step): over budget, lots/parking/towers/details go first; buildings stay while the window's buildings alone fit; above that only blocks, streets, water, landmarks, labels */
+/** detail budget (interactive map, iOS crashes repainting ~1 MB of SVG per step): over the budget the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) */
 export const DETAIL_BUDGET = 6000
 
 /** the ring's bounding box meets the window */
@@ -122,14 +122,7 @@ function inWindow(r: Pt[], win: { x: number; y: number; w: number; h: number }):
   return x1 >= win.x && x0 <= win.x + win.w && y1 >= win.y && y0 <= win.y + win.h
 }
 
-/** buildings inside the window: the second budget tier */
-export function buildingCount(model: SectorModel, win: { x: number; y: number; w: number; h: number }): number {
-  let n = 0
-  for (const b of model.buildings) if (inWindow(b.footprint, win)) n++
-  return n
-}
-
-/** lots and buildings inside the window: what the first budget tier counts */
+/** lots and buildings inside the window: what the budget counts */
 export function detailCount(model: SectorModel, win: { x: number; y: number; w: number; h: number }): number {
   let n = 0
   for (const l of model.lots) if (inWindow(l.poly, win)) n++
@@ -162,7 +155,7 @@ export interface RenderOpts {
   /** on-screen view: batched paths and halo strokes instead of blur filters
    * (cheap pan/zoom); export keeps full per-element detail */
   interactive?: boolean
-  /** false forces everything off; otherwise over the budget of lots + buildings in the window, lots/parking/towers/details are dropped, and buildings too once they alone exceed it (no window: everything) */
+  /** false forces everything off; otherwise over the budget of lots + buildings in the window the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) (no window: everything) */
   detail?: boolean
   /** test hook, default DETAIL_BUDGET */
   detailBudget?: number
@@ -181,7 +174,6 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const keep = (r: Pt[]): boolean => !win || inWindow(r, win)
   const budget = opts.detailBudget ?? DETAIL_BUDGET
   const detail = opts.detail !== false && (!win || detailCount(model, win) <= budget)
-  const buildings = detail || (opts.detail !== false && !!win && buildingCount(model, win) <= budget)
 
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${S}" font-family="system-ui, sans-serif">`,
@@ -310,7 +302,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const notLandmark = hive.size || strip.size ? model.buildings.filter((b) => !hive.has(b.id) && !strip.has(b.id)) : model.buildings
   // podiums (A19) are hatched, drawn in one path in both modes; their towers follow as ordinary building fill
   const podiums = notLandmark.filter((b) => b.shape === 'A19')
-  const generic = (podiums.length ? notLandmark.filter((b) => b.shape !== 'A19') : notLandmark).filter((b) => buildings && keep(b.footprint))
+  const generic = (podiums.length ? notLandmark.filter((b) => b.shape !== 'A19') : notLandmark).filter((b) => detail && keep(b.footprint))
   if (interactive) {
     const byDistrict = new Map<string, string[]>()
     for (const b of generic) {
@@ -332,7 +324,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     }
   }
 
-  const shownPodiums = buildings ? podiums.filter((b) => keep(b.footprint)) : []
+  const shownPodiums = detail ? podiums.filter((b) => keep(b.footprint)) : []
   if (shownPodiums.length)
     out.push(`<path data-podiums="1" d="${shownPodiums.map((b) => ringD(b.footprint)).join(' ')}" fill="url(#podium-hatch)" stroke="${theme.building.stroke}" stroke-width="1"/>`)
   // podium/roof towers are solid in the building fill; every other detail ring stays an outline
