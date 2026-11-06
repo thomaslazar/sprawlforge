@@ -137,6 +137,24 @@ export function detailCount(model: SectorModel, win: { x: number; y: number; w: 
   return n
 }
 
+/** over the budget the app draws lots and buildings as a bitmap instead (one place for the rule) */
+export function overBudget(model: SectorModel, win: { x: number; y: number; w: number; h: number }, budget: number): boolean {
+  return detailCount(model, win) > budget
+}
+
+/** interactive svg only: where the detail groups start; splitDetail cuts the svg here so a bitmap can sit between the halves */
+export const DETAIL_MARK = '<!--detail-->'
+
+/** base = everything before the mark (closed); top = the same open tag and defs plus everything after it */
+export function splitDetail(svg: string): { base: string; top: string } {
+  const i = svg.indexOf(DETAIL_MARK)
+  if (i < 0) return { base: svg, top: '' }
+  const head = svg.slice(0, i)
+  const rest = svg.slice(i + DETAIL_MARK.length)
+  const defsEnd = head.indexOf('</defs>') + '</defs>'.length
+  return { base: head + '</svg>', top: head.slice(0, defsEnd) + rest }
+}
+
 export interface RenderOpts {
   /** viewport zoom band (1|2|4|8): labels shrink in world units so they stay
    * constant on screen, freeing room — more labels appear as you zoom in */
@@ -278,6 +296,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   }
   out.push('</g>')
 
+  if (interactive) out.push(DETAIL_MARK)
   for (const k of detail ? (['yard', 'plaza', 'green', 'pool', 'parking'] as const) : []) {
     const ls = model.lots.filter((l) => l.kind === k && keep(l.poly))
     if (ls.length) out.push(`<path data-lots="${k}" data-count="${ls.length}" d="${ls.map((l) => ringD(l.poly)).join(' ')}" fill="${theme.lot[k]}"/>`)

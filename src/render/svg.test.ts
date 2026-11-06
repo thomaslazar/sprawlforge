@@ -4,7 +4,7 @@ import type { Pt, Rect } from '../gen/geometry'
 import { GENERATOR_VERSION, type SectorModel, type SectorParams } from '../gen/types'
 import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
-import { breakOf, buildingCount, detailCount, DETAIL_BUDGET, renderSector } from './svg'
+import { breakOf, buildingCount, detailCount, DETAIL_BUDGET, DETAIL_MARK, renderSector, splitDetail } from './svg'
 import { getTheme, themes } from './theme'
 import { layoutBox } from '../gen/lots/parking'
 import { mulberry32 } from '../gen/rng'
@@ -570,6 +570,24 @@ describe('level of detail', () => {
     expect(svg).toContain(`<polygon data-id="${inside!.id}"`)
     expect(svg).not.toContain(`<polygon data-id="${outside!.id}"`)
     expect(svg.length).toBeLessThan(full.length)
+  })
+  it('the interactive svg carries the detail mark once, before the lots; the export never does', () => {
+    const svg = renderSector(small, theme, { interactive: true })
+    expect(svg.split(DETAIL_MARK).length).toBe(2)
+    expect(svg.indexOf(DETAIL_MARK)).toBeLessThan(svg.indexOf('data-lots'))
+    expect(renderSector(small, theme)).not.toContain(DETAIL_MARK)
+  })
+  it('splitDetail: base ends at the mark and closes; top repeats the open tag and defs; water stays in base, streets and labels in top; an unmarked svg is all base', () => {
+    const { base, top } = splitDetail(renderSector(small, theme, { interactive: true }))
+    expect(base.endsWith('</svg>')).toBe(true)
+    expect(base.includes('data-water')).toBe(true)
+    expect(base.includes('data-streets')).toBe(false)
+    expect(top.startsWith('<svg')).toBe(true)
+    expect(top.includes('</defs>')).toBe(true)
+    expect(top.includes('data-streets')).toBe(true)
+    expect(top.includes('<text')).toBe(true)
+    const exp = renderSector(small, theme)
+    expect(splitDetail(exp)).toEqual({ base: exp, top: '' })
   })
   it('the budget tiers: lots and ornament go first, buildings stay while they alone fit, then nothing', () => {
     const win = { x: 0, y: 0, w: S, h: S }
