@@ -136,7 +136,7 @@ export function MapView({
       drawnKey.current = ''
     }
     if (!raster) {
-      if (drawnKey.current !== 'off') ctx.clearRect(0, 0, w, h)
+      if (drawnKey.current !== 'off') { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h) } // drawDetail leaves its world transform on the context
       drawnKey.current = 'off'
       return
     }

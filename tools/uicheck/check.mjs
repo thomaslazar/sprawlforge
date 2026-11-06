@@ -801,7 +801,7 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     const vp = await m.locator('.map-viewport').boundingBox()
     const mb = await mapBoxM()
     if (Math.abs(vp.width - 2 * mb.width) > 2 || Math.abs(vp.height - 2 * mb.height) > 2) fail(`mobile: viewport not 2x screen-sized after 3 zoom-ins: ${JSON.stringify(vp)} vs ${JSON.stringify(mb)}`)
-    const vb = (await m.locator('.map-viewport svg').getAttribute('viewBox')).split(' ').map(Number)
+    const vb = (await m.locator('.map-viewport svg').first().getAttribute('viewBox')).split(' ').map(Number)
     if (vb[0] === 0 && vb[1] === 0 && vb[2] === vb[3]) fail('mobile: svg viewBox still the full sector after zooming')
   }
   for (let i = 0; i < 3; i++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(60) }
