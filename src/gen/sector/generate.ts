@@ -151,7 +151,9 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
     if (centres.some((c) => pointInRings(c, [f.footprint]))) return false
     const c = ringCentroid(f.footprint)
     if (Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) < INFILL_NEAR_M) return false
-    return landM2(f.footprint) > MAX_BLOCK_M2
+    // a pond's worth of water (under 5 %) does not make a face smaller than the bound the block check measures (footprint area)
+    const land = landM2(f.footprint)
+    return land > MAX_BLOCK_M2 || land > 0.95 * Math.abs(ringArea(f.footprint))
   }
   let work = faces
   for (let pass = 0; pass < INFILL_PASSES; pass++) {
@@ -191,7 +193,8 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
         return near > 20
       }
       const frontage = highway ? frontageOf(f, highway) : []
-      for (const pl of frontage) add(pl)
+      const frontIds = new Set<string>()
+      for (const pl of frontage) { add(pl); if (pieces.length && pieces[pieces.length - 1].points === pl) frontIds.add(pieces[pieces.length - 1].id) }
       const frontSegs = frontage.flatMap(segs)
       const nearHw = (e: Pt) => !!highway && distToPolyline(e, highway.points) <= HIGHWAY_NEAR_M
       for (const { axis, strip } of cuts) {
@@ -273,7 +276,13 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
       // a piece must be anchored at both ends (another piece, or the face ring away from the highway); dead ends go
       const closed = [...f.footprint, f.footprint[0]]
       // an end near the highway is anchored by another piece only: the face ring there is the corridor edge, and a shore beside it is no junction
+      // a frontage piece ends on the ring by construction, where the run along the highway turns away: a ring edge that is no highway edge anchors it even beside the highway
+      const crossEdge = (e: Pt) => closed.slice(1).some((q, i) => {
+        const p = closed[i]
+        return distToPolyline(e, [p, q]) <= 6 && distToPolyline({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, highway!.points) > 6
+      })
       const anchored = (e: Pt, self: Road) => (!nearHw(e) && (shore(e) || distToPolyline(e, closed) <= 6))
+        || (frontIds.has(self.id) && !!highway && crossEdge(e))
         || pieces.some((o) => o !== self && distToPolyline(e, o.points) <= 8)
       for (let again = true; again;) {
         again = false
