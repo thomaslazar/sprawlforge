@@ -11,9 +11,14 @@ export const strings = {
       dice: '🎲',
       diceLabel: 'New random seed, keep tags',
       showPois: 'Show POIs',
+      settings: 'Settings',
+      close: 'Close',
     },
+    debug: { copy: 'Copy', clear: 'Clear' },
+    map: { zoomIn: 'Zoom in', zoomOut: 'Zoom out', scale: 'Map scale' },
     overlay: {
       generating: 'Generating…',
+      generatingSecs: (s: number) => `Generating… ${s} s`,
     },
     tagGroups: {
       terrain: 'Terrain',
@@ -60,6 +65,7 @@ export const strings = {
       pngScale: 'PNG resolution',
     },
     inspect: {
+      closeCard: 'Close',
       fabric: 'Fabric',
       landValue: 'Land value',
       lot: 'Lot',

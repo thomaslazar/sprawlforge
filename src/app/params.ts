@@ -32,3 +32,8 @@ export function stateToSearch(state: AppState): string {
   if (state.tags.length > 0) sp.set('tags', state.tags.join(','))
   return `?${sp.toString()}`
 }
+
+// F1: a bare URL on a narrow viewport starts at the 2 km size; any parameter is honoured as is
+export function firstLoadTags(search: string, narrow: boolean): Tag[] {
+  return narrow && new URLSearchParams(search).toString() === '' ? ['small'] : []
+}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { packs } from '../gen/names/packs'
 import { themes } from '../render/theme'
 import type { AppState } from './params'
+import { iosWebKit } from './platform'
 import { t } from './strings'
 import { TAG_GROUPS, type Tag, type TagGroup } from './tags'
 
@@ -25,6 +26,8 @@ interface Props {
   onShowPoisChange: (show: boolean) => void
   onPngScaleChange: (scale: number) => void
   onExport: (kind: 'svg' | 'png' | 'pdf') => void
+  sheetOpen: boolean
+  onSheetToggle: () => void
 }
 
 // two independent visual channels: `pending` (staged chip selection, darker
@@ -48,6 +51,7 @@ function Chip({
   return (
     <button
       type="button"
+      className="chip"
       aria-pressed={pending}
       onClick={onClick}
       disabled={disabled}
@@ -84,6 +88,8 @@ export function KnobPanel({
   onShowPoisChange,
   onPngScaleChange,
   onExport,
+  sheetOpen,
+  onSheetToggle,
 }: Props) {
   const setPack = (pack: string) => onChange({ ...applied, pack })
   const setTheme = (theme: string) => onChange({ ...applied, theme })
@@ -118,127 +124,136 @@ export function KnobPanel({
   const piersDisabled = isDry(pendingTags)
 
   return (
-    <div style={{ width: 260, padding: 16, overflowY: 'auto' }}>
-      <h1 style={{ fontSize: 18 }}>{t.appTitle}</h1>
-      <h2 style={{ fontSize: 14, opacity: 0.7 }}>{t.toolTitle}</h2>
-      <div style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
+    <div className={'panel' + (sheetOpen ? ' panel-open' : '')}>
+      <div className="sheet-handle" />
+      <div className="panel-title">
+        <h1 style={{ fontSize: 18 }}>{t.appTitle}</h1>
+        <h2 style={{ fontSize: 14, opacity: 0.7 }}>{t.toolTitle}</h2>
+      </div>
+      <div className="sheet-bar">
         <button onClick={onReroll} disabled={busy} style={{ flex: 1, padding: 8 }}>
           {t.knobs.reroll}
         </button>
-        <button onClick={onUpdate} disabled={busy} style={{ flex: 1, padding: 8 }}>
+        <button className="sheet-update" onClick={onUpdate} disabled={busy} style={{ flex: 1, padding: 8 }}>
           {t.knobs.update}
         </button>
+        <button className="sheet-toggle" aria-expanded={sheetOpen} onClick={onSheetToggle} style={{ padding: 8 }}>
+          {sheetOpen ? t.knobs.close : t.knobs.settings}
+        </button>
+        <span className="sheet-seed">{applied.seed}</span>
       </div>
-      <label style={{ display: 'block', marginBottom: 12 }}>
-        {t.knobs.seed}
-        <div style={{ display: 'flex', gap: 6 }}>
-          <input
-            type="number"
-            value={seedInput}
-            onChange={(e) => setSeedInput(e.target.value)}
-            onBlur={commitSeed}
-            onKeyDown={(e) => e.key === 'Enter' && commitSeed()}
-            style={{ flex: 1, minWidth: 0 }}
-          />
-          <button
-            type="button"
-            onClick={onDice}
-            disabled={busy}
-            aria-label={t.knobs.diceLabel}
-            title={t.knobs.diceLabel}
-            style={{ padding: '4px 8px' }}
-          >
-            {t.knobs.dice}
-          </button>
-        </div>
-      </label>
-      {(Object.keys(TAG_GROUPS) as TagGroup[]).map((group) => (
-        <div key={group} style={{ marginBottom: 12 }}>
-          <div style={{ marginBottom: 4 }}>{t.tagGroups[group]}</div>
-          <div>
-            {TAG_GROUPS[group].map((tag) => (
+      <div className="panel-body">
+        <label style={{ display: 'block', marginBottom: 12 }}>
+          {t.knobs.seed}
+          <div className="seed-row">
+            <input
+              type="number"
+              value={seedInput}
+              onChange={(e) => setSeedInput(e.target.value)}
+              onBlur={commitSeed}
+              onKeyDown={(e) => e.key === 'Enter' && commitSeed()}
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            <button
+              type="button"
+              onClick={onDice}
+              disabled={busy}
+              aria-label={t.knobs.diceLabel}
+              title={t.knobs.diceLabel}
+              style={{ padding: '4px 8px' }}
+            >
+              {t.knobs.dice}
+            </button>
+          </div>
+        </label>
+        {(Object.keys(TAG_GROUPS) as TagGroup[]).map((group) => (
+          <div key={group} style={{ marginBottom: 12 }}>
+            <div style={{ marginBottom: 4 }}>{t.tagGroups[group]}</div>
+            <div className="chips">
+              {TAG_GROUPS[group].map((tag) => (
+                <Chip
+                  key={tag}
+                  label={t.tags[tag]}
+                  pending={pendingTags.includes(tag)}
+                  applied={applied.tags.includes(tag)}
+                  onClick={() => toggleTag(group, tag)}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ marginBottom: 4 }}>{t.tagGroups.water}</div>
+          <div className="chips">
+            {WATER_TAGS.map((tag) => (
               <Chip
                 key={tag}
                 label={t.tags[tag]}
                 pending={pendingTags.includes(tag)}
                 applied={applied.tags.includes(tag)}
-                onClick={() => toggleTag(group, tag)}
+                onClick={() => toggleWaterTag(tag)}
+                disabled={tag === 'piers' ? piersDisabled : undefined}
+                title={tag === 'piers' && piersDisabled ? t.tags.piersNeedsWater : undefined}
+              />
+            ))}
+          </div>
+          {piersDisabled && <div className="piers-note">{t.tags.piersNeedsWater}</div>}
+        </div>
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ marginBottom: 4 }}>{t.tagGroups.landmarks}</div>
+          <div className="chips">
+            {LANDMARK_TAGS.map((tag) => (
+              <Chip
+                key={tag}
+                label={t.tags[tag]}
+                pending={pendingTags.includes(tag)}
+                applied={applied.tags.includes(tag)}
+                onClick={() => toggleWaterTag(tag)}
               />
             ))}
           </div>
         </div>
-      ))}
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ marginBottom: 4 }}>{t.tagGroups.water}</div>
-        <div>
-          {WATER_TAGS.map((tag) => (
-            <Chip
-              key={tag}
-              label={t.tags[tag]}
-              pending={pendingTags.includes(tag)}
-              applied={applied.tags.includes(tag)}
-              onClick={() => toggleWaterTag(tag)}
-              disabled={tag === 'piers' ? piersDisabled : undefined}
-              title={tag === 'piers' && piersDisabled ? t.tags.piersNeedsWater : undefined}
-            />
-          ))}
+        <label style={{ display: 'block', marginBottom: 12 }}>
+          <input
+            type="checkbox"
+            checked={showPois}
+            onChange={(e) => onShowPoisChange(e.target.checked)}
+            style={{ marginRight: 6 }}
+          />
+          {t.knobs.showPois}
+        </label>
+        <label style={{ display: 'block', marginBottom: 12 }}>
+          {t.knobs.pack}
+          <select value={applied.pack} onChange={(e) => setPack(e.target.value)}>
+            {Object.values(packs).map((p) => (
+              <option key={p.id} value={p.id}>{p.label}</option>
+            ))}
+          </select>
+        </label>
+        <label style={{ display: 'block', marginBottom: 12 }}>
+          {t.knobs.theme}
+          <select value={applied.theme} onChange={(e) => setTheme(e.target.value)}>
+            {Object.values(themes).map((th) => (
+              <option key={th.id} value={th.id}>{th.label}</option>
+            ))}
+          </select>
+        </label>
+        <label style={{ display: 'block', marginBottom: 8 }}>
+          {t.exports.pngScale}
+          <select
+            value={iosWebKit ? Math.min(pngScale, 2) : pngScale}
+            onChange={(e) => onPngScaleChange(Number(e.target.value))}
+          >
+            {[1, 2, 4].map((s) => (
+              <option key={s} value={s} disabled={iosWebKit && s > 2}>{s}×</option>
+            ))}
+          </select>
+        </label>
+        <div className="export-row">
+          <button onClick={() => onExport('svg')}>{t.exports.svg}</button>
+          <button onClick={() => onExport('png')}>{t.exports.png}</button>
+          <button onClick={() => onExport('pdf')}>{t.exports.pdf}</button>
         </div>
-      </div>
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ marginBottom: 4 }}>{t.tagGroups.landmarks}</div>
-        <div>
-          {LANDMARK_TAGS.map((tag) => (
-            <Chip
-              key={tag}
-              label={t.tags[tag]}
-              pending={pendingTags.includes(tag)}
-              applied={applied.tags.includes(tag)}
-              onClick={() => toggleWaterTag(tag)}
-            />
-          ))}
-        </div>
-      </div>
-      <label style={{ display: 'block', marginBottom: 12 }}>
-        <input
-          type="checkbox"
-          checked={showPois}
-          onChange={(e) => onShowPoisChange(e.target.checked)}
-          style={{ marginRight: 6 }}
-        />
-        {t.knobs.showPois}
-      </label>
-      <label style={{ display: 'block', marginBottom: 12 }}>
-        {t.knobs.pack}
-        <select value={applied.pack} onChange={(e) => setPack(e.target.value)} style={{ width: '100%' }}>
-          {Object.values(packs).map((p) => (
-            <option key={p.id} value={p.id}>{p.label}</option>
-          ))}
-        </select>
-      </label>
-      <label style={{ display: 'block', marginBottom: 12 }}>
-        {t.knobs.theme}
-        <select value={applied.theme} onChange={(e) => setTheme(e.target.value)} style={{ width: '100%' }}>
-          {Object.values(themes).map((th) => (
-            <option key={th.id} value={th.id}>{th.label}</option>
-          ))}
-        </select>
-      </label>
-      <label style={{ display: 'block', marginBottom: 8 }}>
-        {t.exports.pngScale}
-        <select
-          value={pngScale}
-          onChange={(e) => onPngScaleChange(Number(e.target.value))}
-          style={{ width: '100%' }}
-        >
-          {[1, 2, 4].map((s) => (
-            <option key={s} value={s}>{s}×</option>
-          ))}
-        </select>
-      </label>
-      <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-        <button onClick={() => onExport('svg')}>{t.exports.svg}</button>
-        <button onClick={() => onExport('png')}>{t.exports.png}</button>
-        <button onClick={() => onExport('pdf')}>{t.exports.pdf}</button>
       </div>
     </div>
   )

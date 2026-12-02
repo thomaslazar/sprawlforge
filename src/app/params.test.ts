@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AppState } from './params'
-import { stateFromSearch, stateToSearch } from './params'
+import { firstLoadTags, stateFromSearch, stateToSearch } from './params'
+import { materializeTags } from './tags'
 
 describe('AppState codec', () => {
   it('round-trips', () => {
@@ -29,5 +30,32 @@ describe('AppState codec', () => {
 
   it('omits tags param from url when empty', () => {
     expect(stateToSearch({ seed: 1, tags: [], pack: 'generic', theme: 'neon' })).not.toContain('tags')
+  })
+})
+
+describe('firstLoadTags', () => {
+  it('forces small only on a bare narrow URL', () => {
+    expect(firstLoadTags('', true)).toEqual(['small'])
+    expect(firstLoadTags('?', true)).toEqual(['small'])
+    expect(firstLoadTags('', false)).toEqual([])
+    expect(firstLoadTags('?seed=5', true)).toEqual([])
+    expect(firstLoadTags('?tags=large', true)).toEqual([])
+  })
+  it('survives materialisation without a rolled size', () => {
+    const t = materializeTags(7, firstLoadTags('', true))
+    expect(t).toContain('small')
+    expect(t).not.toContain('medium')
+    expect(t).not.toContain('large')
+  })
+  it('honours a tags-only URL without a size tag', () => {
+    expect(firstLoadTags('?tags=coastal', true)).toEqual([])
+  })
+  it('rolls every non-size group on narrow exactly as on wide', () => {
+    const sizes = ['small', 'medium', 'large']
+    for (const seed of [7, 42, 1234]) {
+      const narrow = materializeTags(seed, firstLoadTags('', true)).filter((t) => !sizes.includes(t))
+      const wide = materializeTags(seed, firstLoadTags('', false)).filter((t) => !sizes.includes(t))
+      expect(narrow).toEqual(wide)
+    }
   })
 })

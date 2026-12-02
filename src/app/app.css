@@ -1,0 +1,62 @@
+.app { display: flex; height: 100vh; }
+.panel { width: 260px; padding: 16px; overflow-y: auto; }
+.sheet-handle, .sheet-toggle, .sheet-seed { display: none; }
+.sheet-bar { display: flex; gap: 8px; margin: 12px 0; }
+.map { flex: 1; position: relative; overflow: hidden; }
+.map-viewport { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; will-change: transform; } /* half a screen of overscan on every side */
+.map-layer, .map-detail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.map-layer svg { display: block; width: 100%; height: 100%; } /* both split svgs fill the 2cw x 2ch element, matching the baked viewBox */
+.scale-bar { position: absolute; left: 8px; bottom: 8px; z-index: 5; pointer-events: none; font: 11px/1.2 system-ui, sans-serif; color: #111; background: rgba(255, 255, 255, 0.85); padding: 4px 6px; border-radius: 4px; }
+.scale-bar span { display: block; height: 5px; margin-bottom: 2px; border: 2px solid #111; border-top: 0; box-sizing: border-box; }
+.zoom-buttons { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 8px; }
+.zoom-buttons button { width: 40px; height: 40px; border-radius: 50%; font-size: 20px; padding: 0; }
+
+@media (max-width: 699px) {
+  .app { height: 100vh; height: 100dvh; display: block; position: relative; }
+  .map { position: absolute; inset: 0; }
+  .scale-bar { bottom: 64px; }
+  .panel {
+    position: fixed; left: 0; right: 0; bottom: 0; width: auto; padding: 0;
+    max-height: 56px; overflow: hidden; display: flex; flex-direction: column; background: #fff; color: #111; z-index: 10;
+  }
+  .sheet-bar { height: 56px; margin: 0; align-items: center; padding: 0 12px; box-sizing: border-box; }
+  .sheet-toggle { display: block; }
+  .panel:not(.panel-open) .sheet-update { display: none; } /* tags can only be staged inside the open sheet */
+  .sheet-seed { display: block; font-size: 11px; opacity: 0.7; }
+  .panel-title { display: none; }
+  .sheet-bar { flex: none; }
+  .panel-body { display: none; }
+  .panel-open { max-height: 70vh; max-height: 70dvh; }
+  .panel-open .panel-body { display: block; padding: 0 16px 16px; overflow-y: auto; min-height: 0; }
+  .panel-open .sheet-handle { display: block; width: 40px; height: 4px; border-radius: 2px; margin: 6px auto; background: #888; flex: none; }
+}
+
+.popover {
+  position: fixed; padding: 6px 36px 6px 10px; font: 13px/1.4 system-ui, sans-serif;
+  background: #fff; color: #111; border: 1px solid #888; border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3); pointer-events: none; z-index: 20;
+}
+.popover [data-popover-close] {
+  position: sticky; top: 0; float: right; margin: -6px -36px -30px 0; width: 36px; height: 36px; padding: 0;
+  font-size: 20px; line-height: 1; background: transparent; color: inherit; border: 0; cursor: pointer; pointer-events: auto;
+}
+.seed-row { display: flex; gap: 6px; }
+.export-row { display: grid; gap: 8px; margin-top: 8px; }
+.panel select { width: 100%; box-sizing: border-box; }
+.piers-note { font-size: 11px; opacity: 0.7; }
+
+@media (max-width: 699px) {
+  .popover { left: 8px; right: 8px; bottom: 64px; top: auto; max-width: none; max-height: 40vh; max-height: 40dvh; overflow-y: auto; pointer-events: auto; }
+  .panel button, .panel .chip { min-height: 36px; }
+  .panel input:not([type=checkbox]), .panel select { font-size: 16px; }
+  .panel-body { overflow-x: hidden; }
+  .chips { display: flex; flex-wrap: wrap; }
+  .seed-row { width: 100%; box-sizing: border-box; }
+  .export-row { display: flex; flex-wrap: wrap; }
+}
+
+.debug-log {
+  position: fixed; top: 100px; left: 0; z-index: 30; max-height: calc(45% - 100px); max-width: 100%; overflow: auto; margin: 0;
+  font: 10px/1.3 ui-monospace, monospace; color: #9f9; background: rgba(0, 0, 0, 0.75); padding: 4px;
+}
+.debug-log button { font-size: 10px; margin-right: 6px; }

@@ -4,7 +4,7 @@ import type { Pt, Rect } from '../gen/geometry'
 import { GENERATOR_VERSION, type SectorModel, type SectorParams } from '../gen/types'
 import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
-import { breakOf, renderSector } from './svg'
+import { breakOf, detailCount, DETAIL_BUDGET, DETAIL_MARK, renderSector, splitDetail } from './svg'
 import { getTheme, themes } from './theme'
 import { layoutBox } from '../gen/lots/parking'
 import { mulberry32 } from '../gen/rng'
@@ -46,6 +46,9 @@ describe('renderSector', () => {
     expect(renderSector(model, getTheme('neon'))).toContain('500 m')
     const big = generateSector({ ...base, size: 6 })
     expect(renderSector(big, getTheme('neon'))).toContain('1 km')
+  })
+  it('draws no scale bar in the interactive svg (MapView overlays one)', () => {
+    expect(renderSector(model, getTheme('neon'), { interactive: true })).not.toMatch(/>(500 m|1 km)</)
   })
   it('themes change output', () => {
     expect(renderSector(model, getTheme('neon'))).not.toBe(renderSector(model, getTheme('print')))
@@ -311,8 +314,12 @@ describe('renderSector', () => {
     expect(junctions).toBeGreaterThanOrEqual(20)
 
     const ia = renderSector(m, theme, { interactive: true })
-    expect(ia).not.toContain('url(#glow)') // shoreblur (shoreline) is unchanged
+    expect(ia).not.toContain('url(#glow)')
     expect(ia).not.toContain('<filter id="glow"')
+    expect(ia).not.toContain('filter=')
+    expect(ia).not.toContain('id="shoreblur"')
+    expect(ia).toContain('data-shore-halo')
+    expect(svg).toContain('filter="url(#shoreblur)"')
     expect(ia).not.toContain('<polygon data-id="BLD')
     const sum = (re: RegExp) => [...ia.matchAll(re)].reduce((a, x) => a + Number(x[1]), 0)
     expect(sum(/<path data-buildings="1" data-count="(\d+)"/g) + frontageCount(ia) + podiumCount(ia) + (ia.match(/<polygon points=[^>]*stroke-width="0.5"/g) ?? []).length).toBe(m.buildings.length)
@@ -537,5 +544,83 @@ describe('xml well-formedness', () => {
         expect(attrs, tag.slice(0, 80)).toMatch(/^(\s+[\w:-]+="")*\s*$/)
       }
     }
+  })
+})
+
+describe('level of detail', () => {
+  const small = generateSector({ ...base, size: 2 })
+  const theme = getTheme('neon')
+  const S = small.meta.sizeM
+  it('detail:false drops lots, buildings, details, towers and parking but keeps streets, water, labels', () => {
+    for (const interactive of [false, true]) {
+      const svg = renderSector(small, theme, { interactive, detail: false })
+      expect(svg).not.toMatch(/data-(lots|buildings|details|towers|podiums|parking-[a-z]+|truck-aprons)=/)
+      expect(svg).not.toContain('<polygon data-id="BLD')
+      expect(svg).toContain('data-water')
+      expect(svg).toContain('<text')
+      expect(svg).toContain(interactive ? 'data-streets' : '<polyline')
+    }
+  })
+  // the coastal seed-42 land lies in the bottom half, so the window is the bottom-left quarter
+  it('a window culls detail outside it and keeps detail inside', () => {
+    const half = S / 2
+    const inside = small.buildings.find((b) => b.footprint.every((p) => p.x < half - 10 && p.y > half + 10))
+    const outside = small.buildings.find((b) => b.footprint.every((p) => p.x > half + 10 && p.y > half + 10))
+    expect(inside).toBeDefined()
+    expect(outside).toBeDefined()
+    const svg = renderSector(small, theme, { window: { x: 0, y: half, w: half, h: half }, detailBudget: Infinity })
+    const full = renderSector(small, theme)
+    expect(full).toContain(`<polygon data-id="${outside!.id}"`)
+    expect(svg).toContain(`<polygon data-id="${inside!.id}"`)
+    expect(svg).not.toContain(`<polygon data-id="${outside!.id}"`)
+    expect(svg.length).toBeLessThan(full.length)
+  })
+  it('the interactive svg carries the detail mark once, before the lots; the export never does', () => {
+    const svg = renderSector(small, theme, { interactive: true })
+    expect(svg.split(DETAIL_MARK).length).toBe(2)
+    expect(svg.indexOf(DETAIL_MARK)).toBeLessThan(svg.indexOf('data-lots'))
+    expect(renderSector(small, theme)).not.toContain(DETAIL_MARK)
+  })
+  it('splitDetail: base ends at the mark and closes; top repeats the open tag and defs; water stays in base, streets and labels in top; an unmarked svg is all base', () => {
+    const { base, top } = splitDetail(renderSector(small, theme, { interactive: true }))
+    expect(base.endsWith('</svg>')).toBe(true)
+    expect(base.includes('data-water')).toBe(true)
+    expect(base.includes('data-streets')).toBe(false)
+    expect(top.startsWith('<svg')).toBe(true)
+    expect(top.includes('</defs>')).toBe(true)
+    expect(top.includes('data-streets')).toBe(true)
+    expect(top.includes('<text')).toBe(true)
+    const exp = renderSector(small, theme)
+    expect(splitDetail(exp)).toEqual({ base: exp, top: '' })
+  })
+  it('the budget decides: over it the svg draws no detail group (the canvas layer takes over), under it all of them', () => {
+    const win = { x: 0, y: 0, w: S, h: S }
+    const n = detailCount(small, win)
+    const r = (o: object) => renderSector(small, theme, { interactive: true, window: win, ...o })
+    const svgN = r({ detailBudget: n })
+    expect(svgN).toContain('data-lots')
+    expect(svgN).toContain('data-buildings')
+    expect(r({ detailBudget: n - 1 })).not.toMatch(/data-(lots|buildings|podiums|parking-[a-z]+|towers|details)=/)
+    expect(r({ detailBudget: n, detail: false })).not.toMatch(/data-(lots|buildings|podiums|parking-[a-z]+|towers|details)=/)
+    expect(DETAIL_BUDGET).toBe(4000)
+    // no window (export): everything, whatever the budget
+    expect(renderSector(small, theme, { interactive: true, detailBudget: 0 })).toContain('data-buildings')
+  })
+  it('detailCount counts emitted subpaths: a parking lot with one 10 m bay is lot + kerb + 5 ticks', () => {
+    const P = (x: number, y: number) => ({ x, y }), at = small.lots.find((l) => l.layout)!
+    const L = { ...at.layout!, bays: [[P(100, 105), P(110, 105), P(110, 110), P(100, 110)]], walkways: [], islands: [], entries: [], aisles: [] }
+    const m = { ...small, buildings: [], landmarks: [], arcologies: [], lots: [{ ...at, poly: rectPoly({ x: 100, y: 100, w: 20, h: 20 }), layout: L }] }
+    expect(detailCount(m, { x: 0, y: 0, w: S, h: S })).toBe(7)
+  })
+  it('export svg is byte-identical to the pinned hash', () => {
+    // FNV-1a over the whole export svg (print theme, small map). Pinned at the value the pre-LOD renderer (eb0ffdd) also produced:
+    // change it ONLY with an intentional export change.
+    const fnv = (str: string) => {
+      let h = 0x811c9dc5
+      for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0
+      return h.toString(16)
+    }
+    const out = renderSector(small, getTheme('print'))
+    expect(fnv(out)).toBe('aa81b0a6')
   })
 })
