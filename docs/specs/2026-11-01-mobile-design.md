@@ -32,7 +32,7 @@ said otherwise.
   hover-only control on the map), each a ×1.5 step anchored at the map centre, aria-labels "Zoom in" /
   "Zoom out".
 - M5. The settle logic (baked zoom and the label re-render after 150 ms) is shared by wheel, pinch, double tap
-  and buttons.
+  and buttons. A gesture also bakes mid-way when its transform passes 2x / 0.5x or half a screen of translation (ruling 2026-12-02).
 - M6. The gesture math lives in a pure module `src/app/gesture.ts` (functions over `{x, y, zoom}` views and
   pointer positions: `anchoredZoom`, `pinch`, `isDoubleTap`) with unit tests; MapView only wires events to it.
 - M7. The interactive map draws no scale bar in the SVG; MapView shows a live scale overlay bottom left (round lengths 1/2/5 × 10ⁿ m, ≤ 150 px, labelled in m or km, from the SVG's screen CTM) on all widths; exports keep the drawn bar. Ruling 2026-11-03 (user).
