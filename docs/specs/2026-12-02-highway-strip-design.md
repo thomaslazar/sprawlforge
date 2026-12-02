@@ -1,6 +1,6 @@
 # Highway strip rework — design
 
-Status: draft for the user's review. Branch `spec/highway-strip`. Closes the ROADMAP item
+Status: draft for the user's review (second revision: frontage depth profile). Branch `spec/highway-strip`. Closes the ROADMAP item
 "Highway strip rework" (user, 2026-10-16: "very boring"; wanted: mixed depths, service roads,
 gaps and yards, drive-ins, occasional big boxes or tower blocks facing the highway).
 Builds on cyberpunk-part2 §2 (frontage roads, strip blocks), buildings §3.2-3.4 (strip fabric),
@@ -29,220 +29,304 @@ lots); strip pieces = pieces of blocks `isStripBlock` flags.
 - All 46 pieces are under 20 m deep (median 13-15 m, a quarter 16-18 m, none past 18.9 m).
   Cause: the band between the highway no-build strip (`STRIP_HALF` = 26 m from the centreline)
   and the frontage road (`FRONTAGE_OFF` = 52 m, side setback 7.5 m) is 18.5 m deep at most.
-  Frontage geometry is out of scope (§8), so **every programme must fit 8-18.5 m**.
+  Left as is, every programme would have to fit 8-18.5 m; §2.0 changes the geometry instead.
 - Piece length (longest side) median 115-126 m, max 350 m; 10-25 lots per piece (a 61-lot piece
   is a long curved run).
 - Fabric drawn: 41 of 46 are `strip`; 5 are sparse-block-guard fallbacks (perimeter, rows,
   sheds). The `deep` draw (fit box >= 80 m: strip / sheds / bigbox) never fires on a strip piece.
-- Neighbours across the frontage road (non-strip blocks with a side whose midpoint lies within 9 m
-  of a frontage road): 59 / 40 / 31 pieces on seeds 42 / 3 / 23, fit depth median 77 / 62 / 53 m,
-  >= 45 m deep: 49 / 29 / 19, >= 60 m: 45 / 22 / 13. **The showpiece (P5) therefore always goes
-  across the frontage road**; the brief's "strip piece >= 45 m deep" branch is unreachable and is
-  dropped.
+- Neighbours across the frontage road (non-strip blocks with a side within 9 m of a frontage
+  road): 59 / 40 / 31 pieces, median fit depth 77 / 62 / 53 m. They are left alone (§8): the
+  strip itself gets the variety.
 
-Consequences for the numbers (changed from the coordinator's draft, which assumed depths to 30 m):
-a front apron (12-18 m) plus a building (>= 8 m) needs >= 20 m: it does not fit. Aprons are
-**side aprons** (a bay module beside the building, opening to the frontage road, as `stripPark`
-already does). Deep bands are capped by the piece depth; every programme has a depth gate and
-falls back to the row.
+Ruling (coordinator, after these measurements): the frontage road geometry is **in scope**. The
+variety comes from the band depth itself: §2.0 gives each side's frontage road a drawn depth
+profile, so strip pieces range from 8 m to about 90 m. Programmes (§2) are keyed by that depth.
 
-## 2. Programmes
+Prototype (scratch patch kept at `temp/hs-round/frontage-profile.patch`, code reverted, not
+committed): `frontageRoads` with the §2.0 profile and `isStripBlock` per §2.0, same three seeds:
 
-A strip piece draws one programme; a block has one programme (its main piece; other pieces take
-the row). Programmes: `row`, `mixed`, `yards`, `drivein` for strip pieces; `showpiece` for the
-neighbour across the frontage road.
+| seed | strip pieces (before -> after) | depth <= 20 m | 20-45 m | >= 45 m | depth median / q75 / max |
+|---|---|---|---|---|---|
+| 42 | 21 -> 18 | 10 | 5 | 3 | 18.8 / 25.2 / 50.0 |
+| 3 | 15 -> 20 | 9 | 9 | 2 | 20.6 / 35.2 / 72.7 |
+| 23 | 10 -> 11 | 6 | 4 | 1 | 19.4 / 37.1 / 74.3 |
+| total | 46 -> 49 | 25 (51 %) | 18 (37 %) | 6 (12 %) | |
 
-### Draw (R1-R4)
+Both sides drew independently. Piece counts move because blocks in a deepened band are larger
+and the profile changes which faces the street tracer closes. The >= 45 m bucket only comes from
+the 70 m stretches (10 % of stretches): expect 1-3 big-box / tower pieces per 4 km map.
 
-- R1. `ctx.programme?: StripProgramme` on `BlockCtx` (absent = row, today's code path
-  untouched). Stored as `block.flags.stripProgramme` (§3).
-- R2. Spatial coherence. For a strip block, `arc` = arc length along the highway polyline of
-  the foot of the footprint centroid (`nearestT`), `side` = sign of the cross product of the
-  highway tangent and (centroid - foot) (0 or 1). `cell = floor(arc / 250)`. The cell's
-  programme: `mulberry32(hashSeed(seed, 'strip-programme', side, cell))` picks by R3. The block's
-  own draw `stream('strip-programme', block)`: first `next() < 0.6` takes the cell's programme,
-  else a fresh pick by R3 (second draw). 250 m is about two blocks (median piece 115-126 m), so
-  neighbours share a programme more often than chance.
-- R3. Weights (row / mixed / yards / drivein): default 30 / 25 / 20 / 25; industrial and docks
-  20 / 20 / 40 / 20; corp 40 / 30 / 20 / 10. Zone = the block's district zone.
-- R4. Gates, by the piece's fit depth `d` (the table's measure) and the plan: `mixed` needs
-  d >= 12, `drivein` needs d >= 11, `yards` and `row` none. A programme that fails its gate
-  becomes `row`; the flag stores the effective programme. Strip pieces are never empty: the
-  existing fallbacks stay (`built()` check in `lay`: the strip layout, then the longest-side
-  lots), and any programme that builds nothing re-lays as `row`.
+## 2. Frontage depth profile and programmes
 
-### Programmes (R5-R12)
+### 2.0 Frontage depth profile (streets stage)
 
-All lots come from `stripLots` on the piece's chosen sides (setback 7.5, unchanged); the
-programme only changes its `StripParams`, draws on `stream('strip-programme', block)` re-seeded
-per lay (pass 0 and pass 1 identical), and how a lot is built. Depth cannot exceed the piece
-(`stripLots` already cuts a sliver at its own depth when 8 <= thin < D).
+`frontageRoads(highway, terrain, sizeM, obstacles, seed)` in `src/gen/streets/highway.ts` (new
+`seed` argument, passed from `src/gen/sector/streets.ts`: `params.seed`). The offset of a
+frontage road from the highway centreline is `FRONTAGE_OFF + extra(s)`, `s` = arc length along
+the highway at the sample (10 m sampling as today).
 
-- R5. **Row**: `STRIP_PARAMS.strip` as today (depth 14-30 drawn from `ctx.rng.lots`, width 15-60
-  wide-skewed, gap 2-6). No draw moves: seeds that draw `row` everywhere reproduce today's map.
-- R6. **Mixed row**: params depth = min(18, d), width [15, 45] wide-skewed, gap 2-6. Lots are
-  taken in runs of 1-3 (`int(1, 3)`) alternating deep and shallow, first kind drawn. A shallow
-  lot is cut to its front `int(8, 10)` m with `band(fit, 'front', s)`; the remainder behind it
-  (toward the highway) is a `yard` lot (`fillerOf('strip', zone, 'apron')`). A deep lot keeps the
-  full depth. Result: a ragged back edge along the highway side.
-- R7. **Mixed-row aprons**: only when `ctx.park?.form.kind === 'retail'` (pass 1; a deck, hidden
-  or none form draws none, T2 of parking). One lot in four (`chance(0.25)`, never a corner lot,
-  never a shallow one) gets a side apron by R11.
-- R8. **Yards**: params depth = min(18, d), width [30, 80] (not skewed), gap [8, 20]; the gaps
-  are `yard` lots (existing gap filler of `strip`). Each lot: `chance(0.4)` an open yard, else a
-  shed lot.
-  - open yard: lot kind `yard`, no building; `chance(0.5)` one shed at the back: A1 hall,
-    width `int(10, 20)`, depth `min(8, lot depth - 2)` (none when that is < 6), flush with the
-    back edge (`band(fit, 'back', ...)`), x at a drawn offset; the lot stays kind `yard`
-    (`lotKind` keeps the filler below 85 % built). The A18 tooth lines (every 8 m) apply to a
-    shed >= 14 m wide in industrial and docks zones.
-  - shed lot: `buildLot(l, 'strip', ctx, ['A1', 'A3'] + ['A18' in industrial/docks])`, i.e.
-    plain halls: the shed look.
-- R9. **Drive-ins**: params depth = min(14, d) (a building is 10-14 m deep, d >= 11), width
-  [40, 70], gap [4, 10]. Pass 0 (no plan): each lot builds one A1 15-30 m wide x 10-14 m deep
-  with `buildLot(..., fitOver)` on a sub-box, the rest of the lot `yard`.
-- R10. Drive-in aprons, pass 1 only (`form.kind === 'retail'`): every lot reserves a side apron
-  by R11 (`at` start or end by `chance(0.5)`) and builds in the rest, as `stripPark` does
-  (`band(fit, at, W).rest` must hold 15 x 10). Aprons spend `plan.area`: a lot whose apron
-  would exceed the remaining budget is built without one (the first lot always gets its apron
-  when it fits). A lot whose apron fails stays a plain building. Canopy: each lot with an apron
-  box >= 14 m wide and >= 12 m deep draws `chance(1/3)` for a canopy: a 12 x 8 m ring (long
-  side along the frontage), centred in the apron box, pushed to the building's `details`, and
-  `canopy: true` on the `Bld`.
-- R11. Side apron (new `sidePark`, modelled on `stripPark`): box W x len on the lot's fit box,
-  W = 16 when `lot.w - 15 >= 16` else 11, len = min(floor(fit.d), floor(budget / W)) >= 11.
-  `parkLot(subBox(...), edge facing away from the building, 'front', 'none', [b], rng, true)`
-  (single bays allowed: 11 m is a single bay row); kept only when `onStreet(lot.poly, sides)` and
-  `opensOnStreet` hold (the apron opens to the frontage road); `carve(l.poly, [lot], [b],
-  fillerOf('strip', zone, 'interior'))` for the rest.
-- R12. **Showpiece**, across the frontage road. Pre-pass over all blocks before the block loop
-  (like `pool`): a candidate is a non-strip, non-mega, non-landmark, non-arcology, non-compound
-  block whose largest piece has a side with chord >= 40 m whose midpoint lies <= 9 m from a
-  frontage road (`frontage`, ids starting `FRONTAGE_ID_PREFIX`) and whose fit box on that side
-  holds `MIN_FIT` of the showpiece fabric (bigbox 50 x 40, tower-park 50 x 50; in practice
-  depth >= 45 m, 70 % of the neighbours). The side is the piece's **front**. Cap: bucket =
-  (side of the highway as R2, `floor(arc / 300)` of the side midpoint). Per bucket,
-  `mulberry32(hashSeed(seed, 'strip-showpiece', side, bucket))`: `chance(0.5)` opens the bucket,
-  and the candidate with the lowest `hashSeed(seed, 'strip-showpiece', block.id)` wins. At most
-  one showpiece per 300 m of highway per side. A winner draws fabric `tower-park` when its
-  district zone is corp or entertainment, else `bigbox`, instead of its ordinary `chooseFabric`
-  draw, with `ctx.front` = that side's chord: `layoutBase` takes it in place of the longest side
-  (and of `frontSide(sides)`) so the parking lot lies toward the frontage road and the building
-  behind. Tagged `flags.stripProgramme = 'showpiece'`. The sparse-block guard and the parking
-  pass run unchanged (a block that falls back keeps the tag only if it keeps the fabric).
+- R1. Per side (`L`, `R`) a stream `mulberry32(hashSeed(seed, 'frontage-depth', tag))`. The side
+  is cut into stretches: stretch length `200 + 200 * next()` m (200-400), each followed by its
+  `extra` draw `u = next()`: 0 m when u < 0.45, 20 m when u < 0.70, 40 m when u < 0.90, else
+  70 m (45 / 25 / 20 / 10 %). A last stretch shorter than 120 m is dropped (the previous
+  stretch's value runs to the end). The two sides draw independently.
+- R2. Between two stretches the offset ramps linearly over 40 m, centred on the boundary
+  (from 20 m before it to 20 m after). Within a stretch the offset is constant.
+- R3. The offset of sample `i` is `offAt[i]`; the point is `sample + normal * offAt[i] * sign`.
+  The fold test `distToPolyline(p, hp) >= FRONTAGE_OFF - 2` becomes `>= offAt[i] - 2` for the
+  sample's own point (a bisected cut point, which has no sample, keeps the old
+  `FRONTAGE_OFF - 2`). Prototype finding: looking the offset up by the nearest highway sample
+  instead cuts the road at every ramp (a ramp moves the offset 17 m per 10 m sample, past the
+  2 m tolerance); the per-sample lookup does not.
+- R4. Sunken stretches keep no frontage: `trimFrontage` is unchanged (it cuts by the nearest
+  highway point's level). Water, obstacle and window cuts, `FRONTAGE_MIN_M` and the road ids
+  (`F<n><L|R>`) are unchanged.
+- R5. `isStripBlock` (`src/gen/streets/lots.ts`) compares against the **local offset**
+  `off` = the largest highway distance (`distToPolyline(v, highway.points)`) of the frontage
+  vertices within 80 m of the block centroid, `FRONTAGE_OFF` when none: `far <= off + 10`,
+  `hwDist <= off + 6`, `hwDist > STRIP_HALF`, and the centroid's distance to the nearest frontage
+  road `<= off + 10`. (The `+ 1` tolerance became `+ 6`: the nearest-foot offset of the centroid
+  failed on blocks that span a ramp, the largest in 80 m does not; the 3 prototype seeds flag
+  18 / 20 / 11 blocks, baseline 21 / 15 / 10.) The alternative, constants `FRONTAGE_OFF + 80`,
+  flags normal blocks behind the road (25 / 27 / 15 pieces on the three seeds) and is rejected.
+- R6. Effect on neighbours: the normal blocks across a deepened frontage road lose up to 70 m of
+  depth (the road moved toward them by `extra`); where the stretch is shorter than the block's
+  frontage a block may end up thinner or be cut by a new crossing street. Crossing streets still
+  end on the frontage road (they stop at the nearest road; the road index holds the displaced
+  line), so a deeper band means longer crossing streets inside it, none left dangling. Blocks that
+  fall under the usual minimums go through the existing sparse-block fallbacks.
+- R7. **Stretch = coherence unit.** The stretch index `k` of a side (the stretch holding the
+  arc position of the block's centroid foot; `stretchOf(seed, side, arc)` re-derives the same
+  stretch list from the same stream) keys the programme draw (R8). The `fabricCell` hashing is
+  not used.
 
-### Uses (R13)
+### 2.1 Programme draw
 
-- R13. `uses.ts`: `STRIP_USES` by programme, read when `block.flags.stripProgramme` is set (the
-  popover names the programme's use): `row` as today (`USES.strip`: roadside store, motel,
-  drive-in, filling station); `mixed`: roadside store, trade counter, tyre shop, motel; `yards`:
-  scrap yard (open yard with a shed), plant hire, timber yard, workshop, storage (sheds);
-  `drivein`: diner, motel, car wash, tyre shop, and with a canopy (`Building.canopy`) fuel
-  station or drive-through. Picked by `mulberry32(hashSeed(0, 'use', b.id))` as today. `showpiece`
-  keeps `USES[block.style]` (superstore, office tower, ...).
+A strip piece draws one programme from those allowed at its depth `d` (the fit box depth on its
+longest strip side, as measured in §1); a block has one programme (its main piece; other pieces
+take the row). `ctx.programme?: StripProgramme` on `BlockCtx` (absent = row, today's code path
+untouched) and `block.flags.stripProgramme` (§3).
+
+| band `d` | programmes (weights) |
+|---|---|
+| d <= 20 | `row` 50, `kiosks` 50 |
+| 20 < d <= 45 | `mixed` 50, `drivein` 50 |
+| d > 45 | `bigbox` 40, `tower` 30 (corp, entertainment zones only; else its weight goes to `bigbox`), `yards` 30 (industrial, docks, slum zones only; else its weight goes to `bigbox`) |
+
+- R8. Coherence per stretch: `cellRng = mulberry32(hashSeed(seed, 'strip-programme', side, k))`
+  draws `u1`; the block's own stream `stream('strip-programme', block)` draws `u2`. The piece
+  takes the programme picked by `u1` over the weights of its own depth class when `u2 < 0.7`,
+  else a fresh pick (a further draw on the block stream). Pieces in one stretch share a depth
+  class (a stretch's depth is constant), so they mostly share a programme; a stretch of 200-400 m
+  is about 2-4 blocks.
+- R9. A programme whose fabric builds nothing or fails to fit (`MIN_FIT`) falls back to `row`;
+  the flag stores the effective programme. Strip blocks never come out empty: the existing
+  fallbacks stay (`built()` check in `lay`, then the longest-side lots).
+
+All lots come from `stripLots` on the piece's chosen sides (setback 7.5, unchanged); programmes
+change its `StripParams`, draw on `stream('strip-programme', block)` re-seeded per lay (pass 0
+and pass 1 identical), and decide how a lot is built.
+
+### 2.2 d <= 20 m
+
+- R10. **Row**: `STRIP_PARAMS.strip` as today (depth 14-30 drawn from `ctx.rng.lots`, capped by
+  the piece as today, width 15-60 wide-skewed, gap 2-6). No draw moves: a map where every strip
+  block draws `row` reproduces today's lots.
+- R11. **Kiosks and yards**: params depth = min(d, 18), width [30, 80] (not skewed), gap [8, 20];
+  the gaps are `yard` lots (the strip's gap filler). Each lot `chance(0.4)` open yard, else shed:
+  - open yard: lot kind `yard`, no building; `chance(0.5)` one shed at the back: A1 hall, width
+    `int(10, 20)`, depth `min(8, lot depth - 2)` (none when < 6), flush with the back edge
+    (`band(fit, 'back', ...)`), drawn x offset; the lot stays `yard` (`lotKind`).
+  - shed lot: `buildLot(l, 'strip', ctx, ['A1', 'A3'] + ['A18' in industrial, docks])`: plain
+    halls; a shed >= 14 m wide in industrial and docks gets the A18 tooth lines.
+
+### 2.3 20 < d <= 45 m
+
+Front aprons fit here: an apron (12-18 m) plus a building (>= 8 m) needs >= 20 m.
+
+- R12. **Mixed row**: params depth = min(d, 30), width [15, 45] wide-skewed, gap 2-6. Lots in runs
+  of 1-3 (`int(1, 3)`) alternating shallow and deep, first kind drawn. A shallow lot is cut to a
+  front `int(12, 16)` m (`band(fit, 'front', s)`); a deep lot to `int(22, min(30, d - 2))` m. What
+  lies behind a lot (toward the highway) is a `yard` lot (`fillerOf('strip', zone, 'apron')`).
+- R13. **Mixed-row aprons**: pass 1 only, `ctx.park?.form.kind === 'retail'` (a deck, hidden or
+  none form draws none; parking T2 stays). One lot in four (`chance(0.25)`; never a corner lot,
+  never a shallow one) gets a **front apron** by R16 and the building behind it.
+- R14. **Drive-ins**: params depth = min(d, 32), width [40, 70], gap [4, 10]. Pass 0 (no plan):
+  each lot a building 15-30 m wide x 10-14 m deep (A1, `buildLot(..., fitOver)` on a sub-box) at
+  the back of the lot, the rest `yard`. Pass 1 (retail form): every lot reserves a front apron
+  by R16 and builds behind it; aprons spend `plan.area` (a lot whose apron would exceed the
+  remaining budget is built without one; the first lot always gets its apron when it fits).
+  A failed apron leaves a plain building. Canopy: each apron box >= 14 m wide and >= 12 m deep
+  draws `chance(1/3)`: a 12 x 8 m ring (long side along the frontage) centred in the apron box,
+  pushed to the building's `details`, `canopy: true` on the `Bld`.
+- R15. Uses (`uses.ts`, R24).
+- R16. Front apron (new `frontPark`, modelled on `stripPark` with `d.front`): `band(fit, 'front',
+  W)` with W = `int(12, 16)` (mixed) or `int(12, 18)` (drive-in); the building's box is the
+  rest (must hold 15 x 10); the apron spans the building's frontage widened to `min(lot width,
+  ...)` as `stripPark` (`w >= max(13, ceil(0.4 F))`); `parkLot(subBox(...), 'back', 'front',
+  'none', [b], rng)` (double module when W >= 16 and the width allows, else single bays);
+  kept only when `onStreet` and `opensOnStreet` hold (it opens to the frontage road);
+  `carve(l.poly, [lot], [b], fillerOf('strip', zone, 'interior'))` for the rest.
+
+### 2.4 d > 45 m
+
+- R17. **Big box**: fabric `bigbox` for the piece (it is a whole-block-style fabric: the piece is
+  laid by `layoutPiece(..., 'bigbox', ctx)`), hall 40-80 x 25-40 m at the rear
+  (`layoutBase`'s bigbox hall fraction, clamped to those sizes), the parking lot in front
+  toward the frontage road. `ctx.front` = the chord of the piece's strip side (the frontage
+  side, the side with setback 7.5): `layoutBase` takes `ctx.front` instead of the longest side
+  and of `frontSide(sides)`. The parking pass runs unchanged (its plan, `strategyFor`
+  retail).
+- R18. **Tower block**: only in corp and entertainment zones (else `bigbox`): fabric
+  `tower-park` with one tower 24-36 m on a plinth and its parking in front; `ctx.front` as
+  R17; tower count forced to 1 (`towerSide` sizes clamped to 24-36). Needs `MIN_FIT` 50 x 50.
+- R19. **Yards and sheds**: industrial, docks and slum zones: the kiosks-and-yards programme
+  (R11) at this depth: lots 30-80 wide, sheds 30-80 m wide x min(d - 4, 40) deep (halls A1, A3,
+  A18 in industrial, docks), yards 40 %, gaps 8-20 m.
+- R20. A piece failing `MIN_FIT` of its fabric falls back by R9 (to `row`).
+
+### 2.5 Uses
+
+- R24. `uses.ts`: `STRIP_USES` by programme, read when `block.flags.stripProgramme` is set (the
+  popover names the programme's use): `row` as today (`USES.strip`); `kiosks`: kiosk row,
+  roadside store, scrap yard (open yard with a shed), plant hire, timber yard, workshop, storage;
+  `mixed`: roadside store, trade counter, tyre shop, motel; `drivein`: diner, motel, car wash,
+  tyre shop, and with a canopy (`Building.canopy`) fuel station or drive-through; `bigbox`,
+  `tower`, `yards`: `USES[fabric]` of the fabric laid (superstore, office tower, ... ; sheds
+  list for yards). Picked by `mulberry32(hashSeed(0, 'use', b.id))` as today.
 
 ## 3. Data and types
 
-- `LandmarkFlags` gains `stripProgramme: 'row' | 'mixed' | 'yards' | 'drivein' | 'showpiece'`
-  (`block.flags`, set on every strip block and every showpiece neighbour; absent elsewhere).
-- `BlockCtx` gains `programme?: StripProgramme` and `front?: [Pt, Pt]`. `Bld` gains `canopy?: true`;
-  `Building` gains `canopy?: true` (copied by `emit`).
-- New streams: `'strip-programme'` (R2-R4, R6-R11 draws) and `'strip-showpiece'` (R12), both
-  `mulberry32(hashSeed(seed, name, ...key))`, never `ctx.rng.*`. Programmes other than `row`
-  consume `ctx.rng.lots` only through `buildLot`'s shape draws, so later blocks' draws shift
-  whenever a strip block leaves the row: whole seeds re-roll (§7).
-- New code: `src/gen/lots/strip-programmes.ts` (draw R2-R4, `programmeParams`, run/depth cutting
-  R6, yard/shed lots R8, `sidePark` R11, canopy R10, showpiece pre-pass R12), called from
-  `layoutBase`'s strip branch when `ctx.programme` is set and from `index.ts` (draw + pre-pass).
+- `LandmarkFlags` gains `stripProgramme: 'row' | 'kiosks' | 'mixed' | 'drivein' | 'bigbox' |
+  'tower' | 'yards'` (`block.flags`, set on every strip block).
+- `BlockCtx` gains `programme?: StripProgramme` and `front?: [Pt, Pt]`. `Bld` and `Building`
+  gain `canopy?: true` (`emit` copies it).
+- New streams: `'frontage-depth'` (streets stage, per side), `'strip-programme'` (R8-R9, R11-R19
+  draws: block stream plus the per-stretch cell stream), never `ctx.rng.*`. A strip block that
+  leaves `row` consumes `ctx.rng.lots` only through `buildLot` shape draws, and the new frontage
+  geometry changes the street fabric itself: whole seeds re-roll (§7).
+- `frontageRoads` gains `seed`; `isStripBlock` stays pure on (block, highway, frontage).
+- New code: the profile in `highway.ts`; `src/gen/lots/strip-programmes.ts` (draw R8-R9,
+  `programmeParams`, R11-R16, canopy) called from `layoutBase`'s strip branch when `ctx.programme`
+  is set and from `index.ts` (draw; fabric `bigbox` / `tower-park` for the deep classes, with
+  `ctx.front`).
 
 ## 4. Render
 
-None new. Lots render by kind (`yard`, `building`, `parking` with stall ticks and aprons), details
-(canopy ring) go into the existing `data-details` path. Exports are unchanged in mechanism.
+None new. Lots render by kind (`yard`, `building`, `parking` with stall ticks and aprons); the
+canopy ring goes into the existing `data-details` path. A deeper band is more frontage road and
+street fabric, rendered as before. Exports unchanged in mechanism.
 
 ## 5. Tests
 
-Unit tests in `src/gen/lots/strip-programmes.test.ts` unless named; fixtures: `rectPoly(0, 0,
-200, d)` pieces with `sidesOf(pc, [7.5, 5, 7.5, 7.5])` (edge 0 the front), `ctxF` as in
-`layout.test.ts`, 40 seeds each.
+Unit tests in `src/gen/lots/strip-programmes.test.ts` and `src/gen/streets/highway.test.ts`
+(profile); fixtures: `rectPoly(0, 0, 200, d)` pieces with `sidesOf(pc, [7.5, 5, 7.5, 7.5])` (edge 0
+the front), `ctxF` as in `layout.test.ts`, 40 seeds each.
 
-- T1 (R2). Coherence: with 200 synthetic strip blocks on one polyline highway, blocks sharing a
-  (side, cell) have the same programme in >= 55 % of pairs; blocks in different cells in <= 35 %
-  (chance level about 26 %). The draw is deterministic: same seed, same programmes.
-- T2 (R3/R4). 4000 draws: weights within 3 points of the table for the three zone rows; a
-  piece d = 9 never yields `mixed` or `drivein`; d = 11.5 never `mixed`.
-- T3 (R5). `programme` undefined or `row` gives the same lots as `layoutPiece(..., 'strip')`
+- T1 (R1-R3, `highway.test.ts`). A straight synthetic highway 4000 m long (the file's existing
+  `hw` fixture, dry terrain): `frontageRoads(hw, dry, 4000, [], seed)` per side; the distance of
+  each frontage point to the highway equals `52 + extra(s)`: stretches 200-400 m long (the last
+  >= 120 m), `extra` in {0, 20, 40, 70}, constant inside a stretch except within 20 m of a
+  boundary, where it moves linearly (slope <= 70 / 40); the two sides' stretch lists differ over
+  20 seeds; over 400 stretches the `extra` shares are within 6 points of 45 / 25 / 20 / 10;
+  deterministic per (seed, side); no offset below 52 m.
+- T2 (R4). A highway with a sunken segment: no frontage point whose nearest highway point is
+  sunken (existing `trimFrontage` test still passes unedited); water / obstacle / window cuts as
+  before (existing tests at lines 365-381 pass unedited with `seed` defaulted).
+- T3 (R5). Synthetic blocks (rectangles between the highway and a profiled frontage road, depth
+  8-90 m, one spanning a ramp) are `isStripBlock`; a normal block 40 m deep just behind a
+  standard (extra 0) frontage road is not; a block beside a sunken stretch is not (as before).
+  On seeds 42, 3, 23 (S42Q tags) the flagged blocks are >= 10 per seed and every flagged block's
+  centroid lies between the highway and its nearest frontage road.
+- T4 (R8). Coherence: with 200 synthetic strip blocks keyed by (side, stretch), blocks in the same
+  stretch share a programme in >= 60 % of pairs; blocks in different stretches in <= 40 %
+  (chance level is about 35 % over two classes); deterministic per seed.
+- T5 (R8/R9). The weights per depth class over 4000 draws are within 3 points of the table;
+  a piece d = 15 never yields a programme of another class; zones without `tower` or `yards`
+  give `bigbox` its weight.
+- T6 (R10). `programme` undefined or `row` gives the same lots as `layoutPiece(..., 'strip')`
   today (deep equality, 40 seeds); the existing strip tests in `layout.test.ts` pass unedited.
-- T4 (R6). `rectPoly(0,0,200,18)`, 40 seeds: lots (non-filler) depths take two values bands: some
-  8-10, some >= 14; every run of equal band has length 1-3 (except the last); each shallow lot
-  has a `yard` lot behind it; gaps 2-6.
-- T5 (R7). Mixed with form retail: <= 1 in 3 lots has an apron over 40 seeds x 8 lots (mean about
-  0.25, within 0.15-0.35); form deck / hidden / none: zero `parking` lots; no lot overlaps
-  (`pairOverlapMax <= 0.5`); every apron lot `onStreet`.
-- T6 (R8). `rectPoly(0,0,300,14)`, 40 seeds: lot widths 30-80, gaps 8-20; share of open-yard lots
-  (kind `yard`, no building or one shed <= 20 x 8) in 0.3-0.5, rest building lots whose
-  footprint shape is A1/A3/A18; every shed on a yard lot touches the back edge, `w` 10-20.
-- T7 (R9/R10). `rectPoly(0,0,240,14)` form retail, `plan.area` large: every lot has `parking` with
-  stalls and one building 15-30 x 10-14 m; apron box 11 or 16 wide; the apron is beside the
-  building (no overlap, `ringGap` 0) and opens on edge 0. With `plan.area` = 400: aprons <= 400
-  / 25 stalls' area, the rest plain.
-- T8 (R10). Over 40 seeds with a 16 x 13 apron: canopy ring 12 x 8 m inside the apron lot (every
-  vertex `pointInRings` of the lot), `Bld.canopy` true; share of canopied lots in 0.2-0.45; none
-  where the apron is 11 m wide.
-- T9 (R12, in `src/gen/sector/buildings.test.ts`, seed 42 with the S42Q tags): every showpiece block
-  has a side <= 9 m from a frontage road, fabric `tower-park` (corp, entertainment) or `bigbox`;
-  per (side, 300 m bucket) at most one; the buckets with a showpiece are 30-70 % of the buckets
-  that have a candidate; its parking lot (if any) touches that side; seeds 42, 3 and 23 each
-  have >= 1 showpiece.
-- T10 (R13, `uses.test.ts`). A drive-in building with `canopy` names `fuel station` or
-  `drive-through`; without, one of diner / motel / car wash / tyre shop; a yards shed an element
-  of the yards list; `row` as before.
-- T11 (sector, seeds 42, 3, 23, `buildings.test.ts`): strip blocks carry a programme flag; >= 3
-  distinct programmes appear per seed; every strip, sheds and bigbox block >= 3000 m2 is still
-  built (existing never-empty test T-never, extended to all three seeds); no lot touches a road
-  strip (existing test); no new overlaps (existing `FACE_LAP`).
-- T12 (R2). Coherence on the real seeds: over seeds 42, 3, 23, the share of consecutive strip
-  blocks on one side (by arc order) sharing a programme >= 0.5.
+- T7 (R11). `rectPoly(0,0,300,14)`: lot widths 30-80, gaps 8-20; open-yard share (kind `yard`,
+  no building or one shed <= 20 x 8) in 0.3-0.5, rest building lots of shape A1/A3/A18; each
+  shed on a yard lot touches the back edge, width 10-20.
+- T8 (R12/R13). `rectPoly(0,0,300,32)`: non-filler lot depths fall in two bands (12-16 and
+  22-30), every run of one band has length 1-3 (except the last), a `yard` lot lies behind each
+  shallow lot; gaps 2-6; with form retail the apron share is within 0.15-0.35 over 40 seeds x 8
+  lots, each apron `onStreet`, lots do not overlap (`pairOverlapMax <= 0.5`); form deck / hidden
+  / none: zero `parking` lots.
+- T9 (R14/R16). `rectPoly(0,0,240,30)` form retail, large `plan.area`: every lot has a `parking`
+  lot with stalls, 12-18 m deep, in front (edge 0 side), one building 15-30 x 10-14 m behind it
+  (no overlap, `ringGap` <= 0.5, the apron opens on edge 0); with `plan.area` 400 the aprons'
+  total area <= 400 and the other lots plain.
+- T10 (R14). Over 40 seeds: a canopy ring 12 x 8 m inside its apron lot (every vertex
+  `pointInRings`), `Bld.canopy` true; canopied share of aprons >= 14 x 12 in 0.2-0.45; none where
+  the apron is narrower than 14 m or shallower than 12 m.
+- T11 (R17-R19). `rectPoly(0,0,200,60)` with `ctx.front` = edge 0: bigbox hall 40-80 x 25-40 m,
+  its parking lot between the hall and edge 0 (the lot's centroid nearer edge 0 than the hall's);
+  tower: exactly one building, a 24-36 m tower footprint, parking toward edge 0; zones without
+  `tower` get a bigbox; industrial: the yards programme (sheds 30-80 m wide, 40 % yards); a
+  piece 40 x 40 (under `MIN_FIT`) falls back to row.
+- T12 (R24, `uses.test.ts`). A drive-in building with `canopy` names `fuel station` or
+  `drive-through`, without one of diner / motel / car wash / tyre shop; kiosks from their list;
+  `row` as before.
+- T13 (sector, seeds 42, 3, 23, `buildings.test.ts`): strip blocks carry a programme flag; >= 3
+  distinct programmes over the three seeds, and each seed has strip pieces in >= 2 depth
+  classes; every strip, sheds and bigbox block >= 3000 m2 is still built (existing never-empty
+  test, extended to all three seeds); no lot touches a road strip (existing); no new overlaps
+  (`FACE_LAP` stays 0).
+- T14 (sector). Crossing streets: on the three seeds no frontage road end or street end within
+  the band dangles (every street end inside 60 m of a frontage road lies on it, within the
+  existing dangling-end tolerance of `generate.test.ts`).
 
 ## 6. uicheck
 
 One new scene `highway-strip` in `tools/uicheck/check.mjs` (once per branch before the merge
-ask, and once now that the scene is written; CLAUDE.md cadence): S42Q (`seed=42&tags=coastal,
-medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print`), `zoomShot` 300 m on
-the strip run of B1509 / B1904 / B0813 (strip blocks at about (941, 1986), (3155, 2081), (3170,
-2028) before the round). The implementer fixes the final point with `tools/uicheck/probe.mts`:
-the first of those where all three hold; the scene comment names the block ids. Asserts, within
-the window: `svg path[data-lots="yard"]` has a ring along the highway (a yard lot of a yards or
-mixed programme); `svg path[data-truck-aprons]` or a `parking` lot with stall ticks next to a
-strip building; a detail ring of 12 x 8 m (a canopy: ringD of five vertices, 12 x 8 within
-0.5 m) in `svg path[data-details]`. Then screenshot `highway-strip.png`; read it: mixed depths
-and yard gaps visible, not one row. A popover click on a canopy building asserts the first
-line matches `/fuel station|drive-through/i`.
+ask and once now that the scene is written; CLAUDE.md cadence). Seed S42Q (`seed=42&tags=coastal,
+medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print`), `zoomShot` 300 m at
+(3450, 1990): in the prototype this holds a deepened stretch (strip blocks B0805, 45 m deep,
+B0806 and B0811, 25 m, B0813, 50 m at (3202, 2016)); the implementer confirms the point with
+`tools/uicheck/probe.mts` after the build (the programmes are drawn then) and may move it to the
+nearest deepened run on S42Q showing a drive-in or a mixed row; the scene comment names the
+block ids. Asserts, in the window: the band is deeper than a row (a strip block whose
+footprint extends >= 20 m beyond the standard 52 m offset, read from the model path), a `yard`
+lot ring (`svg path[data-lots="yard"]`), a `parking` lot with stall ticks next to a strip
+building, and a 12 x 8 m canopy detail ring (`svg path[data-details]` has a five-vertex ring
+12 x 8 within 0.5 m). Screenshot `highway-strip.png`, looked at: a deeper strip with an apron,
+not one row; a popover click on a canopy building matches `/fuel station|drive-through/i`.
+If S42Q's deepened runs carry no canopy at the pinned point, a second `zoomShot` on another
+run of the same seed carries it.
 
 ## 7. Pins
 
-Strip blocks leave the row, which shifts `ctx.rng.lots` and the parking streams: all re-rolling
-ratchets move. Re-pin them in the same commit and report after (feedback: ratchets re-pin,
-report after; flag only significant rises):
+The profile moves every frontage road and the street fabric near the highway, and strip blocks
+leave the row: every re-rolling ratchet moves, on every seed with a highway. Re-pin them in the
+same commit as the code and report after (feedback: ratchets re-pin, report after; flag only
+significant rises):
 
-- `src/gen/sector/buildings.test.ts`: `MIN_LOTS` (parked-lot lower bounds; rises: aprons),
-  `VISIBLE` (visible share), `SIMPLIFIED_NEAR`, `FACE_LAP` (stays 0: a rise is a bug), `SPARSE`
-  (counts of sparse-guard blocks).
+- `src/gen/sector/buildings.test.ts`: `MIN_LOTS`, `VISIBLE`, `SIMPLIFIED_NEAR`, `FACE_LAP` (stays
+  0: a rise is a bug), `SPARSE`, `NONRECT` (stays 0).
 - `src/gen/sector/buildings.test.ts` "S42 strip-block buildings read as sheds: median long side
-  >= 28 m": drive-ins (15-30 m) and mixed rows lower it. Re-pin to the measured value (about 24
-  m); the intent, strip halls longer than they are deep, stays. This is the one rule edit.
-- `src/gen/lots/index.test.ts` and `src/gen/sector/generate.test.ts` hold no strip ratchet (grep
-  `strip` / `STRIP_HALF` finds only the frontage geometry checks, unchanged).
-- `src/gen/lots/layout.test.ts` strip parking tests (`ctxF` without a programme): unchanged by
-  construction (R1).
+  >= 28 m": drive-ins and mixed rows lower it; re-pin to the measured value, the intent (halls
+  longer than deep) stays. The one rule edit.
+- `src/gen/sector/generate.test.ts` lines 733-736 (a strip block's area says nothing about street
+  spacing) and 1143 (`STRIP_HALF + 22` probe off the highway) read `STRIP_HALF` and the band:
+  re-check; the 1143 probe point may now fall inside a deepened band, so it is moved to
+  `STRIP_HALF + 22` measured from the profile's local offset or kept only on `extra = 0`
+  stretches.
+- `src/gen/streets/highway.test.ts` frontage tests (lines 365-381) assume `FRONTAGE_OFF`
+  everywhere: they pass `seed` defaulted to 0 and assert `>= FRONTAGE_OFF - 2`; extend, do not
+  edit, with T1.
+- `src/gen/lots/index.test.ts` holds no strip ratchet; `src/gen/lots/layout.test.ts` strip
+  parking tests (no programme in `ctxF`) are unchanged by construction (R10).
 
 ## 8. Out of scope
 
-- Frontage road geometry and its offset (`FRONTAGE_OFF`, `STRIP_HALF`): the 18.5 m band is a
-  given. A deeper strip (a wider band, front aprons of 12-18 m, 22-30 m deep lots, a showpiece
-  inside the strip) needs a wider band: ROADMAP.
-- Sunken highway stretches: no strip blocks there (`isStripBlock`), so no programme.
-- Service roads inside the strip (the user's "service roads"): the frontage road is the service
-  road; a second lane behind the lots is out.
-- Elevated-highway-specific looks, a programme per zone beyond the weights of R3, new building
-  shapes (a canopy is a detail ring, not a shape).
+- Sunken highway stretches: no frontage, no strip blocks, no programme (R4).
+- The normal blocks across the frontage road are not touched beyond losing depth (R6): no
+  showpiece-across-the-road rule, no per-neighbour programme.
+- Frontage road width, `STRIP_HALF` and the no-build strip, ramps, the number of frontage roads
+  per side; a second service lane behind the lots; elevated-highway-specific looks; new
+  building shapes (a canopy is a detail ring, not a shape); a stretch-length or `extra`
+  setting in the UI.
+- Whole-map re-roll compatibility: the profile changes every highway seed; there is no
+  compatibility mode.
