@@ -150,7 +150,7 @@ export function MapView({
     const t0 = performance.now()
     const r = raster(ctx, b, w, h)
     dlog(`raster ${r.lots} lots ${r.buildings} buildings ${Math.round(performance.now() - t0)} ms`)
-    }, [bakedView, size, S, base, top, raster]) // re-bakes and redraws on a new svg, view, size or raster
+  }, [bakedView, size, S, base, top, raster]) // re-bakes and redraws on a new svg, view, size or raster
 
   // live scale overlay: px per metre read off the rendered svg (CSS transform + viewBox fit included)
   const [bar, setBar] = useState(() => scaleBar(0))
@@ -164,8 +164,9 @@ export function MapView({
     return () => window.removeEventListener('resize', measure)
   }, [view, bakedView, svg, size])
 
-  // the one settle path (wheel, pinch, double tap, buttons)
+  // the one settle path: wheel and buttons at once, a gesture when its last finger lifts
   const settle = () => {
+    if (pointers.current.size > 0) return
     clearTimeout(zoomDebounce.current)
     zoomDebounce.current = setTimeout(() => {
       const v = viewRef.current
@@ -208,6 +209,8 @@ export function MapView({
     else if (pointers.current.size === 1) drag.current = dragOffset(viewRef.current, [...pointers.current.values()][0])
     else {
       const f = panFrom.current
+      const v = viewRef.current
+      const changed = !!f && (f.x !== v.x || f.y !== v.y || f.zoom !== v.zoom)
       if (f && !pinching.current && (f.x !== viewRef.current.x || f.y !== viewRef.current.y)) dlog(`pan end dx=${Math.round(viewRef.current.x - f.x)} dy=${Math.round(viewRef.current.y - f.y)}`)
       panFrom.current = null
       pinching.current = false
@@ -216,6 +219,7 @@ export function MapView({
       drag.current = null
       down.current = null
       setDragging(false)
+      if (changed) settle()
     }
   }
   const stop = (e: React.PointerEvent) => e.stopPropagation()

@@ -125,7 +125,7 @@ export function App() {
 
   // semantic zoom: labels re-render per zoom band (1|2|4|8) so more of them
   // fit as you zoom in; generation itself never re-runs for this
-  // level of detail: the svg holds only the detail inside `window` (visible rect plus half a screen),
+  // level of detail: the svg holds only the detail inside `window` (visible rect plus one screen),
   // and over one budget (platform.ts: 6000 iOS, 30000 elsewhere) the svg draws no detail group at all and a
   // canvas layer draws lots and buildings instead — iOS crashes repainting ~1 MB of svg per step.
   // No window yet = the whole map.

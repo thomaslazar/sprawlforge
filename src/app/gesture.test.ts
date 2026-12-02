@@ -146,12 +146,17 @@ describe('render window', () => {
   it('at load is the whole map, clamped', () => {
     expect(renderWindowFor(initialView(390, 844, 2000), 390, 844, 2000)).toEqual({ x: 0, y: 0, w: 2000, h: 2000 })
   })
-  it('at zoom 4 about the centre: 500 m visible, 1000 m window', () => {
+  it('at zoom 4 about the centre: 500 m visible, 1500 m window', () => {
     const v = anchoredZoom(initialView(400, 400, 2000), 4, { x: 200, y: 200 })
     const r = visibleRectFor(v, 400, 400, 2000)
     expect(r.x).toBeCloseTo(750); expect(r.y).toBeCloseTo(750); expect(r.w).toBeCloseTo(500); expect(r.h).toBeCloseTo(500)
     const w = renderWindowFor(v, 400, 400, 2000)
-    expect(w.x).toBeCloseTo(500); expect(w.y).toBeCloseTo(500); expect(w.w).toBeCloseTo(1000); expect(w.h).toBeCloseTo(1000)
+    expect(w.x).toBeCloseTo(250); expect(w.y).toBeCloseTo(250); expect(w.w).toBeCloseTo(1500); expect(w.h).toBeCloseTo(1500)
+  })
+  it('mid-map 400 m visible gives a 1200 m window centred the same', () => {
+    const v = anchoredZoom(initialView(400, 400, 2000), 5, { x: 200, y: 200 })
+    const w = renderWindowFor(v, 400, 400, 2000)
+    expect(w.x).toBeCloseTo(400); expect(w.w).toBeCloseTo(1200); expect(w.y).toBeCloseTo(400); expect(w.h).toBeCloseTo(1200)
   })
   it('rectContains', () => {
     const o = { x: 0, y: 0, w: 100, h: 100 }
@@ -166,8 +171,8 @@ describe('render window', () => {
     expect(r.x).toBeCloseTo(0); expect(r.w).toBeCloseTo(500)
     const w = renderWindowFor(v, 400, 400, 2000)
     expect(w.x).toBe(0)
-    expect(w.w).toBeCloseTo(750) // left edge clamped, right edge +250 m
-    expect(w.y).toBeCloseTo(r.y - 250); expect(w.h).toBeCloseTo(1000)
+    expect(w.w).toBeCloseTo(1000) // left edge clamped, right edge +500 m
+    expect(w.y).toBeCloseTo(r.y - 500); expect(w.h).toBeCloseTo(1500)
   })
   it.each([[390, 844, 2000], [390, 844, 4000], [1400, 900, 2000], [1400, 900, 4000]])(
     'at the initial view, the clamped visible rect is contained in the render window (%i x %i, S %i)',
