@@ -221,9 +221,9 @@ const MIN_STRETCH_M = 500
 const LEVELS: HighwayLevel[] = ['sunken', 'ground', 'elevated']
 const MAX_CAP = 4
 
-interface Stretch { district: District; from: number; to: number; wetT: number | null }
+interface DistrictStretch { district: District; from: number; to: number; wetT: number | null }
 
-function stretchesOf(pts: Pt[], districts: District[], terrain: Terrain): Stretch[] {
+function stretchesOf(pts: Pt[], districts: District[], terrain: Terrain): DistrictStretch[] {
   const len = polylineLength(pts)
   const n = Math.max(1, Math.ceil(len / SAMPLE_M))
   const found: Array<District | null> = []
@@ -236,7 +236,7 @@ function stretchesOf(pts: Pt[], districts: District[], terrain: Terrain): Stretc
   const fallback = found.find((d) => d) ?? districts[0]
   let cur = fallback
   const ds = found.map((d) => (cur = d ?? cur))
-  const out: Stretch[] = []
+  const out: DistrictStretch[] = []
   for (let i = 0; i <= n; i++) {
     const last = out[out.length - 1]
     if (last && last.district === ds[i]) last.to = i / n
@@ -266,7 +266,7 @@ export function assignHighwayLevels(highway: Road, districts: District[], terrai
 }
 
 function tryAssign(
-  stretches: Stretch[], len: number, cap: number, rolls: { a: boolean; b: boolean },
+  stretches: DistrictStretch[], len: number, cap: number, rolls: { a: boolean; b: boolean },
 ): HighwaySegment[] | null {
   const out: HighwaySegment[] = []
   let level: HighwayLevel = 'ground'
@@ -588,9 +588,46 @@ export const STRIP_HALF = HIGHWAY_WIDTH / 2 + 10
 
 export { FRONTAGE_ID_PREFIX }
 export const FRONTAGE_OFF = STRIP_HALF + 26
+export const FRONTAGE_EXTRAS = [0, 20, 40, 70] as const
+const RAMP_M = 40
+/** an arc interval of the highway and the frontage offset beyond FRONTAGE_OFF along it */
+export interface Stretch { s0: number; s1: number; extra: number }
 const FRONTAGE_WIDTH = 9
 const FRONTAGE_MIN_M = 60
 const EXTEND_N = 6
+
+/** per-side stretches of 200-400 m tiling [0, lengthM]; a last stretch under 120 m is absorbed by the previous one */
+export function frontageStretches(seed: number, side: 'L' | 'R', lengthM: number): Stretch[] {
+  const rng = mulberry32(hashSeed(seed, 'frontage-depth', side))
+  const out: Stretch[] = []
+  for (let s = 0; s < lengthM;) {
+    const s1 = Math.min(lengthM, s + 200 + 200 * rng.next())
+    const u = rng.next()
+    const extra = FRONTAGE_EXTRAS[u < 0.35 ? 0 : u < 0.6 ? 1 : u < 0.85 ? 2 : 3]
+    if (lengthM - s1 > 0 && lengthM - s1 < 120) out.push({ s0: s, s1: lengthM, extra })
+    else out.push({ s0: s, s1, extra })
+    s = out.at(-1)!.s1
+  }
+  return out.length ? out : [{ s0: 0, s1: lengthM, extra: 0 }]
+}
+
+export function stretchOf(seed: number, side: 'L' | 'R', arc: number, lengthM: number): { k: number; stretch: Stretch } {
+  const st = frontageStretches(seed, side, lengthM)
+  const a = Math.min(Math.max(arc, 0), lengthM)
+  const k = Math.max(0, st.findIndex((x) => a < x.s1))
+  return { k: a >= lengthM ? st.length - 1 : k, stretch: st[a >= lengthM ? st.length - 1 : k] }
+}
+
+/** FRONTAGE_OFF + extra, ramping linearly over RAMP_M centred on each stretch boundary */
+export function offsetAt(st: Stretch[], s: number): number {
+  let k = st.findIndex((x) => s < x.s1)
+  if (k < 0) k = st.length - 1
+  const h = RAMP_M / 2
+  let extra = st[k].extra
+  if (k > 0 && s - st[k].s0 < h) extra = st[k - 1].extra + (st[k].extra - st[k - 1].extra) * ((s - st[k].s0 + h) / RAMP_M)
+  else if (k < st.length - 1 && st[k].s1 - s < h) extra = st[k].extra + (st[k + 1].extra - st[k].extra) * ((s - st[k].s1 + h) / RAMP_M)
+  return FRONTAGE_OFF + extra
+}
 
 /** the runs of `pts` (dense samples) satisfying `keep`, ends bisected onto the boundary, each >= FRONTAGE_MIN_M long and simplified to 1 m */
 function cutPieces(pts: Pt[], keep: (p: Pt) => boolean): Pt[][] {
@@ -623,7 +660,7 @@ function cutPieces(pts: Pt[], keep: (p: Pt) => boolean): Pt[][] {
  * A street offset FRONTAGE_OFF from each side of the whole highway (levels are not known yet, trimFrontage
  * removes the sunken stretches), cut at water, obstacles and the window. ponytail: 10 m sampling, a pond narrower than that is missed.
  */
-export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, obstacles: Pt[][]): Road[] {
+export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, obstacles: Pt[][], seed = 0): Road[] {
   const hp = highway.points
   if (hp.length < 2) return []
   const n0 = Math.max(1, Math.ceil(polylineLength(hp) / SAMPLE_M))
@@ -638,18 +675,26 @@ export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, ob
   // the tangent comes from a 30 m chord: the last 10 m step of a coast exit kinks at the window clamp and would swing the extension (seed 42: F2R stopped 37 m short of the edge)
   const samples = [...ext(core[Math.min(3, n0)], core[0]).reverse(), ...core, ...ext(core[Math.max(0, n0 - 3)], core[n0])]
   const n = samples.length - 1
-  // distToPolyline: an offset point folded in on the inside of a sharp highway bend sits closer than FRONTAGE_OFF
-  const ok = (p: Pt) => inWindow(p, sizeM) && !inWater(terrain, p) && !pointInRings(p, obstacles)
-    && distToPolyline(p, hp) >= FRONTAGE_OFF - 2
+  const lengthM = polylineLength(hp)
+  const nExtA = ext(core[Math.min(3, n0)], core[0]).length
+  // arc of each sample along the highway; extension samples clamp to the ends
+  const arcs = samples.map((_, i) => Math.min(lengthM, Math.max(0, ((i - nExtA) / n0) * lengthM)))
   return ([['L', 1], ['R', -1]] as const).flatMap(([tag, sign]) => {
+    const st = frontageStretches(seed, tag, lengthM)
+    const offAt = arcs.map((a) => offsetAt(st, a))
     const off = samples.map((p, i) => {
       const a = samples[Math.max(0, i - 1)]
       const b = samples[Math.min(n, i + 1)]
       const nm = normalize({ x: b.x - a.x, y: b.y - a.y })
-      return { x: p.x - nm.y * FRONTAGE_OFF * sign, y: p.y + nm.x * FRONTAGE_OFF * sign }
+      return { x: p.x - nm.y * offAt[i] * sign, y: p.y + nm.x * offAt[i] * sign }
     })
     // a sample whose step runs against the highway's own direction is a fold at a kink: drop it
     const folded = new Set(off.filter((q, i) => i > 0 && (q.x - off[i - 1].x) * (samples[i].x - samples[i - 1].x) + (q.y - off[i - 1].y) * (samples[i].y - samples[i - 1].y) <= 0))
+    const own = new Map(off.map((q, i) => [q, offAt[i]]))
+    // distToPolyline: an offset point folded in on the inside of a sharp highway bend sits closer than its own offset
+    // (the sample's own offset, not the nearest sample's: a ramp changes it 17 m per sample); a bisected cut point keeps FRONTAGE_OFF
+    const ok = (q: Pt) => inWindow(q, sizeM) && !inWater(terrain, q) && !pointInRings(q, obstacles)
+      && distToPolyline(q, hp) >= (own.get(q) ?? FRONTAGE_OFF) - 2
     return cutPieces(off, (q) => ok(q) && !folded.has(q)).map((points, i): Road => ({
       id: `${FRONTAGE_ID_PREFIX}${i + 1}${tag}`, class: 'street', width: FRONTAGE_WIDTH, name: null, points,
     }))

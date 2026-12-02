@@ -7,7 +7,7 @@ import { sampleTerrain } from '../terrain'
 import { distToPolyline } from '../terrain/rivers'
 import type { District, HighwaySegment, Road, SectorParams, Terrain, ZoneType } from '../types'
 import {
-  FRONTAGE_ID_PREFIX, HIGHWAY_OPTS, HIGHWAY_WIDTH, FRONTAGE_OFF, HIGHWAY_DECK_MAX, assignHighwayLevels, buildInterchanges, HALF_CHANCE, cutStreetsAtGround, highwayCrossings, levelAt, traceHighway, frontageRoads, trimFrontage,
+  FRONTAGE_ID_PREFIX, HIGHWAY_OPTS, HIGHWAY_WIDTH, FRONTAGE_OFF, HIGHWAY_DECK_MAX, assignHighwayLevels, buildInterchanges, HALF_CHANCE, cutStreetsAtGround, highwayCrossings, levelAt, traceHighway, frontageRoads, trimFrontage, frontageStretches, stretchOf, offsetAt, FRONTAGE_EXTRAS, type Stretch,
 } from './highway'
 import { MAJOR } from './trace'
 
@@ -366,14 +366,14 @@ describe('frontage roads', () => {
     expect(fr.map((r) => r.id).sort()).toEqual([FRONTAGE_ID_PREFIX + '1L', FRONTAGE_ID_PREFIX + '1R'])
     for (const r of fr) {
       expect(r).toMatchObject({ class: 'street', width: 9, name: null })
-      for (const p of r.points) expect(Math.abs(Math.abs(p.x - 2000) - OFF)).toBeLessThan(1)
+      for (const p of r.points) expect(Math.abs(p.x - 2000)).toBeGreaterThanOrEqual(OFF - 1.5) // highway strip (v14): depth varies per stretch
     }
     expect(new Set(fr.map((r) => Math.sign(r.points[0].x - 2000))).size).toBe(2)
     expect(frontageRoads(hw, wet(0, 4000), 4000, [])).toEqual([])
     const cut = frontageRoads(hw, wet(1000, 1100), 4000, [])
     expect(cut).toHaveLength(4)
     for (const r of cut) for (const p of r.points) expect(p.y <= 1000 || p.y >= 1100).toBe(true)
-    const around = frontageRoads(hw, dry, 4000, [[{ x: 1900, y: 1500 }, { x: 2100, y: 1500 }, { x: 2100, y: 2500 }, { x: 1900, y: 2500 }]])
+    const around = frontageRoads(hw, dry, 4000, [[{ x: 1800, y: 1500 }, { x: 2200, y: 1500 }, { x: 2200, y: 2500 }, { x: 1800, y: 2500 }]]) // highway strip (v14): wide enough to hold the deepest frontage (52 + 70 m)
     for (const r of around) for (const p of r.points) expect(p.y <= 1500 || p.y >= 2500).toBe(true)
   })
 
@@ -383,6 +383,58 @@ describe('frontage roads', () => {
     expect(out).toHaveLength(4)
     for (const r of out) for (const p of r.points) expect(p.y <= 1600.5 || p.y >= 2399.5).toBe(true)
     expect(trimFrontage(fr, hw, [seg(0, 1, 'ground')])).toEqual(fr)
+  })
+})
+
+describe('frontage depth profile', () => {
+  it('stretches tile the highway, 200-400 m long, extras from the table', () => {
+    for (let seed = 0; seed < 40; seed++) for (const side of ['L', 'R'] as const) {
+      const st = frontageStretches(seed, side, 4000)
+      expect(st[0].s0).toBe(0); expect(st.at(-1)!.s1).toBe(4000)
+      st.forEach((s, i) => { if (i) expect(s.s0).toBe(st[i - 1].s1); expect(FRONTAGE_EXTRAS).toContain(s.extra); if (i < st.length - 1) { expect(s.s1 - s.s0).toBeGreaterThanOrEqual(200); expect(s.s1 - s.s0).toBeLessThanOrEqual(400) } })
+      expect(st.at(-1)!.s1 - st.at(-1)!.s0).toBeGreaterThanOrEqual(120)
+      expect(frontageStretches(seed, side, 4000)).toEqual(st)
+    }
+  })
+  it('the two sides differ and the shares follow 35 / 25 / 25 / 15', () => {
+    expect(Array.from({ length: 20 }, (_, s) => JSON.stringify(frontageStretches(s, 'L', 4000)) !== JSON.stringify(frontageStretches(s, 'R', 4000))).filter(Boolean).length).toBeGreaterThanOrEqual(19)
+    const all = Array.from({ length: 60 }, (_, s) => frontageStretches(s, 'L', 4000)).flat(), n = all.length // > 400 stretches
+    expect(n).toBeGreaterThan(400)
+    for (const [e, share] of [[0, 0.35], [20, 0.25], [40, 0.25], [70, 0.15]] as const) expect(Math.abs(all.filter((s) => s.extra === e).length / n - share)).toBeLessThan(0.06)
+  })
+  it('a short highway has one stretch', () => {
+    const st = frontageStretches(5, 'L', 110); expect(st).toHaveLength(1); expect(st[0]).toMatchObject({ s0: 0, s1: 110 })
+  })
+  it('offsetAt is constant inside a stretch and ramps 40 m linearly across a boundary', () => {
+    const st: Stretch[] = [{ s0: 0, s1: 300, extra: 0 }, { s0: 300, s1: 600, extra: 40 }]
+    expect(offsetAt(st, 100)).toBe(FRONTAGE_OFF); expect(offsetAt(st, 280)).toBe(FRONTAGE_OFF); expect(offsetAt(st, 320)).toBe(FRONTAGE_OFF + 40); expect(offsetAt(st, 500)).toBe(FRONTAGE_OFF + 40)
+    expect(offsetAt(st, 300)).toBeCloseTo(FRONTAGE_OFF + 20, 9); expect(offsetAt(st, 290)).toBeCloseTo(FRONTAGE_OFF + 10, 9)
+  })
+  it('stretchOf finds the stretch of an arc', () => {
+    const st = frontageStretches(7, 'R', 4000), a = (st[2].s0 + st[2].s1) / 2
+    expect(stretchOf(7, 'R', a, 4000)).toEqual({ k: 2, stretch: st[2] }); expect(stretchOf(7, 'R', -5, 4000).k).toBe(0); expect(stretchOf(7, 'R', 9999, 4000).k).toBe(st.length - 1)
+  })
+  it('T1: frontage points lie at 52 + extra(s), ramps slope <= 70 / 40, never below 52', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const fr = frontageRoads(hw, dry, 4000, [], seed)
+      for (const r of fr) {
+        const side = r.points[0].x < 2000 ? 'L' : 'R' // L = sign 1 = x < 2000 on this fixture
+        const st = frontageStretches(seed, side, 4000)
+        for (const p of r.points) { expect(Math.abs(p.x - 2000)).toBeGreaterThanOrEqual(FRONTAGE_OFF - 1e-6); expect(Math.abs(Math.abs(p.x - 2000) - offsetAt(st, p.y))).toBeLessThan(1.5) }
+        for (let i = 1; i < r.points.length; i++) { const a = r.points[i - 1], b = r.points[i], dy = Math.abs(b.y - a.y); if (dy > 1e-6) expect(Math.abs(Math.abs(b.x - 2000) - Math.abs(a.x - 2000)) / dy).toBeLessThanOrEqual(70 / 40 + 0.05) }
+      }
+      expect(frontageRoads(hw, dry, 4000, [], seed)).toEqual(fr)
+    }
+  })
+  it('ramps do not cut the road', () => {
+    for (let seed = 0; seed < 20; seed++) expect(frontageRoads(hw, dry, 4000, [], seed).map((r) => r.id).sort()).toEqual([FRONTAGE_ID_PREFIX + '1L', FRONTAGE_ID_PREFIX + '1R'])
+  })
+  it('a highway that ends at the shore mid-stretch', () => {
+    for (let seed = 0; seed < 10; seed++) { const fr = frontageRoads(hw, wet(2500, 4000), 4000, [], seed); expect(fr.length).toBeGreaterThan(0); for (const r of fr) for (const p of r.points) expect(p.y).toBeLessThanOrEqual(2500) }
+  })
+  it('a sunken stretch keeps no frontage (T2)', () => {
+    const fr = frontageRoads(hw, dry, 4000, [], 3), out = trimFrontage(fr, hw, [seg(0, 0.4, 'elevated'), seg(0.4, 0.6, 'sunken', true), seg(0.6, 1, 'ground', true)])
+    for (const r of out) for (const p of r.points) expect(p.y <= 1600.5 || p.y >= 2399.5).toBe(true)
   })
 })
 
