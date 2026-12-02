@@ -240,6 +240,17 @@ for (let i = 0; i < 12; i++) await page.mouse.wheel(0, -240) // deep zoom-in
 const labelsZoomed = await page.locator('svg text').count()
 if (labelsZoomed < labelsAtBase) fail(`zoom lost labels: ${labelsAtBase} -> ${labelsZoomed}`)
 for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 240) // back out
+await page.waitForTimeout(400) // settle
+// at zoom 1 the window is the whole map, so a drag must not re-render the svg string
+const svgNode = await page.locator('.map-layer svg').first().elementHandle()
+await page.mouse.move(mx, my)
+await page.mouse.down()
+await page.mouse.move(mx + 60, my + 30, { steps: 30 })
+await page.mouse.move(mx, my, { steps: 30 })
+await page.mouse.up()
+if (!(await svgNode.evaluate((el) => el.isConnected))) fail('drag: the svg node was replaced during a drag (innerHTML rewritten on re-render)')
+await page.waitForTimeout(400)
+if (!(await svgNode.evaluate((el) => el.isConnected))) fail('drag: the svg node was replaced after the drag settled')
 
 await page.mouse.wheel(0, -240)
 for (let round = 0; round < 8; round++) {
@@ -482,6 +493,7 @@ await zoomShot(S42Q, 2685, 1928, 300, 'bigbox') // S42 B1203 (bigbox blocks hold
   await page.screenshot({ path: `${OUT}/click-building.png` })
   await page.keyboard.press('Escape')
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: Escape did not close the popover')
+  await page.waitForTimeout(600) // past the double-tap window, or the second click zooms instead of picking
   await page.mouse.click(at.x, at.y); await page.waitForSelector('[data-popover]', { timeout: 3000 })
   await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 60, at.y, { steps: 6 }); await page.mouse.up()
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: dragging the map did not close the popover')

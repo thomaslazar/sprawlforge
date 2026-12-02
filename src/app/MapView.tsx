@@ -76,7 +76,11 @@ export function MapView({
   // zoom makes a multi-thousand-px composited layer, and Safari runs out of
   // tile memory (black patterns, then the page is killed; iPhone 12 mini).
   const [bakedView, setBakedView] = useState<View>(view)
-  const { base, top } = useMemo(() => splitDetail(svg), [svg])
+  // stable prop objects: React 19 rewrites innerHTML whenever the object identity changes
+  const { base, top } = useMemo(() => {
+    const s = splitDetail(svg)
+    return { base: { __html: s.base }, top: { __html: s.top } }
+  }, [svg])
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawnKey = useRef('')
   const [size, setSize] = useState({ cw: 0, ch: 0 })
@@ -111,7 +115,7 @@ export function MapView({
     if (cw && ch) reanchor(initialView(cw, ch, S))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [S])
-  // layout effect: a re-render may replace the svg (viewBox back to 0 0 S S); repaint the window before paint
+  // layout effect: the svg nodes are replaced only when the svg string changes (base/top, viewBox back to 0 0 S S); re-bake the viewBox before paint
   useLayoutEffect(() => {
     const svgs = containerRef.current?.querySelectorAll('svg')
     if (!svgs?.length || !size.cw || !size.ch) return
@@ -146,7 +150,7 @@ export function MapView({
     const t0 = performance.now()
     const r = raster(ctx, b, w, h)
     dlog(`raster ${r.lots} lots ${r.buildings} buildings ${Math.round(performance.now() - t0)} ms`)
-  }) // no deps: runs after every commit, so a replaced svg never paints at the wrong window
+    }, [bakedView, size, S, base, top, raster]) // re-bakes and redraws on a new svg, view, size or raster
 
   // live scale overlay: px per metre read off the rendered svg (CSS transform + viewBox fit included)
   const [bar, setBar] = useState(() => scaleBar(0))
@@ -313,9 +317,9 @@ export function MapView({
           transformOrigin: `${size.cw / 2}px ${size.ch / 2}px`, // the screen origin, in element coordinates (overscan is half a screen)
         }}
       >
-        <div className="map-layer" dangerouslySetInnerHTML={{ __html: base }} />
+        <div className="map-layer" dangerouslySetInnerHTML={base} />
         <canvas className="map-detail" ref={canvasRef} />
-        <div className="map-layer" dangerouslySetInnerHTML={{ __html: top }} />
+        <div className="map-layer" dangerouslySetInnerHTML={top} />
       </div>
       {bar.label && (
         <div className="scale-bar" role="img" aria-label={t.map.scale}>
