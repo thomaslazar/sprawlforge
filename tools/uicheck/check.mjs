@@ -788,6 +788,7 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     if ((await vbM()) === v1) fail('mobile: no bake during a long drag')
     await ptr('pointerup', 1, 195, 100)
     await m.waitForTimeout(400)
+    await loadM(MQ) // back to zoom 1: a double tap at zoom >= 10 returns to 1 by design (doubleTapZoom)
   }
   // 6. double tap on bare map
   {
