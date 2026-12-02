@@ -314,8 +314,12 @@ describe('renderSector', () => {
     expect(junctions).toBeGreaterThanOrEqual(20)
 
     const ia = renderSector(m, theme, { interactive: true })
-    expect(ia).not.toContain('url(#glow)') // shoreblur (shoreline) is unchanged
+    expect(ia).not.toContain('url(#glow)')
     expect(ia).not.toContain('<filter id="glow"')
+    expect(ia).not.toContain('filter=')
+    expect(ia).not.toContain('id="shoreblur"')
+    expect(ia).toContain('data-shore-halo')
+    expect(svg).toContain('filter="url(#shoreblur)"')
     expect(ia).not.toContain('<polygon data-id="BLD')
     const sum = (re: RegExp) => [...ia.matchAll(re)].reduce((a, x) => a + Number(x[1]), 0)
     expect(sum(/<path data-buildings="1" data-count="(\d+)"/g) + frontageCount(ia) + podiumCount(ia) + (ia.match(/<polygon points=[^>]*stroke-width="0.5"/g) ?? []).length).toBe(m.buildings.length)

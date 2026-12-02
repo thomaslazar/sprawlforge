@@ -227,7 +227,8 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   // the [0,S]² viewport itself — clips features (river) that would
   // otherwise overrun the frame edge (I3)
   out.push(`<clipPath id="frame-clip"><rect x="0" y="0" width="${n(S)}" height="${n(S)}"/></clipPath>`)
-  out.push(`<filter id="shoreblur"><feGaussianBlur stdDeviation="${n(S * 0.004)}"/></filter>`)
+  // interactive: no blur filter (its device-px radius grows with zoom and iOS repaints the whole shoreline buffer)
+  if (!interactive) out.push(`<filter id="shoreblur"><feGaussianBlur stdDeviation="${n(S * 0.004)}"/></filter>`)
 
   if (theme.glow && !interactive) {
     out.push(
@@ -259,7 +260,13 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   )
 
   // Shore glow
-  out.push(
+  if (interactive) {
+    // stepped halo instead of the blur: widest faintest first
+    out.push('<g clip-path="url(#land-clip)" data-shore-halo="1">')
+    for (const [k, o] of [[1.5, 0.15], [1, 0.25], [0.5, 0.4]])
+      out.push(`<path d="${shoreD}" fill="none" stroke="${theme.shoreGlow}" stroke-width="${n(S * 0.015 * k)}" stroke-opacity="${o}"/>`)
+    out.push('</g>')
+  } else out.push(
     `<path d="${shoreD}" fill="none" stroke="${theme.shoreGlow}" stroke-width="${n(S * 0.015)}" filter="url(#shoreblur)" clip-path="url(#land-clip)"/>`,
   )
 
