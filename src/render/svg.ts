@@ -107,8 +107,8 @@ const POI_RANK: Record<string, number> = {
   bar: 9,
 }
 
-/** detail budget (interactive map, iOS crashes repainting ~1 MB of SVG per step): over the budget the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) */
-export const DETAIL_BUDGET = 6000
+/** detail budget in emitted subpaths (interactive map, iOS crashes repainting ~1 MB of SVG per step; at 1000 the detail svg stays under ~450 kB, measured on the 4 km map): over the budget the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) */
+export const DETAIL_BUDGET = 1000
 
 /** the ring's bounding box meets the window */
 function inWindow(r: Pt[], win: { x: number; y: number; w: number; h: number }): boolean {
@@ -122,11 +122,24 @@ function inWindow(r: Pt[], win: { x: number; y: number; w: number; h: number }):
   return x1 >= win.x && x0 <= win.x + win.w && y1 >= win.y && y0 <= win.y + win.h
 }
 
-/** lots and buildings inside the window: what the budget counts */
+/** subpaths the detail groups would emit for the window (same keep rule as the render): what the budget counts, since svg size follows subpaths, not lots */
 export function detailCount(model: SectorModel, win: { x: number; y: number; w: number; h: number }): number {
   let n = 0
-  for (const l of model.lots) if (inWindow(l.poly, win)) n++
-  for (const b of model.buildings) if (inWindow(b.footprint, win)) n++
+  for (const l of model.lots) {
+    if (!inWindow(l.poly, win)) continue
+    n++
+    const L = l.layout
+    if (!L) continue
+    n += 1 + L.walkways.length + L.islands.length + L.entries.length
+    for (const [p0, p1] of L.bays) n += Math.round(Math.hypot(p1.x - p0.x, p1.y - p0.y) / 2.5) + 1
+  }
+  for (const b of model.buildings) {
+    if (!inWindow(b.footprint, win)) continue
+    n++
+    for (const r of b.details ?? []) if (inWindow(r, win)) n++
+  }
+  for (const l of model.landmarks) for (const r of l.details) if (inWindow(r, win)) n++
+  for (const a of model.arcologies) for (const r of a.details ?? []) if (inWindow(r, win)) n++
   return n
 }
 
@@ -155,7 +168,7 @@ export interface RenderOpts {
   /** on-screen view: batched paths and halo strokes instead of blur filters
    * (cheap pan/zoom); export keeps full per-element detail */
   interactive?: boolean
-  /** false forces everything off; otherwise over the budget of lots + buildings in the window the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) (no window: everything) */
+  /** false forces everything off; otherwise over the budget of detail subpaths in the window the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) (no window: everything) */
   detail?: boolean
   /** test hook, default DETAIL_BUDGET */
   detailBudget?: number

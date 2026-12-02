@@ -568,7 +568,7 @@ describe('level of detail', () => {
     const outside = small.buildings.find((b) => b.footprint.every((p) => p.x > half + 10 && p.y > half + 10))
     expect(inside).toBeDefined()
     expect(outside).toBeDefined()
-    const svg = renderSector(small, theme, { window: { x: 0, y: half, w: half, h: half } })
+    const svg = renderSector(small, theme, { window: { x: 0, y: half, w: half, h: half }, detailBudget: Infinity })
     const full = renderSector(small, theme)
     expect(full).toContain(`<polygon data-id="${outside!.id}"`)
     expect(svg).toContain(`<polygon data-id="${inside!.id}"`)
@@ -602,9 +602,15 @@ describe('level of detail', () => {
     expect(svgN).toContain('data-buildings')
     expect(r({ detailBudget: n - 1 })).not.toMatch(/data-(lots|buildings|podiums|parking-[a-z]+|towers|details)=/)
     expect(r({ detailBudget: n, detail: false })).not.toMatch(/data-(lots|buildings|podiums|parking-[a-z]+|towers|details)=/)
-    expect(DETAIL_BUDGET).toBe(6000)
+    expect(DETAIL_BUDGET).toBe(1000)
     // no window (export): everything, whatever the budget
     expect(renderSector(small, theme, { interactive: true, detailBudget: 0 })).toContain('data-buildings')
+  })
+  it('detailCount counts emitted subpaths: a parking lot with one 10 m bay is lot + kerb + 5 ticks', () => {
+    const P = (x: number, y: number) => ({ x, y }), at = small.lots.find((l) => l.layout)!
+    const L = { ...at.layout!, bays: [[P(100, 105), P(110, 105), P(110, 110), P(100, 110)]], walkways: [], islands: [], entries: [], aisles: [] }
+    const m = { ...small, buildings: [], landmarks: [], arcologies: [], lots: [{ ...at, poly: rectPoly({ x: 100, y: 100, w: 20, h: 20 }), layout: L }] }
+    expect(detailCount(m, { x: 0, y: 0, w: S, h: S })).toBe(7)
   })
   it('export svg is byte-identical to the pinned hash', () => {
     // FNV-1a over the whole export svg (print theme, small map). Pinned at the value the pre-LOD renderer (eb0ffdd) also produced:

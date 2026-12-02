@@ -17,7 +17,7 @@ describe('detail budget per platform', () => {
   })
   it('a real Mac and desktop Chrome get the desktop budget', () => {
     expect(isIosWebKit(MAC, 'MacIntel', 0)).toBe(false)
-    expect(DETAIL_BUDGET_DESKTOP).toBe(30000)
+    expect(DETAIL_BUDGET_DESKTOP).toBe(40000)
     expect(detailBudgetFor(MAC, 'MacIntel', 0)).toBe(DETAIL_BUDGET_DESKTOP)
     expect(detailBudgetFor(CHROME, 'Linux x86_64', 0)).toBe(DETAIL_BUDGET_DESKTOP)
   })

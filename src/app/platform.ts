@@ -1,7 +1,7 @@
 import { DETAIL_BUDGET } from '../render/svg'
 
-/** above it desktop draws the detail as a bitmap too: fast pan/zoom on huge maps; the 4 km map (about 24k) stays vector at zoom 1 */
-export const DETAIL_BUDGET_DESKTOP = 30000
+/** above it desktop draws the detail as a bitmap too: fast pan/zoom on huge maps; the 4 km map (about 34k subpaths) stays vector at zoom 1 */
+export const DETAIL_BUDGET_DESKTOP = 40000
 
 /** iOS / iPadOS WebKit (iPadOS reports itself as a Mac with touch points) — the one platform whose GPU process dies on big repaints */
 export function isIosWebKit(ua: string, platform: string, maxTouchPoints: number): boolean {

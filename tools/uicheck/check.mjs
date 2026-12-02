@@ -45,7 +45,7 @@ const waitForSvgChange = (prevHtml, timeout = 60000) =>
     { timeout },
   )
 
-// level of detail (spec M9, M10): on iOS (budget 6000, desktop 30000) one threshold: the svg draws every detail group only when at most that many lots and buildings fall inside the render window, and none over it, where a canvas layer draws lots and buildings as a bitmap; zoom in with the buttons (1.5 x per click) until the svg groups appear
+// level of detail (spec M9, M10): on iOS (budget 1000, desktop 40000, in emitted subpaths) one threshold: the svg draws every detail group only when at most that many subpaths fall inside the render window, and none over it, where a canvas layer draws lots and buildings as a bitmap; zoom in with the buttons (1.5 x per click) until the svg groups appear
 const toDetail = async (pg) => {
   for (let i = 0; i < 8 && (await pg.locator('svg [data-buildings]').count()) === 0; i++) {
     await pg.getByRole('button', { name: 'Zoom in' }).click()
@@ -468,7 +468,7 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.screenshot({ path: `${OUT}/buildings-${name}.png` })
 }
 const S42Q = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print'
-// M9: desktop budget is 30000: the 4 km map (about 24k) is drawn as vector in full at zoom 1, no raster layer (the iOS budget is pinned in the mobile scene)
+// M9: desktop budget is 40000: the 4 km map (about 34k subpaths) is drawn as vector in full at zoom 1, no raster layer (the iOS budget is pinned in the mobile scene)
 await page.goto(`${BASE}/?${S42Q}`)
 await page.waitForSelector('svg [data-buildings]', { state: 'attached' }).catch(() => fail('lod: desktop 4 km map has no buildings at zoom 1'))
 await page.waitForTimeout(1500)
