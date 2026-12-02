@@ -83,6 +83,7 @@ export async function copyText(text: string): Promise<void> {
     ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'
     document.body.appendChild(ta)
     ta.select()
+    ta.setSelectionRange(0, text.length) // iOS: select() alone selects nothing
     document.execCommand('copy')
     ta.remove()
   } catch { /* no error UI */ }
