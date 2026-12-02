@@ -906,6 +906,17 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
   if (!/tags=[^&]*small/.test(decodeURIComponent(m.url()))) fail(`mobile: bare url did not default to small: ${m.url()}`)
   await m.locator('.sheet-toggle').click()
   if (!(await m.getByRole('button', { name: 'Small', pressed: true }).isVisible())) fail('mobile: Small chip not pressed on a bare narrow load')
+  // 12. the debug overlay must not cover the zoom buttons: a real click, Playwright refuses one another element intercepts
+  await m.goto(`${BASE}/?${MQ}&debug=1`)
+  await m.waitForSelector('svg [data-streets]', { state: 'attached' })
+  await m.waitForTimeout(1500)
+  {
+    const vbOf = () => m.locator('.map-viewport svg').first().getAttribute('viewBox')
+    const vb0 = await vbOf()
+    await m.getByRole('button', { name: 'Zoom in' }).click({ timeout: 3000 }).catch(() => fail('mobile: the debug overlay covers the zoom buttons'))
+    await m.waitForTimeout(600)
+    if ((await vbOf()) === vb0) fail('mobile: zoom in with the debug overlay open did not change the viewBox')
+  }
   await mctx.close()
 }
 
