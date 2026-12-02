@@ -126,7 +126,7 @@ export function App() {
   // semantic zoom: labels re-render per zoom band (1|2|4|8) so more of them
   // fit as you zoom in; generation itself never re-runs for this
   // level of detail: the svg holds only the detail inside `window` (visible rect plus one screen),
-  // and over one budget (platform.ts: 6000 iOS, 30000 elsewhere) the svg draws no detail group at all and a
+  // and over one budget (platform.ts: 4000 iOS, 40000 elsewhere, in emitted subpaths) the svg draws no detail group at all and a
   // canvas layer draws lots and buildings instead — iOS crashes repainting ~1 MB of svg per step.
   // No window yet = the whole map.
   const [lod, setLod] = useState<{ labelZoom: number; window?: Rect }>({ labelZoom: 1 })
@@ -137,8 +137,15 @@ export function App() {
     setLodSize(sizeM)
     setLod({ labelZoom: 1 })
   }
+  // keep the rendered window while the view stays inside it with the same label band — unless the budget
+  // verdict for the new window differs: zooming in never leaves the window, so without this a window
+  // rendered over the budget would stay a bitmap at every deeper zoom
   const onView = (v: { labelZoom: number; visible: Rect; window: Rect }) =>
-    setLod((o) => (o.labelZoom === v.labelZoom && o.window && rectContains(o.window, v.visible) ? o : { labelZoom: v.labelZoom, window: v.window }))
+    setLod((o) => {
+      if (o.labelZoom !== v.labelZoom || !o.window || !rectContains(o.window, v.visible)) return { labelZoom: v.labelZoom, window: v.window }
+      if (model && overBudget(model, o.window, detailBudget) !== overBudget(model, v.window, detailBudget)) return { labelZoom: v.labelZoom, window: v.window }
+      return o
+    })
   // memoized so the {...model} spread doesn't mint a new object every App
   // re-render while POIs are hidden (would invalidate the svg memo below)
   const visibleModel = useMemo(
