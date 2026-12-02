@@ -45,7 +45,7 @@ const waitForSvgChange = (prevHtml, timeout = 60000) =>
     { timeout },
   )
 
-// level of detail (spec M9, M10): on iOS (budget 1000, desktop 40000, in emitted subpaths) one threshold: the svg draws every detail group only when at most that many subpaths fall inside the render window, and none over it, where a canvas layer draws lots and buildings as a bitmap; zoom in with the buttons (1.5 x per click) until the svg groups appear
+// level of detail (spec M9, M10): on iOS (budget 4000, desktop 40000, in emitted subpaths) one threshold: the svg draws every detail group only when at most that many subpaths fall inside the render window, and none over it, where a canvas layer draws lots and buildings as a bitmap; zoom in with the buttons (1.5 x per click) until the svg groups appear
 const toDetail = async (pg) => {
   for (let i = 0; i < 8 && (await pg.locator('svg [data-buildings]').count()) === 0; i++) {
     await pg.getByRole('button', { name: 'Zoom in' }).click()

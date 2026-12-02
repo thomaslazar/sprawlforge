@@ -602,7 +602,7 @@ describe('level of detail', () => {
     expect(svgN).toContain('data-buildings')
     expect(r({ detailBudget: n - 1 })).not.toMatch(/data-(lots|buildings|podiums|parking-[a-z]+|towers|details)=/)
     expect(r({ detailBudget: n, detail: false })).not.toMatch(/data-(lots|buildings|podiums|parking-[a-z]+|towers|details)=/)
-    expect(DETAIL_BUDGET).toBe(1000)
+    expect(DETAIL_BUDGET).toBe(4000)
     // no window (export): everything, whatever the budget
     expect(renderSector(small, theme, { interactive: true, detailBudget: 0 })).toContain('data-buildings')
   })

@@ -107,8 +107,8 @@ const POI_RANK: Record<string, number> = {
   bar: 9,
 }
 
-/** detail budget in emitted subpaths (interactive map, iOS crashes repainting ~1 MB of SVG per step; at 1000 the detail svg stays under ~450 kB, measured on the 4 km map): over the budget the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) */
-export const DETAIL_BUDGET = 1000
+/** detail budget in emitted subpaths (interactive map, iOS crashes repainting ~1 MB of SVG per step; the static base is ~324 kB and cannot shrink; 4000 bounds the detail part at ~280 kB, whole svg ~620 kB at the flip on the 4 km map): over the budget the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) */
+export const DETAIL_BUDGET = 4000
 
 /** the ring's bounding box meets the window */
 function inWindow(r: Pt[], win: { x: number; y: number; w: number; h: number }): boolean {
