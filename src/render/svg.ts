@@ -107,6 +107,9 @@ const POI_RANK: Record<string, number> = {
   bar: 9,
 }
 
+/** detail budget in emitted subpaths (interactive map, iOS crashes repainting ~1 MB of SVG per step; the static base is ~324 kB and cannot shrink; 4000 bounds the detail part at ~280 kB, whole svg ~620 kB at the flip on the 4 km map): over the budget the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) */
+export const DETAIL_BUDGET = 4000
+
 /** the ring's bounding box meets the window */
 function inWindow(r: Pt[], win: { x: number; y: number; w: number; h: number }): boolean {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
@@ -119,6 +122,45 @@ function inWindow(r: Pt[], win: { x: number; y: number; w: number; h: number }):
   return x1 >= win.x && x0 <= win.x + win.w && y1 >= win.y && y0 <= win.y + win.h
 }
 
+/** subpaths the detail groups would emit for the window (same keep rule as the render): what the budget counts, since svg size follows subpaths, not lots */
+export function detailCount(model: SectorModel, win: { x: number; y: number; w: number; h: number }): number {
+  let n = 0
+  for (const l of model.lots) {
+    if (!inWindow(l.poly, win)) continue
+    n++
+    const L = l.layout
+    if (!L) continue
+    n += 1 + L.walkways.length + L.islands.length + L.entries.length
+    for (const [p0, p1] of L.bays) n += Math.round(Math.hypot(p1.x - p0.x, p1.y - p0.y) / 2.5) + 1
+  }
+  for (const b of model.buildings) {
+    if (!inWindow(b.footprint, win)) continue
+    n++
+    for (const r of b.details ?? []) if (inWindow(r, win)) n++
+  }
+  for (const l of model.landmarks) for (const r of l.details) if (inWindow(r, win)) n++
+  for (const a of model.arcologies) for (const r of a.details ?? []) if (inWindow(r, win)) n++
+  return n
+}
+
+/** over the budget the app draws lots and buildings as a bitmap instead (one place for the rule) */
+export function overBudget(model: SectorModel, win: { x: number; y: number; w: number; h: number }, budget: number): boolean {
+  return detailCount(model, win) > budget
+}
+
+/** interactive svg only: where the detail groups start; splitDetail cuts the svg here so a bitmap can sit between the halves */
+export const DETAIL_MARK = '<!--detail-->'
+
+/** base = everything before the mark (closed); top = the same open tag and defs plus everything after it */
+export function splitDetail(svg: string): { base: string; top: string } {
+  const i = svg.indexOf(DETAIL_MARK)
+  if (i < 0) return { base: svg, top: '' }
+  const head = svg.slice(0, i)
+  const rest = svg.slice(i + DETAIL_MARK.length)
+  const defsEnd = head.indexOf('</defs>') + '</defs>'.length
+  return { base: head + '</svg>', top: head.slice(0, defsEnd) + rest }
+}
+
 export interface RenderOpts {
   /** viewport zoom band (1|2|4|8): labels shrink in world units so they stay
    * constant on screen, freeing room — more labels appear as you zoom in */
@@ -126,6 +168,10 @@ export interface RenderOpts {
   /** on-screen view: batched paths and halo strokes instead of blur filters
    * (cheap pan/zoom); export keeps full per-element detail */
   interactive?: boolean
+  /** false forces everything off; otherwise over the budget of detail subpaths in the window the svg draws no detail group; the app draws lots and buildings as a bitmap instead (canvas.ts) (no window: everything) */
+  detail?: boolean
+  /** test hook, default DETAIL_BUDGET */
+  detailBudget?: number
   /** world metres; detail elements whose bounding box misses it are skipped (default whole map) */
   window?: { x: number; y: number; w: number; h: number }
 }
@@ -139,6 +185,8 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const interactive = !!opts.interactive
   const win = opts.window
   const keep = (r: Pt[]): boolean => !win || inWindow(r, win)
+  const budget = opts.detailBudget ?? DETAIL_BUDGET
+  const detail = opts.detail !== false && (!win || detailCount(model, win) <= budget)
 
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${S}" font-family="system-ui, sans-serif">`,
@@ -260,11 +308,12 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   }
   out.push('</g>')
 
-  for (const k of ['yard', 'plaza', 'green', 'pool', 'parking'] as const) {
+  if (interactive) out.push(DETAIL_MARK)
+  for (const k of detail ? (['yard', 'plaza', 'green', 'pool', 'parking'] as const) : []) {
     const ls = model.lots.filter((l) => l.kind === k && keep(l.poly))
     if (ls.length) out.push(`<path data-lots="${k}" data-count="${ls.length}" d="${ls.map((l) => ringD(l.poly)).join(' ')}" fill="${theme.lot[k]}"/>`)
   }
-  renderParking(model, theme, out, keep)
+  if (detail) renderParking(model, theme, out, keep)
 
   renderCompounds(model, theme, out)
 
@@ -273,7 +322,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const notLandmark = hive.size || strip.size ? model.buildings.filter((b) => !hive.has(b.id) && !strip.has(b.id)) : model.buildings
   // podiums (A19) are hatched, drawn in one path in both modes; their towers follow as ordinary building fill
   const podiums = notLandmark.filter((b) => b.shape === 'A19')
-  const generic = (podiums.length ? notLandmark.filter((b) => b.shape !== 'A19') : notLandmark).filter((b) => keep(b.footprint))
+  const generic = (podiums.length ? notLandmark.filter((b) => b.shape !== 'A19') : notLandmark).filter((b) => detail && keep(b.footprint))
   if (interactive) {
     const byDistrict = new Map<string, string[]>()
     for (const b of generic) {
@@ -295,14 +344,14 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     }
   }
 
-  const shownPodiums = podiums.filter((b) => keep(b.footprint))
+  const shownPodiums = detail ? podiums.filter((b) => keep(b.footprint)) : []
   if (shownPodiums.length)
     out.push(`<path data-podiums="1" d="${shownPodiums.map((b) => ringD(b.footprint)).join(' ')}" fill="url(#podium-hatch)" stroke="${theme.building.stroke}" stroke-width="1"/>`)
   // podium/roof towers are solid in the building fill; every other detail ring stays an outline
   const isTower = (b: { shape: string }) => b.shape === 'A19' || b.shape === 'E3' || b.shape === 'E5' || b.shape === 'B1T'
   const ringsD = (bs: typeof model.buildings) => bs.flatMap((b) => (b.details ?? []).filter(keep).map(ringD)).join(' ')
-  const towerD = ringsD(model.buildings.filter(isTower))
-  const detailD = [ringsD(model.buildings.filter((b) => !isTower(b))), ...model.landmarks.flatMap((l) => l.details).filter(keep).map(ringD), ...model.arcologies.flatMap((a) => a.details ?? []).filter(keep).map(ringD)].filter(Boolean).join(' ')
+  const towerD = detail ? ringsD(model.buildings.filter(isTower)) : ''
+  const detailD = !detail ? '' : [ringsD(model.buildings.filter((b) => !isTower(b))), ...model.landmarks.flatMap((l) => l.details).filter(keep).map(ringD), ...model.arcologies.flatMap((a) => a.details ?? []).filter(keep).map(ringD)].filter(Boolean).join(' ')
   if (towerD)
     out.push(`<path data-towers="1" d="${towerD}" fill="${theme.building.fill}" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
   if (detailD)

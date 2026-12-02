@@ -1,8 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from './strings'
 import { dlog } from './debugLog'
+import { splitDetail } from '../render/svg'
 import { scaleBar } from './scale'
 import { anchoredZoom, dragOffset, doubleTapZoom, initialView, isDoubleTap, pinch, panTo, viewBoxFor, renderWindowFor, visibleRectFor, clampRect, resizeView, ZOOM_STEP, WHEEL_STEP, type Pt, type Rect, type View } from './gesture'
+
+const rasterIds = new WeakMap<object, number>()
+let rasterSeq = 0
+/** a stable number per callback identity, for the redraw key */
+const rasterId = (f: object): number => {
+  let i = rasterIds.get(f)
+  if (i === undefined) rasterIds.set(f, (i = ++rasterSeq))
+  return i
+}
 
 export function MapView({
   svg,
@@ -10,6 +20,7 @@ export function MapView({
   onView,
   onPick,
   onMove,
+  raster,
 }: {
   svg: string
   busy?: boolean
@@ -19,6 +30,8 @@ export function MapView({
   onPick?: (p: { x: number; y: number }, at: { x: number; y: number }) => void
   /** the map is being panned (past the click threshold) or zoomed */
   onMove?: () => void
+  /** over the detail budget: draws the window's lots and buildings into the canvas layer (w x h device px covering box); null under it */
+  raster?: ((ctx: CanvasRenderingContext2D, box: Rect, w: number, h: number) => { lots: number; buildings: number }) | null
 }) {
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 })
   // synchronous view mirror: gesture handlers read/write it directly, so rapid
@@ -63,8 +76,13 @@ export function MapView({
   // zoom makes a multi-thousand-px composited layer, and Safari runs out of
   // tile memory (black patterns, then the page is killed; iPhone 12 mini).
   const [bakedView, setBakedView] = useState<View>(view)
-  // stable prop object: React 19 rewrites innerHTML whenever the object identity changes
-  const html = useMemo(() => ({ __html: svg }), [svg])
+  // stable prop objects: React 19 rewrites innerHTML whenever the object identity changes
+  const { base, top } = useMemo(() => {
+    const s = splitDetail(svg)
+    return { base: { __html: s.base }, top: { __html: s.top } }
+  }, [svg])
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const drawnKey = useRef('')
   const [size, setSize] = useState({ cw: 0, ch: 0 })
   // sector side in metres: the svg's own viewBox is "0 0 S S"
   const S = useMemo(() => Number(/viewBox="0 0 ([\d.]+)/.exec(svg)?.[1]) || 1, [svg])
@@ -97,19 +115,42 @@ export function MapView({
     if (cw && ch) reanchor(initialView(cw, ch, S))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [S])
-  // layout effect: the svg node is replaced only when the svg string changes (viewBox back to 0 0 S S); re-bake the viewBox before paint
+  // layout effect: the svg nodes are replaced only when the svg string changes (base/top, viewBox back to 0 0 S S); re-bake the viewBox before paint
   useLayoutEffect(() => {
-    const el = containerRef.current?.querySelector('svg')
-    if (!el || !size.cw || !size.ch) return
+    const svgs = containerRef.current?.querySelectorAll('svg')
+    if (!svgs?.length || !size.cw || !size.ch) return
     const b = viewBoxFor(bakedView, size.cw, size.ch, S)
     const vb = `${b.x} ${b.y} ${b.w} ${b.h}`
-    if (el.getAttribute('viewBox') !== vb) {
-      el.setAttribute('viewBox', vb)
+    if (svgs[0].getAttribute('viewBox') !== vb) {
+      svgs.forEach((el) => el.setAttribute('viewBox', vb))
       const t0 = performance.now()
       dlog(`bake view=(${Math.round(bakedView.x)},${Math.round(bakedView.y)},${bakedView.zoom.toFixed(2)}) viewBox=${vb}`)
       requestAnimationFrame(() => requestAnimationFrame(() => dlog(`painted ${Math.round(performance.now() - t0)} ms after bake`)))
     }
-  }, [bakedView, size, S, html]) // re-bakes on a new svg, view or size
+    // the bitmap layer covers the same 2cw x 2ch element; device px capped at 2x and 8 Mpx
+    const cv = canvasRef.current
+    const ctx = cv?.getContext('2d')
+    if (!cv || !ctx) return
+    let dpr = Math.min(window.devicePixelRatio || 1, 2)
+    dpr = Math.min(dpr, Math.sqrt(8e6 / (4 * size.cw * size.ch)))
+    const [w, h] = [Math.round(2 * size.cw * dpr), Math.round(2 * size.ch * dpr)]
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w // clears the canvas
+      cv.height = h
+      drawnKey.current = ''
+    }
+    if (!raster) {
+      if (drawnKey.current !== 'off') { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h) } // drawDetail leaves its world transform on the context
+      drawnKey.current = 'off'
+      return
+    }
+    const key = `${vb}|${w}x${h}|${rasterId(raster)}`
+    if (drawnKey.current === key) return
+    drawnKey.current = key
+    const t0 = performance.now()
+    const r = raster(ctx, b, w, h)
+    dlog(`raster ${r.lots} lots ${r.buildings} buildings ${Math.round(performance.now() - t0)} ms`)
+  }, [bakedView, size, S, base, top, raster]) // re-bakes and redraws on a new svg, view, size or raster
 
   // live scale overlay: px per metre read off the rendered svg (CSS transform + viewBox fit included)
   const [bar, setBar] = useState(() => scaleBar(0))
@@ -280,7 +321,9 @@ export function MapView({
           transformOrigin: `${size.cw / 2}px ${size.ch / 2}px`, // the screen origin, in element coordinates (overscan is half a screen)
         }}
       >
-        <div className="map-layer" dangerouslySetInnerHTML={html} />
+        <div className="map-layer" dangerouslySetInnerHTML={base} />
+        <canvas className="map-detail" ref={canvasRef} />
+        <div className="map-layer" dangerouslySetInnerHTML={top} />
       </div>
       {bar.label && (
         <div className="scale-bar" role="img" aria-label={t.map.scale}>
