@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SectorModel, SectorParams } from '../gen/types'
-import { detailCount, overBudget, renderSector } from '../render/svg'
-import { drawDetail } from '../render/canvas'
+import { renderSector } from '../render/svg'
 import { getTheme } from '../render/theme'
 import type { GenRequest, GenResponse } from './genWorker'
 import { KnobPanel } from './KnobPanel'
@@ -11,7 +10,6 @@ import { t } from './strings'
 import { debugEnabled, dlog } from './debugLog'
 import { DebugOverlay } from './DebugOverlay'
 import { NARROW_QUERY, useNarrow } from './useNarrow'
-import { detailBudget } from './platform'
 import { MapView } from './MapView'
 import { rectContains, type Rect } from './gesture'
 import './app.css'
@@ -125,9 +123,7 @@ export function App() {
 
   // semantic zoom: labels re-render per zoom band (1|2|4|8) so more of them
   // fit as you zoom in; generation itself never re-runs for this
-  // level of detail: the svg holds only the detail inside `window` (visible rect plus one screen),
-  // and over one budget (platform.ts: 4000 iOS, 40000 elsewhere, in emitted subpaths) the svg draws no detail group at all and a
-  // canvas layer draws lots and buildings instead — iOS crashes repainting ~1 MB of svg per step.
+  // level of detail: the svg holds only the detail inside `window` (visible rect plus one screen)
   // No window yet = the whole map.
   const [lod, setLod] = useState<{ labelZoom: number; window?: Rect }>({ labelZoom: 1 })
   // a map of another size: the window is in the old map's metres, drop it (MapView re-fits and emits a new one)
@@ -137,13 +133,10 @@ export function App() {
     setLodSize(sizeM)
     setLod({ labelZoom: 1 })
   }
-  // keep the rendered window while the view stays inside it with the same label band — unless the budget
-  // verdict for the new window differs: zooming in never leaves the window, so without this a window
-  // rendered over the budget would stay a bitmap at every deeper zoom
+  // keep the rendered window while the view stays inside it with the same label band
   const onView = (v: { labelZoom: number; visible: Rect; window: Rect }) =>
     setLod((o) => {
       if (o.labelZoom !== v.labelZoom || !o.window || !rectContains(o.window, v.visible)) return { labelZoom: v.labelZoom, window: v.window }
-      if (model && overBudget(model, o.window, detailBudget) !== overBudget(model, v.window, detailBudget)) return { labelZoom: v.labelZoom, window: v.window }
       return o
     })
   // memoized so the {...model} spread doesn't mint a new object every App
@@ -158,18 +151,11 @@ export function App() {
       const t0 = performance.now()
       const S = visibleModel.meta.sizeM
       const w = lod.window ?? { x: 0, y: 0, w: S, h: S }
-      const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, window: w, detailBudget })
-      if (debugEnabled) dlog(`render window=(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)}) detail=${/data-(buildings|lots)=/.test(out) ? 'on' : 'off'} count=${detailCount(visibleModel, w)} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom} raster=${overBudget(visibleModel, w, detailBudget) ? 'on' : 'off'}`)
+      const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, window: w })
+      if (debugEnabled) dlog(`render window=(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)}) detail=${/data-(buildings|lots)=/.test(out) ? 'on' : 'off'} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom}`)
       return out
     },
     [visibleModel, params.theme, lod],
-  )
-
-  // over the budget the svg drops lots and buildings; MapView draws them as a bitmap instead
-  const over = !!visibleModel && !!lod.window && overBudget(visibleModel, lod.window, detailBudget)
-  const raster = useMemo(
-    () => (over && visibleModel ? (ctx: CanvasRenderingContext2D, box: Rect, w: number, h: number) => drawDetail(ctx, visibleModel, getTheme(params.theme), box, w, h) : null),
-    [over, visibleModel, params.theme],
   )
 
   // click-to-inspect popover; Escape or a click on bare ground closes it
@@ -235,7 +221,6 @@ export function App() {
         onPick={onPick}
         onMove={() => setPick(null)}
         onView={onView}
-        raster={raster}
       />
       {pick && (
         <div
