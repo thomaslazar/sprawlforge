@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { packs } from '../gen/names/packs'
 import { themes } from '../render/theme'
 import type { AppState } from './params'
+import { iosWebKit } from './platform'
 import { t } from './strings'
 import { TAG_GROUPS, type Tag, type TagGroup } from './tags'
 
@@ -240,11 +241,11 @@ export function KnobPanel({
         <label style={{ display: 'block', marginBottom: 8 }}>
           {t.exports.pngScale}
           <select
-            value={pngScale}
+            value={iosWebKit ? Math.min(pngScale, 2) : pngScale}
             onChange={(e) => onPngScaleChange(Number(e.target.value))}
           >
             {[1, 2, 4].map((s) => (
-              <option key={s} value={s}>{s}×</option>
+              <option key={s} value={s} disabled={iosWebKit && s > 2}>{s}×</option>
             ))}
           </select>
         </label>

@@ -13,3 +13,6 @@ export function detailBudgetFor(ua: string, platform: string, maxTouchPoints: nu
 }
 
 export const detailBudget = detailBudgetFor(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)
+
+/** iOS caps a canvas at 16.7 Mpx: the 2x png (4096 px square) is exactly the limit */
+export const iosWebKit = isIosWebKit(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)

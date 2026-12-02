@@ -11,7 +11,7 @@ import { t } from './strings'
 import { debugEnabled, dlog } from './debugLog'
 import { DebugOverlay } from './DebugOverlay'
 import { NARROW_QUERY, useNarrow } from './useNarrow'
-import { detailBudget } from './platform'
+import { detailBudget, iosWebKit } from './platform'
 import { MapView } from './MapView'
 import { rectContains, type Rect } from './gesture'
 import './app.css'
@@ -201,7 +201,7 @@ export function App() {
         m.downloadSvg(exportSvg, exportName)
         break
       case 'png':
-        await m.downloadPng(exportSvg, pngScale, exportName)
+        await m.downloadPng(exportSvg, Math.min(pngScale, iosWebKit ? 2 : pngScale), exportName)
         break
       case 'pdf':
         await m.downloadPdf(exportSvg, exportName)
