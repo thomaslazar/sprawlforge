@@ -398,11 +398,13 @@ export function fillLots(
       /** every piece laid out with its drawn fabric, or `fb` for all of them (the sparse-block fallback) */
       const lay = (fb?: BlockStyle) => {
         let st: BlockStyle = 'rows', grounds = false
+        const depths: number[] = []
         const res = pieces.map((p, k): [BlockStyle, LotOut[]] => {
           if (!rim && p.holes.length) { st = 'plaza'; grounds = true; return ['plaza', [{ poly: p.poly, kind: 'plaza', buildings: [] }]] }
           const sides = sidesOf(p.poly, p.setbacks)
           const longest = sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b)).chord
           const box = fitBox(p.poly, longest)
+          if (strip) depths.push(Math.round(Math.min(box.w, box.d) * 10) / 10)
           const fits = (f: BlockStyle) => { const m = MIN_FIT[f]; return !m || (box.w >= m[0] && box.d >= m[1]) || (box.w >= m[1] && box.d >= m[0]) }
           // a strip block with a fit box 80 m deep or more is a strip, sheds or bigbox, a third each (the draw only there)
           const deep = !fb && strip && Math.min(box.w, box.d) >= 80
@@ -427,7 +429,7 @@ export function fillLots(
           return [fabric, out]
         })
         const area = res.reduce((t, [, out]) => t + kept(out), 0)
-        return { res, st, grounds, area }
+        return { res, st, grounds, area, depths }
       }
       let laid = lay()
       // a block of 0.5 ha or more under 10 % built reads as a hole in the city: lay it out again as sheds (industrial, docks) or rows, keep the fuller one
@@ -466,7 +468,7 @@ export function fillLots(
         const b0 = buildings.length
         for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
         for (const b of buildings.slice(b0)) b.parking = b.shape === 'F14' ? 'garage' : 'underground'
-        outBlocks.push({ ...block, style: 'garage', alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
+        outBlocks.push({ ...block, style: 'garage', alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}), ...(strip ? { stripDepths: laid.depths } : {}) }, landValue: lv })
         return
       }
       if (main >= 0) {
@@ -510,7 +512,7 @@ export function fillLots(
         for (const b of mine) b.parking = 'underground'
         for (const l of lots) if (l.blockId === block.id && l.layout && !landmarkOwn.has(l)) { l.kind = fillerOf('zeilen', ctx.zone, 'interior'); delete l.layout }
       }
-      outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
+      outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}), ...(strip ? { stripDepths: laid.depths } : {}) }, landValue: lv })
       })
     }
   }

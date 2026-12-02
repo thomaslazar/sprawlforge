@@ -175,7 +175,20 @@ export function isStripBlock(block: Block, highway: Road | undefined, frontage: 
   })
   ds.sort((a, b) => a - b)
   const hwDist = ds[Math.floor(0.8 * (ds.length - 1))]
-  return far <= FRONTAGE_OFF + 10 && hwDist <= FRONTAGE_OFF + 1 && hwDist > STRIP_HALF && frontage.some((f) => distToPolyline(cc, f.points) <= FRONTAGE_OFF + 10)
+  // the local frontage offset: the deepest frontage-road vertex within 80 m of the centroid (a profiled stretch sits up to 70 m further out)
+  let off = FRONTAGE_OFF, near = Infinity
+  for (const f of frontage) {
+    // resampled every 10 m: the simplified road keeps few vertices on a straight run, often none within 80 m
+    f.points.forEach((p, i) => {
+      const q = f.points[i + 1] ?? p, n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 10))
+      for (let k = 0; k <= n; k++) {
+        const v = { x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n }
+        if (Math.hypot(v.x - cc.x, v.y - cc.y) <= 80) off = Math.max(off, distToPolyline(v, highway.points))
+      }
+    })
+    near = Math.min(near, distToPolyline(cc, f.points))
+  }
+  return far <= off + 10 && hwDist <= off + 6 && hwDist > STRIP_HALF && near <= off + 10
 }
 
 /** the landmark predicates fillLots branches on; selectCompounds uses isLandmarkBlock so it never picks a block fillLots would give to a landmark */

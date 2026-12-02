@@ -9,7 +9,7 @@ import { TEE_SNAP_M } from '../streets/join'
 import { traceRoads } from './streets'
 import { sampleTerrain } from '../terrain'
 import { RING_ID_PREFIX, ringRoad } from '../landmarks/place'
-import { FRONTAGE_ID_PREFIX, HIGHWAY_WIDTH, STRIP_HALF } from '../streets/highway'
+import { FRONTAGE_ID_PREFIX, HIGHWAY_WIDTH, frontageStretches, offsetAt } from '../streets/highway'
 import { inWater, isLakeShore } from './bridges'
 import { buildPlanarGraph, degree4Vertices, windowRing } from '../streets/graph'
 import { bboxesFar, endMeetings, maxCloseRun } from '../streets/testutil'
@@ -733,7 +733,7 @@ describe('block size', () => {
         // a strip block is a long band between frontage road and highway (about 40 m wide): its area says nothing about street spacing
         const nearCore = m.megablocks.some((k) => k.core.some((p) => pointInRings(p, [b.footprint])) || pointInRings(k.center, [b.footprint]))
         return Math.abs(ringArea(b.footprint)) > (params.seed === 4280430344 ? 61000 : 60000) && // 4280430344: 61000 (was 60000; arterials re-roll (v9): B4406 60227, a courtyard block 220 m from water, user accepted) // 2982258224 and 42: 64000 -> 60000 (arterials phase 3 measured 58046 / 59794 at most: the tail past the highway is a tee now)
-         Math.min(c.x, c.y, s - c.x, s - c.y) >= 150 && !wet(c) && !nearCore && b.style !== 'strip' && !m.arcologies.some((a) => pointInRings(a.center, [b.footprint]))
+         Math.min(c.x, c.y, s - c.x, s - c.y) >= 150 && !wet(c) && !nearCore && b.style !== 'strip' && !b.flags.stripDepths && !m.arcologies.some((a) => pointInRings(a.center, [b.footprint]))
       })
       expect(big.map((b) => `${b.id} ${Math.round(Math.abs(ringArea(b.footprint)))}`), `seed ${params.seed}`).toEqual([])
     }
@@ -1140,7 +1140,9 @@ describe('frontage', () => {
           const l = Math.hypot(n.x, n.y) || 1
           const p = pointAtT(hwPts, t)
           for (const sg of [1, -1]) {
-            const q = { x: p.x + (n.x / l) * (STRIP_HALF + 22) * sg, y: p.y + (n.y / l) * (STRIP_HALF + 22) * sg }
+            // the road's local offset on this side (the depth profile): sg 1 is the left side
+            const off = offsetAt(frontageStretches(c.seed, sg === 1 ? 'L' : 'R', total), d)
+            const q = { x: p.x + (n.x / l) * off * sg, y: p.y + (n.y / l) * off * sg }
             if (wetNear(q) || beside(t) || q.x < 0 || q.y < 0 || q.x > m.meta.sizeM || q.y > m.meta.sizeM) continue
             if (!idx.nearestMatching(q, 6, () => true)) miss.push(`${Math.round(q.x)},${Math.round(q.y)}`)
           }

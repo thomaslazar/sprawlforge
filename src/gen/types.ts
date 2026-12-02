@@ -130,7 +130,7 @@ export interface Arcology {
   details?: Pt[][]
 }
 export interface Megablock { id: string; name: string; center: Pt; core: Pt[]; footprint: Pt[] }
-export type LandmarkFlags = Partial<{ arcology: string; megablock: string; compound: string }>
+export type LandmarkFlags = Partial<{ arcology: string; megablock: string; compound: string; /** fit depth (m) of each piece of a strip block as laid */ stripDepths: number[] }>
 
 export interface District {
   id: string
