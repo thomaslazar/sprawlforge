@@ -67,8 +67,9 @@ the highway at the sample (10 m sampling as today).
 
 - R1. Per side (`L`, `R`) a stream `mulberry32(hashSeed(seed, 'frontage-depth', tag))`. The side
   is cut into stretches: stretch length `200 + 200 * next()` m (200-400), each followed by its
-  `extra` draw `u = next()`: 0 m when u < 0.45, 20 m when u < 0.70, 40 m when u < 0.90, else
-  70 m (45 / 25 / 20 / 10 %). A last stretch shorter than 120 m is dropped (the previous
+  `extra` draw `u = next()`: 0 m when u < 0.35, 20 m when u < 0.60, 40 m when u < 0.85, else
+  70 m (35 / 25 / 25 / 15 %; the prototype's 45 / 25 / 20 / 10 left the >= 45 m bucket at 1-3
+  pieces per map, ruling 2026-12-02). A last stretch shorter than 120 m is dropped (the previous
   stretch's value runs to the end). The two sides draw independently.
 - R2. Between two stretches the offset ramps linearly over 40 m, centred on the boundary
   (from 20 m before it to 20 m after). Within a stretch the offset is constant.
