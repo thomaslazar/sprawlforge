@@ -192,7 +192,13 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
         }
         return near > 20
       }
-      const frontage = highway ? frontageOf(f, highway) : []
+      // a face's footprint may hold water: its frontage runs only over dry vertices (the longest dry run, at least a segment)
+      const dryRun = (pl: Pt[]): Pt[] => {
+        let best: Pt[] = [], cur: Pt[] = []
+        for (const q of [...pl, null]) { if (q && !inWater(terrain, q)) cur.push(q); else { if (cur.length > best.length) best = cur; cur = [] } }
+        return best
+      }
+      const frontage = highway ? frontageOf(f, highway).map(dryRun).filter((pl) => pl.length >= 2) : []
       const frontIds = new Set<string>()
       for (const pl of frontage) { add(pl); if (pieces.length && pieces[pieces.length - 1].points === pl) frontIds.add(pieces[pieces.length - 1].id) }
       const frontSegs = frontage.flatMap(segs)
@@ -302,7 +308,9 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
           // an end on the window edge or at the water is anchored by it (the inset face ring lies ~17 m off there)
           const loose = [r.points[0], r.points[r.points.length - 1]].some((e) => distToPolyline(e, closed) > 6 && !onWindowEdge(e, sizeM, 1) && !nearWater(terrain, e, 15)
             && ![...others, ...roads.filter((o) => !dropped.has(o.id) && !gone.has(o.id)), ...infill, ...pieces].some((o) => o.id !== r.id && distToPolyline(e, o.points) <= 6))
-          if (loose) { gone.add(r.id); again = true }
+          // a street an earlier piece (or one of this face) ends on stays: dropping it would leave that piece's end resting on nothing
+          const carries = loose && [...infill, ...pieces].some((o) => [o.points[0], o.points[o.points.length - 1]].some((e) => distToPolyline(e, r.points) <= 8))
+          if (loose && !carries) { gone.add(r.id); again = true }
         }
       }
       const kept = inside.filter((r) => !gone.has(r.id))
