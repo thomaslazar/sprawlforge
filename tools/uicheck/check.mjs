@@ -771,6 +771,25 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     await ptr('pointerup', 1, 270, 380)
     await m.waitForTimeout(400)
   }
+  // 5e. mid-gesture bake: a long pinch (past 2x) and a long drag (past half a screen) re-bake with the fingers still down
+  {
+    const vbM = () => m.locator('.map-viewport svg').first().getAttribute('viewBox')
+    const v0 = await vbM()
+    await ptr('pointerdown', 1, 170, 420); await ptr('pointerdown', 2, 220, 420)
+    for (let i = 1; i <= 8; i++) { await ptr('pointermove', 1, 170 - (110 * i) / 8, 420); await ptr('pointermove', 2, 220 + (110 * i) / 8, 420) }
+    await m.waitForTimeout(100)
+    if ((await vbM()) === v0) fail('mobile: no bake during a long pinch')
+    await ptr('pointerup', 1, 60, 420); await ptr('pointerup', 2, 330, 420)
+    await m.waitForTimeout(400)
+    const v1 = await vbM()
+    await ptr('pointerdown', 1, 195, 700)
+    for (let i = 1; i <= 10; i++) await ptr('pointermove', 1, 195, 700 - 60 * i)
+    await m.waitForTimeout(100)
+    if ((await vbM()) === v1) fail('mobile: no bake during a long drag')
+    await ptr('pointerup', 1, 195, 100)
+    await m.waitForTimeout(400)
+    await loadM(MQ) // back to zoom 1: a double tap at zoom >= 10 returns to 1 by design (doubleTapZoom)
+  }
   // 6. double tap on bare map
   {
     const before = await readTransformM()

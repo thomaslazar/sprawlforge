@@ -76,6 +76,7 @@ export function MapView({
   // zoom makes a multi-thousand-px composited layer, and Safari runs out of
   // tile memory (black patterns, then the page is killed; iPhone 12 mini).
   const [bakedView, setBakedView] = useState<View>(view)
+  const bakedRef = useRef<View>(view) // handlers read this, not the state
   // stable prop objects: React 19 rewrites innerHTML whenever the object identity changes
   const { base, top } = useMemo(() => {
     const s = splitDetail(svg)
@@ -93,6 +94,7 @@ export function MapView({
     viewRef.current = v
     setView(v)
     setBakedView(v)
+    bakedRef.current = v
     settleRef.current()
   }
   useLayoutEffect(() => {
@@ -164,22 +166,35 @@ export function MapView({
     return () => window.removeEventListener('resize', measure)
   }, [view, bakedView, svg, size])
 
+  const bake = () => {
+    const v = viewRef.current
+    setBakedView(v)
+    bakedRef.current = v
+    const el = containerRef.current
+    if (!el) return
+    const [cw, ch] = [el.clientWidth, el.clientHeight]
+    onView?.({
+      labelZoom: Math.min(8, Math.max(1, 2 ** Math.floor(Math.log2(v.zoom)))),
+      visible: clampRect(visibleRectFor(v, cw, ch, S), S), // the part of the map on screen: the window is clamped too
+      window: renderWindowFor(v, cw, ch, S),
+    })
+  }
   // the one settle path: wheel and buttons at once, a gesture when its last finger lifts
   const settle = () => {
     if (pointers.current.size > 0) return
     clearTimeout(zoomDebounce.current)
-    zoomDebounce.current = setTimeout(() => {
-      const v = viewRef.current
-      setBakedView(v)
-      const el = containerRef.current
-      if (!el) return
-      const [cw, ch] = [el.clientWidth, el.clientHeight]
-      onView?.({
-        labelZoom: Math.min(8, Math.max(1, 2 ** Math.floor(Math.log2(v.zoom)))),
-        visible: clampRect(visibleRectFor(v, cw, ch, S), S), // the part of the map on screen: the window is clamped too
-        window: renderWindowFor(v, cw, ch, S),
-      })
-    }, 150)
+    zoomDebounce.current = setTimeout(bake, 150)
+  }
+  // a bake mid-gesture costs one repaint; a layer scaled past 2x or dragged past the overscan
+  // costs more (iPhone 12 mini dies on a long pinch, 2026-12-02)
+  const bakeIfFar = (v: View) => {
+    const b = bakedRef.current
+    const k = v.zoom / b.zoom
+    const { cw, ch } = sizeRef.current
+    if (k >= 2 || k <= 0.5 || Math.abs(v.x - b.x * k) > cw / 2 || Math.abs(v.y - b.y * k) > ch / 2) {
+      clearTimeout(zoomDebounce.current)
+      bake()
+    }
   }
   const settleRef = useRef(settle)
   settleRef.current = settle
@@ -265,6 +280,7 @@ export function MapView({
           const nv = pinch(viewRef.current, prev, cur)
           if (nv.zoom !== viewRef.current.zoom && !pinchLogged.current) { pinchLogged.current = true; dlog(`zoom ${viewRef.current.zoom.toFixed(2)}→${nv.zoom.toFixed(2)} via pinch`) }
           setBoth(nv)
+          bakeIfFar(nv)
           settle()
           return
         }
@@ -275,6 +291,7 @@ export function MapView({
         }
         const nv = panTo(viewRef.current, drag.current, p)
         setBoth(nv)
+        bakeIfFar(nv)
         settle() // pan bakes too: the element is viewport-sized, so a moved window must be re-rendered
       }}
       onPointerUp={(e) => {
