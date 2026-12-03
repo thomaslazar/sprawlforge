@@ -674,11 +674,11 @@ export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, ob
     return Array.from({ length: EXTEND_N }, (_, k) => ({ x: b.x + u.x * SAMPLE_M * (k + 1), y: b.y + u.y * SAMPLE_M * (k + 1) }))
   }
   // the tangent comes from a 30 m chord: the last 10 m step of a coast exit kinks at the window clamp and would swing the extension (seed 42: F2R stopped 37 m short of the edge)
-  const samples = [...ext(core[Math.min(3, n0)], core[0]).reverse(), ...core, ...ext(core[Math.max(0, n0 - 3)], core[n0])]
+  const extA = ext(core[Math.min(3, n0)], core[0]), extB = ext(core[Math.max(0, n0 - 3)], core[n0])
+  const samples = [...[...extA].reverse(), ...core, ...extB]
   const n = samples.length - 1
   const lengthM = polylineLength(hp)
-  const nExtA = ext(core[Math.min(3, n0)], core[0]).length
-  const nExtB = ext(core[Math.max(0, n0 - 3)], core[n0]).length
+  const nExtA = extA.length, nExtB = extB.length
   // arc of each sample along the highway; extension samples clamp to the ends
   const arcs = samples.map((_, i) => Math.min(lengthM, Math.max(0, ((i - nExtA) / n0) * lengthM)))
   return ([['L', 1], ['R', -1]] as const).flatMap(([tag, sign]) => {
