@@ -400,11 +400,11 @@ export function fillLots(
         let st: BlockStyle = 'rows', grounds = false
         const depths: number[] = []
         const res = pieces.map((p, k): [BlockStyle, LotOut[]] => {
-          if (!rim && p.holes.length) { st = 'plaza'; grounds = true; return ['plaza', [{ poly: p.poly, kind: 'plaza', buildings: [] }]] }
           const sides = sidesOf(p.poly, p.setbacks)
           const longest = sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b)).chord
           const box = fitBox(p.poly, longest)
-          if (strip) depths.push(Math.round(Math.min(box.w, box.d) * 10) / 10)
+          depths[k] = Math.round(Math.min(box.w, box.d) * 10) / 10 // every piece, a plaza piece too; only a strip block's are flagged
+          if (!rim && p.holes.length) { st = 'plaza'; grounds = true; return ['plaza', [{ poly: p.poly, kind: 'plaza', buildings: [] }]] }
           const fits = (f: BlockStyle) => { const m = MIN_FIT[f]; return !m || (box.w >= m[0] && box.d >= m[1]) || (box.w >= m[1] && box.d >= m[0]) }
           // a strip block with a fit box 80 m deep or more is a strip, sheds or bigbox, a third each (the draw only there)
           const deep = !fb && strip && Math.min(box.w, box.d) >= 80
@@ -429,7 +429,10 @@ export function fillLots(
           return [fabric, out]
         })
         const area = res.reduce((t, [, out]) => t + kept(out), 0)
-        return { res, st, grounds, area, depths }
+        // stripDepths: the main piece (the largest hole-free one, as picked for the parking pass) first, then the rest in piece order
+        let mk = -1
+        pieces.forEach((p, k) => { if (!p.holes.length && (mk < 0 || ringArea(p.poly) > ringArea(pieces[mk].poly))) mk = k })
+        return { res, st, grounds, area, depths: mk < 0 ? depths : [depths[mk], ...depths.filter((_, k) => k !== mk)] }
       }
       let laid = lay()
       // a block of 0.5 ha or more under 10 % built reads as a hole in the city: lay it out again as sheds (industrial, docks) or rows, keep the fuller one

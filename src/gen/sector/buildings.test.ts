@@ -12,9 +12,9 @@ import { axisOf, drivePoly, edgeContact, entranceFacades, shortEnds } from '../l
 import type { LotOut } from '../lots/layout'
 import { SETBACK, sidesOf, simplifyR1, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 import { CURVED_OR_SLANTED } from '../lots/shapes'
-import { isStripBlock } from '../streets/lots'
+import { isStripBlock, localOffset } from '../streets/lots'
 import { simplifyFace } from '../streets/graph'
-import { FRONTAGE_OFF, levelAt, nearestT } from '../streets/highway'
+import { levelAt, nearestT } from '../streets/highway'
 import { FRONTAGE_ID_PREFIX, RoadIndex } from '../streets/trace'
 import { fractalNoise2D } from '../terrain/noise'
 import { R40_KINDS, type Block, type Building, type Lot, ParkingLayout, SectorModel, SectorParams } from '../types'
@@ -914,11 +914,7 @@ describe('highway strip acceptance', () => {
       expect(flagged.length).toBeGreaterThanOrEqual(10)
       for (const b of flagged) {
         const cc = ringCentroid(b.footprint)
-        let off = FRONTAGE_OFF
-        for (const f of fr) for (let i = 0; i + 1 < f.points.length; i++) {
-          const a = f.points[i], c = f.points[i + 1], n = Math.max(1, Math.ceil(Math.hypot(c.x - a.x, c.y - a.y) / 10))
-          for (let k = 0; k <= n; k++) { const v = { x: a.x + ((c.x - a.x) * k) / n, y: a.y + ((c.y - a.y) * k) / n }; if (Math.hypot(v.x - cc.x, v.y - cc.y) <= 80) off = Math.max(off, distToPolyline(v, hw.points)) }
-        }
+        const off = localOffset(cc, hw, fr)
         const d = distToPolyline(cc, hw.points)
         // no lower bound on the centroid: a wedge hugging the highway has its centroid inside STRIP_HALF by design (the rule reads the 80th percentile, B1002 / B0231 on seed 42)
         expect(d, `${b.id} seed ${p.seed}`).toBeLessThanOrEqual(off + 6)
