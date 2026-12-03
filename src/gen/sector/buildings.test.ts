@@ -907,6 +907,12 @@ describe('highway strip acceptance', () => {
     expect(depths.length).toBeGreaterThanOrEqual(STRIP_MIN[p.seed])
     expect(depths.filter((d) => d >= 45).length).toBeGreaterThanOrEqual(DEEP_MIN)
   }, 300000)
+  it('strip programmes: every strip block carries a programme, deterministic across two gens', () => {
+    const m = gen(H3), flagged = m.blocks.filter((b) => b.flags.stripDepths)
+    expect(flagged.length).toBeGreaterThan(0)
+    for (const b of flagged) expect(b.flags.stripProgramme, b.id).toBeDefined()
+    expect(gen(H3).blocks.filter((b) => b.flags.stripDepths).map((b) => b.flags.stripProgramme)).toEqual(flagged.map((b) => b.flags.stripProgramme))
+  }, 300000)
   it('every flagged strip block carries its centroid between the highway and its frontage road (T3)', () => {
     for (const p of [H42, H3, H23]) {
       const m = gen(p), hw = m.roads.find((r) => r.class === 'highway')!, fr = m.roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))

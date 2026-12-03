@@ -1,7 +1,8 @@
 import { difference, intersection, type Geom } from '../clip'
 import { pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
 import type { Rng } from '../rng'
-import type { BlockStyle, LotKind } from '../types'
+import type { BlockStyle, LotKind, StripProgramme } from '../types'
+import { layStripProgramme } from './strip-programmes'
 import { compositeChance, makeComposite } from './composites'
 import { accepted, boxRing, fitBox, holds, subBox, widthOk, type FitBox } from './fitbox'
 import { MIN_FIT } from './fabrics'
@@ -38,7 +39,7 @@ import { insetOrLargest } from '../streets/lots'
 /** `entrance`: the footprint edge (i -> i + 1) the building is entered and parked from (R61) */
 export type Bld = { shape: string; footprint: Pt[]; details: Pt[][]; entrance?: number }
 export interface LotOut { poly: Pt[]; kind: LotKind; role?: 'path' | 'walkway' | 'margin' | 'open'; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
-export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng; fabric?: Rng }; park?: ParkPlan; /** the block outline R61 drives are clipped to (default: the piece) */ footprint?: Pt[] }
+export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng; fabric?: Rng }; park?: ParkPlan; /** the strip block's programme (absent = row, today's code path) */ programme?: StripProgramme; /** the strip's front chord (set by programmes that need it) */ front?: [Pt, Pt]; /** the block outline R61 drives are clipped to (default: the piece) */ footprint?: Pt[] }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
@@ -575,7 +576,8 @@ function rearRings(leftover: Pt[], fabric: BlockStyle, ctx: BlockCtx): LotOut[] 
 }
 const longestEdge = (r: Pt[]): [Pt, Pt] => r.map((p, i): [Pt, Pt] => [p, r[(i + 1) % r.length]]).reduce((b, e) => (dist(...e) > dist(...b) ? e : b))
 
-function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCtx): LotOut[] {
+export function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: BlockCtx): LotOut[] {
+  if (fabric === 'strip' && ctx.programme && ctx.programme !== 'row') return layStripProgramme(piece, sides, ctx)
   const strips = STRIP_PARAMS[fabric]
   if (strips) {
     const rng = ctx.rng.lots
