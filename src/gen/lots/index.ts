@@ -423,6 +423,11 @@ export function fillLots(
           const fits = (f: BlockStyle) => { const m = MIN_FIT[f]; return !m || (box.w >= m[0] && box.d >= m[1]) || (box.w >= m[1] && box.d >= m[0]) }
           let fabric: BlockStyle = fb ?? (strip ? 'strip' : forceStyle ?? chooseFabric(ctx.zone, dc, fabricCell(params.seed, cc), fabricRng, fits))
           // R39: a piece with an edge on a ground gets a built front; a piece around a plaza hole needs a fabric that builds every side (terrace keeps two)
+          // T25: a zeilen block (its first piece) has no terrace or rows house without an entrance and balconies: its other pieces are slabs too, or open ground where no slab fits
+          if (!fb && !strip && !forceStyle && k > 0 && st === 'zeilen' && !p.holes.length && fabric !== 'zeilen') {
+            if (!fits('zeilen')) return ['zeilen', [{ poly: p.poly, kind: 'green', role: 'open', buildings: [] }]]
+            fabric = 'zeilen'
+          }
           if (!strip && !forceStyle && p.setbacks.some((v) => v === SETBACK.ground) && (WHOLE.has(fabric) || fabric === 'terrace')) fabric = 'perimeter'
           if (p.holes.length && (!STRIP_PARAMS[fabric] || fabric === 'terrace')) fabric = 'perimeter'
           // R8-R9: the main piece of a strip block takes the drawn programme; a fabric that is not the strip, or a programme without a layout or fit, is the row
