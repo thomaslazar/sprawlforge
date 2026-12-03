@@ -7,7 +7,7 @@ import { sampleTerrain } from '../terrain'
 import { distToPolyline } from '../terrain/rivers'
 import type { District, HighwaySegment, Road, SectorParams, Terrain, ZoneType } from '../types'
 import {
-  FRONTAGE_ID_PREFIX, HIGHWAY_OPTS, HIGHWAY_WIDTH, FRONTAGE_OFF, HIGHWAY_DECK_MAX, assignHighwayLevels, buildInterchanges, HALF_CHANCE, cutStreetsAtGround, highwayCrossings, levelAt, traceHighway, frontageRoads, trimFrontage, frontageStretches, stretchOf, offsetAt, FRONTAGE_EXTRAS, type Stretch,
+  FRONTAGE_ID_PREFIX, HIGHWAY_OPTS, HIGHWAY_WIDTH, FRONTAGE_OFF, HIGHWAY_DECK_MAX, assignHighwayLevels, buildInterchanges, HALF_CHANCE, cutStreetsAtGround, highwayCrossings, levelAt, traceHighway, frontageRoads, trimFrontage, joinFrontageEnds, frontageStretches, stretchOf, offsetAt, FRONTAGE_EXTRAS, type Stretch,
 } from './highway'
 import { MAJOR } from './trace'
 
@@ -531,5 +531,16 @@ describe('chance half interchanges', () => {
     const segs = [seg(0, 1, 'elevated')], arts = [cross('A', 1000), cross('B', 1400)]
     const out = buildInterchanges(hw, highwayCrossings(hw, arts, segs, rng()), arts, segs, dry, 4000, pick)
     expect(out.crossings.filter((c) => c.half)).toHaveLength(0); expect(out.ramps).toHaveLength(4)
+  })
+})
+
+describe('joinFrontageEnds (R6)', () => {
+  const road = (id: string, pts: Pt[]): Road => ({ id, class: 'street', points: pts }) as Road
+  const street = road('S1', [{ x: 1000, y: 1000 }, { x: 1000, y: 1100 }])
+  it('a frontage end 10 m short of a crossing street lands on it, 15 m short is left alone', () => {
+    const near = joinFrontageEnds([street, road('F1R', [{ x: 900, y: 1050 }, { x: 990, y: 1050 }])], 4000)[1]
+    expect(near.points.at(-1)).toEqual({ x: 1000, y: 1050 })
+    const far = joinFrontageEnds([street, road('F2R', [{ x: 900, y: 1050 }, { x: 985, y: 1050 }])], 4000)[1]
+    expect(far.points).toHaveLength(2)
   })
 })

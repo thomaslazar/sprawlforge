@@ -943,7 +943,8 @@ describe('highway strip acceptance', () => {
   }, 300000)
   it.each(three)('%s every strip, sheds and bigbox block >= 3000 m2 is still built (T13)', (_, p) => {
     const m = gen(p), built = new Set(m.buildings.map((b) => b.blockId))
-    none('empty strip/sheds/bigbox blocks', m.blocks.filter((b) => ['strip', 'sheds', 'bigbox'].includes(b.style) && Math.abs(ringArea(b.footprint)) >= 3000 && !built.has(b.id)).map((b) => `${b.id} ${b.style}`))
+    // a strip block whose main piece is under 8 m deep is a verge, legitimately unbuilt
+    none('empty strip/sheds/bigbox blocks', m.blocks.filter((b) => ['strip', 'sheds', 'bigbox'].includes(b.style) && Math.abs(ringArea(b.footprint)) >= 3000 && !built.has(b.id) && !((b.flags.stripDepths?.[0] ?? 99) < 8)).map((b) => `${b.id} ${b.style}`))
   }, 300000)
   it.each(three)('%s no strip lot touches a road strip, FACE_LAP stays 0 (T13)', (_, p) => {
     const m = gen(p), idx = roadIndex(m), hw = m.roads.find((r) => r.class === 'highway')

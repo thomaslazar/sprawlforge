@@ -1196,16 +1196,22 @@ describe('strip frontage ends (T14)', () => {
     const m = modelFor(p), fr = m.roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX)), S = m.meta.sizeM
     const idx = new RoadIndex(200)
     for (const r of m.roads) if (r.class !== 'ramp') idx.add(r.id, r.points, r.class)
+    const width = new Map(m.roads.map((r) => [r.id, r.width]))
     const bad: string[] = []
+    // (a) every frontage end lands on a street, the window edge or water; (b) a street end counts only when its nearest road is a frontage road
+    // "lands on" = within half the met road's width + 2 m
+    const check = (r: Road, e: Pt, frontageEnd: boolean) => {
+      if (e.x < 20 || e.y < 20 || e.x > S - 20 || e.y > S - 20) return // the edge tolerance of the frontage test above
+      if ([-15, 0, 15].some((dx) => [-15, 0, 15].some((dy) => inWater(m.terrain, { x: e.x + dx, y: e.y + dy })))) return
+      const near = idx.nearestMatching(e, 60, (h) => h.id !== r.id)
+      if (!frontageEnd && !(near && near.id.startsWith(FRONTAGE_ID_PREFIX))) return
+      if (near && near.dist <= (width.get(near.id) ?? 0) / 2 + 2) return
+      bad.push(`${r.id}@${Math.round(e.x)},${Math.round(e.y)}`)
+    }
     for (const r of m.roads.filter((x) => x.class !== 'ramp' && x.class !== 'highway')) {
       if (Math.hypot(r.points[0].x - r.points.at(-1)!.x, r.points[0].y - r.points.at(-1)!.y) < 1) continue
-      for (const e of [r.points[0], r.points.at(-1)!]) {
-        if (e.x < 20 || e.y < 20 || e.x > S - 20 || e.y > S - 20) continue // the edge tolerance of the frontage test above
-        if (!fr.some((f) => distToPolyline(e, f.points) < 60)) continue
-        if (idx.nearestMatching(e, 6, (h) => h.id !== r.id)) continue
-        if ([-15, 0, 15].some((dx) => [-15, 0, 15].some((dy) => inWater(m.terrain, { x: e.x + dx, y: e.y + dy })))) continue
-        bad.push(`${r.id}@${Math.round(e.x)},${Math.round(e.y)}`)
-      }
+      const isF = r.id.startsWith(FRONTAGE_ID_PREFIX)
+      for (const e of [r.points[0], r.points.at(-1)!]) if (isF || fr.some((f) => distToPolyline(e, f.points) < 60)) check(r, e, isF)
     }
     expect(bad).toEqual([])
   }, 300000)

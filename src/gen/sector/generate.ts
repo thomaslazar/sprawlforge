@@ -15,7 +15,7 @@ import { distToPolyline } from '../terrain/rivers'
 import { SIDEWALK, clipSegmentToRing, insetRing, isStripBlock, longestEdgeAngle } from '../streets/lots'
 import { fillLots } from '../lots'
 import { sampleTerrain } from '../terrain'
-import { HIGHWAY_WIDTH, trimFrontage } from '../streets/highway'
+import { HIGHWAY_WIDTH, joinFrontageEnds, trimFrontage } from '../streets/highway'
 import { GENERATOR_VERSION, type Block, type District, type HighwaySegment, type Road, type SectorModel, type SectorParams, type Terrain } from '../types'
 import { placePiers } from './piers'
 import { placePois } from './pois'
@@ -454,7 +454,7 @@ export function generateSector(params: SectorParams): SectorModel {
   // highway levels decide where streets stop at the ground-level highway
   const levelRng = mulberry32(hashSeed(params.seed, 'highway-levels'))
   const segments = highway ? assignHighwayLevels(highway, districts, terrain, levelRng) : []
-  const streets = highway ? withTrimmedFrontage(tracedStreets, frontage, highway, segments, arterials, terrain, sizeM) : tracedStreets
+  const streets = highway ? joinFrontageEnds(withTrimmedFrontage(tracedStreets, frontage, highway, segments, arterials, terrain, sizeM), sizeM) : tracedStreets
   const minorAll = highway ? pruneCutStreets(cutStreetsAtGround(streets, highway, segments), arterials, highway, terrain, sizeM) : streets
   const crossings = highway ? highwayCrossings(highway, [...arterials, ...minorAll], segments, levelRng) : []
   const { crossings: finalCrossings, ramps } = highway

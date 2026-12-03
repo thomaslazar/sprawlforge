@@ -716,3 +716,16 @@ export function trimFrontage(frontage: Road[], highway: Road, segments: HighwayS
     return cutPieces(dense, keep).map((points, i) => ({ ...r, id: r.id + String.fromCharCode(97 + i), points }))
   })
 }
+
+/** R6: a frontage road end `reach` m or less short of a crossing street (not on one already, not at the window edge) is extended straight onto it */
+export function joinFrontageEnds(roads: Road[], sizeM: number, reach = 12): Road[] {
+  const index = new RoadIndex(200)
+  for (const r of roads) if (r.class === 'street' && !r.id.startsWith(FRONTAGE_ID_PREFIX)) index.add(r.id, r.points, r.class)
+  const hit = (p: Pt) => index.nearestMatching(p, reach, () => true)
+  const join = (p: Pt): Pt | null => { const h = hit(p); return h && h.dist > TEE_SNAP_M && !onWindowEdge(p, sizeM, 20) ? h.at : null }
+  return roads.map((r) => {
+    if (!r.id.startsWith(FRONTAGE_ID_PREFIX)) return r
+    const a = join(r.points[0]), b = join(r.points[r.points.length - 1])
+    return a || b ? { ...r, points: [...(a ? [a] : []), ...r.points, ...(b ? [b] : [])] } : r
+  })
+}
