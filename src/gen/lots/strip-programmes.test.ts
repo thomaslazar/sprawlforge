@@ -15,7 +15,8 @@ describe('strip programmes', () => {
   it('T5 weights per class within 3 points, no cross-class programme, zones without tower or yards give bigbox the weight', () => {
     const N = 4000, count = (cls: number, zone: SheetZone) => { const m: Record<string, number> = {}; for (let s = 0; s < N; s++) { const p = drawProgramme(s, 'L', s % 7, cls, zone, mulberry32(s * 31 + 1)); m[p] = (m[p] ?? 0) + 1 } return m }
     const t = count(15, 'commerce'); expect(Math.abs(t.row / N - 0.5)).toBeLessThan(0.03); expect(Object.keys(t).sort()).toEqual(['kiosks', 'row'])
-    const d = count(60, 'corp'); expect(Math.abs(d.bigbox / N - 0.7)).toBeLessThan(0.03) // 40 + the yards' 30 (the brief's 0.4 contradicts its own rule); expect(Math.abs(d.tower / N - 0.3)).toBeLessThan(0.03); expect(d.yards).toBeUndefined()
+    // bigbox 0.7: 40 plus the yards' 30 (the brief's 0.4 contradicts its own rule)
+    const d = count(60, 'corp'); expect(Math.abs(d.bigbox / N - 0.7)).toBeLessThan(0.03); expect(Math.abs(d.tower / N - 0.3)).toBeLessThan(0.03); expect(d.yards).toBeUndefined()
     const e = count(60, 'residential'); expect(e.tower).toBeUndefined(); expect(e.yards).toBeUndefined(); expect(e.bigbox).toBe(N)
     expect(Math.abs(count(60, 'industrial').yards / N - 0.3)).toBeLessThan(0.03)
   })
@@ -34,6 +35,7 @@ describe('strip programmes', () => {
     const pc = rectPoly(0, 0, 300, 14)
     let lots = 0, open = 0, sheds = 0
     for (let s = 0; s < 40; s++) {
+      const straight: Array<{ x1: number; along: number }> = []
       for (const l of layoutPiece(pc, sd(pc), 'strip', { ...ctxF(s, 'industrial'), programme: 'kiosks' })) {
         if (!l.chord) continue
         const lb = boxOf(l.poly), [c0, c1] = l.chord, horiz = Math.abs(c1.x - c0.x) >= Math.abs(c1.y - c0.y), along = horiz ? lb.x1 - lb.x0 : lb.y1 - lb.y0
@@ -49,12 +51,13 @@ describe('strip programmes', () => {
           const back = horiz ? ((c0.y + c1.y) / 2 - lb.y0 < lb.y1 - (c0.y + c1.y) / 2 ? Math.abs(b.y1 - lb.y1) : Math.abs(b.y0 - lb.y0)) : ((c0.x + c1.x) / 2 - lb.x0 < lb.x1 - (c0.x + c1.x) / 2 ? Math.abs(b.x1 - lb.x1) : Math.abs(b.x0 - lb.x0))
           expect(back, `seed ${s} flush`).toBeLessThanOrEqual(0.6)
         } else {
-          if (!/^E/.test(l.buildings[0].shape)) { // E-shapes are corner lots; a merged remainder can top 80 m
-            expect(along, `seed ${s}`).toBeGreaterThanOrEqual(30 - 1); expect(along).toBeLessThanOrEqual(110)
-            expect(['A1', 'A3', 'A18']).toContain(l.buildings[0].shape)
-          }
+          const corner = lb.x0 <= 1 || lb.x1 >= 299 || /^E/.test(l.buildings[0].shape) // the strip's end lots take corner shapes
+          if (!corner) { straight.push({ x1: lb.x1, along }); expect(['A1', 'A3', 'A18']).toContain(l.buildings[0].shape) }
         }
       }
+      // straight lots are 30-80 m wide; the last one carries the merged remainder (<= 110)
+      straight.sort((p, q) => p.x1 - q.x1)
+      straight.forEach((l, i) => { expect(l.along, `seed ${s}`).toBeGreaterThanOrEqual(30 - 1); expect(l.along).toBeLessThanOrEqual(i === straight.length - 1 ? 110 : 80 + 1) })
     }
     expect(open / lots).toBeGreaterThan(0.3 - 0.1); expect(open / lots).toBeLessThan(0.5 + 0.1)
     expect(sheds).toBeGreaterThan(0)

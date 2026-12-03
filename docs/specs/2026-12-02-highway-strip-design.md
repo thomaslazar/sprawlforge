@@ -240,8 +240,8 @@ the front), `ctxF` as in `layout.test.ts`, 40 seeds each.
   On seeds 42, 3, 23 (S42Q tags) the flagged blocks are >= 10 per seed and every flagged block's
   centroid lies between the highway and its nearest frontage road.
 - T4 (R8). Coherence: with 200 synthetic strip blocks keyed by (side, stretch), blocks in the same
-  stretch share a programme in >= 60 % of pairs; blocks in different stretches in <= 40 %
-  (chance level is about 35 % over two classes); deterministic per seed.
+  stretch share a programme in >= 60 % of pairs; blocks in different stretches in <= 50 %
+  (two independent 50/50 picks agree about half the time, so the coherence shows in the same-stretch share); deterministic per seed.
 - T5 (R8/R9). The weights per depth class over 4000 draws are within 3 points of the table;
   a piece d = 15 never yields a programme of another class; zones without `tower` or `yards`
   give `bigbox` its weight.
