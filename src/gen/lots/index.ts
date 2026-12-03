@@ -142,7 +142,7 @@ export function fillLots(
         if (!accepted(fp)) { rejected++; continue }
         const id = `BLD${String(buildings.length + 1).padStart(4, '0')}`
         ids.push(id)
-        const bld: Building = { id, blockId: block.id, districtId: district.id, footprint: fp, shape: b.shape, lotId, ...(b.details.length ? { details: b.details } : {}), ...(b.entrance !== undefined ? { entrance: ccwEntrance(b.footprint, b.entrance).e } : {}) }
+        const bld: Building = { id, blockId: block.id, districtId: district.id, footprint: fp, shape: b.shape, lotId, ...(b.details.length ? { details: b.details } : {}), ...(b.entrance !== undefined ? { entrance: ccwEntrance(b.footprint, b.entrance).e } : {}), ...(b.canopy ? { canopy: true as const } : {}) }
         buildings.push(bld)
         idOf.set(b, id); bldOf.set(id, bld)
       }
@@ -432,7 +432,7 @@ export function fillLots(
           if (strip && k === mk) {
             const drawn = stripSide ? drawProgramme(params.seed, stripSide.side, stripSide.k, depths[k], ctx.zone, progRng) : 'row'
             programme = fabric === 'strip' && programmeFits(drawn, p.poly, sides) ? drawn : 'row'
-            pctx = { ...ctx, programme }
+            pctx = { ...ctx, programme, rng: { ...ctx.rng, programme: stream('strip-programme', block) } }
           }
           let out = p.holes.length
             ? stripLots(p.poly, sides, STRIP_PARAMS[fabric]!(ctx.rng.lots), ctx.rng.lots, p.holes).map((l) => buildLot(l, fabric, ctx))
@@ -498,7 +498,7 @@ export function fillLots(
         const f = laid.res[main][0], mp = pieces[main]
         const open = pieces.reduce((t, p) => t + Math.abs(ringArea(p.poly)) - p.holes.reduce((u, h) => u + Math.abs(ringArea(h)), 0), 0)
         const plan = planFor(form, demand, laid.area, maxFp, open - laid.area, rngP)
-        const again = plan ? inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan, programme: strip ? laid.programme : undefined }), mp.poly) : null
+        const again = plan ? inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan, programme: strip ? laid.programme : undefined, rng: { ...ctx.rng, programme: stream('strip-programme', block) } }), mp.poly) : null
         // discarded when it leaves no building where pass 0 had one, or takes a 0.5 ha block under 10 % built (the sparse-block guard's floor)
         const after = laid.area - kept(laid.res[main][1]) + (again ? kept(again) : 0)
         // ground the re-lay paves (lots, truck yards; decks and garage rows count as their buildings) is in use, not a hole: it counts toward the guard's floor, for at most half of it

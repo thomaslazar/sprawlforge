@@ -37,9 +37,9 @@ import { insetOrLargest } from '../streets/lots'
  */
 
 /** `entrance`: the footprint edge (i -> i + 1) the building is entered and parked from (R61) */
-export type Bld = { shape: string; footprint: Pt[]; details: Pt[][]; entrance?: number }
+export type Bld = { shape: string; footprint: Pt[]; details: Pt[][]; entrance?: number; canopy?: true }
 export interface LotOut { poly: Pt[]; kind: LotKind; role?: 'path' | 'walkway' | 'margin' | 'open'; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
-export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng; fabric?: Rng }; park?: ParkPlan; /** the strip block's programme (absent = row, today's code path) */ programme?: StripProgramme; /** the strip's front chord (set by programmes that need it) */ front?: [Pt, Pt]; /** the block outline R61 drives are clipped to (default: the piece) */ footprint?: Pt[] }
+export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng; fabric?: Rng; /** the strip programme's own draws (mixed, drive-in; absent: lots) */ programme?: Rng }; park?: ParkPlan; /** the strip block's programme (absent = row, today's code path) */ programme?: StripProgramme; /** the strip's front chord (set by programmes that need it) */ front?: [Pt, Pt]; /** the block outline R61 drives are clipped to (default: the piece) */ footprint?: Pt[] }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
@@ -333,6 +333,23 @@ function stripPark(l: StripLot, fabric: BlockStyle, ctx: BlockCtx, sides: Side[]
   }
   if (!lot || !onStreet(lot.poly, sides) || !opensOnStreet(lot, sides)) return null
   return { out: carve(l.poly, [lot], [b], fillerOf(fabric, ctx.zone, 'interior')), b }
+}
+
+/**
+ * R16: a front apron `W` m deep on the lot's front edge, the building in the rest (holds 15 x 10); the apron spans the building's frontage, at least 14 m (`w >= max(13, ceil(0.4 F))`,
+ * capped by `ctx.park.area`); `hall` boxes the building inside the rest (an A1 filling that box); a double module when W >= 16, else single bays. null unless the apron opens on a street. `box` is the apron's box (the canopy sits in it).
+ */
+export function frontPark(l: StripLot, ctx: BlockCtx, sides: Side[], W: number, rng: Rng, hall?: (rest: FitBox) => FitBox): { out: LotOut[]; b: Bld; box: FitBox } | null {
+  const fit = fitBox(l.poly, l.chord), rest = band(fit, 'front', W).rest
+  if (rest.w < 15 || rest.d < 10) return null
+  const b: Bld | undefined = hall ? { shape: 'A1', ...fitShape('A1', hall(rest), ctx.rng.shapes) } : buildLot(l, 'strip', ctx, undefined, undefined, rest).buildings[0]
+  if (!b) return null
+  const c = Math.cos(fit.angle), sn = Math.sin(fit.angle), xs = b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
+  const F = Math.max(...xs) - Math.min(...xs), w = Math.min(Math.max(Math.ceil(F), 14), Math.floor(fit.w), Math.floor(ctx.park!.area / W))
+  if (w < Math.max(13, Math.ceil(0.4 * F))) return null
+  const x0 = Math.min(Math.max(0, Math.round((Math.min(...xs) + Math.max(...xs)) / 2 - w / 2)), Math.floor(fit.w) - w), box = subBox(fit, x0, 0, w, W), lot = parkLot(box, 'back', 'front', 'none', [b], rng, W < 16)
+  if (!lot || !onStreet(lot.poly, sides) || !opensOnStreet(lot, sides)) return null
+  return { out: carve(l.poly, [lot], [b], fillerOf('strip', ctx.zone, 'interior')), b, box }
 }
 
 /** P5 for tower-park: a 16k deep lot at the rear, else at a street end, else none (a deck form puts a deck in that box, or nothing); the rest is where the buildings go */

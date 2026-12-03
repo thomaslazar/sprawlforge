@@ -187,6 +187,8 @@ export interface Building {
   details?: Pt[][]
   /** edge index of the entrance side (edge i runs footprint[i] -> footprint[i + 1]); phase B buildings only */
   entrance?: number
+  /** a canopy ring sits in `details` (highway strip drive-ins) */
+  canopy?: true
   /** how the building parks its cars, when it is told (popover) */
   parking?: 'surface' | 'underground' | 'street' | 'garage'
 }
