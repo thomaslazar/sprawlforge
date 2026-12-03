@@ -379,6 +379,9 @@ Decisions the plan pinned while building, and what the re-roll moved.
   28.0 m over 35 buildings after Task 3, and 24.0 m after the layout-stream re-roll (final fix
   round: row 22 buildings at a median 30.0 m, mixed 12 at 20.5 m, yards 1). The bound is re-pinned
   to >= 24 m: the mixed programme's 15-45 m shop units are shorter by design (flagged).
+- **Scenes.** The uicheck strip scenes were re-probed after the layout-stream re-roll in Chromium,
+  not node: the two engines roll different lots on the same seed (seed 10: 12 831 vs 12 580
+  buildings, on main's code too), so a node probe gives the wrong scene point.
 - **Open at close (see the task report):** the phase A failures that sit on blocks far from the
   highway (S42 R61.8e stubs, S782 zeilen details, P1 and arcology-seed T34 network faults, S782
   B6003 clinic ground) are zeilen / landmark robustness cases the re-roll surfaced, not strip

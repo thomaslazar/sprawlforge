@@ -583,19 +583,19 @@ const hwWin = (cx, cy, r) => page.evaluate(([cx, cy, r]) => {
   const canopy = rings('svg path[data-details]').filter((rg) => { if (rg.length !== 4) return false; const s = sides(rg); return Math.abs(s[0] - 8) < 0.5 && Math.abs(s[1] - 8) < 0.5 && Math.abs(s[2] - 12) < 0.5 && Math.abs(s[3] - 12) < 0.5 }).length
   return { far, yard: rings('svg path[data-lots="yard"]').filter(near).length, bays: rings('svg path[data-parking-bays]').filter(near).length, apron: rings('svg path[data-lots="parking"]').filter(near).length, canopy }
 }, [cx, cy, r])
-await zoomShot(S42Q, 420, 1985, 300, 'highway-strip') // S42Q B0903 (row, pieces 50.9 / 16 m deep: a hall behind a stall apron and yards; no S42Q block has a drive-in or a canopy)
+await zoomShot(S42Q, 400, 2060, 300, 'highway-strip') // v14 (layout stream): 420, 1985 -> 400, 2060, probed in Chromium (node's V8 rolls other lots); S42Q B0903 (row, pieces 50.9 / 16 m deep: a hall behind a stall apron and yards; no S42Q block has a drive-in or a canopy)
 {
-  const w = await hwWin(420, 1985, 150)
+  const w = await hwWin(400, 2060, 150)
   if (!w.far.some((f) => f >= 52 + 20)) fail(`highway-strip: no strip block reaches 72 m from the highway (${JSON.stringify(w.far)})`)
   if (w.yard < 1) fail(`highway-strip: no yard lot in the window (${JSON.stringify(w)})`)
   if (w.apron < 1 || w.bays < 1) fail(`highway-strip: no parking apron with stall ticks (${JSON.stringify(w)})`)
 }
-await zoomShot(SQ(10), 931, 2072, 140, 'highway-strip-canopy') // seed 10 B3115 (drive-in, 12 x 8 m canopy over the apron of the hall BLD2850 at 931, 2080 m, apron with stall ticks
+await zoomShot(SQ(10), 972, 2066, 140, 'highway-strip-canopy') // seed 10 B3115 (drive-in, v14 layout stream: 931, 2072 -> 972, 2066; 12 x 8 m canopy over the apron of the hall BLD2851 at 974, 2070.5 m, apron with stall ticks
 {
-  const w = await hwWin(931, 2072, 60)
+  const w = await hwWin(972, 2066, 60)
   if (w.canopy < 1) fail(`highway-strip-canopy: no 12 x 8 m canopy ring (${JSON.stringify(w)})`)
   if (w.apron < 1 || w.bays < 1) fail(`highway-strip-canopy: no apron with stall ticks (${JSON.stringify(w)})`)
-  await popShot(931, 2079.5, 'highway-strip-canopy-hall', /fuel station|drive-through/i)
+  await popShot(974.4, 2070.5, 'highway-strip-canopy-hall', /fuel station|drive-through/i)
 }
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707
