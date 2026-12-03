@@ -548,9 +548,9 @@ async function popShot(bx, by, name, re, extra) {
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
-await zoomShot(S42U, 1402, 2372, 300, 'parking-industrial') // S42U B2501 (docks hall: employee lot + truck yard)
-await popShot(1441.8, 2334.7, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /)
-await popShot(1384.8, 2392.0, 'parking-industrial-yard', /^Truck yard$/) // highway strip re-roll (v14): yard LOT01252 (was 1381.8, 2337.9)
+await zoomShot(S42U, 994, 2762, 300, 'parking-industrial') // S42U B2505 (hall: employee lot + truck yard; highway strip re-roll (v14): was B2501 at 1402, 2372, whose yard is a plain remnant now)
+await popShot(977.2, 2783.7, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /) // LOT01273
+await popShot(1018.6, 2738.0, 'parking-industrial-yard', /^Truck yard$/) // LOT01274
 await zoomShot(S42U, 108, 1797, 300, 'parking-zeilen') // S42U B0502 (zeilen estate: lots beside its slabs, no garage row; every slab parks on the surface now; highway strip re-roll (v14): B0202 became rows)
 await popShot(118.9, 1834.8, 'parking-zeilen-lot', /^Parking lot · \d+ stalls/)
 await zoomShot(S42U, 2727, 3074, 300, 'parking-zeilen-underground') // S42U B4601 (zeilen estate with no lots: both A25 slabs park underground; highway strip re-roll (v14): B0227 is a park now)
