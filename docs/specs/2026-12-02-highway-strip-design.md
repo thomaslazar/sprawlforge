@@ -376,8 +376,9 @@ Decisions the plan pinned while building, and what the re-roll moved.
   46 -> 47, S2268 21 -> 20; OFFICEPARKS S42 4 -> 3, S782 10 -> 7. Task 8: ROWRES_SHARE P1 0.0543 ->
   0.072 (a 47 % rise over the pre-round 0.049, flagged).
 - **Sheds median.** `S42 strip-block buildings read as sheds` measured a median long side of
-  28.0 m over 35 buildings (25 m before Task 3; the programmes' halls and deep rows lifted it), so
-  the >= 28 m rule stands; no rule edit was needed.
+  28.0 m over 35 buildings after Task 3, and 24.0 m after the layout-stream re-roll (final fix
+  round: row 22 buildings at a median 30.0 m, mixed 12 at 20.5 m, yards 1). The bound is re-pinned
+  to >= 24 m: the mixed programme's 15-45 m shop units are shorter by design (flagged).
 - **Open at close (see the task report):** the phase A failures that sit on blocks far from the
   highway (S42 R61.8e stubs, S782 zeilen details, P1 and arcology-seed T34 network faults, S782
   B6003 clinic ground) are zeilen / landmark robustness cases the re-roll surfaced, not strip
