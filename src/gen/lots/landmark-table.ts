@@ -21,6 +21,8 @@ export interface Contents {
   lots?: Array<{ box: [number, number, number, number]; front: BoxEdge; street: BoxEdge }>
   /** R58 park areas (`green` lots) */
   greens?: Pt[][]
+  /** the whole block is one park: everything of the main piece but the compound box [x0, y0, x1, y1] (ground frame, taken out to the piece's front edge); `anchor` is an extra path entrance on the compound's edge */
+  park?: { compound: [number, number, number, number]; anchor: Pt }
   variant?: 'discounter'
   /** the ground's depth when the draw shortens it (F24's discounter: 49 of the table's 70) */
   depth?: number
@@ -117,7 +119,8 @@ export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng
   supermarket: (_gw, _gd, rng) => supermarket(rng),
   clinic: () => ({
     buildings: [{ footprint: merge(rect(20, 10, 80, 28), rect(62, 28, 80, 58)), details: [] }], details: [], subs: [{ poly: rect(20, 0, 80, 10), kind: 'plaza' }],
-    filler: 'green', lots: [{ box: [90, 0, 140, 56], front: 'start', street: 'front' }], greens: [rect(0, 60, 140, 120)],
+    filler: 'green', lots: [{ box: [90, 0, 140, 56], front: 'start', street: 'front' }],
+    park: { compound: [20, 0, 140, 60], anchor: { x: 71, y: 60 } }, // the wing's rear, on the compound's back edge: always open to the park behind
   }),
   droneport: () => ({
     buildings: [{ footprint: rect(50, 4, 80, 24), details: [] }],
@@ -171,12 +174,20 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
       for (const l of park.lots) { if (l.kind !== 'pool') taken.push(l.poly); subLots.push(l) }
     })
   }
+  if (c.park) { // the whole block is one park: the main piece less the compound (out to the front edge); the largest part gets the paths from the anchor, the rest of the block is plain green
+    const [x0, , x1, y1] = c.park.compound, L = 20000
+    const parts = cut(ringCcw(pieces[0]), [world(rect(x0, -L, x1, y1))]).sort((p, q) => area(q) - area(p))
+    const park = parkContents(parts[0], rng, { pavilion: true, anchors: [at(c.park.anchor)] })
+    details.push(...park.details)
+    for (const l of park.lots) { if (l.kind !== 'pool') taken.push(l.poly); subLots.push(l) }
+    for (const g of [...parts.slice(1), ...pieces.slice(1), ...cut(ringCcw(pieces[0]), [G, ...parts])]) subLots.push({ poly: g, kind: 'green', buildings: [] })
+  }
   for (const poly of cut(G, taken)) lots.push({ poly, kind: c.filler, buildings: blds.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) })
   lots.push(...parking, ...subLots)
   // the rest of the pieces: yard
   const L = 20000, band = (x0: number, y0: number, x1: number, y1: number) => world(rect(x0, y0, x1, y1))
   const bands = [band(-L, -L, L, 0), band(-L, ground.d, L, L), band(-L, 0, 0, ground.d), band(ground.w, 0, L, ground.d)]
-  for (const piece of pieces) {
+  for (const piece of c.park ? [] : pieces) {
     const parts = both(piece, G).length ? bands.flatMap((b) => both(piece, b)) : [ringCcw(piece)]
     for (const poly of parts) lots.push({ poly, kind: 'yard', buildings: [] })
   }
