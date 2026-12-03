@@ -144,7 +144,7 @@ describe('generateSector', () => {
     for (const seed of [2882370099, 4, 40, 95, 96]) {
       expect(() => generateSector({ ...params, seed })).not.toThrow()
     }
-  }, 20000) // 5 sector generations at islands:true — the moat's extra per-sample
+  }, 60000) // highway strip (v14): 20000 -> 60000, 5 x 5-10 s on the devcontainer (generator ~25 % slower); 5 sector generations at islands:true — the moat's extra per-sample
   // work (fix: islets carve a moat) pushed this right up against the 5s default
   it('islets never dam a river: every river-course point is either wet or ringed by a wet moat (seed 2882370099)', () => {
     // deterministic repro for the islands-dam-the-river bug: an islet's core
