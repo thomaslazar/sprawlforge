@@ -132,7 +132,8 @@ function building(allowed: string[], fit: FitBox, mode: 'continuous' | 'detached
     const w = Math.floor(0.85 * fit.w), d = fabric === 'strip' ? Math.min(Math.floor(fit.d), Math.max(10, Math.floor(0.85 * fit.d))) : Math.floor(0.85 * fit.d)
     shape = 'A1'; box = w >= (fabric === 'strip' ? 8 : 6) && d >= (fabric === 'strip' ? 8 : 10) ? { ...fit, w, d } : null
   }
-  const comp = rng.composites.chance(compositeChance(fabric, zone)) ? makeComposite(fit, zone, density, CONTINUOUS.has(fabric), rng.composites) : null
+  const comp = !(ctx.front && fabric === 'bigbox') && rng.composites.chance(compositeChance(fabric, zone)) ? // R17: a strip hall is a plain 40-80 x 25-40 m box
+    makeComposite(fit, zone, density, CONTINUOUS.has(fabric), rng.composites) : null
   return comp ?? (box && shape ? { shape, ...fitShape(shape, box, rng.shapes) } : null)
 }
 
@@ -357,7 +358,7 @@ function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[])
   const plan = ctx.park
   if (!plan) return { park: null, rest: fit }
   const r = plan.rng, rear = r.chance(0.6), at = r.chance(0.5) ? 'start' as const : 'end' as const, off = r.next()
-  const k = Math.min(3, Math.max(1, Math.floor(Math.sqrt(plan.area) / 16))), D = PARK.module * k, [mw, md] = MIN_FIT[fabric]!
+  const k = Math.min(3, Math.max(1, Math.floor(Math.sqrt(plan.area) / 16))), D = PARK.module * k, [mw, md] = ctx.front && fabric === 'tower-park' ? [24, 24] : MIN_FIT[fabric]! // a strip tower: one 24 m tower is the least
   const lotAt = (box: FitBox, rest: FitBox, front: BoxEdge, street: BoxEdge) => {
     if (!holds(rest, mw, md)) return null
     const lot = plan.form.kind === 'deck' ? deckLot(box, street, []) : parkLot(box, front, street, 'none', [], r)
@@ -367,11 +368,21 @@ function parkRest(fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, sides: Side[])
     const w = Math.min(Math.floor(fit.w), Math.floor(plan.area / D))
     return w < 13 || fit.d < D ? null : lotAt(subBox(fit, Math.round(off * (fit.w - w)), fit.d - D, w, D), band(fit, 'back', D).rest, 'front', 'back')
   }
+  // R18: a strip tower's lot lies in front, toward the frontage road, as many modules deep as leave room for the tower
+  const tryFront = () => {
+    for (let kk = k; kk >= 1; kk--) {
+      const Dk = PARK.module * kk, w = Math.min(Math.floor(fit.w), Math.floor(plan.area / Dk))
+      if (w < 13 || fit.d < Dk) continue
+      const o = lotAt(subBox(fit, Math.round(off * (fit.w - w)), 0, w, Dk), band(fit, 'front', Dk).rest, 'back', 'front')
+      if (o) return o
+    }
+    return null
+  }
   const trySide = () => {
     const l = Math.min(Math.floor(fit.d), Math.floor(plan.area / D))
     return l < 13 ? null : lotAt(subBox(fit, at === 'start' ? 0 : fit.w - D, 0, D, l), band(fit, at, D).rest, at === 'start' ? 'end' : 'start', 'front')
   }
-  return (rear ? tryRear() : null) ?? trySide() ?? { park: null, rest: fit }
+  return (ctx.front ? tryFront() : rear ? tryRear() : null) ?? trySide() ?? { park: null, rest: fit }
 }
 
 /**
@@ -396,7 +407,7 @@ function reserve(piece: Pt[], fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, si
     const D = 7 + 16 * k
     const at0f = ind && st === 'side' ? nearer(cd(D / 2, fit.d / 2), cd(fit.w - D / 2, fit.d / 2), at0) : at0, at = flip ? (at0f === 'start' ? 'end' : 'start') : at0f
     const rest = st === 'front' ? band(fit, 'front', D).rest : band(fit, at, D).rest
-    const [mw, md] = fabric === 'sheds' ? [30, 30] : MIN_FIT[fabric]! // the rest holds the halls: one 30 m shed (`shedRow`'s floor) or a bigbox's fit
+    const [mw, md] = fabric === 'sheds' ? [30, 30] : ctx.front ? [40, 25] : MIN_FIT[fabric]! // (a strip bigbox: its 40 x 25 hall) // the rest holds the halls: one 30 m shed (`shedRow`'s floor) or a bigbox's fit
     if (!holds(rest, mw, md)) return null
     const rx = st === 'side' && at === 'start' ? D : 0, ry = st === 'side' ? 0 : D
     const placed = halls(rest, st === 'front' ? 'centre' : at).map((h) => ({ ...h, x: h.x + rx, y: h.y + ry }))
@@ -443,7 +454,8 @@ function reserve(piece: Pt[], fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, si
 function bigbox(piece: Pt[], chord: [Pt, Pt], sides: Side[], fabric: BlockStyle, ctx: BlockCtx): LotOut[] {
   const fit = fitBox(piece, chord), f = 0.5 + 0.2 * ctx.rng.lots.next()
   const place = (rest: FitBox, at: HallAt, rear = false): Placed[] => {
-    const hw = Math.floor(rest.w * f), hd = Math.floor(rest.d * f)
+    let hw = Math.floor(rest.w * f), hd = Math.floor(rest.d * f)
+    if (ctx.front) { hw = Math.min(Math.floor(rest.w), Math.max(40, Math.min(80, hw))); hd = Math.min(Math.floor(rest.d), Math.max(25, Math.min(40, hd))) } // R17: a strip hall is 40-80 x 25-40 m
     const x = at === 'start' ? 0 : at === 'end' ? Math.floor(rest.w - hw) : Math.floor((rest.w - hw) / 2), y = rear ? rest.d - hd : 0
     const b = building(HALLS, subBox(rest, x, y, hw, hd), 'whole', fabric, ctx)
     return b ? [{ b, x, y, w: hw, d: hd }] : []
@@ -620,7 +632,8 @@ export function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: 
       return [o, ...(fabric === 'villas' ? pool(o, l.chord, rng) : [])]
     })
   }
-  const chord = (ctx.park && ['retail', 'deck', 'industrial'].includes(ctx.park.form.kind) && (fabric === 'bigbox' || fabric === 'sheds') ? frontSide(sides) : sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b))).chord
+  // R17-R18: a strip piece's bigbox and tower-park take the frontage side's chord (ctx.front); no ctx.front = today
+  const chord = ctx.front && (fabric === 'bigbox' || fabric === 'tower-park') ? ctx.front : (ctx.park && ['retail', 'deck', 'industrial'].includes(ctx.park.form.kind) && (fabric === 'bigbox' || fabric === 'sheds') ? frontSide(sides) : sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b))).chord
   const fit = () => fitBox(piece, chord), r = ctx.rng.lots
   switch (fabric) {
     case 'zeilen': {
@@ -656,7 +669,7 @@ export function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: 
     }
     case 'officepark': return layOfficePark(piece, sides, fit(), ctx)
     case 'tower-park': {
-      const run = (f: FitBox) => { const cap = Math.floor(Math.min(f.w, f.d)); return scatter(f, Math.min(8, Math.max(2, Math.round(f.w * f.d / 3000))), () => { const s = Math.min(r.int(24, 36), cap); return [s, s] }, ['A2', 'A11', 'A12', 'A13', 'A14'], ctx, 12) }
+      const run = (f: FitBox) => { const cap = Math.floor(Math.min(f.w, f.d)); return scatter(f, ctx.front ? 1 : Math.min(8, Math.max(2, Math.round(f.w * f.d / 3000))), () => { const s = Math.min(r.int(24, 36), cap); return [s, s] }, ['A2', 'A11', 'A12', 'A13', 'A14'], ctx, 12) }
       let { park, rest } = parkRest(fit(), fabric, ctx, sides), bs = run(rest)
       if (park && !bs.length) { park = null; bs = run(fit()) } // no tower fits beside the lot: no lot
       if (!park) return whole(piece, fabric, ctx, bs)
@@ -687,7 +700,7 @@ export function layoutBase(piece: Pt[], sides: Side[], fabric: BlockStyle, ctx: 
     case 'blockfill': return blockfill(piece, chord, ctx)
     case 'bigbox': { // a hall is 0.5-0.7 of the fit box a side: past 171 m it could top 120 m, so that box takes sheds (halls of 30-80 m)
       const f = fit()
-      return Math.max(f.w, f.d) * 0.7 > 120 ? sheds(piece, chord, sides, fabric, ctx) : bigbox(piece, chord, sides, fabric, ctx)
+      return !ctx.front && Math.max(f.w, f.d) * 0.7 > 120 ? sheds(piece, chord, sides, fabric, ctx) : bigbox(piece, chord, sides, fabric, ctx)
     }
     case 'sheds': return sheds(piece, chord, sides, fabric, ctx)
     case 'garage': {

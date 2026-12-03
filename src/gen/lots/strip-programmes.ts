@@ -59,12 +59,20 @@ export function programmeParams(p: StripProgramme, d: number, r: Rng): StripPara
   const own = (s: Side[]) => s.flatMap((x, i) => (x.setback === 7.5 ? [i] : []))
   if (p === 'mixed') { const g = r.int(2, 6); return { depth: Math.min(d, 30), width: [15, 45], wide: true, gap: [g, g], sides: own } }
   if (p === 'drivein') { const g = r.int(4, 10); return { depth: Math.min(d, 32), width: [40, 70], gap: [g, g], sides: own } }
-  return STRIP_PARAMS.strip!(r) // row; the later programmes fall back to it until their task
+  if (p === 'yards') { const g = r.int(8, 20); return { depth: Math.min(d - 4, 40), width: [30, 80], gap: [g, g], sides: own } } // R19
+  return STRIP_PARAMS.strip!(r) // row (bigbox and tower are laid by their fabrics, not here)
 }
 
 /** programmes with a layout of their own (the rest lay the row, R9) */
-const MIN_FIT: Partial<Record<StripProgramme, [number, number]>> = { kiosks: [30, 14], mixed: [15, 20], drivein: [40, 20] }
-const IMPLEMENTED = new Set<StripProgramme>(['row', 'kiosks', 'mixed', 'drivein'])
+const MIN_FIT: Partial<Record<StripProgramme, [number, number]>> = { kiosks: [30, 14], mixed: [15, 20], drivein: [40, 20], yards: [30, 30], bigbox: [40, 48], tower: [50, 50] }
+const IMPLEMENTED = new Set<StripProgramme>(['row', 'kiosks', 'mixed', 'drivein', 'yards', 'bigbox', 'tower'])
+
+/** R17: the chord of the frontage side (the longest side with setback 7.5), else the longest side */
+export function frontChord(sides: Side[]): [Pt, Pt] {
+  const len = (s: Side) => Math.hypot(s.chord[1].x - s.chord[0].x, s.chord[1].y - s.chord[0].y)
+  const own = sides.filter((s) => s.setback === 7.5)
+  return (own.length ? own : sides).reduce((b, s) => (len(s) > len(b) ? s : b)).chord
+}
 
 const depthOf = (piece: Pt[], sides: Side[]): { d: number; fit: ReturnType<typeof fitBox> } => {
   const chord = sides.reduce((b, s) => (Math.hypot(s.chord[1].x - s.chord[0].x, s.chord[1].y - s.chord[0].y) > Math.hypot(b.chord[1].x - b.chord[0].x, b.chord[1].y - b.chord[0].y) ? s : b)).chord
@@ -77,16 +85,21 @@ export function programmeFits(p: StripProgramme, piece: Pt[], sides: Side[]): bo
   if (!IMPLEMENTED.has(p)) return false
   const m = MIN_FIT[p]
   if (!m) return true
-  const { fit } = depthOf(piece, sides)
+  const fit = p === 'bigbox' || p === 'tower' ? fitBox(piece, frontChord(sides)) : depthOf(piece, sides).fit
   return fit.w >= m[0] && fit.d >= m[1]
 }
 
 /** R11: gaps are yard lots; each lot an open yard (40 %, half with a back shed) or a shed */
 export function layKiosks(piece: Pt[], sides: Side[], ctx: BlockCtx): LotOut[] {
-  const r = ctx.rng.lots
-  const lots = stripLots(piece, sides, programmeParams('kiosks', depthOf(piece, sides).d, r), r)
+  const r = ctx.rng.lots, yards = ctx.programme === 'yards' // R19: the same at deep depth, a yard lot is bare
+  const lots = stripLots(piece, sides, programmeParams(yards ? 'yards' : 'kiosks', depthOf(piece, sides).d, r), r)
   const halls = ['A1', 'A3', ...(ctx.zone === 'industrial' ? ['A18'] : [])]
   return lots.map((l): LotOut => {
+    if (yards && !l.filler && l.corner === undefined) { // R19: a bare yard (40 %) or a shed filling the lot's fit box
+      if (r.chance(0.4)) return { poly: l.poly, kind: 'yard', buildings: [], chord: l.chord }
+      const shape = r.pick(halls), b: Bld = { shape, ...fitShape(shape, fitBox(l.poly, l.chord), ctx.rng.shapes) }
+      return { poly: l.poly, kind: lotKind(l.poly, [b.footprint], fillerOf('strip', ctx.zone, 'interior')), buildings: [b], chord: l.chord }
+    }
     if (l.filler || !r.chance(0.4)) return buildLot(l, 'strip', ctx, halls)
     const out: LotOut = { poly: l.poly, kind: 'yard', buildings: [], chord: l.chord }
     if (r.chance(0.5)) {
@@ -159,7 +172,7 @@ export function layDriveIn(piece: Pt[], sides: Side[], ctx: BlockCtx): LotOut[] 
 
 /** R9: the programme's layout; a programme without one, or a piece under its minimum fit, lays the row */
 export function layStripProgramme(piece: Pt[], sides: Side[], ctx: BlockCtx): LotOut[] {
-  if (ctx.programme === 'kiosks' && programmeFits('kiosks', piece, sides)) return layKiosks(piece, sides, ctx)
+  if ((ctx.programme === 'kiosks' || ctx.programme === 'yards') && programmeFits(ctx.programme, piece, sides)) return layKiosks(piece, sides, ctx)
   if (ctx.programme === 'mixed' && programmeFits('mixed', piece, sides)) return layMixed(piece, sides, ctx)
   if (ctx.programme === 'drivein' && programmeFits('drivein', piece, sides)) return layDriveIn(piece, sides, ctx)
   return layoutBase(piece, sides, 'strip', { ...ctx, programme: 'row' })

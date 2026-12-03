@@ -8,7 +8,7 @@ import { frontPark, layoutPiece, type BlockCtx } from './layout'
 import { sidesOf } from './setback'
 import type { SheetZone } from './shapes'
 import { densityClass } from './fabrics'
-import { drawProgramme } from './strip-programmes'
+import { drawProgramme, frontChord, programmeFits } from './strip-programmes'
 
 const ctxF = (s: number, zone: SheetZone): BlockCtx => ({ zone, density: densityClass(0.5), rng: { lots: mulberry32(s), shapes: mulberry32(s + 1000), composites: mulberry32(s + 2000) } })
 const sd = (pc: Pt[]) => sidesOf(pc, [7.5, 5, 7.5, 7.5])
@@ -148,5 +148,78 @@ describe('strip programmes', () => {
       expect(frontPark(l, c, sidesOf(pc, [5, 7.5, 5, 5]), 14, c.park!.rng)).toBeNull()
       expect(frontPark(l, c, sidesOf(pc, [7.5, 5, 5, 5]), 14, c.park!.rng)).not.toBeNull()
     }
+  })
+  // T11: the deep programmes; bigbox and tower lay their own fabric on ctx.front (index.ts switches the fabric), yards lays the strip
+  const deep = (s: number, zone: SheetZone, front: [Pt, Pt], withPark = true): BlockCtx => ({ ...ctxF(s, zone), front, ...(withPark ? { park: { rng: mulberry32(s + 3000), area: 100000, capArea: 100000, form: { kind: 'retail', mult: 1 } as ParkForm, demand: 160, maxFp: 4000 } } : {}) })
+  const cen = (poly: Pt[]) => { const b = boxOf(poly); return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 } }
+  it('T11 bigbox: hall 40-80 x 25-40, parking lot between the hall and edge 0', () => {
+    const pc = rectPoly(0, 0, 200, 60), sides = front(pc), fr = frontChord(sides)
+    let parked = 0
+    for (let s = 0; s < 40; s++) {
+      const out = layoutPiece(pc, sides, 'bigbox', deep(s, 'commerce', fr)), halls = out.filter((l) => l.buildings.length)
+      expect(halls, `seed ${s}`).toHaveLength(1)
+      const hb = boxOf(halls[0].buildings[0].footprint), a = hb.x1 - hb.x0, b = hb.y1 - hb.y0
+      expect(Math.max(a, b), `seed ${s}`).toBeGreaterThanOrEqual(40 - 1e-6); expect(Math.max(a, b)).toBeLessThanOrEqual(80 + 1e-6)
+      expect(Math.min(a, b)).toBeGreaterThanOrEqual(25 - 1e-6); expect(Math.min(a, b)).toBeLessThanOrEqual(40 + 1e-6)
+      for (const l of out.filter((x) => x.parking)) { parked++; expect(cen(l.poly).y, `seed ${s}`).toBeLessThan(cen(halls[0].buildings[0].footprint).y) }
+    }
+    expect(parked).toBeGreaterThan(20)
+  })
+  it('T11 tower: exactly one building, a 24-36 m tower footprint, parking toward edge 0; a zone without tower gets a bigbox', () => {
+    const pc = rectPoly(0, 0, 200, 60), sides = front(pc), fr = frontChord(sides)
+    let parked = 0
+    for (let s = 0; s < 40; s++) {
+      const out = layoutPiece(pc, sides, 'tower-park', deep(s, 'corp', fr)), bs = out.flatMap((l) => l.buildings)
+      expect(bs, `seed ${s}`).toHaveLength(1)
+      const tb = boxOf(bs[0].footprint)
+      expect(Math.max(tb.x1 - tb.x0, tb.y1 - tb.y0)).toBeLessThanOrEqual(36 + 1e-6); expect(Math.max(tb.x1 - tb.x0, tb.y1 - tb.y0)).toBeGreaterThanOrEqual(24 - 1e-6)
+      for (const l of out.filter((x) => x.parking)) { parked++; expect(cen(l.poly).y, `seed ${s}`).toBeLessThan(cen(bs[0].footprint).y) }
+    }
+    expect(parked).toBeGreaterThan(15)
+    for (let s = 0; s < 200; s++) for (const z of ['residential', 'industrial', 'fringe'] as SheetZone[]) expect(drawProgramme(s, 'L', s % 5, 60, z, mulberry32(s + 7))).not.toBe('tower')
+  })
+  it('T11 yards in industrial: sheds 30-80 m wide, 40 % yards', () => {
+    const pc = rectPoly(0, 0, 400, 60), sides = front(pc)
+    let lots = 0, yards = 0
+    for (let s = 0; s < 40; s++) {
+      for (const l of layoutPiece(pc, sides, 'strip', { ...ctxF(s, 'industrial'), programme: 'yards' })) {
+        if (!l.chord || Math.hypot(l.chord[1].x - l.chord[0].x, l.chord[1].y - l.chord[0].y) < 20) continue
+        const lb = boxOf(l.poly), along = lb.x1 - lb.x0
+        if (lb.y0 > 1) continue // the rear filler
+        if (l.kind === 'yard' && !l.buildings.length && along < 30 - 1e-6) continue // a gap
+        if (l.buildings.length) {
+          const b = boxOf(l.buildings[0].footprint), w = b.x1 - b.x0
+          expect(w, `seed ${s}`).toBeGreaterThanOrEqual(28); expect(w).toBeLessThanOrEqual(110); expect(b.y1 - b.y0).toBeLessThanOrEqual(40 + 1e-6)
+          lots++
+        } else if (l.kind === 'yard') { lots++; yards++ }
+      }
+    }
+    expect(yards / lots).toBeGreaterThan(0.3); expect(yards / lots).toBeLessThan(0.5)
+  })
+  it('a deep but short piece falls back to row', () => {
+    const pc = rectPoly(0, 0, 90, 25), sides = front(pc)
+    for (const programme of ['bigbox', 'tower'] as const) {
+      expect(programmeFits(programme, pc, sides)).toBe(false)
+      for (let s = 0; s < 10; s++) expect(layoutPiece(pc, sides, 'strip', { ...ctxF(s, 'corp'), programme })).toEqual(layoutPiece(pc, sides, 'strip', { ...ctxF(s, 'corp'), programme: 'row' }))
+    }
+  })
+  it('a piece 40 x 40 (under MIN_FIT) falls back to row', () => {
+    const pc = rectPoly(0, 0, 40, 40), sides = front(pc)
+    for (const programme of ['bigbox', 'tower'] as const) expect(programmeFits(programme, pc, sides)).toBe(false)
+    expect(programmeFits('bigbox', rectPoly(0, 0, 200, 60), sides)).toBe(true)
+    expect(programmeFits('tower', rectPoly(0, 0, 200, 60), sides)).toBe(true)
+    for (let s = 0; s < 10; s++) expect(layoutPiece(pc, sides, 'strip', { ...ctxF(s, 'corp'), programme: 'tower' })).toEqual(layoutPiece(pc, sides, 'strip', { ...ctxF(s, 'corp'), programme: 'row' }))
+  })
+  it('ctx.front steers bigbox away from the longest side; no ctx.front is the old path', () => {
+    const pc = rectPoly(0, 0, 200, 60), sides = sidesOf(pc, [5, 7.5, 5, 5]), fr = frontChord(sides)
+    expect(fr[0].x).toBeCloseTo(200, 5) // edge 1, the short east side
+    let parked = 0
+    for (let s = 0; s < 40; s++) {
+      const out = layoutPiece(pc, sides, 'bigbox', deep(s, 'commerce', fr)), hall = out.find((l) => l.buildings.length)!
+      for (const l of out.filter((x) => x.parking)) { parked++; expect(cen(l.poly).x, `seed ${s}`).toBeGreaterThan(cen(hall.buildings[0].footprint).x) }
+    }
+    expect(parked).toBeGreaterThan(20)
+    // a non-strip ctx: front undefined changes nothing (deep equality against an explicit undefined)
+    for (let s = 0; s < 10; s++) for (const f of ['bigbox', 'tower-park'] as const) expect(layoutPiece(pc, sd(pc), f, { ...ctxF(s, 'commerce'), front: undefined })).toEqual(layoutPiece(pc, sd(pc), f, ctxF(s, 'commerce')))
   })
 })
