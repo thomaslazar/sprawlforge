@@ -314,6 +314,8 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     if (ls.length) out.push(`<path data-lots="${k}" data-count="${ls.length}" d="${ls.map((l) => ringD(l.poly)).join(' ')}" fill="${theme.lot[k]}"/>`)
   }
   if (detail) renderParking(model, theme, out, keep)
+  // strip blocks (highway strip): programme and piece depths for the uicheck, invisible
+  if (detail) for (const b of model.blocks) if (b.flags.stripDepths && keep(b.footprint)) out.push(`<path data-strip="${b.flags.stripProgramme ?? ''}" data-depths="${b.flags.stripDepths.join(',')}" d="${ringD(b.footprint)}" fill="none" stroke="none"/>`)
 
   renderCompounds(model, theme, out)
 

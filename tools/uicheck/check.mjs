@@ -571,6 +571,32 @@ await zoomShot(S42Q, 3603, 3091, 220, 'park') // S42Q B3004 (R57 park, 137 x 170
   if (inBlock.trees < 10) fail(`park: fewer than 10 trees in B3004 (${JSON.stringify(inBlock)})`)
   if (inBlock.pavilions < 1) fail(`park: no pavilion in B3004 (${JSON.stringify(inBlock)})`)
 }
+// highway strip (spec 2026-12-02 §6): S42Q has no drive-in run (no canopy); the deep row run B0903 carries the apron and yards, seed 10 B3115 the canopy
+const hwWin = (cx, cy, r) => page.evaluate(([cx, cy, r]) => {
+  const rings = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean).map((q) => q.replace('Z', '').split('L').map((v) => v.split(',').map(Number))))
+  const near = (rg) => rg.some((v) => Math.abs(v[0] - cx) < r && Math.abs(v[1] - cy) < r)
+  const hw = [...document.querySelectorAll('g[data-level] > polyline:first-child')].map((e) => e.getAttribute('points').split(' ').map((v) => v.split(',').map(Number)))
+  const dseg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) }
+  const dhw = (p) => Math.min(...hw.flatMap((l) => l.slice(1).map((v, i) => dseg(p, l[i], v))))
+  const far = rings('svg path[data-strip]').filter(near).map((rg) => Math.max(...rg.map(dhw)))
+  const sides = (rg) => rg.map((v, i) => Math.hypot(v[0] - rg[(i + 1) % rg.length][0], v[1] - rg[(i + 1) % rg.length][1])).sort((a, b) => a - b)
+  const canopy = rings('svg path[data-details]').filter((rg) => { if (rg.length !== 4) return false; const s = sides(rg); return Math.abs(s[0] - 8) < 0.5 && Math.abs(s[1] - 8) < 0.5 && Math.abs(s[2] - 12) < 0.5 && Math.abs(s[3] - 12) < 0.5 }).length
+  return { far, yard: rings('svg path[data-lots="yard"]').filter(near).length, bays: rings('svg path[data-parking-bays]').filter(near).length, apron: rings('svg path[data-lots="parking"]').filter(near).length, canopy }
+}, [cx, cy, r])
+await zoomShot(S42Q, 420, 1985, 300, 'highway-strip') // S42Q B0903 (row, pieces 50.9 / 16 m deep: a hall behind a stall apron and yards; no S42Q block has a drive-in or a canopy)
+{
+  const w = await hwWin(420, 1985, 150)
+  if (!w.far.some((f) => f >= 52 + 20)) fail(`highway-strip: no strip block reaches 72 m from the highway (${JSON.stringify(w.far)})`)
+  if (w.yard < 1) fail(`highway-strip: no yard lot in the window (${JSON.stringify(w)})`)
+  if (w.apron < 1 || w.bays < 1) fail(`highway-strip: no parking apron with stall ticks (${JSON.stringify(w)})`)
+}
+await zoomShot(SQ(10), 931, 2072, 140, 'highway-strip-canopy') // seed 10 B3115 (drive-in, 12 x 8 m canopy over the apron of the hall BLD2850 at 931, 2080 m, apron with stall ticks
+{
+  const w = await hwWin(931, 2072, 60)
+  if (w.canopy < 1) fail(`highway-strip-canopy: no 12 x 8 m canopy ring (${JSON.stringify(w)})`)
+  if (w.apron < 1 || w.bays < 1) fail(`highway-strip-canopy: no apron with stall ticks (${JSON.stringify(w)})`)
+  await popShot(931, 2079.5, 'highway-strip-canopy-hall', /fuel station|drive-through/i)
+}
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707
 
