@@ -22,7 +22,7 @@ describe('strip programmes', () => {
     const e = count(60, 'residential'); expect(e.tower).toBeUndefined(); expect(e.yards).toBeUndefined(); expect(e.bigbox).toBe(N)
     expect(Math.abs(count(60, 'industrial').yards / N - 0.3)).toBeLessThan(0.03)
   })
-  it('T4 coherence: same stretch >= 60 % of pairs, different stretches <= 40 %', () => {
+  it('T4 coherence: same stretch >= 60 % of pairs, different stretches <= 50 %', () => {
     const draws = Array.from({ length: 200 }, (_, i) => ({ k: i % 8, p: drawProgramme(9, 'L', i % 8, 15, 'commerce', mulberry32(1000 + i)) }))
     let same = 0, sameN = 0, diff = 0, diffN = 0
     for (let i = 0; i < draws.length; i++) for (let j = i + 1; j < draws.length; j++) { const eq = draws[i].p === draws[j].p; if (draws[i].k === draws[j].k) { sameN++; if (eq) same++ } else { diffN++; if (eq) diff++ } }
@@ -42,7 +42,7 @@ describe('strip programmes', () => {
         if (!l.chord) continue
         const lb = boxOf(l.poly), [c0, c1] = l.chord, horiz = Math.abs(c1.x - c0.x) >= Math.abs(c1.y - c0.y), along = horiz ? lb.x1 - lb.x0 : lb.y1 - lb.y0
         if (Math.hypot(c1.x - c0.x, c1.y - c0.y) < 20) continue // an end-side lot (the piece is 14 m deep)
-        if (l.kind === 'yard' && !l.buildings.length && along >= 8 - 1e-6 && along <= 20 + 1e-6) continue // a gap
+        if (l.kind === 'yard' && !l.buildings.length && along < 30 - 1e-6) { expect(along, `seed ${s} gap`).toBeGreaterThanOrEqual(8 - 1e-6); expect(along).toBeLessThanOrEqual(20 + 1e-6); continue } // a gap (lots are >= 30)
         lots++
         const b = l.buildings[0] && boxOf(l.buildings[0].footprint)
         const isShed = !!b && l.kind === 'yard' && Math.min(b.x1 - b.x0, b.y1 - b.y0) <= 8 + 1e-6 && Math.max(b.x1 - b.x0, b.y1 - b.y0) <= 20 + 1e-6
@@ -61,7 +61,7 @@ describe('strip programmes', () => {
       straight.sort((p, q) => p.x1 - q.x1)
       straight.forEach((l, i) => { expect(l.along, `seed ${s}`).toBeGreaterThanOrEqual(30 - 1); expect(l.along).toBeLessThanOrEqual(i === straight.length - 1 ? 110 : 80 + 1) })
     }
-    expect(open / lots).toBeGreaterThan(0.3 - 0.1); expect(open / lots).toBeLessThan(0.5 + 0.1)
+    expect(open / lots).toBeGreaterThan(0.3); expect(open / lots).toBeLessThan(0.5) // measured 0.399 (71 of 178)
     expect(sheds).toBeGreaterThan(0)
   })
   it('a piece failing MIN_FIT falls back to row (R9)', () => {
@@ -189,7 +189,8 @@ describe('strip programmes', () => {
         if (l.kind === 'yard' && !l.buildings.length && along < 30 - 1e-6) continue // a gap
         if (l.buildings.length) {
           const b = boxOf(l.buildings[0].footprint), w = b.x1 - b.x0
-          expect(w, `seed ${s}`).toBeGreaterThanOrEqual(28); expect(w).toBeLessThanOrEqual(110) // 28-110, not the spec's 30-80: stripLots' remainder merge widens the last lot (see the straight-lot test above); expect(b.y1 - b.y0).toBeLessThanOrEqual(40 + 1e-6)
+          expect(w, `seed ${s}`).toBeGreaterThanOrEqual(28); expect(w).toBeLessThanOrEqual(110) // 28-110, not the spec's 30-80: stripLots' remainder merge widens the last lot (see the straight-lot test above)
+          expect(b.y1 - b.y0).toBeLessThanOrEqual(40 + 1e-6)
           lots++
         } else if (l.kind === 'yard') { lots++; yards++ }
       }

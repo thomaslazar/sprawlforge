@@ -932,8 +932,7 @@ describe('highway strip acceptance', () => {
   it.each(three)('%s strip blocks carry a programme, >= 2 depth classes per seed (T13)', (_, p) => {
     const m = gen(p), flagged = m.blocks.filter((b) => b.flags.stripDepths)
     const classes = new Set(flagged.flatMap((b) => b.flags.stripDepths!.map(depthClass)))
-    const progs: Record<string, number> = {}
-    for (const b of flagged) { expect(b.flags.stripProgramme, b.id).toBeDefined(); progs[b.flags.stripProgramme!] = (progs[b.flags.stripProgramme!] ?? 0) + 1 }
+    for (const b of flagged) expect(b.flags.stripProgramme, b.id).toBeDefined()
     expect(classes.size).toBeGreaterThanOrEqual(2)
   }, 300000)
   it('strip programmes: >= 3 distinct over the three seeds (T13)', () => {

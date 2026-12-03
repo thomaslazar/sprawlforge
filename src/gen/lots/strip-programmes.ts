@@ -9,7 +9,7 @@ import { STRIP_PARAMS, stripLots, type StripLot, type StripParams } from './stri
 import type { Side } from './setback'
 
 /**
- * Draw order (R8-R11), all on the block's own streams:
+ * Draw order (R8-R11), all on the block's own streams ('strip-programme' for the programme pick, 'strip-layout' for the layout draws):
  * - drawProgramme: u1 from mulberry32(hashSeed(seed, 'strip-programme', side, k)) (the stretch's, one next()); blockRng: u2 = next(), then, only when u2 >= 0.7, one weighted() pick.
  * - row: STRIP_PARAMS.strip's draws on ctx.rng.lots (depth, gap), then today's strip lots.
  * - mixed / drive-in: ctx.rng.lots: gap int, stripLots' draws; the programme stream (ctx.rng.programme, else lots) as layMixed / layDriveIn say; buildLot / fitShape draws on shapes.
@@ -51,11 +51,8 @@ export function drawProgramme(seed: number, side: 'L' | 'R', k: number, d: numbe
 }
 
 export function programmeParams(p: StripProgramme, d: number, r: Rng): StripParams {
-  if (p === 'kiosks') {
-    const g = r.int(8, 20)
-    return { depth: Math.min(d, 18), width: [30, 80], gap: [g, g], sides: (s) => s.flatMap((x, i) => (x.setback === 7.5 ? [i] : [])) }
-  }
   const own = (s: Side[]) => s.flatMap((x, i) => (x.setback === 7.5 ? [i] : []))
+  if (p === 'kiosks') { const g = r.int(8, 20); return { depth: Math.min(d, 18), width: [30, 80], gap: [g, g], sides: own } }
   if (p === 'mixed') { const g = r.int(2, 6); return { depth: Math.min(d, 30), width: [15, 45], wide: true, gap: [g, g], sides: own } }
   if (p === 'drivein') { const g = r.int(4, 10); return { depth: Math.min(d, 32), width: [40, 70], gap: [g, g], sides: own } }
   if (p === 'yards') { const g = r.int(8, 20); return { depth: Math.min(d - 4, 40), width: [30, 80], gap: [g, g], sides: own } } // R19
@@ -64,7 +61,6 @@ export function programmeParams(p: StripProgramme, d: number, r: Rng): StripPara
 
 /** programmes with a layout of their own (the rest lay the row, R9) */
 const MIN_FIT: Partial<Record<StripProgramme, [number, number]>> = { kiosks: [30, 14], mixed: [15, 20], drivein: [40, 20], yards: [30, 30], bigbox: [40, 48], tower: [50, 50] }
-const IMPLEMENTED = new Set<StripProgramme>(['row', 'kiosks', 'mixed', 'drivein', 'yards', 'bigbox', 'tower'])
 
 /** R17: the chord of the frontage side (the longest side with setback 7.5), else the longest side */
 export function frontChord(sides: Side[]): [Pt, Pt] {
@@ -81,7 +77,6 @@ const depthOf = (piece: Pt[], sides: Side[]): { d: number; fit: ReturnType<typeo
 
 /** R9 / R20: does the programme have a layout and does the piece hold its minimum fit box */
 export function programmeFits(p: StripProgramme, piece: Pt[], sides: Side[]): boolean {
-  if (!IMPLEMENTED.has(p)) return false
   const m = MIN_FIT[p]
   if (!m) return true
   const fit = p === 'bigbox' || p === 'tower' ? fitBox(piece, frontChord(sides)) : depthOf(piece, sides).fit
@@ -121,7 +116,7 @@ const withYard = (l: StripLot, o: LotOut, cut: FitBox, ctx: BlockCtx): LotOut[] 
 
 /**
  * R12-R13: runs of 1-3 lots alternate shallow (12-16 m, no apron) and deep (22-30 m); pass 1 retail: one deep lot in four gets a front apron.
- * programme stream: first kind chance(0.5) (true = shallow), run int(1, 3) per run; per lot shallow int(12, 16) | deep int(lo, hi), then (pass 1, deep, straight) chance(0.25), apron W int(12, 16)
+ * programme stream: first kind chance(0.5) (true = shallow), run int(1, 3) per run; per lot shallow int(12, 16) | deep int(lo, hi), then (every pass, straight) chance(0.25), apron W int(12, 16)
  */
 export function layMixed(piece: Pt[], sides: Side[], ctx: BlockCtx): LotOut[] {
   const r = ctx.rng.lots, pr = ctx.rng.programme ?? r, d = depthOf(piece, sides).d
@@ -134,8 +129,9 @@ export function layMixed(piece: Pt[], sides: Side[], ctx: BlockCtx): LotOut[] {
     if (l.corner !== undefined) return buildLot(l, 'strip', ctx)
     const fit = fitBox(l.poly, l.chord), hi = Math.min(30, Math.floor(d) - 2), D = shallow ? pr.int(12, 16) : pr.int(Math.min(22, hi), Math.max(22, hi))
     const cut = band(fit, 'front', Math.min(D, fit.d)).lot
-    if (!shallow && retail && pr.chance(0.25)) {
-      const cl: StripLot = { ...l, poly: boxRing(cut) }, ap = frontPark(cl, { ...ctx, park: { ...ctx.park!, area: budget } }, sides, pr.int(12, 16), ctx.park!.rng)
+    const apron = pr.chance(0.25), aw = pr.int(12, 16) // drawn in every pass, so pass 1's runs and depths stay those of pass 0
+    if (!shallow && retail && apron) {
+      const cl: StripLot = { ...l, poly: boxRing(cut) }, ap = frontPark(cl, { ...ctx, park: { ...ctx.park!, area: budget } }, sides, aw, ctx.park!.rng)
       if (ap) { budget -= Math.abs(ringArea(ap.out[0].poly)); return [...ap.out, ...carve(l.poly, [{ poly: cl.poly, kind: 'yard', buildings: [] }], [], fillerOf('strip', ctx.zone, 'apron')).slice(1)] }
     }
     const o = buildLot(l, 'strip', ctx, undefined, undefined, cut)
@@ -145,7 +141,7 @@ export function layMixed(piece: Pt[], sides: Side[], ctx: BlockCtx): LotOut[] {
 
 /**
  * R14: a 15-30 x 10-14 m hall at the back of each lot; pass 1 retail: every lot reserves a 12-18 m front apron against the plan's area, and a roomy apron may carry a canopy.
- * programme stream: per straight lot hall w int(15, 30), d int(10, 14), x next(), apron W int(12, 18) (all passes); pass 1: canopy chance(1/3) on a 14 x 12 apron
+ * programme stream: per straight lot hall w int(15, 30), d int(10, 14), x next(), apron W int(12, 18), canopy chance(1/3) (all passes; the canopy sits on a 14 x 12 apron, pass 1 only)
  * (the hall is an A1 filling its box, so it is exactly 15-30 x 10-14; against an apron it sits flush with it)
  */
 export function layDriveIn(piece: Pt[], sides: Side[], ctx: BlockCtx): LotOut[] {
@@ -154,13 +150,13 @@ export function layDriveIn(piece: Pt[], sides: Side[], ctx: BlockCtx): LotOut[] 
   const retail = ctx.park?.form.kind === 'retail'
   return stripLots(piece, sides, programmeParams('drivein', d, r), r).flatMap((l) => {
     if (l.filler || l.corner !== undefined) return buildLot(l, 'strip', ctx)
-    const fit = fitBox(l.poly, l.chord), w = Math.min(pr.int(15, 30), Math.floor(fit.w)), dd = Math.min(pr.int(10, 14), Math.floor(fit.d)), x = pr.next() * (fit.w - w), W = pr.int(12, 18)
+    const fit = fitBox(l.poly, l.chord), w = Math.min(pr.int(15, 30), Math.floor(fit.w)), dd = Math.min(pr.int(10, 14), Math.floor(fit.d)), x = pr.next() * (fit.w - w), W = pr.int(12, 18), canopy = pr.chance(1 / 3) // every pass, as W
     if (retail) {
       const hall = (rest: FitBox) => subBox(band(rest, 'front', Math.min(dd, rest.d)).lot, Math.min(x, rest.w - w), 0, Math.min(w, rest.w), Math.min(dd, rest.d))
       const ap = frontPark(l, { ...ctx, park: { ...ctx.park!, area: budget } }, sides, W, ctx.park!.rng, hall)
       if (ap) {
         budget -= Math.abs(ringArea(ap.out[0].poly))
-        if (ap.box.w >= 14 && ap.box.d >= 12 && pr.chance(1 / 3)) { ap.b.details.push(boxRing(subBox(ap.box, (ap.box.w - 12) / 2, (ap.box.d - 8) / 2, 12, 8))); ap.b.canopy = true }
+        if (ap.box.w >= 14 && ap.box.d >= 12 && canopy) { ap.b.details.push(boxRing(subBox(ap.box, (ap.box.w - 12) / 2, (ap.box.d - 8) / 2, 12, 8))); ap.b.canopy = true }
         return ap.out
       }
     }

@@ -229,7 +229,7 @@ the front), `ctxF` as in `layout.test.ts`, 40 seeds each.
   each frontage point to the highway equals `52 + extra(s)`: stretches 200-400 m long (the last
   >= 120 m), `extra` in {0, 20, 40, 70}, constant inside a stretch except within 20 m of a
   boundary, where it moves linearly (slope <= 70 / 40); the two sides' stretch lists differ over
-  20 seeds; over 400 stretches the `extra` shares are within 6 points of 45 / 25 / 20 / 10;
+  20 seeds; over 400 stretches the `extra` shares are within 6 points of 35 / 25 / 25 / 15 (R1);
   deterministic per (seed, side); no offset below 52 m.
 - T2 (R4). A highway with a sunken segment: no frontage point whose nearest highway point is
   sunken (existing `trimFrontage` test still passes unedited); water / obstacle / window cuts as
@@ -351,12 +351,25 @@ Decisions the plan pinned while building, and what the re-roll moved.
 - **Frontage ends.** T13 exempts verges under 8 m; T14 covers frontage-related ends only
   (tolerance half width + 2); `joinFrontageEnds` joins within 12 m; the frontage reaches the
   window edge at a kinked exit (`EXTEND_N` 10, tangent from a 30 m chord).
+- **Window exit.** On the extension and the last `EXIT_SLACK_N` (5) core samples at a window exit
+  the proximity bound drops to `STRIP_HALF + FRONTAGE_WIDTH / 2` (plus the shared 2 m tolerance),
+  not to nothing: a bent exit may sit nearer than its offset, never inside the no-build strip.
+  Folded samples there are dropped from the line, not cut (seed 42 F2R).
+- **Streams.** The programme pick uses `stream('strip-programme', block)`; the programme layouts
+  (both passes) use their own `stream('strip-layout', block)`, so the coherence draw u2 and the
+  first layout draws are independent. The mixed apron and the drive-in canopy are drawn in every
+  pass, so pass 1 keeps pass 0's runs and depths.
+- **Zeilen open ground.** A zeilen secondary piece no slab fits is open ground; if it is ever the
+  largest piece the parking pass keeps it open (no pass-1 re-lay with the plan). Not reached on
+  the five phase A seeds (probe: no zeilen block with an open-ground main piece).
 - **Render.** An invisible `<path data-strip data-depths>` per strip block (interactive detail mode
   only) is the DOM hook the uicheck scene reads; the canopy scene runs on seed 10.
 - **Re-roll (v14).** Every block id near and far moved on the highway seeds (P1 and S42 included),
   so uicheck scene ids and P1's "user blocks" were re-derived (P1: B4804 -> B0503, B4801 -> B1905).
 - **Fixed on the way.** A podium whose corner cut left a triangle now falls back to the plain
-  podium (triangles are A16 only, T10).
+  podium (triangles are A16 only, T10). Late fixes that also touch seeds far from the highway:
+  the infill `carries` rule (`1f2168e`), the landmark ground ring mend (`d408680`), zeilen
+  secondary pieces as slabs or open ground (`f06741d`), the emit `snapWindow`.
 - **Pins moved.** Task 2: SPARSE S782 54 -> 58; VISIBLE S782 0.2567 -> 0.2596, S426 0.1743 ->
   0.2219, S2268 0.2243 -> 0.2278; ROWRES_SHARE P1 0.049 -> 0.0543, S42 0.0958 -> 0.125, S782 0.046
   -> 0.0617; CORP_SURF S782 0.0098 -> 0.0107; PARK_COUNT P1 22 -> 23; F24_COUNT P1 14 -> 15, S782

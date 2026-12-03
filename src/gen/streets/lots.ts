@@ -189,6 +189,7 @@ export function isStripBlock(block: Block, highway: Road | undefined, frontage: 
   })
   ds.sort((a, b) => a - b)
   const hwDist = ds[Math.floor(0.8 * (ds.length - 1))]
+  if (hwDist > FRONTAGE_OFF + 76) return false // off <= FRONTAGE_OFF + 70, so hwDist <= off + 6 fails: skip the frontage scan
   const off = localOffset(cc, highway, frontage)
   const near = frontage.reduce((m, f) => Math.min(m, distToPolyline(cc, f.points)), Infinity)
   return far <= off + 10 && hwDist <= off + 6 && hwDist > STRIP_HALF && near <= off + 10

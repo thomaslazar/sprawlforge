@@ -286,6 +286,8 @@ are one round of their own, after the building pass:
   `src/gen/sector/perf.test.ts` is red at `PERF_SLACK=1` and skipped on CI.
   Floor: Clipper2 (`src/gen/clip.ts`) in the lot pass and face clipping, plus tracing.
   Measure on a laptop and profile before optimizing.
+  Highway strip branch (v14): about 25 % slower than main at 4 km and 6 km on the devcontainer
+  (main 26.4 / 51.7 s, branch 32.9 / 63.2 s, same host state); perf is not a gate.
 - **Overlapping block faces** — partly fixed 2026-10-17 (parking branch):
   the planar graph emits some faces that also cover other faces (user's
   seed 42: B0211 is exactly B0241 + B0243 + B0249; B0615 likewise), so the

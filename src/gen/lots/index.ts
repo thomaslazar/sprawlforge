@@ -409,7 +409,7 @@ export function fillLots(
       const lay = (fb?: BlockStyle) => {
         let st: BlockStyle = 'rows', grounds = false
         const depths: number[] = []
-        // stripDepths' main piece (the largest hole-free one, as picked for the parking pass); its programme is drawn on a fresh block stream per lay
+        // stripDepths' main piece (the largest hole-free one, as picked for the parking pass); its programme is drawn on 'strip-programme', its layout on 'strip-layout' (no shared draws)
         let mk = -1
         pieces.forEach((p, k) => { if (!p.holes.length && (mk < 0 || ringArea(p.poly) > ringArea(pieces[mk].poly))) mk = k })
         const progRng = stream('strip-programme', block)
@@ -434,11 +434,10 @@ export function fillLots(
           let pctx = ctx
           if (strip && k === mk) {
             const drawn = stripSide ? drawProgramme(params.seed, stripSide.side, stripSide.k, depths[k], ctx.zone, progRng) : 'row'
-            const deepP = drawn === 'bigbox' || drawn === 'tower'
-            programme = fabric === 'strip' && !(deepP && p.holes.length) && programmeFits(drawn, p.poly, sides) ? drawn : 'row'
+            programme = fabric === 'strip' && programmeFits(drawn, p.poly, sides) ? drawn : 'row'
             // R17-R18: the deep programmes lay their own fabric, on the frontage chord
             if (programme === 'bigbox' || programme === 'tower') fabric = programme === 'bigbox' ? 'bigbox' : 'tower-park'
-            pctx = { ...ctx, programme, front: deepP ? frontChord(sides) : undefined, rng: { ...ctx.rng, programme: stream('strip-programme', block) } }
+            pctx = { ...ctx, programme, front: programme === 'bigbox' || programme === 'tower' ? frontChord(sides) : undefined, rng: { ...ctx.rng, programme: stream('strip-layout', block) } }
           }
           let out = p.holes.length
             ? stripLots(p.poly, sides, STRIP_PARAMS[fabric]!(ctx.rng.lots), ctx.rng.lots, p.holes).map((l) => buildLot(l, fabric, ctx))
@@ -504,7 +503,9 @@ export function fillLots(
         const f = laid.res[main][0], mp = pieces[main]
         const open = pieces.reduce((t, p) => t + Math.abs(ringArea(p.poly)) - p.holes.reduce((u, h) => u + Math.abs(ringArea(h)), 0), 0)
         const plan = planFor(form, demand, laid.area, maxFp, open - laid.area, rngP)
-        const again = plan ? inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan, programme: strip ? laid.programme : undefined, front: strip && (f === 'bigbox' || f === 'tower-park') ? frontChord(sidesOf(mp.poly, mp.setbacks)) : undefined, rng: { ...ctx.rng, programme: stream('strip-programme', block) } }), mp.poly) : null
+        // an open-ground piece (a zeilen secondary no slab fits, or the all-green fallback) that is the largest piece is not re-laid with the plan: stray slabs would come back on ground pass 0 left open
+        const openMain = laid.res[main][1].length > 0 && laid.res[main][1].every((l) => l.kind === 'green' && l.role === 'open')
+        const again = plan && !openMain ? inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan, programme: strip ? laid.programme : undefined, front: strip && (f === 'bigbox' || f === 'tower-park') ? frontChord(sidesOf(mp.poly, mp.setbacks)) : undefined, rng: { ...ctx.rng, programme: stream('strip-layout', block) } }), mp.poly) : null
         // discarded when it leaves no building where pass 0 had one, or takes a 0.5 ha block under 10 % built (the sparse-block guard's floor)
         const after = laid.area - kept(laid.res[main][1]) + (again ? kept(again) : 0)
         // ground the re-lay paves (lots, truck yards; decks and garage rows count as their buildings) is in use, not a hole: it counts toward the guard's floor, for at most half of it
