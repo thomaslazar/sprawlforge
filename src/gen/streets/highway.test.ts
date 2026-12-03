@@ -544,3 +544,15 @@ describe('joinFrontageEnds (R6)', () => {
     expect(far.points).toHaveLength(2)
   })
 })
+
+describe('frontage at the window edge', () => {
+  it('a highway that leaves the window on a kink has both frontage roads reaching the edge (within 1 m)', () => {
+    // the tail of seed 42's highway
+    const bent: Road = { ...hw, points: [[0, 2300], [3800, 2040], [3873, 2034], [3903, 2031], [3942, 2022], [3989, 2004], [3998, 2000], [4000, 1995]].map(([x, y]) => ({ x, y })) }
+    for (let seed = 0; seed < 10; seed++) for (const r of frontageRoads(bent, dry, 4000, [], seed)) {
+      const e = r.points.at(-1)!
+      expect(Math.min(e.x, e.y, 4000 - e.x, 4000 - e.y), `${r.id} seed ${seed}`).toBeLessThanOrEqual(1)
+    }
+  })
+})
+

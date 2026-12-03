@@ -594,7 +594,8 @@ const RAMP_M = 40
 export interface Stretch { s0: number; s1: number; extra: number }
 const FRONTAGE_WIDTH = 9
 const FRONTAGE_MIN_M = 60
-const EXTEND_N = 6
+const EXTEND_N = 10 // 100 m: the deepest frontage (122 m off) meets the edge up to 90 m past the highway's end on an oblique exit
+const EXIT_SLACK_N = 5
 
 /** per-side stretches of 200-400 m tiling [0, lengthM]; a last stretch under 120 m is absorbed by the previous one */
 export function frontageStretches(seed: number, side: 'L' | 'R', lengthM: number): Stretch[] {
@@ -677,6 +678,7 @@ export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, ob
   const n = samples.length - 1
   const lengthM = polylineLength(hp)
   const nExtA = ext(core[Math.min(3, n0)], core[0]).length
+  const nExtB = ext(core[Math.max(0, n0 - 3)], core[n0]).length
   // arc of each sample along the highway; extension samples clamp to the ends
   const arcs = samples.map((_, i) => Math.min(lengthM, Math.max(0, ((i - nExtA) / n0) * lengthM)))
   return ([['L', 1], ['R', -1]] as const).flatMap(([tag, sign]) => {
@@ -690,12 +692,16 @@ export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, ob
     })
     // a sample whose step runs against the highway's own direction is a fold at a kink: drop it
     const folded = new Set(off.filter((q, i) => i > 0 && (q.x - off[i - 1].x) * (samples[i].x - samples[i - 1].x) + (q.y - off[i - 1].y) * (samples[i].y - samples[i - 1].y) <= 0))
-    const own = new Map(off.map((q, i) => [q, offAt[i]]))
+    // where the highway leaves the window, its last bent segments sit nearer the offset line (seed 42 F2R stopped 46 m short): no proximity bound on the extension or the last EXIT_SLACK_N samples
+    const own = new Map(off.map((q, i) => [q, (nExtA > 0 && i < nExtA + EXIT_SLACK_N) || (nExtB > 0 && i > n - nExtB - EXIT_SLACK_N) ? 2 : offAt[i]]))
     // distToPolyline: an offset point folded in on the inside of a sharp highway bend sits closer than its own offset
     // (the sample's own offset, not the nearest sample's: a ramp changes it 17 m per sample); a bisected cut point keeps FRONTAGE_OFF
     const ok = (q: Pt) => inWindow(q, sizeM) && !inWater(terrain, q) && !pointInRings(q, obstacles)
       && distToPolyline(q, hp) >= (own.get(q) ?? FRONTAGE_OFF) - 2
-    return cutPieces(off, (q) => ok(q) && !folded.has(q)).map((points, i): Road => ({
+    // a fold at the window exit (the kink where the highway meets the edge) and the sample after it are dropped from the line instead of cutting it there
+    const exit = (i: number) => (nExtA > 0 && i < nExtA + EXIT_SLACK_N) || (nExtB > 0 && i > n - nExtB - EXIT_SLACK_N)
+    const line = off.filter((q, i) => !((folded.has(q) || folded.has(off[i - 1])) && exit(i)))
+    return cutPieces(line, (q) => ok(q) && !folded.has(q)).map((points, i): Road => ({
       id: `${FRONTAGE_ID_PREFIX}${i + 1}${tag}`, class: 'street', width: FRONTAGE_WIDTH, name: null, points,
     }))
   })
