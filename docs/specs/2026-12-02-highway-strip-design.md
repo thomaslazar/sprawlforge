@@ -1,6 +1,6 @@
 # Highway strip rework — design
 
-Status: draft for the user's review (second revision: frontage depth profile). Branch `spec/highway-strip`. Closes the ROADMAP item
+Status: implemented (branch `spec/highway-strip`, GENERATOR_VERSION 14; see "As built" at the end). Branch `spec/highway-strip`. Closes the ROADMAP item
 "Highway strip rework" (user, 2026-10-16: "very boring"; wanted: mixed depths, service roads,
 gaps and yards, drive-ins, occasional big boxes or tower blocks facing the highway).
 Builds on cyberpunk-part2 §2 (frontage roads, strip blocks), buildings §3.2-3.4 (strip fabric),
@@ -331,3 +331,41 @@ significant rises):
   setting in the UI.
 - Whole-map re-roll compatibility: the profile changes every highway seed; there is no
   compatibility mode.
+
+## 9. As built
+
+Decisions the plan pinned while building, and what the re-roll moved.
+
+- **Depth flag.** `LandmarkFlags.stripDepths` (one depth per piece, main piece first) is the plan's
+  addition to §3; `stripProgramme` stores the programme that was laid (the effective one, after a
+  fallback to the row), not the drawn one.
+- **Lost strip blocks (Task 2).** Strip blocks vanished because their frontage polylines were
+  simplified: `isStripBlock` resamples every 10 m and `localOffset` reads the profile per sample.
+  Infill fixes (`c68700d`): the anchor sits on a non-highway ring edge, and the 95 % land rule.
+- **Programme rules.** T4 share bound <= 50 % (two 50/50 picks); T5 corp bigbox 0.7; T7 widths come
+  from `stripLots`' remainder merge (28-110 m, not 30-80); zone folding: tower in corp + commerce,
+  yards in industrial + fringe (`SheetZone` has no entertainment, docks or slum); T8 apron-share
+  denominator is the deep lots; the R14 hall comes from `fitShape` A1, not `buildLot(fitOver)`;
+  strip bigbox `MIN_FIT` [40, 48]; the tower lot is laid front-first and the tower plinth is not
+  modelled (ROADMAP); the dead `rear` draw stays so the stream stays aligned.
+- **Frontage ends.** T13 exempts verges under 8 m; T14 covers frontage-related ends only
+  (tolerance half width + 2); `joinFrontageEnds` joins within 12 m; the frontage reaches the
+  window edge at a kinked exit (`EXTEND_N` 10, tangent from a 30 m chord).
+- **Render.** An invisible `<path data-strip data-depths>` per strip block (interactive detail mode
+  only) is the DOM hook the uicheck scene reads; the canopy scene runs on seed 10.
+- **Re-roll (v14).** Every block id near and far moved on the highway seeds (P1 and S42 included),
+  so uicheck scene ids and P1's "user blocks" were re-derived (P1: B4804 -> B0503, B4801 -> B1905).
+- **Fixed on the way.** A podium whose corner cut left a triangle now falls back to the plain
+  podium (triangles are A16 only, T10).
+- **Pins moved.** Task 2: SPARSE S782 54 -> 58; VISIBLE S782 0.2567 -> 0.2596, S426 0.1743 ->
+  0.2219, S2268 0.2243 -> 0.2278; ROWRES_SHARE P1 0.049 -> 0.0543, S42 0.0958 -> 0.125, S782 0.046
+  -> 0.0617; CORP_SURF S782 0.0098 -> 0.0107; PARK_COUNT P1 22 -> 23; F24_COUNT P1 14 -> 15, S782
+  46 -> 47, S2268 21 -> 20; OFFICEPARKS S42 4 -> 3, S782 10 -> 7. Task 8: ROWRES_SHARE P1 0.0543 ->
+  0.072 (a 47 % rise over the pre-round 0.049, flagged).
+- **Sheds median.** `S42 strip-block buildings read as sheds` measured a median long side of
+  28.0 m over 35 buildings (25 m before Task 3; the programmes' halls and deep rows lifted it), so
+  the >= 28 m rule stands; no rule edit was needed.
+- **Open at close (see the task report):** the phase A failures that sit on blocks far from the
+  highway (S42 R61.8e stubs, S782 zeilen details, P1 and arcology-seed T34 network faults, S782
+  B6003 clinic ground) are zeilen / landmark robustness cases the re-roll surfaced, not strip
+  defects.

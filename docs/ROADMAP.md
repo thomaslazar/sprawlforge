@@ -414,10 +414,11 @@ are one round of their own, after the building pass:
   Barcelona, as fabric mixes, block sizes, street grids and parking habits
   per style; user, 2026-10-19.
 
-- **Highway strip rework** (user, 2026-10-16) — the strip fabric is one row
-  of slabs 15-60 m wide, 14-30 m deep along the highway; the user calls it
-  "very boring". Wanted: mixed depths, service roads, gaps and yards,
-  drive-ins, occasional big boxes or tower blocks facing the highway.
+- **Highway strip rework** (user, 2026-10-16) — *done*,
+  docs/specs/2026-12-02-highway-strip-design.md. Deferred from it: a second
+  service lane behind the lots; elevated-highway looks; a showpiece across
+  the frontage road; a stretch-length / extra setting in the UI; city-style
+  strips; a modelled tower plinth.
 
 - **More variety in what buildings actually are** (user, 2026-10-16) — the
   click popover names a use from fabric × zone × shape (`src/gen/lots/uses.ts`)
