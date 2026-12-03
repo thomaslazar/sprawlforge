@@ -280,7 +280,7 @@ describe('buildings phase A', () => {
     const VISIBLE: Record<string, number> = { P1: 0.284, S42: 0.28, S782: 0.2596, S426: 0.2219, S2268: 0.2278 } // highway strip re-roll (v14): S782 0.2567 -> 0.2596, S426 0.1743 -> 0.2219, S2268 0.2243 -> 0.2278; gap fix: S782 0.238 -> 0.2567, S426 0.171 -> 0.1743, S2268 0.208 -> 0.2243 (F24 block rest keeps its fabric, zeilen lots); parking v2 re-roll (v12): P1 0.274 -> 0.284, S42 0.27 -> 0.28, S782 0.236 -> 0.238, S2268 0.212 -> 0.208 (retail strips park); measured (parking v2 Task 8)
     const P90_RATIO: Record<string, number> = { P1: 2.53, S42: 2.57, S782: 2.44, S426: 2.36, S2268: 2.02 } // buildings re-roll (v13): S782 2.50 -> 2.44 (Task 6: S782's arcology is now a district ground, measured 2.446); parking v2 re-roll (v12): P1 2.55 -> 2.53, S782 2.62 -> 2.50, S426 2.79 -> 2.36, S2268 2.23 -> 2.02 (zeilen lots shrink; user visual pass 2026-10-19); parking v2 re-roll (v12): P1 2.56 -> 2.55, S782 2.68 -> 2.62 (a deck form never falls back to a surface lot); measured (parking v2 Task 8b): lots, decks and truck yards; the 4 x goal is on the ROADMAP
     const IND_SHARE: Record<string, number> = { P1: 0.741, S42: 0.758, S782: 0.768, S426: 0.708, S2268: 0.7872 } // gap fix: S2268 0.79 -> 0.7872; buildings re-roll (v13): S42 0.773 -> 0.758 (district grounds, Task 5), S782 0.797 -> 0.768 (buildings re-roll (v13, Task 4 grounds): the square ground's R39 front and visitor lot); measured (parking v2 Task 8)
-    const ROWRES_SHARE: Record<string, number> = { P1: 0.0543, S42: 0.125, S782: 0.0617, S426: 0, S2268: 0.0646 } // highway strip re-roll (v14): P1 0.049 -> 0.0543, S42 0.0958 -> 0.125, S782 0.046 -> 0.0617; gap fix: S42 0.092 -> 0.0958, S2268 0.059 -> 0.0646; measured (parking v2 Task 8)
+    const ROWRES_SHARE: Record<string, number> = { P1: 0.072, S42: 0.125, S782: 0.0617, S426: 0, S2268: 0.0646 } // highway strip re-roll (v14): P1 0.0543 -> 0.072 (after Tasks 3-7; was 0.049 before the round),  S42 0.0958 -> 0.125, S782 0.046 -> 0.0617; gap fix: S42 0.092 -> 0.0958, S2268 0.059 -> 0.0646; measured (parking v2 Task 8)
     const CORP_SURF: Record<string, number> = { P1: 0, S42: 0, S782: 0.0107, S426: 0, S2268: 0 } // highway strip re-roll (v14): S782 0.0098 -> 0.0107; gap fix: S782 D68 0 -> 0.0098 (one lot in 103 blocks, pre-existing since Task 16); measured (parking v2 Task 8)
     const area = (r: Pt[]) => Math.abs(ringArea(r))
     const PARK_COUNT: Record<string, number> = { P1: 23, S42: 17, S782: 67, S426: 7, S2268: 31 } // highway strip re-roll (v14): P1 22 -> 23; measured (buildings B Task 13): R57 count minus districts with no eligible block
@@ -612,9 +612,9 @@ describe('buildings phase A', () => {
         }
         none('drive mouths', [...new Set(bad)])
         if (name === 'P1') {
-          // the user's blocks: B4804's gap is one lot, B4801's clinic lot is one lot without a walkway
-          expect(m.lots.filter((l) => l.blockId === 'B4804' && l.layout?.kind === 'lot')).toHaveLength(1)
-          const clinic = m.lots.filter((l) => l.blockId === 'B4801' && l.layout?.kind === 'lot')
+          // the user's blocks: a zeilen gap is one lot, the clinic lot is one lot without a walkway (highway strip re-roll (v14): the P1 blocks moved, B4804 -> B0503, B4801 -> B1905)
+          expect(m.lots.filter((l) => l.blockId === 'B0503' && l.layout?.kind === 'lot')).toHaveLength(1)
+          const clinic = m.lots.filter((l) => l.blockId === 'B1905' && l.layout?.kind === 'lot')
           expect(clinic).toHaveLength(1); expect(clinic[0].layout!.walkways).toEqual([])
         }
       })
@@ -934,7 +934,6 @@ describe('highway strip acceptance', () => {
     const classes = new Set(flagged.flatMap((b) => b.flags.stripDepths!.map(depthClass)))
     const progs: Record<string, number> = {}
     for (const b of flagged) { expect(b.flags.stripProgramme, b.id).toBeDefined(); progs[b.flags.stripProgramme!] = (progs[b.flags.stripProgramme!] ?? 0) + 1 }
-    console.log(`T13 ${_}`, JSON.stringify(progs), [...classes].sort().join(','))
     expect(classes.size).toBeGreaterThanOrEqual(2)
   }, 300000)
   it('strip programmes: >= 3 distinct over the three seeds (T13)', () => {

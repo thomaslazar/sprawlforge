@@ -1067,6 +1067,7 @@ function blockFormPodium(piece: Pt[], f: FitBox, chord: [Pt, Pt], sides: Side[],
     if (cut) ({ fp, podium, rest, kind: restKind } = cut)
   }
   fp = organicEdge(fp, chord, fab)
+  if (fp.length < 4) return null // a corner cut can leave a triangle: triangles are A16 only (T10)
   const area = Math.abs(ringArea(fp)), r = ctx.rng.shapes, c = Math.cos(f.angle), s = Math.sin(f.angle)
   const local = fp.map((p) => ({ x: c * (p.x - f.origin.x) + s * (p.y - f.origin.y), y: -s * (p.x - f.origin.x) + c * (p.y - f.origin.y) })) // the fit-box frame
   const [lo, hi] = towerSide(area), kinds: string[] = []

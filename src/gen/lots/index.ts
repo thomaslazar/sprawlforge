@@ -91,6 +91,7 @@ export function fillLots(
   withLandmarks = true, // unit tests of the fabrics switch the R40 pass off
 ): { buildings: Building[]; lots: Lot[]; blocks: Block[]; megablockCores: Map<string, Pt[]>; compounds: Compound[]; landmarks: Landmark[]; arcologyDetails: Map<string, Pt[][]>; rejected: number } {
   const sizeM = params.size * 1000
+  const snapWindow = (q: Pt): Pt => { const f = (v: number) => (v < 0 && v > -1e-3 ? 0 : v > sizeM && v < sizeM + 1e-3 ? sizeM : v); return { x: f(q.x), y: f(q.y) } }
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))
   const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
@@ -137,7 +138,7 @@ export function fillLots(
       const lotId = `LOT${String(lots.length + 1).padStart(5, '0')}`
       const ids: string[] = []
       for (const b of l.buildings) {
-        const fp = ccw(b.footprint)
+        const fp = ccw(b.footprint).map(snapWindow) // a vertex a fraction of a millimetre outside the window (rotation noise at a block on the edge) sits on it
         if (inWater(terrain, ringCentroid(fp))) continue
         if (!accepted(fp)) { rejected++; continue }
         const id = `BLD${String(buildings.length + 1).padStart(4, '0')}`
