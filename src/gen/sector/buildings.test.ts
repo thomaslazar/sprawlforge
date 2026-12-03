@@ -20,6 +20,7 @@ import { fractalNoise2D } from '../terrain/noise'
 import { R40_KINDS, type Block, type Building, type Lot, ParkingLayout, SectorModel, SectorParams } from '../types'
 import { distToPolyline } from '../terrain/rivers'
 import { difference, intersection, type Geom } from '../clip'
+import { depthClass } from '../lots/strip-programmes'
 import { simpleParts } from '../lots/strips'
 import { cutPlazas } from '../lots/index'
 import { outset } from '../lots/landmarks'
@@ -926,5 +927,38 @@ describe('highway strip acceptance', () => {
         expect(d, `${b.id} seed ${p.seed}`).toBeLessThanOrEqual(off + 6)
       }
     }
+  }, 300000)
+  const three = [['H42', H42], ['H3', H3], ['H23', H23]] as const
+  it.each(three)('%s strip blocks carry a programme, >= 2 depth classes per seed (T13)', (_, p) => {
+    const m = gen(p), flagged = m.blocks.filter((b) => b.flags.stripDepths)
+    const classes = new Set(flagged.flatMap((b) => b.flags.stripDepths!.map(depthClass)))
+    const progs: Record<string, number> = {}
+    for (const b of flagged) { expect(b.flags.stripProgramme, b.id).toBeDefined(); progs[b.flags.stripProgramme!] = (progs[b.flags.stripProgramme!] ?? 0) + 1 }
+    console.log(`T13 ${_}`, JSON.stringify(progs), [...classes].sort().join(','))
+    expect(classes.size).toBeGreaterThanOrEqual(2)
+  }, 300000)
+  it('strip programmes: >= 3 distinct over the three seeds (T13)', () => {
+    const seen = new Set(three.flatMap(([, p]) => gen(p).blocks.map((b) => b.flags.stripProgramme).filter(Boolean)))
+    expect(seen.size).toBeGreaterThanOrEqual(3)
+  }, 300000)
+  it.each(three)('%s every strip, sheds and bigbox block >= 3000 m2 is still built (T13)', (_, p) => {
+    const m = gen(p), built = new Set(m.buildings.map((b) => b.blockId))
+    none('empty strip/sheds/bigbox blocks', m.blocks.filter((b) => ['strip', 'sheds', 'bigbox'].includes(b.style) && Math.abs(ringArea(b.footprint)) >= 3000 && !built.has(b.id)).map((b) => `${b.id} ${b.style}`))
+  }, 300000)
+  it.each(three)('%s no strip lot touches a road strip, FACE_LAP stays 0 (T13)', (_, p) => {
+    const m = gen(p), idx = roadIndex(m), hw = m.roads.find((r) => r.class === 'highway')
+    const by: Record<string, number> = { street: SETBACK.street, ramp: SETBACK.ramp, arterial: SETBACK.arterial }
+    const strip = new Set(m.blocks.filter((b) => b.flags.stripDepths).map((b) => b.id)), bad: string[] = []
+    for (const b of m.buildings.filter((x) => strip.has(x.blockId))) for (const q of b.footprint) {
+      idx.forEachInRadius(q, 30, (seg, _pt, d) => { if (d < by[seg.cls] - 2.5) bad.push(`${b.id}/${b.blockId} near ${seg.id} ${d.toFixed(1)} m`) })
+      if (hw) { const { dist: d, t } = nearestT(q, hw.points); if (d < (hw.segments && levelAt(hw.segments, t) === 'sunken' ? SETBACK.sunken : SETBACK.highway) - 2.5) bad.push(`${b.id}/${b.blockId} near highway ${d.toFixed(1)} m`) }
+    }
+    none('strip buildings short of their setback', bad)
+    const lap: string[] = []
+    for (const [i, j] of overlapPairs(m.buildings.map((b) => b.footprint), 0.5)) {
+      const x = m.buildings[i], y = m.buildings[j]
+      if (strip.has(x.blockId) || strip.has(y.blockId)) lap.push(`${x.id}/${y.id} ${x.blockId}/${y.blockId}`)
+    }
+    none('overlapping strip buildings', lap)
   }, 300000)
 })

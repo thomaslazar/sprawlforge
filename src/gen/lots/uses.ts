@@ -1,7 +1,7 @@
 import { hashSeed, mulberry32 } from '../rng'
 import { ringArea } from '../geometry'
 import { LANDMARK_DEFS } from './landmark-defs'
-import type { Block, BlockStyle, Building, District, ZoneType } from '../types'
+import type { Block, BlockStyle, Building, District, StripProgramme, ZoneType } from '../types'
 
 type Z = ZoneType
 /** names per fabric; a zone entry wins over `_` (the fallback for every other zone) */
@@ -29,6 +29,16 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
   park: { _: ['park'] },
 }
 
+/** R15: names by strip programme; `row` is `USES.strip`, the deep programmes read the fabric they lay (yards: sheds) */
+const STRIP_USES: Partial<Record<StripProgramme, string[]>> = {
+  kiosks: ['kiosk row', 'roadside store', 'scrap yard', 'plant hire', 'timber yard', 'workshop', 'storage'],
+  mixed: ['roadside store', 'trade counter', 'tyre shop', 'motel'],
+  drivein: ['diner', 'motel', 'car wash', 'tyre shop'],
+}
+const STRIP_FABRIC: Partial<Record<StripProgramme, BlockStyle>> = { bigbox: 'bigbox', tower: 'tower-park', yards: 'sheds' }
+/** a drive-in hall under a canopy */
+const CANOPY_USES = ['fuel station', 'drive-through']
+
 // the labels come from landmark-defs, not landmark-table: landmark-table imports layout, layout imports parking, and parking imports uses (and reads USES at load)
 const label = (id: string) => Object.values(LANDMARK_DEFS).find((d) => d.id === id)?.label
 /** R46 annex names in an arcology block */
@@ -41,7 +51,8 @@ export function useName(b: Building, block: Block, district: District): string {
   if (/^F\d+$/.test(b.shape) && b.shape !== 'F14') return b.shape === 'F24' && Math.abs(ringArea(b.footprint)) < DISCOUNTER_M2 ? 'discounter' : label(b.shape) ?? 'landmark'
   if ((block.style === 'arcology' || block.style === 'plaza') && block.flags?.arcology && ANNEX[b.shape]) return ANNEX[b.shape] // a ground block, not a non-ring arcology's built rim
   const shape: string[] | undefined = b.shape === 'A19' ? ['corporate headquarters', 'hotel tower'] : b.shape === 'F14' ? ['parking garage'] : b.shape === 'A11' && block.style === 'zeilen' ? ['residential tower'] : b.shape === 'A11' && block.style === 'officepark' ? ['office tower'] : b.shape === 'G1' ? ['garage row'] : b.shape === 'hive' ? ['hive cell'] : undefined
-  const t = USES[block.style]
-  const list = shape ?? t[district.zone] ?? t._!
+  const prog = block.flags?.stripProgramme
+  const t = USES[(prog && STRIP_FABRIC[prog]) || block.style]
+  const list = shape ?? (prog === 'drivein' && b.canopy ? CANOPY_USES : prog && STRIP_USES[prog]) ?? t[district.zone] ?? t._!
   return mulberry32(hashSeed(0, 'use', b.id)).pick(list)
 }

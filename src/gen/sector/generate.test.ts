@@ -1189,6 +1189,28 @@ describe('frontage', () => {
   }
 })
 
+describe('strip frontage ends (T14)', () => {
+  const mk = (seed: number, tags: string): SectorParams => ({ ...resolveTags(materializeTags(seed, stateFromSearch(`?seed=${seed}&tags=${tags}&pack=generic&theme=print`, seed).tags)), seed, pack: 'generic', theme: 'print' })
+  const three = [['H42', mk(42, 'coastal,medium,dense,fringe,lively,mixed,river,arcology')], ['H3', mk(3, 'coastal,medium,dense,balanced,normal,mixed,river')], ['H23', mk(23, 'coastal,medium,dense,balanced,normal,mixed,river')]] as const
+  it.each(three)('%s no street end within 60 m of a frontage road dangles (T14)', (_, p) => {
+    const m = modelFor(p), fr = m.roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX)), S = m.meta.sizeM
+    const idx = new RoadIndex(200)
+    for (const r of m.roads) if (r.class !== 'ramp') idx.add(r.id, r.points, r.class)
+    const bad: string[] = []
+    for (const r of m.roads.filter((x) => x.class !== 'ramp' && x.class !== 'highway')) {
+      if (Math.hypot(r.points[0].x - r.points.at(-1)!.x, r.points[0].y - r.points.at(-1)!.y) < 1) continue
+      for (const e of [r.points[0], r.points.at(-1)!]) {
+        if (e.x < 20 || e.y < 20 || e.x > S - 20 || e.y > S - 20) continue // the edge tolerance of the frontage test above
+        if (!fr.some((f) => distToPolyline(e, f.points) < 60)) continue
+        if (idx.nearestMatching(e, 6, (h) => h.id !== r.id)) continue
+        if ([-15, 0, 15].some((dx) => [-15, 0, 15].some((dy) => inWater(m.terrain, { x: e.x + dx, y: e.y + dy })))) continue
+        bad.push(`${r.id}@${Math.round(e.x)},${Math.round(e.y)}`)
+      }
+    }
+    expect(bad).toEqual([])
+  }, 300000)
+})
+
 describe('compound names', () => {
   it('are drawn after the landmark names, which stay as before', { timeout: 300000 }, () => {
     const m = generateSector({ ...base, corpDominance: 0.85, arcology: true, megablock: true })
