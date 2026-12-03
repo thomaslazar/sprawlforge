@@ -880,6 +880,24 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
     const len = await m.locator('.map-viewport').evaluate((e) => e.innerHTML.length)
     if (len >= 400000) fail(`mobile: zoom-1 4 km svg is ${len} chars, expected < 400000`)
   }
+  // the ~200 m scale (0.75 css px per metre) is still over the budget (raster mode), yet the raster draws the detail rings (S42 ARC1 park, 2077, 2671)
+  {
+    const toScreen = () => m.evaluate(([x, y]) => { const c = document.querySelector('.map-viewport svg'); const q = new DOMPoint(x, y).matrixTransform(c.getScreenCTM()); return { x: q.x, y: q.y } }, [2077, 2671])
+    const box = await mapBoxM()
+    const at = await toScreen()
+    await ptr('pointerdown', 1, at.x, at.y) // drag the park point to the screen centre; zoom-in buttons then keep it there
+    for (let i = 1; i <= 5; i++) await ptr('pointermove', 1, at.x + ((box.x + box.width / 2 - at.x) * i) / 5, at.y + ((box.y + box.height / 2 - at.y) * i) / 5)
+    await ptr('pointerup', 1, box.x + box.width / 2, box.y + box.height / 2)
+    await m.waitForTimeout(800)
+    for (let n = 0; n < 12 && (await readTransformM()).zoom < 0.75; n++) { await m.getByRole('button', { name: 'Zoom in' }).click(); await m.waitForTimeout(700) }
+    await m.waitForTimeout(1000)
+    const z = (await readTransformM()).zoom
+    if (z < 0.75) fail(`mobile: could not reach 0.75 px/m (zoom ${z})`)
+    if ((await m.locator('svg [data-buildings]').count()) !== 0) fail('mobile: svg buildings at the 200 m scale (budget no longer binds, the raster-details check is moot)')
+    const d = await m.evaluate(() => document.querySelector('canvas.map-detail').dataset.details)
+    if (!(Number(d) > 0)) fail(`mobile: raster drew ${d} detail rings at the 200 m scale in the arcology park`)
+    await m.screenshot({ path: `${OUT}/mobile-raster-details.png` })
+  }
   // zoom (buttons) until the iOS budget lets the detail appear, then the svg must still be under the ~1 MB crash line
   {
     let n = 0

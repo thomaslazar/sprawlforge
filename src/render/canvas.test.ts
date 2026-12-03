@@ -46,4 +46,19 @@ describe('raster detail', () => {
     expect(q.lots + q.buildings).toBeGreaterThan(0)
     expect(q.lots + q.buildings).toBeLessThan(full.lots + full.buildings)
   })
+  it('draws detail rings from 0.5 px per metre, none below', () => {
+    const hex = (cx: number, cy: number) => Array.from({ length: 6 }, (_, i) => ({ x: cx + 3 * Math.cos((i * Math.PI) / 3), y: cy + 3 * Math.sin((i * Math.PI) / 3) }))
+    const tower = { ...model.buildings[0], id: 'T', shape: 'E3', footprint: hex(30, 30), details: [hex(30, 30)] }
+    const m = { ...model, lots: [], buildings: [tower], landmarks: [], arcologies: [{ details: [hex(10, 10), hex(20, 10), hex(40, 10)] }] } as unknown as typeof model
+    const run = (w: number, mm: typeof model) => {
+      const ctx = fakeCtx()
+      const box = { x: 0, y: 0, w: 60, h: 60 }
+      return { ctx, ...drawDetail(ctx as unknown as CanvasRenderingContext2D, mm, theme, box, w, w) }
+    }
+    const a = run(60, m)
+    expect(a.details).toBe(4)
+    expect(a.ctx.strokes).toBeGreaterThanOrEqual(3) // building, tower rings, tree outlines
+    expect(a.ctx.strokes).toBeGreaterThan(run(60, { ...m, arcologies: [] } as typeof model).ctx.strokes)
+    expect(run(15, m).details).toBe(0)
+  })
 })

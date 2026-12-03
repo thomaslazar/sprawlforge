@@ -1,7 +1,7 @@
 import type { Pt, Rect } from '../gen/geometry'
 import type { SectorModel } from '../gen/types'
 import type { Theme } from './theme'
-import { hiveBuildingIds, stripBuildingIds } from './landmarks'
+import { hiveBuildingIds, stripBuildingIds, isTower } from './landmarks'
 
 /** the ring's bounding box meets the box (same rule as inWindow in svg.ts) */
 function meets(r: Pt[], b: Rect): boolean {
@@ -24,7 +24,7 @@ function trace(ctx: CanvasRenderingContext2D, rings: Pt[][]): void {
 }
 
 /** draws the detail groups (lots by kind, then generic buildings, then podiums) of `model` inside `box` (metres) onto `ctx`, whose canvas is `w` x `h` device px covering `box` */
-export function drawDetail(ctx: CanvasRenderingContext2D, model: SectorModel, theme: Theme, box: Rect, w: number, h: number): { lots: number; buildings: number } {
+export function drawDetail(ctx: CanvasRenderingContext2D, model: SectorModel, theme: Theme, box: Rect, w: number, h: number): { lots: number; buildings: number; details: number } {
   const k = w / box.w // device px are rounded, so the aspect check is loose
   if (Math.abs(h / box.h / k - 1) > 1e-2) throw new Error('canvas and box aspect differ')
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -52,5 +52,23 @@ export function drawDetail(ctx: CanvasRenderingContext2D, model: SectorModel, th
     ctx.fill()
     if (k >= 0.5) ctx.stroke()
   }
-  return { lots, buildings: bs.length }
+  // detail rings (trees, landmark and building details), as the svg's data-towers / data-details groups
+  let details = 0
+  if (k >= 0.5) {
+    const rings = (bb: { details?: Pt[][] }[]) => bb.flatMap((b) => b.details ?? []).filter((r) => meets(r, box))
+    const towers = rings(model.buildings.filter(isTower))
+    const others = [...rings(model.buildings.filter((b) => !isTower(b))), ...rings(model.landmarks), ...rings(model.arcologies)]
+    details = towers.length + others.length
+    if (towers.length) {
+      trace(ctx, towers)
+      ctx.fillStyle = theme.building.fill
+      ctx.fill()
+      ctx.stroke()
+    }
+    if (others.length) {
+      trace(ctx, others)
+      ctx.stroke()
+    }
+  }
+  return { lots, buildings: bs.length, details }
 }
