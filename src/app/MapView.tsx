@@ -31,7 +31,7 @@ export function MapView({
   /** the map is being panned (past the click threshold) or zoomed */
   onMove?: () => void
   /** over the detail budget: draws the window's lots and buildings into the canvas layer (w x h device px covering box); null under it */
-  raster?: ((ctx: CanvasRenderingContext2D, box: Rect, w: number, h: number) => { lots: number; buildings: number }) | null
+  raster?: ((ctx: CanvasRenderingContext2D, box: Rect, w: number, h: number) => { lots: number; buildings: number; details: number }) | null
 }) {
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 })
   // synchronous view mirror: gesture handlers read/write it directly, so rapid
@@ -142,6 +142,7 @@ export function MapView({
     if (!raster) {
       if (drawnKey.current !== 'off') { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h) } // drawDetail leaves its world transform on the context
       drawnKey.current = 'off'
+      delete cv.dataset.lots; delete cv.dataset.buildings; delete cv.dataset.details
       return
     }
     const key = `${vb}|${w}x${h}|${rasterId(raster)}`
@@ -149,6 +150,7 @@ export function MapView({
     drawnKey.current = key
     const t0 = performance.now()
     const r = raster(ctx, b, w, h)
+    Object.assign(cv.dataset, { lots: String(r.lots), buildings: String(r.buildings), details: String(r.details) }) // uicheck hook
     dlog(`raster ${r.lots} lots ${r.buildings} buildings ${Math.round(performance.now() - t0)} ms`)
   }, [bakedView, size, S, base, top, raster]) // re-bakes and redraws on a new svg, view, size or raster
 

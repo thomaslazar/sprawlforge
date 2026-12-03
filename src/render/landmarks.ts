@@ -95,3 +95,6 @@ export function renderCompounds(model: SectorModel, theme: Theme, out: string[])
     }
   }
 }
+
+/** podium/roof towers (solid in the building fill); every other detail ring stays an outline */
+export const isTower = (b: { shape: string }) => b.shape === 'A19' || b.shape === 'E3' || b.shape === 'E5' || b.shape === 'B1T'

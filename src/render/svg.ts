@@ -2,7 +2,7 @@ import type { SectorModel } from '../gen/types'
 import type { Pt } from '../gen/geometry'
 import type { Theme } from './theme'
 import { renderHighway, renderJunctionMarkers } from './highway'
-import { renderCompounds, hiveBuildingIds, stripBuildingIds, renderLandmarks } from './landmarks'
+import { renderCompounds, hiveBuildingIds, stripBuildingIds, renderLandmarks, isTower } from './landmarks'
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -347,8 +347,6 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const shownPodiums = detail ? podiums.filter((b) => keep(b.footprint)) : []
   if (shownPodiums.length)
     out.push(`<path data-podiums="1" d="${shownPodiums.map((b) => ringD(b.footprint)).join(' ')}" fill="url(#podium-hatch)" stroke="${theme.building.stroke}" stroke-width="1"/>`)
-  // podium/roof towers are solid in the building fill; every other detail ring stays an outline
-  const isTower = (b: { shape: string }) => b.shape === 'A19' || b.shape === 'E3' || b.shape === 'E5' || b.shape === 'B1T'
   const ringsD = (bs: typeof model.buildings) => bs.flatMap((b) => (b.details ?? []).filter(keep).map(ringD)).join(' ')
   const towerD = detail ? ringsD(model.buildings.filter(isTower)) : ''
   const detailD = !detail ? '' : [ringsD(model.buildings.filter((b) => !isTower(b))), ...model.landmarks.flatMap((l) => l.details).filter(keep).map(ringD), ...model.arcologies.flatMap((a) => a.details ?? []).filter(keep).map(ringD)].filter(Boolean).join(' ')
