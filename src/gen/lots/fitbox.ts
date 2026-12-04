@@ -6,7 +6,18 @@ const EPS = 1e-6
 const WIDE = 120
 
 /** R10: largest-area chord-aligned rectangle in the lot (x along the chord, y inward), x0 < x1 on a 1 m grid, front on the innermost frontage point of [x0, x1], as deep as fits; ties -> wider */
+// the same lot is fitted many times along the pipeline (strips, layout, parking, driveways): memoised per lot array and chord
+const memo = new WeakMap<Pt[], { c: number[]; n: number; b: FitBox }[]>()
 export function fitBox(lot: Pt[], chord: [Pt, Pt]): FitBox {
+  const c = [chord[0].x, chord[0].y, chord[1].x, chord[1].y]
+  const hits = memo.get(lot) ?? []
+  const hit = hits.find((h) => h.n === lot.length && h.c.every((v, i) => v === c[i]))
+  const b = hit?.b ?? fitBoxRaw(lot, chord)
+  if (!hit) { hits.push({ c, n: lot.length, b }); memo.set(lot, hits) }
+  return { ...b, origin: { ...b.origin } }
+}
+
+function fitBoxRaw(lot: Pt[], chord: [Pt, Pt]): FitBox {
   let [o, e] = chord
   const frame = (): { u: Pt; n: Pt; q: Pt[] } => {
     const l = Math.hypot(e.x - o.x, e.y - o.y) || 1
@@ -42,6 +53,7 @@ export function fitBox(lot: Pt[], chord: [Pt, Pt]): FitBox {
     samples.sort((a, b) => a.x - b.x)
     for (const s of samples) s.s = section(s.x)
     let best = { area: 0, w: 0, d: 0, x0: 0, front: 0 }
+    const xMax = Math.min(hi, r1[1]) + 1e-6
     for (let i = 0; i < samples.length; i++) {
       const a = samples[i]
       const x0 = a.v ?? minX + a.g * step
@@ -52,6 +64,7 @@ export function fitBox(lot: Pt[], chord: [Pt, Pt]): FitBox {
         if (!c.s) break
         front = Math.max(front, c.s[0]); back = Math.min(back, c.s[1])
         if (back <= front) break
+        if ((xMax - x0) * (back - front) < best.area - 1e-9) break // depth only shrinks: no later x1 can beat or tie best
         const x1 = c.v ?? minX + c.g * step
         if ((c.g < 0 && c.v === undefined) || x1 <= x0 || x1 < r1[0] - 1e-9 || x1 > r1[1] + 1e-9) continue
         const w = x1 - x0, d = back - front, area = w * d

@@ -210,10 +210,14 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
   // R9: what the lots leave of the piece, one filler per leftover polygon
   let rest = difference(pieceGeom, ...laid.map((l) => [ring(l.poly)] as Geom))
   // same clipper2-js collinear miss as in trim: a leftover larger than piece - holes - lots + the lots' measured overlap with each other and with the holes (+ 5 m2) is wrong
-  let lap = 0
-  for (let i = 0; i < laid.length; i++) for (let j = i + 1; j < laid.length; j++) if (overlaps(laid[i].box, laid[j].box)) lap += area(intersection([ring(laid[i].poly)], [ring(laid[j].poly)]))
-  for (const l of laid) for (const h of holes) if (overlaps(l.box, boxOf(h))) lap += area(intersection([ring(l.poly)], [ring(h)]))
-  const want = Math.abs(ringArea(piece)) - holes.reduce((t, h) => t + Math.abs(ringArea(h)), 0) - laid.reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0) + lap
+  // lap >= 0 only raises want, so it is measured only when the cheap bound (lap = 0) already flags the leftover
+  const lapOf = () => {
+    let lap = 0
+    for (let i = 0; i < laid.length; i++) for (let j = i + 1; j < laid.length; j++) if (overlaps(laid[i].box, laid[j].box)) lap += area(intersection([ring(laid[i].poly)], [ring(laid[j].poly)]))
+    for (const l of laid) for (const h of holes) if (overlaps(l.box, boxOf(h))) lap += area(intersection([ring(l.poly)], [ring(h)]))
+    return lap
+  }
+  const want0 = Math.abs(ringArea(piece)) - holes.reduce((t, h) => t + Math.abs(ringArea(h)), 0) - laid.reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0)
   // a ring-shaped leftover (holes) is cut by the extended sides of the hole box, in the frame of the longest piece edge, into simple pieces
   const [fa, fb] = longest(piece), fu = unit(fa, fb), fn = left(fu)
   const toF = ([x, y]: [number, number]) => ({ x: (x - fa.x) * fu.x + (y - fa.y) * fu.y, y: (x - fa.x) * fn.x + (y - fa.y) * fn.y })
@@ -237,7 +241,11 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
   let res = fillers(rest)
   // a leftover reaching outside the piece is the same miss, whatever its area
   const spill = (g: MultiPolygon) => area(difference(g, pieceGeom))
-  if (area(rest) > want + 5 || spill(rest) > 0.5) {
+  const restArea = area(rest)
+  let lap: number | undefined
+  const wantFull = () => want0 + (lap ??= lapOf())
+  if ((restArea > want0 + 5 && restArea > wantFull() + 5) || spill(rest) > 0.5) {
+    const want = wantFull()
     // the retry stands only when it is nearer the expected area (or no longer spills) and (with holes) its cut pieces add up to its own area (the clipper can also lose the cuts)
     const alt = difference(pieceGeom, ...laid.map((l) => [ring(shrunk(l.poly))] as Geom))
     if (Math.abs(area(alt) - want) < Math.abs(area(rest) - want) || spill(rest) > 0.5 && spill(alt) <= 0.5) { const r2 = fillers(alt); if (!holes.length || lotsArea(r2) >= 0.98 * area(alt)) res = r2 }
