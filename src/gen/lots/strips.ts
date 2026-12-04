@@ -1,5 +1,5 @@
 import { difference, intersection, unionPositive, type Geom, type MultiPolygon } from '../clip'
-import { boxOf, pointInRings, ringArea, ringCentroid, type Box, type Pt } from '../geometry'
+import { boxOf, convexApart, insideConvex, isConvex, pointInRings, ringArea, ringCentroid, type Box, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import { fitBox, holds } from './fitbox'
 import type { BlockStyle } from '../types'
@@ -24,6 +24,14 @@ const unring = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => (
 const area = (g: MultiPolygon): number => g.reduce((t, pg) => t + Math.abs(ringArea(unring(pg[0]))) - pg.slice(1).reduce((h, r) => h + Math.abs(ringArea(unring(r))), 0), 0)
 const scaled = (p: Pt[], f: number): Pt[] => { const c = ringCentroid(p); return p.map((q) => ({ x: c.x + (q.x - c.x) * f, y: c.y + (q.y - c.y) * f })) }
 const shrunk = (p: Pt[]): Pt[] => scaled(p, 0.9995)
+// clipper2's output ring: positive winding, starting at the max-y (then max-x) vertex; downstream reads lot vertex order
+const asClipper = (p: Pt[]): Pt[] => {
+  const q = p.map((v) => ({ x: Math.round(v.x * 1000) / 1000, y: Math.round(v.y * 1000) / 1000 })), r = ringArea(q) < 0 ? q.reverse() : q
+  let k = 0
+  for (let i = 1; i < r.length; i++) if (r[i].y > r[k].y || (r[i].y === r[k].y && r[i].x > r[k].x)) k = i
+  return [...r.slice(k), ...r.slice(0, k)]
+}
+const closed = (p: Pt[]) => [...ring(p), [p[0].x, p[0].y] as [number, number]]
 const overlaps = (a: Box, b: Box) => a.x0 < b.x1 - 0.01 && b.x0 < a.x1 - 0.01 && a.y0 < b.y1 - 0.01 && b.y0 < a.y1 - 0.01
 const longest = (r: Pt[]): [Pt, Pt] => {
   let best: [Pt, Pt] = [r[0], r[1 % r.length]]
@@ -82,8 +90,9 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
   const trim = (poly: Pt[], hit: Pt[][]): Pt[] | null => {
     // clipper2-js misses when an operand edge runs collinear with a piece edge (corner lots, slanted ends): an
     // intersection larger than its operand is the tell; retry with the operand pulled 0.05 % towards its centroid
-    let g = intersection([ring(poly)], pieceGeom)
+    let g = !holes.length && isConvex(poly) && insideConvex(poly, piece) ? [[closed(asClipper(poly))]] : intersection([ring(poly)], pieceGeom)
     if (area(g) > Math.abs(ringArea(poly)) + 0.01) g = intersection([ring(shrunk(poly))], pieceGeom)
+    hit = hit.filter((h) => !convexApart(poly, h)) // neighbours that only share an edge cut nothing
     if (hit.length && g.length) {
       const g0 = g
       g = difference(g0, ...hit.map((h) => [ring(h)] as Geom))
@@ -164,8 +173,8 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
       const raw = [...front, ...front.map((q, i) => ({ x: q.x + o2[i].x, y: q.y + o2[i].y })).reverse()]
       let poly: Pt[] | null = raw
       const rb = boxOf(raw)
-      const hit = prior.filter((l) => overlaps(l.box, rb)).map((l) => l.poly)
-      if (front.length > 2 || hit.length || holes.some((h) => overlaps(boxOf(h), rb)) || s <= a0 + EPS || e >= a1 - EPS || !within(raw)) poly = trim(raw, hit) // plain quad unless it spans a vertex, touches a trim or a hole's box, ends a side (a slanted neighbour edge cuts it) or leaves the piece (thinner than D there)
+      const near = prior.filter((l) => overlaps(l.box, rb)), hit = near.filter((l) => !convexApart(raw, l.poly)).map((l) => l.poly)
+      if (front.length > 2 || near.length || holes.some((h) => overlaps(boxOf(h), rb)) || s <= a0 + EPS || e >= a1 - EPS || !within(raw)) poly = trim(raw, hit) // plain quad unless it spans a vertex, touches a trim or a hole's box, ends a side (a slanted neighbour edge cuts it) or leaves the piece (thinner than D there)
       if (!poly) return null
       const chord: [Pt, Pt] = [front[0], front[front.length - 1]]
       return { s, e, gap, poly, chord, ok: gap ? false : holds(fitBox(poly, chord), 6, 8) }
@@ -195,7 +204,7 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
     for (const l of res) {
       let poly: Pt[] | null = l.poly, ok = l.ok
       if (convex) {
-        const b = boxOf(poly), hit = kept.filter((k) => overlaps(boxOf(k), b))
+        const lp = l.poly, b = boxOf(lp), hit = kept.filter((k) => overlaps(boxOf(k), b) && !convexApart(lp, k))
         if (hit.length && area(intersection([ring(poly)], ...hit.map((h) => [ring(h)] as Geom))) > 0.01) {
           poly = trim(poly, hit)
           if (!poly) continue
@@ -213,7 +222,7 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
   // lap >= 0 only raises want, so it is measured only when the cheap bound (lap = 0) already flags the leftover
   const lapOf = () => {
     let lap = 0
-    for (let i = 0; i < laid.length; i++) for (let j = i + 1; j < laid.length; j++) if (overlaps(laid[i].box, laid[j].box)) lap += area(intersection([ring(laid[i].poly)], [ring(laid[j].poly)]))
+    for (let i = 0; i < laid.length; i++) for (let j = i + 1; j < laid.length; j++) if (overlaps(laid[i].box, laid[j].box) && !convexApart(laid[i].poly, laid[j].poly)) lap += area(intersection([ring(laid[i].poly)], [ring(laid[j].poly)]))
     for (const l of laid) for (const h of holes) if (overlaps(l.box, boxOf(h))) lap += area(intersection([ring(l.poly)], [ring(h)]))
     return lap
   }

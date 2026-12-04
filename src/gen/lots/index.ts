@@ -1,5 +1,5 @@
 import { difference, intersection, type Geom } from '../clip'
-import { boxOf, pointInRings, polylineLength, ringArea, ringCentroid, segmentsIntersect, type Box, type Pt } from '../geometry'
+import { type Box, boxOf, convexApart, insideConvex, pointInRings, polylineLength, type Pt, ringArea, ringCentroid, segmentsIntersect } from '../geometry'
 import { distToPolyline } from '../terrain/rivers'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
@@ -60,7 +60,7 @@ export function inPiece(out: LotOut[], piece: Pt[]): LotOut[] {
     // cheap first: a lot leaves its piece only when a lot vertex lies outside it or an edge of each crosses
     const bx = boxOf(l.poly)
     if (l.poly.every((v) => pointInRings(v, [piece])) && !piece.some((a, i) => { const b = piece[(i + 1) % piece.length]; return Math.max(a.x, b.x) >= bx.x0 && Math.min(a.x, b.x) <= bx.x1 && Math.max(a.y, b.y) >= bx.y0 && Math.min(a.y, b.y) <= bx.y1 && l.poly.some((c, j) => segmentsIntersect(a, b, c, l.poly[(j + 1) % l.poly.length])) })) return [l]
-    if (areaOfGeom(difference([toRing(ccw(l.poly))], [toRing(ccw(piece))])) <= 0.5) return [l]
+    if (insideConvex(l.poly, piece) || areaOfGeom(difference([toRing(ccw(l.poly))], [toRing(ccw(piece))])) <= 0.5) return [l]
     return solids(intersection([toRing(ccw(l.poly))], [toRing(ccw(piece))])).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA)
       .map((poly) => ({ ...l, poly, buildings: l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, [...poly, poly[0]]) <= 0.05)) }))
   })
@@ -516,7 +516,7 @@ export function fillLots(
         const boxes = again ? again.map((l) => boxOf(l.poly)) : []
         const sound = !again || again.every((l, i) => {
           const ps = simpleParts(ccw(l.poly))
-          return ps.length >= 1 && again.every((o, k) => k <= i || l.kind === 'pool' || o.kind === 'pool' || !boxesMeet(boxes[i], boxes[k]) || intersection([toRing(ccw(l.poly))], [toRing(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0) <= 0.5)
+          return ps.length >= 1 && again.every((o, k) => k <= i || l.kind === 'pool' || o.kind === 'pool' || !boxesMeet(boxes[i], boxes[k]) || convexApart(l.poly, o.poly) || intersection([toRing(ccw(l.poly))], [toRing(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0) <= 0.5)
         })
         // pass 1 replaces pass 0 only when it parks: a re-lay without a lot would re-roll the buildings for nothing (streams continue)
         const parks = !!again && again.some((l) => l.parking)
