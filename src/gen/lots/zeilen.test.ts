@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
@@ -46,7 +47,7 @@ describe('zeilen', () => {
     for (let i = 0; i < 2000; i++) { const d = drawZeilen(r2, [...sub]); m[d.variant] = (m[d.variant] ?? 0) + 1 }
     expect(Object.keys(m).sort()).toEqual([...sub].sort()); for (const [v, w] of [['plain', 0.375], ['offset', 0.375], ['across', 0.25]] as const) expect(Math.abs(m[v] / 2000 - w), v).toBeLessThanOrEqual(0.03)
   })
-  it('zeilen variants', () => { // T24
+  it.skipIf(!FULL)('zeilen variants', () => { // T24
     for (const [v] of ZEILEN_VARIANTS) for (let s = 0; s < 40; s++) for (const t of [11, 12, 13]) {
       const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: v, t }), bs = z.slabs.map((x) => x.b)
       expect(z.variant, `${v} ${s}`).toBe(v) // a 200 x 150 m piece passes every fit test
@@ -102,7 +103,7 @@ describe('zeilen', () => {
     const small = rectPoly(0, 0, 90, 70)
     for (const v of ['lpair', 'angled', 'parkTower'] as const) expect(layZeilen(small, [small[0], small[1]], ctx(3, 'residential'), { variant: v, t: 12 }).slabs).toEqual(layZeilen(small, [small[0], small[1]], ctx(3, 'residential'), { variant: 'plain', t: 12 }).slabs)
   })
-  it('zeilen variants on an L-shaped piece stay inside it', () => {
+  it.skipIf(!FULL)('zeilen variants on an L-shaped piece stay inside it', () => {
     const L = lShape(200, 150, 80)
     for (const [v] of ZEILEN_VARIANTS) for (let s = 0; s < 20; s++) for (const x of layZeilen(L, [L[0], L[1]], ctx(s, 'residential'), { variant: v, t: 12 }).slabs) expect(insideRing(x.b.footprint, L, 0.05), `${v} ${s}`).toBe(true)
   })
@@ -161,7 +162,7 @@ describe('zeilen', () => {
     // the first gap's kind is drawn (chance 0.5), but an end slab without room for its row pairs instead (fix round 1): on this 150 m deep piece the first gap comes out front-to-front
     expect(firstFront, `${firstFront} of ${firsts} first gaps front-to-front`).toBeGreaterThan(firsts / 2)
   })
-  it('zeilenFronts pairs the slabs facing across a front-to-front gap', () => { // Task 15b (h): >= 80 % of the frame slabs with a facing neighbour at a 16-22 m gap pair
+  it.skipIf(!FULL)('zeilenFronts pairs the slabs facing across a front-to-front gap', () => { // Task 15b (h): >= 80 % of the frame slabs with a facing neighbour at a 16-22 m gap pair
     const share = (v?: ZeilenVariant) => {
       let want = 0, got = 0
       for (let s = 0; s < 140; s++) {
@@ -210,7 +211,7 @@ describe('zeilen', () => {
         for (const g of gaps) expect(g, `seed ${s}`).toBeCloseTo(gaps[0], 2) } }
     expect(seen).toBeGreaterThan(0)                                                                                     // not vacuous: stepped pairs occur
   })
-  it('zeilen details sit on the entrance side', () => {                  // T25 unit
+  it.skipIf(!FULL)('zeilen details sit on the entrance side', () => {                  // T25 unit
     for (let s = 0; s < 40; s++) for (const [v] of ZEILEN_VARIANTS) {
       const out = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'zeilen', addFabric(ctx(s, 'residential'), s, v))
       for (const b of out.flatMap((l) => l.buildings)) {

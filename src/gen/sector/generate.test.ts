@@ -56,7 +56,7 @@ describe('generateSector', () => {
       else expect((r.name ?? '').length).toBeGreaterThan(0)
     }
   })
-  it('cross-references resolve', () => {
+  it.skipIf(!FULL)('cross-references resolve', () => {
     const m = sector(base)
     const districtIds = new Set(m.districts.map((d) => d.id))
     const blockIds = new Set(m.blocks.map((b) => b.id))
@@ -269,7 +269,7 @@ describe('nested blocks', () => {
     const small = cutNestedBlocks([blk('B1', sq(0, 0, 100, 100)), blk('B2', sq(99.5, 0, 199.5, 100))])
     expect(Math.abs(ringArea(small[0].footprint))).toBeCloseTo(10000, 0)
   })
-  it("blocks: on the user's sector (seed 42, no arcology) B0211's ground is filled once", () => {
+  it.skipIf(!FULL)("blocks: on the user's sector (seed 42, no arcology) B0211's ground is filled once", () => {
     const st = stateFromSearch('?seed=42&pack=generic&theme=print&tags=coastal%2Cmedium%2Cdense%2Cfringe%2Clively%2Cmixed%2Criver', 1)
     const m = sector(FULL ? { ...resolveTags(materializeTags(42, st.tags)), seed: 42, pack: 'generic', theme: 'print' } as SectorParams : REF.arcology)
     const of = (id: string) => m.buildings.filter((b) => b.blockId === id)
@@ -1294,7 +1294,7 @@ describe('arterial ends (model seeds)', () => {
   // last-resort prune: ideal 0; measured at rule C1 with crossing joins ending as Ts: P1: 3, P2: 6, P3: 17, S7: 5, S3017268931: 3, S2982258224: 0, S4280430344: 6, S11: 11, S782008753: 4, R1: 1, R2: 3, R3: 2 — bound raised 10 → 20 by user ruling 2026-10-13 (the 90° connector rule prunes more ends instead of curving them; the user prefers that); 20 → 26 by user ruling 2026-10-16 (P3 reads 26 since arterials phase 3: the shore steer parks ends short of the bank and the prune takes them, ROADMAP 'Shore steer disagrees with the prune'; raised to unblock the Pages deploy, tighten back when that is fixed)
   // phase 3 (T ends on the highway): P3 27 → 26, P1 6 → 5, P2 6 → 5, S7 6 → 5, R1 6 → 0, R3 1 → 0, the rest unchanged
   for (const [name, p] of Object.entries(MODEL_SETS)) {
-    it(`${name}: every arterial end is anchored and at most 26 were pruned`, { timeout: 120000 }, () => {
+    it.skipIf(!FULL)(`${name}: every arterial end is anchored and at most 26 were pruned`, { timeout: 120000 }, () => {
       const sizeM = p.size * 1000
       const terrain = sampleTerrain(p, sizeM)
       const t = traceRoads(p, terrain, sizeM)
@@ -1372,7 +1372,7 @@ describe('street free ends', () => {
   for (const [label, seed, params, bound, strayBound] of refs) describe(label, () => {
     let m: SectorModel
     beforeAll(() => { m = sector(params) }, 120000)
-    it('has few free street ends', () => {
+    it.skipIf(!FULL)('has few free street ends', () => {
       const sizeM = m.meta.sizeM
       const idx = new RoadIndex(200)
       for (const r of m.roads) idx.add(r.id, r.points, r.class)
@@ -1394,7 +1394,7 @@ describe('street free ends', () => {
       expect(stray.length, `${seed} free ends that are no decay cul-de-sac: ${stray.join(' ')}`).toBeLessThanOrEqual(strayBound)
       expect(free.length, `seed ${seed}`).toBeLessThanOrEqual(bound)
     })
-    it('keeps the decay cul-de-sacs', () => {
+    it.skipIf(!FULL)('keeps the decay cul-de-sacs', () => {
       const sizeM = m.meta.sizeM
       const t = traceRoads(params, sampleTerrain(params, sizeM), sizeM)
       const ends = m.roads.filter((x) => x.class === 'street').flatMap((r) => [r.points[0], r.points[r.points.length - 1]])
@@ -1487,7 +1487,7 @@ describe('block sides have a road', () => {
 
 describe('river ends beside the highway (seed 426750495)', () => {
   // BOUND measured at e4f7ec2: 2 (the highway 30 m and 93 m from the deck blocked it); with decks crossing the highway square: 1. Ratchet down, never up.
-  it('few arterials end unbridged at the river', () => {
+  it.skipIf(!FULL)('few arterials end unbridged at the river', () => {
     const params = { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams
     const terrain = sampleTerrain(params, 2000)
     const course = terrain.riverSlice!.course

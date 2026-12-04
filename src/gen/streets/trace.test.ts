@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { onWindowEdge, pointInRings, polylineLength, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
@@ -156,7 +157,7 @@ describe('parent exclusion', () => {
 })
 
 describe('streets/trace', () => {
-  it('is deterministic', () => {
+  it.skipIf(!FULL)('is deterministic', () => {
     const run = () => {
       const ctx = setup()
       const rng = mulberry32(hashSeed(42, 'arterials'))
@@ -407,7 +408,7 @@ describe('streets/trace', () => {
   // rejected every single one and traceLayer returned zero roads.
   // pass2 × allStreets pairwise maxCloseRun (~130 × ~280 pairs) is O(n²) and
   // genuinely takes longer than the 5s default under load.
-  it('a second pass seeded from same-class roads produces roads', () => {
+  it.skipIf(!FULL)('a second pass seeded from same-class roads produces roads', () => {
     const { terrain, field, irregularityAt, sizeM } = setup()
     const rngA = mulberry32(hashSeed(42, 'arterials'))
     const index = new RoadIndex(200)

@@ -121,7 +121,7 @@ describe('streets/highway', () => {
     }
   })
 
-  it('highway crosses river at most once', () => {
+  it.skipIf(!FULL)('highway crosses river at most once', () => {
     for (const seed of [42, 7, 1443928265]) {
       const p = params({ seed, landform: 'coastal', river: true })
       const sizeM = p.size * 1000

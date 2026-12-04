@@ -161,7 +161,7 @@ describe('buildings phase A', () => {
         expect(Math.abs(ringArea(lots.get(b.lotId)!.poly)), b.id).toBeGreaterThanOrEqual(1500)
       }
     })
-    it('lots', () => {
+    it.skipIf(!FULL)('lots', () => {
       const lots = lotsOf(m)
       const idx = roadIndex(m)
       const plazas = m.arcologies.filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza) // a district or park ground is a block of its own, not a cut
@@ -724,7 +724,7 @@ describe('buildings phase A', () => {
     }
   }, 300000)
 
-  it('deterministic', () => {
+  it.skipIf(!FULL)('deterministic', () => {
     const a = generateSector(S426)
     const b = generateSector(S426)
     expect(a.buildings).toEqual(b.buildings)

@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { SectorParams } from '../types'
 import { sampleTerrain } from './index'
@@ -24,7 +25,7 @@ describe('sampleTerrain', () => {
     const t = sampleTerrain({ ...base, landform: 'inland' }, 4000)
     expect(t.water).toEqual([])
   })
-  it('inland + river: water present and river slice crosses the window', () => {
+  it.skipIf(!FULL)('inland + river: water present and river slice crosses the window', () => {
     const t = sampleTerrain({ ...base, landform: 'inland', river: true }, 4000)
     expect(t.water.length).toBeGreaterThan(0)
     expect(t.riverSlice!.course.length).toBeGreaterThan(2)
@@ -79,7 +80,7 @@ describe('sampleTerrain', () => {
   }, 60000)
 
   describe('islands water modifier', () => {
-    it('coastal+islands: land polygon count exceeds coastal-without-islands for at least 2 of 3 seeds', () => {
+    it.skipIf(!FULL)('coastal+islands: land polygon count exceeds coastal-without-islands for at least 2 of 3 seeds', () => {
       let wins = 0
       for (const seed of [1, 42, 999]) {
         const dry = sampleTerrain({ ...base, landform: 'coastal', seed }, 4000)

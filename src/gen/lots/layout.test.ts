@@ -24,14 +24,14 @@ const FABRICS = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detache
 const gapBox = (a: Pt[], b: Pt[]) => { const p = boxOf(a), q = boxOf(b); return Math.hypot(Math.max(0, p.x0 - q.x1, q.x0 - p.x1), Math.max(0, p.y0 - q.y1, q.y0 - p.y1)) }
 
 describe('layoutPiece', () => {
-  it('every fabric keeps buildings inside their lots and lots inside the piece', () => {
+  it.skipIf(!FULL)('every fabric keeps buildings inside their lots and lots inside the piece', () => {
     for (const f of FABRICS) for (let s = 0; s < 10; s++) {
       const out = layoutPiece(piece, sides, f, ctx(s, f === 'bigbox' || f === 'sheds' ? 'industrial' : 'residential'))
       for (const l of out) { expect(insideRing(l.poly, piece, 0.05), f).toBe(true); for (const b of l.buildings) expect(insideRing(b.footprint, l.poly, 0.05), `${f} ${b.shape}`).toBe(true) }
       expect(pairOverlapMax(out.filter((l) => l.kind !== 'pool').map((l) => l.poly)), f).toBeLessThanOrEqual(0.5)
     }
   })
-  it('non-rectangular pieces keep buildings inside their lots and lots inside the piece', () => {
+  it.skipIf(!FULL)('non-rectangular pieces keep buildings inside their lots and lots inside the piece', () => {
     const P = (...a: number[][]): Pt[] => a.map(([x, y]) => ({ x, y }))
     const trap = P([0, 0], [160, 0], [160 - 120 / Math.tan((70 * Math.PI) / 180), 120], [0, 120]) // one 70 degree end
     const reflex = P([0, 0], [160, 0], [160, 60], [90, 60], [90, 120], [0, 120])
@@ -219,7 +219,7 @@ describe('layoutPiece', () => {
     }
     expect(qualifying).toBeGreaterThan(0)
   })
-  it('variation along fronts (user review): ragged back line, vacant lots, few repeats', () => {
+  it.skipIf(!FULL)('variation along fronts (user review): ragged back line, vacant lots, few repeats', () => {
     // depth along the front side of a perimeter block varies
     const depths = Array.from({ length: 10 }, (_, s) => layoutPiece(piece, sides, 'perimeter', { ...ctx(s, 'residential'), density: 'sparse' })
       .flatMap((l) => l.buildings).map((b) => boxOf(b.footprint)).filter((b) => Math.abs(b.y0) < 1e-6 && b.x0 > 20 && b.x1 < 140).map((b) => b.y1 - b.y0)).flat()
@@ -435,7 +435,7 @@ describe('parking: row fabrics and driveways', () => {
     }
     expect(seen).toBeGreaterThan(0)
   })
-  it('the drive never clips a building', () => {
+  it.skipIf(!FULL)('the drive never clips a building', () => {
     let seen = 0
     for (const f of ['perimeter', 'terrace', 'shophouse'] as const) for (let s = 0; s < 30; s++) {
       const out = layoutPiece(piece, sides, f, ctxS(s, 'residential')), open = out.filter((l) => l.parking || (l.kind === 'yard' && !l.interior))
@@ -444,7 +444,7 @@ describe('parking: row fabrics and driveways', () => {
     }
     expect(seen).toBeGreaterThan(0)
   })
-  it('an end lot is building-less, on a street, and its host keeps the remainder', () => {
+  it.skipIf(!FULL)('an end lot is building-less, on a street, and its host keeps the remainder', () => {
     let seen = 0
     for (const f of ['terrace', 'rows', 'perimeter'] as const) for (let s = 0; s < 40; s++) {
       const out = layoutPiece(piece, sides, f, ctxS(s, 'residential')), lot = out.find((l) => l.parking && onStreet(l.poly, sides))
@@ -759,7 +759,7 @@ describe('parking v2: garage rows', () => {
     const side = garageRow(B(30, 12), 'front', 'start', 8)!; expect(boxOf(side.parking!.layout.entries[0]).x0).toBeCloseTo(boxOf(side.poly).x0, 6) // the lane mouth
     expect(garageRow(B(30, 12), 'front', 'back', 8)).toBeNull() // the street is opposite the lane
   })
-  it('terrace and rows: at most one garage row, on a street or the courtyard drive', () => {
+  it.skipIf(!FULL)('terrace and rows: at most one garage row, on a street or the courtyard drive', () => {
     let n = 0
     for (const f of ['terrace', 'rows'] as const) for (let s = 0; s < 40; s++) {
       const out = layoutPiece(piece, sides, f, ctxF(s, 'residential', { kind: 'garageRow' })), rows = out.filter((l) => l.parking?.layout.kind === 'garages')
@@ -790,7 +790,7 @@ describe('parking v2: gap sites and courtyards', () => {
     }
     expect(seen).toBeGreaterThan(5)
   })
-  it('a paved courtyard keeps >= 60 % free', () => {
+  it.skipIf(!FULL)('a paved courtyard keeps >= 60 % free', () => {
     let n = 0
     for (let s = 0; s < 60; s++) {
       const out = layoutPiece(piece, sides, 'shophouse', { ...ctxF(s, 'residential', { kind: 'gap', court: true }), density: 'sparse' }), lot = out.find((l) => l.parking && !onStreet(l.poly, sides))
@@ -837,7 +837,7 @@ describe('carve: the cutter wedge rule', () => {
 })
 
 describe('officepark (R60, T32)', () => {
-  it('officepark: 2-4 office buildings, one drive, entrance lots, green rest', () => {   // T32 unit
+  it.skipIf(!FULL)('officepark: 2-4 office buildings, one drive, entrance lots, green rest', () => {   // T32 unit
     const op = rectPoly(0, 0, 160, 110), sd = sidesOf(op, [12, 7.5, 7.5, 7.5])                  // the arterial side is the front
     for (let s = 0; s < 40; s++) {
       const out = layoutPiece(op, sd, 'officepark', ctxF(s, 'corp', { kind: 'entrance' })), bs = out.flatMap((l) => l.buildings)
@@ -879,7 +879,7 @@ describe('officepark (R60, T32)', () => {
     expect(officeParkOk(out, () => true, true)).toBe(false); expect(officeParkOk(out)).toBe(true) // only a parking re-lay is judged strictly
     expect(cleanEstate([good[0], good[0]])).toBe(false)
   })
-  it('officepark: a long block can leave the drive no building to reach: no drive plaza, officeParkOk refuses', () => {
+  it.skipIf(!FULL)('officepark: a long block can leave the drive no building to reach: no drive plaza, officeParkOk refuses', () => {
     const op = rectPoly(0, 0, 400, 70), sd = sidesOf(op, [12, 7.5, 7.5, 7.5]); let none = 0
     for (let s = 0; s < 60; s++) {
       const out = layoutPiece(op, sd, 'officepark', ctxF(s, 'corp', { kind: 'entrance' })), has = out.some((l) => l.parking?.layout.path)

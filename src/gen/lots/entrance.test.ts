@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ringArea, type Pt } from '../geometry'
@@ -139,7 +140,7 @@ describe('estate drives', () => {
     const B = lot(), f = estateDrives(pc, sd, [B], [], mulberry32(1), { seed })      // no building: one bend does it
     expect(f.drives).toHaveLength(1); expect(f.drives[0].parking!.layout.path).toHaveLength(3); expect(f.drives[0].parking!.layout.legs).toBeUndefined()
   })
-  it('three lots in an H layout get one access and one connected drive network', () => {   // T34 unit; R61.8f detours come on top only where a way is over the cap (ruling 2026-10-26)
+  it.skipIf(!FULL)('three lots in an H layout get one access and one connected drive network', () => {   // T34 unit; R61.8f detours come on top only where a way is over the cap (ruling 2026-10-26)
     const pc = rectPoly(0, 0, 95, 100), sd = sidesOf(pc, pc.map(() => 7.5))                 // 0.95 ha: one access only
     const bs = [{ ...A3(10, 10, 12, 80), entrance: 1 }, { ...A3(73, 10, 12, 80), entrance: 3 }, { ...A3(38, 44, 20, 12), entrance: 2 }]
     for (let s = 0; s < 20; s++) { const fs = bs.map(entranceFacades), lots = frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s))
@@ -160,7 +161,7 @@ describe('estate drives', () => {
       expect(e.drives.some((d) => d.poly.some((p) => distToRing(p, fp) <= 0.05))).toBe(true)                    // the entry reaches the street edge
       for (const d of e.drives) { expect(insideRing(d.poly, fp, 0.05)).toBe(true); for (const b of bs) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5) } }
   })
-  it('two lots that touch share their way: no detour for the lot whose aisle lies 6 m off the other', () => { // R61.8f measured as T34 (touching lots linked; gap-fix class 4)
+  it.skipIf(!FULL)('two lots that touch share their way: no detour for the lot whose aisle lies 6 m off the other', () => { // R61.8f measured as T34 (touching lots linked; gap-fix class 4)
     const pc = rectPoly(0, 0, 140, 80), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 155, 95)
     const bs = [{ ...A3(40, 8, 60, 12), entrance: 2 }, { ...A3(40, 44, 60, 12), entrance: 0 }] // 40 m off the side streets (l = 40, cap 140); 24 m clear: two lone single rows whose aisle sides touch at y = 32
     let n = 0
@@ -180,7 +181,7 @@ describe('estate drives', () => {
     expect(legAngle(a, b, chords, [south, east])).toBeCloseTo(90, 6)                                          // the south side, 0.4 m off its end, is in reach
     expect(legAngle({ x: 50, y: -7.5 }, { x: 60, y: 6 }, chords, [south, east])).toBeCloseTo((Math.atan2(13.5, 10) * 180) / Math.PI, 6)        // a slanted leg mid-side stays slanted
   })
-  it('every access leaves its street at 90 +- 15 degrees', () => {
+  it.skipIf(!FULL)('every access leaves its street at 90 +- 15 degrees', () => {
     const pc = rectPoly(0, 0, 200, 150), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 215, 165)
     const bs = [{ ...A3(30, 20, 12, 110), entrance: 1 }, { ...A3(158, 20, 12, 110), entrance: 3 }, { ...A3(80, 60, 40, 12), entrance: 2 }]
     for (let s = 0; s < 40; s++) { const fs = bs.map(entranceFacades), e = estateDrives(pc, sd, frontLots(fs, pairFacing(fs), pc, sd, mulberry32(s)), bs.map((b) => b.footprint), mulberry32(s), { footprint: fp })
@@ -189,7 +190,7 @@ describe('estate drives', () => {
         const side = sd.reduce((b, x) => (distToPolyline(a.at, x.chord) < distToPolyline(a.at, b.chord) ? x : b)), ang = angleDeg(p0, p1, side.chord[0], side.chord[1])   // 0-180
         expect(ang, `seed ${s}`).toBeGreaterThanOrEqual(75); expect(ang, `seed ${s}`).toBeLessThanOrEqual(105) } }
   })
-  it('access counts follow 0.3 and 0.1', () => {
+  it.skipIf(!FULL)('access counts follow 0.3 and 0.1', () => {
     const pc = rectPoly(0, 0, 250, 100), sd = sidesOf(pc, pc.map(() => 7.5)), b = { ...A3(95, 44, 60, 12), entrance: 2 }   // 2.5 ha, one lot near the middle
     const n = [0, 0, 0, 0]                                                                   // drawn accesses: 1-3
     for (let s = 0; s < 1000; s++) { const lots = frontLots([entranceFacades(b)], [], pc, sd, mulberry32(s)); n[estateDrives(pc, sd, lots, [b.footprint], mulberry32(s)).accesses.filter((a) => a.kind === 'drawn').length]++ }

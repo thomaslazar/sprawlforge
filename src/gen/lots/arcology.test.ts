@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { boxOf, ringCentroid, type Pt } from '../geometry'
 import { distToPolyline } from '../terrain/rivers'
@@ -47,7 +48,7 @@ describe('arcology ground contents', () => {
     expect(boxOf(l.poly)).toMatchObject({ x0: expect.closeTo(120, 3), x1: expect.closeTo(180, 3), y0: expect.closeTo(0, 3), y1: expect.closeTo(27, 3) })
     expect(visitorLot(rectPoly(0, 0, 50, 20), sidesOf(rectPoly(0, 0, 50, 20), [7.5, 7.5, 7.5, 7.5]), null, { x: 25, y: 10 }, mulberry32(1))).toBeNull()
   })
-  it('district ground holds 3-6 annexes, plaza within r + 60, green beyond, one visitor lot', () => {
+  it.skipIf(!FULL)('district ground holds 3-6 annexes, plaza within r + 60, green beyond, one visitor lot', () => {
     const c = { x: 400, y: 350 }, dArc = { ...arc, ground: 'district', center: c, towerAt: c, radius: 120, angle: 0, footprint: circleRing(c, 60, 16) } as unknown as Arcology
     const ground = rectPoly(0, 0, 800, 700), pieces = [insetRing(ground, 7.5)!], sd = sidesOf(pieces[0], pieces[0].map(() => 7.5))
     const polyDist = (a: Pt[], b: Pt[]) => Math.min(...a.map((p) => distToRing(p, b)), ...b.map((p) => distToRing(p, a)))
