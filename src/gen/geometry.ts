@@ -298,3 +298,52 @@ export function inWindow(p: Pt, sizeM: number): boolean {
 export function onWindowEdge(p: Pt, sizeM: number, tol: number): boolean {
   return p.x <= tol || p.y <= tol || p.x >= sizeM - tol || p.y >= sizeM - tol
 }
+
+// Exact answers to "do these overlap?" / "is this inside that?" for convex rings, so the hot lot
+// pass asks the clipper only when the answer is not obvious (a clip costs ~80-120 µs, these ~1 µs).
+// Both are conservative: false means "unknown, ask the clipper".
+
+/** convex ring (either winding, collinear vertices allowed) */
+export function isConvex(r: Pt[]): boolean {
+  const n = r.length
+  if (n < 3) return false
+  let sign = 0
+  for (let i = 0; i < n; i++) {
+    const a = r[i], b = r[(i + 1) % n], c = r[(i + 2) % n]
+    const cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+    if (Math.abs(cr) < 1e-9) continue
+    const s = cr > 0 ? 1 : -1
+    if (sign && s !== sign) return false
+    sign = s
+  }
+  return sign !== 0
+}
+
+/** separating-axis test: true when convex rings a and b overlap in at most `eps` (metres) of depth, i.e. only touch */
+export function convexApart(a: Pt[], b: Pt[], eps = 1e-6): boolean {
+  if (!isConvex(a) || !isConvex(b)) return false
+  for (const [p, q] of [[a, b], [b, a]] as const) {
+    for (let i = 0; i < p.length; i++) {
+      const s = p[i], t = p[(i + 1) % p.length]
+      const nx = t.y - s.y, ny = s.x - t.x, l = Math.hypot(nx, ny)
+      if (l < 1e-12) continue
+      let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity
+      for (const v of p) { const d = (v.x * nx + v.y * ny) / l; if (d < p0) p0 = d; if (d > p1) p1 = d }
+      for (const v of q) { const d = (v.x * nx + v.y * ny) / l; if (d < q0) q0 = d; if (d > q1) q1 = d }
+      if (p1 <= q0 + eps || q1 <= p0 + eps) return true
+    }
+  }
+  return false
+}
+
+/** true when ring a lies inside convex ring b (within `eps` metres) */
+export function insideConvex(a: Pt[], b: Pt[], eps = 1e-6): boolean {
+  if (!isConvex(b)) return false
+  const ccw = ringArea(b) > 0 ? 1 : -1
+  for (let i = 0; i < b.length; i++) {
+    const s = b[i], t = b[(i + 1) % b.length], l = Math.hypot(t.x - s.x, t.y - s.y)
+    if (l < 1e-12) continue
+    for (const v of a) if ((ccw * ((t.x - s.x) * (v.y - s.y) - (t.y - s.y) * (v.x - s.x))) / l < -eps) return false
+  }
+  return true
+}

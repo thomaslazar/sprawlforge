@@ -1,5 +1,5 @@
 import { difference, intersection, type Geom } from '../clip'
-import { boxOf, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
+import { boxOf, convexApart, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { BlockStyle, LotKind, StripProgramme } from '../types'
 import { layStripProgramme } from './strip-programmes'
@@ -872,7 +872,7 @@ export const cleanEstate = (out: LotOut[]): boolean => {
   return out.every((l, a) => {
   const ps = simpleParts(ccw(l.poly)) // emit mends a ring to these parts: one part, holding every building, is what it keeps whole
   return ps.length === 1 && l.buildings.every((b) => b.footprint.every((p) => pointInRings(p, [ps[0]]) || distToPolyline(p, [...ps[0], ps[0][0]]) <= 0.05))
-    && out.every((o, k) => k <= a || !meet(a, k) || intersection([ring(ccw(l.poly))], [ring(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(unring(pg[0]))), 0) <= 0.5)
+    && out.every((o, k) => k <= a || !meet(a, k) || convexApart(l.poly, o.poly) || intersection([ring(ccw(l.poly))], [ring(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(unring(pg[0]))), 0) <= 0.5)
   })
 }
 
