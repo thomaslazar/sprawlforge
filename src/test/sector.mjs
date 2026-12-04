@@ -58,7 +58,7 @@ try {
 } catch { /* no cache yet */ }
 const off = !!process.env.SPRAWL_NOCACHE
 const LOG = process.env.SPRAWL_CACHE_LOG
-const mem = new Map()
+const mem = new Map(), MEM_MAX = 6
 
 const keyOf = (params) => {
   const p = { ...params, theme: '' }
@@ -76,7 +76,7 @@ const log = (key, params, ms) => {
 export function sector(params) {
   const key = keyOf(params)
   if (!FULL && !REF_KEYS.has(key)) throw new Error(`fast tier: not a REF map ${JSON.stringify(params)} — use REF.* or skip the test unless FULL (src/test/sector.mjs)`)
-  if (mem.has(key)) { log(key, params, 0); return withTheme(mem.get(key), params.theme) }
+  if (mem.has(key)) { const m = mem.get(key); mem.delete(key); mem.set(key, m); log(key, params, 0); return withTheme(m, params.theme) } // LRU order
   const t0 = performance.now()
   const file = join(DIR, `${key}.v8`)
   let m
@@ -91,5 +91,6 @@ export function sector(params) {
   }
   log(key, params, Math.round(performance.now() - t0))
   mem.set(key, m)
+  if (mem.size > MEM_MAX) mem.delete(mem.keys().next().value) // a 4 km map is ~100+ MB on the heap; full-tier sweeps OOMed the 4 GB worker (CI 2026-12-04)
   return withTheme(m, params.theme)
 }
