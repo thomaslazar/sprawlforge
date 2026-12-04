@@ -13,7 +13,7 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSyn
 import { join } from 'node:path'
 import { deserialize, serialize } from 'node:v8'
 import { expect } from 'vitest'
-import { generateSector } from '../gen/sector/generate'
+import { generateSector, lotStage, lotStageInputs } from '../gen/sector/generate'
 
 /** the full tier (CI, pre-merge): `npm run test:all` sets VITEST_ALL; sweeps and pinned maps run only there */
 export const FULL = !!process.env.VITEST_ALL
@@ -38,11 +38,11 @@ export const REF = {
 }
 
 const ROOT = new URL('../..', import.meta.url).pathname
-const genHash = () => {
+const genHash = (skip) => {
   const h = createHash('md5')
   const walk = (d) => readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).forEach((e) => {
     const p = join(d, e.name)
-    if (e.isDirectory()) walk(p)
+    if (e.isDirectory()) { if (p !== skip) walk(p) }
     else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)) h.update(p.slice(ROOT.length)).update(readFileSync(p))
   })
   walk(join(ROOT, 'src/gen'))
@@ -51,10 +51,13 @@ const genHash = () => {
 }
 const BASE_DIR = join(ROOT, 'node_modules/.cache/sprawlforge-sectors')
 const DIR = join(BASE_DIR, genHash())
+// the lot stage's inputs (replay): everything upstream of src/gen/lots, which only the lot stage reaches, so a lot edit keeps them
+const STAGE_BASE = join(ROOT, 'node_modules/.cache/sprawlforge-stages')
+const STAGE_DIR = join(STAGE_BASE, genHash(join(ROOT, 'src/gen/lots')))
 // every generator edit starts a new directory (a full-tier run writes hundreds of maps): keep the newest 3
-try {
-  readdirSync(BASE_DIR).map((d) => [d, statSync(join(BASE_DIR, d)).mtimeMs]).sort((a, b) => b[1] - a[1]).slice(3)
-    .forEach(([d]) => { if (join(BASE_DIR, d) !== DIR) rmSync(join(BASE_DIR, d), { recursive: true, force: true }) })
+for (const [base, dir] of [[BASE_DIR, DIR], [STAGE_BASE, STAGE_DIR]]) try {
+  readdirSync(base).map((d) => [d, statSync(join(base, d)).mtimeMs]).sort((a, b) => b[1] - a[1]).slice(3)
+    .forEach(([d]) => { if (join(base, d) !== dir) rmSync(join(base, d), { recursive: true, force: true }) })
 } catch { /* no cache yet */ }
 const off = !!process.env.SPRAWL_NOCACHE
 const LOG = process.env.SPRAWL_CACHE_LOG
@@ -93,4 +96,30 @@ export function sector(params) {
   mem.set(key, m)
   if (mem.size > MEM_MAX) mem.delete(mem.keys().next().value) // a 4 km map is ~100+ MB on the heap; full-tier sweeps OOMed the 4 GB worker (CI 2026-12-04)
   return withTheme(m, params.theme)
+}
+
+const cached = (dir, key, make) => {
+  const file = join(dir, `${key}.v8`)
+  if (!off) try { return deserialize(readFileSync(file)) } catch { /* miss */ }
+  const v = make()
+  if (!off) {
+    mkdirSync(dir, { recursive: true })
+    const tmp = `${file}.${process.pid}`
+    writeFileSync(tmp, serialize(v)); renameSync(tmp, file)
+  }
+  return v
+}
+
+/**
+ * Re-run only the lot stage for a few blocks of a map: milliseconds instead of a whole generation.
+ * The stage's inputs are cached keyed on the code upstream of src/gen/lots, so a lot-code fix replays
+ * against them at once. Site picks (landmarks, clinic, supermarkets, parks) still see every block;
+ * pass neighbouring blocks too when a bug spans them (V5 garage pooling). Lot and building ids are
+ * numbered within the replay, so compare by block, not by id; confirm a fix once on the full map.
+ */
+export function replay(params, blockIds) {
+  const key = keyOf(params)
+  if (!FULL && !REF_KEYS.has(key)) throw new Error(`fast tier: not a REF map ${JSON.stringify(params)} — replay REF.* or skip the test unless FULL`)
+  const input = cached(STAGE_DIR, key, () => lotStageInputs(params).lots)
+  return lotStage(params, input, new Set(blockIds))
 }

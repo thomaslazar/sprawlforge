@@ -445,7 +445,8 @@ function weldAll(streets: Road[], others: Road[], infillIds: Set<string>): Road[
   return weldConverging(streets, index, { keepShort: (id) => infillIds.has(id.split('-')[0]) })
 }
 
-export function generateSector(params: SectorParams): SectorModel {
+/** everything up to the lot stage: fillLots' inputs (`lots`) and what the model needs after it */
+export function lotStageInputs(params: SectorParams) {
   const sizeM = params.size * 1000
   const pack = getPack(params.pack)
 
@@ -511,7 +512,20 @@ export function generateSector(params: SectorParams): SectorModel {
 
   const frontageRoads = roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
   const compoundPicks = selectCompounds(namedDistricts, rawBlocks, params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies: arcs, megablocks })
-  const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks, arcologyDetails } = fillLots(namedDistricts, rawBlocks, params, terrain, roads, { arcologies: arcs, megablocks }, hw[0], frontageRoads, compoundPicks)
+  return {
+    lots: { districts: namedDistricts, blocks: rawBlocks, terrain, roads, landmarks: { arcologies: arcs, megablocks }, highway: hw[0] as Road | undefined, frontage: frontageRoads, compounds: compoundPicks },
+    sizeM, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks,
+  }
+}
+
+/** the lot stage alone, on lotStageInputs(params).lots; `only` lays just those blocks (test replay) */
+export const lotStage = (params: SectorParams, i: ReturnType<typeof lotStageInputs>['lots'], only?: ReadonlySet<string>) =>
+  fillLots(i.districts, i.blocks, params, i.terrain, i.roads, i.landmarks, i.highway, i.frontage, i.compounds, undefined, true, only)
+
+export function generateSector(params: SectorParams): SectorModel {
+  const { lots: input, sizeM, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks } = lotStageInputs(params)
+  const { terrain } = input, namedDistricts = input.districts
+  const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks, arcologyDetails } = lotStage(params, input)
   const names = compoundNames(compounds.length)
   const compoundsOut = compounds.map((c, i) => ({ ...c, name: names[i] }))
   const landmarksOut = nameLandmarks(landmarks, pack, nameRng)
