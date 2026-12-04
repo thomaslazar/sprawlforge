@@ -623,6 +623,6 @@ describe('level of detail', () => {
       return h.toString(16)
     }
     const out = renderSector(small, getTheme('print'))
-    expect(fnv(out)).toBe('2ce34ba1') // highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
+    expect(fnv(out)).toBe('efd7ea12') // generator speed round (clipper2-ts): 2ce34ba1 -> efd7ea12; highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
   })
 })
