@@ -419,6 +419,13 @@ are one round of their own, after the building pass:
   "very boring". Wanted: mixed depths, service roads, gaps and yards,
   drive-ins, occasional big boxes or tower blocks facing the highway.
 
+- **NEXT — Clinic drop-off drive** (user, 2026-12-03): a 6 m driveway lot
+  (existing `ParkingLayout` kind `driveway`) from the street to the clinic's
+  forecourt plaza, ending in a drop-off loop around a small island in front of
+  the entrance, so ambulances and pick-ups drive in, turn and leave. The
+  parking lot keeps its own drive; the park paths stay at the back as the
+  patients' exit to the park (one-park clinic block, fix/clinic-park).
+
 - **More variety in what buildings actually are** (user, 2026-10-16) — the
   click popover names a use from fabric × zone × shape (`src/gen/lots/uses.ts`)
   with two or three names per cell, so whole districts repeat ("too many boat
