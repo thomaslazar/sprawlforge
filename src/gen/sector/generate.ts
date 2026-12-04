@@ -129,7 +129,6 @@ export function frontageOf(f: { footprint: Pt[] }, highway: Road): Pt[][] {
 }
 
 const MAX_BLOCK_M2 = 60000
-const INFILL_NEAR_M = 150
 const INFILL_PASSES = 3
 
 /**
@@ -149,8 +148,6 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
     if (Math.abs(ringArea(f.footprint)) <= MAX_BLOCK_M2) return false
     // a face holding an arcology / megablock centre is the landmark's ground: nothing is split there
     if (centres.some((c) => pointInRings(c, [f.footprint]))) return false
-    const c = ringCentroid(f.footprint)
-    if (Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) < INFILL_NEAR_M) return false
     // a pond's worth of water (under 5 %) does not make a face smaller than the bound the block check measures (footprint area)
     const land = landM2(f.footprint)
     return land > MAX_BLOCK_M2 || land > 0.95 * Math.abs(ringArea(f.footprint))

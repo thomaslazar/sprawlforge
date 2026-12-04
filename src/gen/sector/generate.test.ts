@@ -957,8 +957,7 @@ describe('landmarks in road tracing', () => {
             for (const pt of [p, q, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }]) expect(pointInRings(pt, [inner]), `${bl.id} alley in ${a.id}`).toBe(false)
         }
       })
-      // REF.water fails: D25 is left without streets
-      it.skipIf(label === 'REF.water')('no sizeable land district is left without streets', () => {
+      it('no sizeable land district is left without streets', () => {
         expect(emptyDistricts(m)).toEqual([])
       })
     })
