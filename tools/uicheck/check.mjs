@@ -11,11 +11,13 @@ const page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
 // a fixed sequence makes those maps reproducible and small (the surprise roll of seeds 4 and 13
 // is coastal,small) — a random roll could land on a 6 km map, ~10 min of generation and exports,
 // and made the zoom-label check depend on the luck of the roll
-await page.addInitScript(() => {
+// (every context: no scene rolls a random map)
+const fixedRandom = () => {
   const seq = [4, 13, 2, 7]
   let n = 0
   crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = seq[n++ % seq.length]; return a }
-})
+}
+await page.addInitScript(fixedRandom)
 // generation of a 6 km sector takes 13-23 s in a throttled devcontainer; the
 // Playwright default of 30 s is too tight for the first paint. Perf lives in
 // perf.test.ts, this is only a wait cap.
@@ -728,6 +730,7 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
 // mobile scene (spec 2026-11-01 T3): 390 x 844 touch context, own page so the desktop flow above is untouched
 {
   const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1' }) // the iOS detail budget applies
+  await mctx.addInitScript(fixedRandom)
   const m = await mctx.newPage()
   m.setDefaultTimeout(90000)
   // synthetic PointerEvents with made-up pointerIds are not "active" pointers, so setPointerCapture throws NotFoundError; stub it
