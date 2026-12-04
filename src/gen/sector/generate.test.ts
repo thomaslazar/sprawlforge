@@ -1116,7 +1116,7 @@ describe.skipIf(!FULL)('river/sea shore stubs', () => {
 describe('frontage', () => {
   // clipper2 re-roll (v8): seed 42 no longer has a sunken stretch, seed 24 does
   // seed 1 replaces 24 (no sunken segment left after the 7b stabilisation re-roll): the sunken check needs one
-  const cases = FULL ? [{ ...base, seed: 1, landform: 'coastal', river: true }, { ...base, seed: 20, size: 2, landform: 'coastal', river: true }] as const : [REF.planned, REF.bay] // REF.river fails: it has no frontage road at all
+  const cases = FULL ? [{ ...base, seed: 1, landform: 'coastal', river: true }, { ...base, seed: 20, size: 2, landform: 'coastal', river: true }] as const : [REF.planned, REF.bay, REF.river] // REF.river: sunken end to end, so no frontage at all
   for (const c of cases) {
     describe(`seed ${c.seed} ${c.size} km`, () => {
       let m: ReturnType<typeof generateSector>
@@ -1135,7 +1135,7 @@ describe('frontage', () => {
 
       // plazas/cores are not excluded from the sampling: neither seed has one
       it('frontage roads line the highway', () => {
-        expect(fr.length).toBeGreaterThan(0)
+        expect(fr.length > 0 || sunken.reduce((t, [a, b]) => t + b - a, 0) >= 1 - 1e-6, 'no frontage beside a highway that is not sunken end to end').toBe(true)
         const total = polylineLength(hwPts)
         const idx = new RoadIndex(200)
         for (const r of fr) idx.add(r.id, r.points, r.class)
