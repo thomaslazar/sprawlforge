@@ -179,7 +179,8 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
 
   const y0 = lane === 'fire' ? LANE : lane === 'walk' ? walk : 0
   const Dp = D - y0
-  const fitsPerp = W >= 16 && Dp >= 13, fitsPar = W >= 13 && Dp >= 16
+  // box sizes come out of float arithmetic (a 10 m lot can be 9.999999999999998 wide): every size gate and count allows 1e-9
+  const fitsPerp = W >= 16 - 1e-9 && Dp >= 13 - 1e-9, fitsPar = W >= 13 - 1e-9 && Dp >= 16 - 1e-9
   // E in the frame
   let E: BoxEdge = 'back'
   for (const e of ['back', 'start', 'end'] as const) if (nearestEdge(box, W2(e === 'back' ? W / 2 : e === 'start' ? 0 : W, e === 'back' ? D : e === 'start' ? D / 2 : D / 2)) === street) E = e
@@ -273,7 +274,7 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
    * ponytail: one entry even past 40 stalls (100 m of bay); a second at the far end when such lots show up
    */
   function singleBay(): ParkingLayout {
-    const S = PARK.single, atFront = single === 'front', opts = ([['y', W, Dp], ['x', Dp, W]] as const).filter(([ax, cr, al]) => (!atFront || ax === 'x') && cr >= S && al >= PARK.singleW).sort((a, b) => b[2] - a[2])
+    const S = PARK.single, atFront = single === 'front', opts = ([['y', W, Dp], ['x', Dp, W]] as const).filter(([ax, cr, al]) => (!atFront || ax === 'x') && cr >= S - 1e-9 && al >= PARK.singleW - 1e-9).sort((a, b) => b[2] - a[2])
     if (!opts.length) return out
     if (y0 > 0) (lane === 'fire' ? out.lanes : out.walkways).push(rect(0, 0, W, y0))
     const ax = opts[0][0], P = (t: number, c: number) => (ax === 'y' ? W2(c, t) : W2(t, c))
@@ -282,7 +283,7 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
     const a0 = atFront || (!across && hiE) ? cHi - aisle : across ? cLo + (cHi - cLo - S) / 2 : cLo, a1 = a0 + aisle // the aisle across
     const low = atFront || (!across && hiE), bA = low ? a0 : a1, bF = low ? a0 - bay : a1 + bay // the bay's edge on the aisle and its far edge (below the aisle when it is flush on a high E)
     out.aisles.push(ax === 'y' ? rect(a0, aLo, a1, aHi) : rect(aLo, a0, aHi, a1))
-    const n = Math.floor((aHi - aLo) / stall), t1 = aLo + n * stall
+    const n = Math.floor((aHi - aLo) / stall + 1e-9), t1 = aLo + n * stall
     let bayRing = [P(aLo, bA), P(t1, bA), P(t1, bF), P(aLo, bF)]
     if (ringArea(bayRing) < 0) bayRing = [P(t1, bA), P(aLo, bA), P(aLo, bF), P(t1, bF)]
     out.bays.push(bayRing); out.stalls = n

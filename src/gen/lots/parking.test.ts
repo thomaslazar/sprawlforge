@@ -21,6 +21,9 @@ describe('parking layout box', () => {
       for (const a of l.aisles) expect(Math.min(...a.map((p) => p.y))).toBeGreaterThanOrEqual(5 - 1e-6)
     }
   })
+  it('a 10 m single front bay a float under 10 m still parks (S782 B16101: the end row of a pair, w 9.999999999999998)', () => {
+    for (const street of ['start', 'end', 'back'] as const) expect(layoutBox(B(10 - 2e-15, 11), 'front', street, 'none', mulberry32(1), 'front').stalls, street).toBe(4)
+  })
   it('every front: all rings inside the box, lane against the served edge, entries on the street edge', () => {
     const box = B(40, 30), near = (p: Pt, [a, b]: [Pt, Pt]) => { const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))); return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) }
     for (const front of ['front', 'back', 'start', 'end'] as const) {
