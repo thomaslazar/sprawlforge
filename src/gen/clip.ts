@@ -1,18 +1,4 @@
-import { Clipper, Clipper64, ClipType, FillRule, InternalClipper, Point64, type Path64, type Paths64 } from 'clipper2-js'
-
-// clipper2-js 1.2.4 ports C#'s struct Point64 as a shared object: getIntersectPoint returns an edge END
-// (the input vertex's own point) when t <= 0 or >= 1, and addNewIntersectNode then moves that point in
-// place, so an input vertex walks onto another's scanline. A ring whose vertices all end up on one y sends
-// getCurrYMaximaVertex round it forever (the seed-42 default-params hang). Hand out a copy instead.
-const getIntersectPoint = InternalClipper.getIntersectPoint
-if (!(getIntersectPoint as { patched?: boolean }).patched) {
-  const patched: typeof getIntersectPoint & { patched?: boolean } = (a, b, c, d) => {
-    const r = getIntersectPoint(a, b, c, d)
-    return r.ip === a || r.ip === b ? { ip: new Point64(r.ip.x, r.ip.y), success: r.success } : r
-  }
-  patched.patched = true
-  InternalClipper.getIntersectPoint = patched
-}
+import { Clipper, Clipper64, ClipType, FillRule, type Path64, type Paths64 } from 'clipper2-ts'
 
 export type Ring = [number, number][]
 export type Polygon = Ring[]
@@ -52,8 +38,8 @@ function load(c: Clipper64, g: Geom, subject: boolean): boolean {
       paths.push(p)
     })
   }
-  if (subject) c.addSubjectPaths(paths)
-  else c.addClipPaths(paths)
+  if (subject) c.addSubject(paths)
+  else c.addClip(paths)
   return ok
 }
 
@@ -76,11 +62,11 @@ function run(op: ClipType, subj: Geom, clips: Geom[]): MultiPolygon {
 
 /** rebuild polygons (outer + holes) from raw clipper output */
 function toMulti(sol: Paths64): MultiPolygon {
-  // clipper2-js 1.2.4 emits consecutive duplicate and collinear vertices: trim both
+  // ponytail: kept from clipper2-js 1.2.4 (the former engine), which emitted consecutive duplicate and collinear vertices: trim both
   const rings = sol
     .map((p) => Clipper.trimCollinear(p.filter((q, i) => { const r = p[(i + p.length - 1) % p.length]; return q.x !== r.x || q.y !== r.y }), false))
     .filter((p) => p.length >= 3)
-  // executePolyTree is broken in 1.2.4 (throws inside, returns an empty tree): rebuild holes by
+  // kept too: executePolyTree was broken in 1.2.4 (throws inside, returns an empty tree): rebuild holes by
   // containment. Outer = positive area, hole = negative, hole goes to the smallest outer holding it.
   const outers: { r: Path64; a: number; holes: Path64[] }[] = []
   const holes: Path64[] = []
@@ -109,12 +95,12 @@ export const union = (a: Geom, ...b: Geom[]): MultiPolygon => run(ClipType.Union
 export const unionPositive = (ring: Ring): MultiPolygon => {
   if (ring.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) return []
   const c = new Clipper64()
-  c.addSubjectPaths([ring.map(([x, y]) => ({ x: Math.round(x * S), y: Math.round(y * S) }))])
+  c.addSubject([ring.map(([x, y]) => ({ x: Math.round(x * S), y: Math.round(y * S) }))])
   const sol: Paths64 = []
   return c.execute(ClipType.Union, FillRule.Positive, sol) ? toMulti(sol) : []
 }
 
-// clipper2-js 1.2.4's ClipperOffset returns self-crossing rings, so offsets are a union of sausages: the shape, a rectangle along every edge and an 8-gon disc on every vertex
+// kept from clipper2-js 1.2.4, whose ClipperOffset returned self-crossing rings, so offsets are a union of sausages: the shape, a rectangle along every edge and an 8-gon disc on every vertex
 const sausage = (pts: Ring, closed: boolean, d: number): Polygon[] => {
   const out: Polygon[] = []
   const n = closed ? pts.length : pts.length - 1
