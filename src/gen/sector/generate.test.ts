@@ -30,7 +30,7 @@ const base: SectorParams = {
 
 describe('generateSector', () => {
   it.skipIf(!FULL)('same params give deep-equal models', () => {
-    expect(generateSector(base)).toEqual(generateSector(base))
+    expect(generateSector(base)).toEqual(sector(base)) // a fresh generation against the cached one (another process, when the cache is warm)
   })
   it.skipIf(!FULL)('different seeds give different models', () => {
     const a = sector(base)
@@ -234,7 +234,8 @@ describe('arcology names', () => {
   it.skipIf(!FULL)('names follow the design pool', () => {
     const words: Record<string, RegExp> = { ziggurat: /Ziggurat|Pyramid/, cluster: /Towers|Complex/, satellites: /Campus|Spire/, twins: /Twin|Gemini/, crescent: /Crescent|Arc/, stack: /Stack|Terrace/ }
     let seen = 0
-    for (const seed of [42, 7, 11, 5]) for (const pack of ['generic', 'shadowrunish']) {
+    // 42 twins, 7 satellites + crescent, 5 ziggurat + cluster (11 only repeated ziggurat + crescent; no seed rolls stack; census 2026-12-04)
+    for (const seed of [42, 7, 5]) for (const pack of ['generic', 'shadowrunish']) {
       const m = sector({ ...base, seed, corpDominance: 0.9, pack })
       for (const a of m.arcologies) if (words[a.design]) { seen++; expect(a.name).toMatch(words[a.design]) }
     }

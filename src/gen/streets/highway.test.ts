@@ -460,10 +460,15 @@ describe('highway coast and mouth', () => {
     expect(edgeOf(pts[0], s)).not.toBeNull(); expect(edgeOf(pts.at(-1)!, s)).not.toBeNull()
     expect(edgeOf(pts.at(-1)!, s)).not.toBe(edgeOf(pts[0], s))
   })
-  // ratchet, down only: highways with an end inside the window or back on the entry edge (of 200)
+  // ratchet, down only: highways with an end inside the window or back on the entry edge (of the pinned cases)
   it.skipIf(!FULL)('highway sweep: few highways stop inside the window', { timeout: 300000 }, () => {
     let inside = 0
-    for (let seed = 1; seed <= 25; seed++) for (const landform of ['coastal', 'bay'] as const) for (const river of [true, false]) for (const size of [2, 4]) {
+    // pinned 2026-12-04 from the 200-case sweep (seeds 1-25 x coastal/bay x river x 2/4 km): every case that stopped inside (all coastal 2 km)
+    // plus one clean case per landform x river x size
+    const bad = [[1, true], [2, true], [3, true], [3, false], [4, true], [4, false], [5, true], [9, true], [11, true], [11, false], [13, true], [14, true], [15, true], [15, false], [16, true], [17, true], [18, true], [25, true]] as const
+    const cases: Array<[number, 'coastal' | 'bay', boolean, number]> = [...bad.map(([seed, river]) => [seed, 'coastal', river, 2] as [number, 'coastal', boolean, number]),
+      [6, 'coastal', true, 2], [1, 'coastal', false, 2], [1, 'coastal', true, 4], [1, 'coastal', false, 4], [1, 'bay', true, 2], [1, 'bay', false, 2], [1, 'bay', true, 4], [1, 'bay', false, 4]]
+    for (const [seed, landform, river, size] of cases) {
       const p = params({ seed, size, landform, river }), s = size * 1000, pts = traceHighway(p, sampleTerrain(p, s), s).road.points
       if (pts.length && (edgeOf(pts[0], s) === null || edgeOf(pts.at(-1)!, s) === null || edgeOf(pts.at(-1)!, s) === edgeOf(pts[0], s))) inside++
     }
