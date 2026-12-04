@@ -742,8 +742,8 @@ describe('buildings phase A', () => {
     const open: boolean[] = []
     let holeBuilt = 0
     // buildings re-roll (v13): seeds 1..30 -> 1..60: only round grounds count now (square and district grounds are not round), 1..30 holds no open round ground, 1..60 holds 4 round non-ring arcologies, 1 open (seed 49)
-    // pinned 2026-12-04: of seeds 1..60 only 32 (half, rows) and 49 (half, open) hold a round non-ring arcology; seed 1 keeps the determinism check
-    for (const seed of [1, 32, 49]) {
+    // pinned 2026-12-04, re-pinned after the street snap re-roll: of seeds 1..200 the round non-ring arcologies are 32, 49, 159 (half, rows), 107 (boulevard, rows), 155 (half, open), 171 (embedded, perimeter); seed 1 keeps the determinism check
+    for (const seed of [1, 32, 155]) {
       const p = tagged(['inland', 'small', 'arcology'], seed, 1)
       const m = sector(p)
       // only round grounds can stay open: square, district and park grounds have their own lots
