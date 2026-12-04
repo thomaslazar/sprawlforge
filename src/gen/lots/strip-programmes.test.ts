@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { boxOf, pointInRings, ringArea, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
@@ -29,7 +30,7 @@ describe('strip programmes', () => {
     expect(same / sameN).toBeGreaterThanOrEqual(0.6); expect(diff / diffN).toBeLessThanOrEqual(0.5) // 0.4 is unreachable: two 50/50 picks at u2 < 0.7 floor at 0.46
     expect(drawProgramme(9, 'L', 3, 15, 'commerce', mulberry32(5))).toBe(drawProgramme(9, 'L', 3, 15, 'commerce', mulberry32(5)))
   })
-  it('T6 row (or no programme) is today: deep equality over 40 seeds', () => {
+  it.skipIf(!FULL)('T6 row (or no programme) is today: deep equality over 40 seeds', () => {
     const pc = rectPoly(0, 0, 200, 22)
     for (let s = 0; s < 40; s++) { const a = layoutPiece(pc, sd(pc), 'strip', ctxF(s, 'commerce')), b = layoutPiece(pc, sd(pc), 'strip', { ...ctxF(s, 'commerce'), programme: 'row' }); expect(b).toEqual(a) }
   })

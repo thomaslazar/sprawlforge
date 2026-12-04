@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { pointInRings, type Pt } from '../geometry'
 import { buildRoadField } from '../streets/field'
@@ -37,7 +38,7 @@ describe('placeLandmarks', () => {
   const ARC = [[[0, 1], [1, 2], [2, 3]], [[0, 0], [0, 1], [0, 1]], [[0, 0], [0, 0], [0, 1]]]
   const MEGA = [[[0, 0], [0, 0], [0, 1]], [[0, 1], [0, 1], [1, 2]], [[1, 1], [1, 3], [2, 4]]]
   const cells = () => [42, 7, 1443928265].flatMap((seed) => [2, 4, 6].flatMap((size, c) => [0.85, 0.5, 0.15].map((corp, r) => ({ seed, size, corp, r, c }))))
-  it('counts follow the table', () => {
+  it.skipIf(!FULL)('counts follow the table', () => {
     for (const { seed, size, corp, r, c } of cells()) {
       const { out } = run(mk({ seed, size, corpDominance: corp, landform: 'coastal', river: true }))
       const at = `${seed}/${size}km/${corp}`
@@ -65,7 +66,7 @@ describe('placeLandmarks', () => {
       expect(out.megablocks.length).toBeLessThanOrEqual(1)
     }
   })
-  it('landmarks keep their distances', () => {
+  it.skipIf(!FULL)('landmarks keep their distances', () => {
     for (const seed of [42, 7, 99]) {
       const p = mk({ seed, landform: 'coastal', river: true, corpDominance: 0.5, arcology: true, megablock: true })
       const { out, terrain, hw } = run(p)
@@ -85,7 +86,7 @@ describe('placeLandmarks', () => {
       for (const a of out.megablocks) for (const b of out.megablocks) if (a !== b) expect(d(a.center, b.center)).toBeGreaterThanOrEqual(700)
     }
   })
-  it('ring roads and cores stay on land and off the highway', () => {
+  it.skipIf(!FULL)('ring roads and cores stay on land and off the highway', () => {
     let n = 0
     for (const seed of [42, 7, 99]) for (const corpDominance of [0.85, 0.5, 0.15]) {
       const { out, terrain, hw } = run(mk({ seed, landform: 'coastal', river: true, corpDominance }))
@@ -101,7 +102,7 @@ describe('placeLandmarks', () => {
   it('works without a highway', () => {
     expect(run(mk(), false).out.arcologies.length).toBeGreaterThan(0)
   })
-  it('access kinds vary, designs x access never repeat, same seed gives the same access', () => {
+  it.skipIf(!FULL)('access kinds vary, designs x access never repeat, same seed gives the same access', () => {
     // 4 km inland corp 0.85: seed 42 embedded, 7 embedded + ring, 11 half + ring, 5 ring + boulevard, 13 boulevard x2
     // buildings re-roll (v13): grounds override access (square -> ring, district -> embedded), so seeds [42, 7, 11, 5, 13] no longer reach all four kinds: SEEDS adds 3 (half) and 16 (boulevard)
     const SEEDS = [42, 7, 11, 5, 13, 3, 16]
@@ -176,7 +177,7 @@ describe('placeLandmarks', () => {
 })
 
 describe('arcology grounds', () => {
-  it('ground types', () => {                                        // T18
+  it.skipIf(!FULL)('ground types', () => {                                        // T18
     const n = { round: 0, square: 0, district: 0, park: 0 }                 // runs on placeLandmarks (before any claim), so no fallback arcology appears here
     for (let seed = 1; seed <= 200; seed++) {
       const as = run(mk({ seed, arcology: true })).out.arcologies
@@ -186,12 +187,12 @@ describe('arcology grounds', () => {
     const t = n.round + n.square + n.district + n.park
     for (const [g, w] of [['round', 0.30], ['square', 0.25], ['district', 0.20], ['park', 0.25]] as const) expect(Math.abs(n[g] / t - w), g).toBeLessThanOrEqual(0.06)   // R35
   }, 1_800_000)
-  it('arcologyGround forces every ground', () => {
+  it.skipIf(!FULL)('arcologyGround forces every ground', () => {
     let seen = 0
     for (let seed = 1; seed <= 20; seed++) for (const a of run(mk({ seed, arcology: true, arcologyGround: 'park' })).out.arcologies) { seen++; expect(a.ground, `seed ${seed}`).toBe('park') }
     expect(seen, 'no arcology placed').toBeGreaterThan(0)
   })
-  it('access follows the ground', () => {
+  it.skipIf(!FULL)('access follows the ground', () => {
     for (let seed = 1; seed <= 60; seed++) for (const a of run(mk({ seed, arcology: true })).out.arcologies) {
       if (a.ground === 'square') {
         expect(a.access).toBe('ring'); expect(a.ringShape).toBe('square'); expect(a.side).toBeUndefined()

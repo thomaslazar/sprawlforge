@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { Pt } from '../geometry'
 import { sampleTerrain } from '../terrain'
@@ -15,7 +16,7 @@ const lineAngleDiff = (a: number, b: number) => {
 }
 
 describe('streets/field', () => {
-  it('is deterministic', () => {
+  it.skipIf(!FULL)('is deterministic', () => {
     const p = params()
     const sizeM = p.size * 1000
     const terrain = sampleTerrain(p, sizeM)
@@ -96,7 +97,7 @@ describe('streets/field', () => {
     }
   })
 
-  it('seams are continuous away from water', () => {
+  it.skipIf(!FULL)('seams are continuous away from water', () => {
     const p = params()
     const sizeM = p.size * 1000
     const terrain = sampleTerrain(p, sizeM)

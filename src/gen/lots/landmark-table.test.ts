@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { pointInRings, ringArea } from '../geometry'
@@ -14,7 +15,7 @@ describe('landmark table', () => {
     expect(LANDMARK_KINDS).toHaveLength(25); expect(R40_KINDS).toHaveLength(22); expect(LANDMARK_KINDS.map((k) => LANDMARK_DEFS[k].id)).toEqual(['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'F13', 'F15', 'F16', 'F17', 'F18', 'F19', 'F20', 'F21', 'F22', 'F23', 'F24', 'F25', 'F26'])
     expect(LANDMARK_DEFS.stadium).toMatchObject({ ground: [160, 150], zones: ['fringe'], rarity: 0.08 }); expect(LANDMARK_DEFS.arena.ground).toEqual([110, 140]); expect(LANDMARK_DEFS.fortress.rarity).toBe(0.02); expect(LANDMARK_DEFS.church.zones).toEqual(['mixed', 'residential'])
   })
-  it('landmark contents stay in their ground', () => { // every kind in CONTENTS; later tasks extend it for free
+  it.skipIf(!FULL)('landmark contents stay in their ground', () => { // every kind in CONTENTS; later tasks extend it for free
     for (const [k, fn] of Object.entries(CONTENTS)) for (let s = 0; s < 20; s++) {
       const [gw, gd] = LANDMARK_DEFS[k as LandmarkKind].ground, c = fn!(gw, gd, mulberry32(s)), g = rectPoly(0, 0, gw, gd)
       const boxes = (c.lots ?? []).map(({ box: [x0, y0, x1, y1] }) => rectPoly(x0, y0, x1 - x0, y1 - y0))
@@ -213,7 +214,7 @@ describe('landmark table', () => {
     expect(k.subs.map((x) => x.kind)).toEqual(['plaza']); near(bb(k.subs[0].poly), [20, 0, 80, 10]); expect(k.filler).toBe('green')
     expect(k.greens).toBeUndefined(); expect(k.park).toEqual({ compound: [20, 0, 140, 60], anchor: { x: 71, y: 60 } }); expect(k.lots![0]).toEqual({ box: [90, 0, 140, 56], front: 'start', street: 'front' })
   })
-  it('a landmark ground lot is one lot: no walkway, rows continuous, modules with no gap between them', () => { // visual wave B ruling (P1 B4801: the clinic read as six lots)
+  it.skipIf(!FULL)('a landmark ground lot is one lot: no walkway, rows continuous, modules with no gap between them', () => { // visual wave B ruling (P1 B4801: the clinic read as six lots)
     const piece = rectPoly(-20, -20, 200, 180)
     for (const [k, gw, gd] of [['clinic', 140, 120], ['supermarket', 70, 70]] as const) for (let s = 0; s < 6; s++) {
       const c = CONTENTS[k]!(gw, gd, mulberry32(s)), park = landmarkLots(k === 'clinic' ? 'F25' : 'F24', c, { origin: { x: 0, y: 0 }, angle: 0, w: gw, d: c.depth ?? gd }, [piece], mulberry32(s)).lots.filter((l) => l.parking)

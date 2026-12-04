@@ -3,7 +3,8 @@ import type { SectorParams } from '../types'
 import { generateSector } from './generate'
 
 // Spec budgets are for a laptop worker; PERF_SLACK scales them on slower
-// hosts (e.g. PERF_SLACK=3 in the ~2x slower dev container). Skipped on CI.
+// hosts (e.g. PERF_SLACK=3 in the ~2x slower dev container). Opt-in: PERF=1
+// (perf is not a gate, user ruling 2026-10-15; it cost 90 s of every run).
 // buildings re-roll (v10): 1500 -> 5600 (4 km), 4000 -> 14200 (6 km): solo dev-container run 13515 / 33975 ms ÷ PERF_SLACK 3 × 1.25; perf is not a gate per user ruling 2026-10-15
 const BUDGET_4KM_MS = 5600
 const BUDGET_6KM_MS = 14200
@@ -22,7 +23,7 @@ const timeMs = (size: number) => {
   return performance.now() - t
 }
 
-describe.skipIf(!!env.CI)('perf budget', () => {
+describe.skipIf(!env.PERF)('perf budget', () => {
   it('4 km within budget', () => {
     const ms = timeMs(4)
     console.log(`4 km: ${ms.toFixed(0)} ms`)

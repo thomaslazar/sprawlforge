@@ -7,10 +7,28 @@ mkdirSync(OUT, { recursive: true })
 
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
+// the app's only non-seeded random is crypto.getRandomValues (first-visit seed, Reroll, dice):
+// a fixed sequence makes those maps reproducible and small (the surprise roll of seeds 4 and 13
+// is coastal,small) — a random roll could land on a 6 km map, ~10 min of generation and exports,
+// and made the zoom-label check depend on the luck of the roll
+// (every context: no scene rolls a random map)
+const fixedRandom = () => {
+  const seq = [4, 13, 2, 7]
+  let n = 0
+  crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = seq[n++ % seq.length]; return a }
+}
+await page.addInitScript(fixedRandom)
 // generation of a 6 km sector takes 13-23 s in a throttled devcontainer; the
 // Playwright default of 30 s is too tight for the first paint. Perf lives in
 // perf.test.ts, this is only a wait cap.
 page.setDefaultTimeout(90000)
+// per-scene timing: every goto logs the time since the previous one (UICHECK_TIMING=1)
+if (process.env.UICHECK_TIMING) {
+  const goto = page.goto.bind(page), t0 = Date.now()
+  let last = t0, lastUrl = '(start)'
+  page.goto = async (url, o) => { const now = Date.now(); console.log(`[timing] ${((now - last) / 1000).toFixed(1)} s  ${lastUrl}`); last = now; lastUrl = url.replace(BASE, ''); return goto(url, o) }
+  process.on('exit', () => console.log(`[timing] ${((Date.now() - last) / 1000).toFixed(1)} s  ${lastUrl}\n[timing] total ${((Date.now() - t0) / 1000).toFixed(0)} s`))
+}
 // sum data-count over matching elements (batched svg geometry)
 const countAttr = (pg, sel) =>
   pg.$$eval(sel, (els) => els.reduce((a, e) => a + Number(e.getAttribute('data-count') ?? 0), 0))
@@ -448,10 +466,31 @@ const rasterPixels = (pg) =>
     for (let i = 3; i < d.length; i += 64) if (d[i]) n++
     return n
   })
-async function zoomShot(url, x, y, sizeM, name) {
+// a 4 km map generates in ~17 s here: back-to-back scenes on the same url reuse the loaded page
+// (popover closed, wheeled back out to the fit zoom) instead of reloading; a reload when that fails
+let fit = null, opened = null // opened: [the url asked for, the url the app rewrote it to]; fit: the view right after load
+async function openMap(url) {
+  if (fit && opened && opened[0] === url && opened[1] === page.url()) {
+    await page.keyboard.press('Escape')
+    const c = await page.locator('.map-viewport').locator('xpath=..').boundingBox()
+    await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2)
+    for (let i = 0; i < 80 && (await readTransform()).zoom > fit.zoom * 1.001; i++) { await page.mouse.wheel(0, 240); await page.waitForTimeout(20) }
+    const t = await readTransform() // zoomed out, but the scene's drags left a pan: drag it back
+    if (Math.abs(t.x - fit.x) > 0.5 || Math.abs(t.y - fit.y) > 0.5) {
+      await page.mouse.down(); await page.mouse.move(c.x + c.width / 2 + fit.x - t.x, c.y + c.height / 2 + fit.y - t.y, { steps: 8 }); await page.mouse.up()
+      await page.waitForTimeout(400)
+    }
+    const u = await readTransform()
+    if (Math.abs(u.zoom / fit.zoom - 1) < 0.001 && Math.abs(u.x - fit.x) <= 1 && Math.abs(u.y - fit.y) <= 1) { await page.waitForTimeout(700); return } // past the double-tap window
+  }
   await page.goto(`${BASE}/?${url}`)
   await page.waitForSelector('svg [data-streets]', { state: 'attached' })
   await page.waitForTimeout(1500) // the worker result lands and the view settles
+  fit = await readTransform()
+  opened = [url, page.url()]
+}
+async function zoomShot(url, x, y, sizeM, name) {
+  await openMap(url)
   await page.getByLabel('Show POIs').uncheck()
   const at0 = await screenOf(x, y)
   await page.mouse.move(at0.x, at0.y)
@@ -691,6 +730,7 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
 // mobile scene (spec 2026-11-01 T3): 390 x 844 touch context, own page so the desktop flow above is untouched
 {
   const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1' }) // the iOS detail budget applies
+  await mctx.addInitScript(fixedRandom)
   const m = await mctx.newPage()
   m.setDefaultTimeout(90000)
   // synthetic PointerEvents with made-up pointerIds are not "active" pointers, so setPointerCapture throws NotFoundError; stub it

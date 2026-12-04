@@ -1,5 +1,5 @@
+import { sector } from '../test/sector.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { generateSector } from '../gen/sector/generate'
 import { ringCentroid } from '../gen/geometry'
 import type { SectorModel } from '../gen/types'
 import { describeAt, idLine, buildingTitle, landValueLine, parkingLine, buildingParkingLine, ownLotLine } from './inspect'
@@ -9,7 +9,7 @@ import { materializeTags, resolveTags } from './tags'
 let model: SectorModel
 beforeAll(() => {
   const s = stateFromSearch('?seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 42)
-  model = generateSector({ seed: s.seed, pack: s.pack, theme: s.theme, ...resolveTags(materializeTags(s.seed, s.tags)) })
+  model = sector({ seed: s.seed, pack: s.pack, theme: s.theme, ...resolveTags(materializeTags(s.seed, s.tags)) })
 }, 120_000)
 
 describe('inspect', () => {

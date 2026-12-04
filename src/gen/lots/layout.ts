@@ -1,5 +1,5 @@
 import { difference, intersection, type Geom } from '../clip'
-import { pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
+import { boxOf, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { BlockStyle, LotKind, StripProgramme } from '../types'
 import { layStripProgramme } from './strip-programmes'
@@ -867,11 +867,14 @@ export function garageFits(piece: Pt[], sides: Side[]): boolean {
 }
 
 /** an office park's lots as emit keeps them: every ring simple and whole, every building inside its lot, no lots over each other (0.5 m2) */
-export const cleanEstate = (out: LotOut[]): boolean => out.every((l, a) => {
+export const cleanEstate = (out: LotOut[]): boolean => {
+  const bx = out.map((l) => boxOf(l.poly)), meet = (i: number, k: number) => bx[i].x0 < bx[k].x1 && bx[k].x0 < bx[i].x1 && bx[i].y0 < bx[k].y1 && bx[k].y0 < bx[i].y1
+  return out.every((l, a) => {
   const ps = simpleParts(ccw(l.poly)) // emit mends a ring to these parts: one part, holding every building, is what it keeps whole
   return ps.length === 1 && l.buildings.every((b) => b.footprint.every((p) => pointInRings(p, [ps[0]]) || distToPolyline(p, [...ps[0], ps[0][0]]) <= 0.05))
-    && out.slice(a + 1).every((o) => intersection([ring(ccw(l.poly))], [ring(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(unring(pg[0]))), 0) <= 0.5)
-})
+    && out.every((o, k) => k <= a || !meet(a, k) || intersection([ring(ccw(l.poly))], [ring(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(unring(pg[0]))), 0) <= 0.5)
+  })
+}
 
 /** R60 / R61 numbers of an office park, named once */
 const OP = {

@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import type { Pt } from '../geometry'
 import type { Arcology, Block, BlockStyle, District, Road, SectorParams } from '../types'
@@ -40,7 +41,7 @@ describe('fillLots', () => {
     expect(out.lots[0].id).toBe('LOT00001'); expect(out.buildings[0].id).toBe('BLD0001')
     expect(out.buildings.every((b) => b.shape.length > 0)).toBe(true)
   })
-  it('forceStyle drives every fabric through the pass', () => {
+  it.skipIf(!FULL)('forceStyle drives every fabric through the pass', () => {
     for (const f of FABRICS) expect(fillLots([resDistrict], [bigBlock('D04')], base, dryTerrain, [], undefined, undefined, [], [], f).blocks[0].style).toBe(f)
   })
   it('alleys only on megablocks', () => {
@@ -115,7 +116,7 @@ describe('fillLots', () => {
 })
 
 describe('fillLots arcology ground edge', () => {
-  it('a block cut by an arcology ground takes perimeter, not a whole-block fabric', () => {
+  it.skipIf(!FULL)('a block cut by an arcology ground takes perimeter, not a whole-block fabric', () => {
     // corp district, a 300 x 200 block whose east part an embedded round plaza (octagon r 160) covers
     const corpDistrict: District = { ...resDistrict, id: 'D05', zone: 'corp' }
     const blockBeside: Block = { ...bigBlock('B0', 100, 100), districtId: 'D05', poly: rectPoly(100, 100, 300, 200), footprint: rectPoly(100, 100, 300, 200) }
@@ -139,7 +140,7 @@ describe('fillLots parking pass', () => {
   it('a hidden or street block is laid out as without the pass (M7)', () => {
     for (const k of ['hidden', 'street'] as const) for (const f of ['perimeter', 'bigbox', 'villas'] as const) for (let seed = 1; seed <= 4; seed++) expect(shape(run({ kind: k }, seed, f)), `${k} ${f} ${seed}`).toEqual(shape(run({ kind: 'none' }, seed, f)))
   })
-  it('Building.parking follows the form (V11)', () => {
+  it.skipIf(!FULL)('Building.parking follows the form (V11)', () => {
     for (const f of ['perimeter', 'bigbox'] as const) for (let seed = 1; seed <= 3; seed++) {
       const st = run({ kind: 'street' }, seed, f), hi = run({ kind: 'hidden' }, seed, f), no = run({ kind: 'none' }, seed, f)
       expect(st.buildings.length).toBeGreaterThan(0)
@@ -174,7 +175,7 @@ describe('fillLots parking pass', () => {
     }
     expect(bare).toBeGreaterThan(0); expect(decked).toBeGreaterThan(0)
   })
-  it('a planned block whose pass 1 draws no lot keeps the buildings of pass 0 (I1)', () => {
+  it.skipIf(!FULL)('a planned block whose pass 1 draws no lot keeps the buildings of pass 0 (I1)', () => {
     let same = 0, parked = 0
     for (const f of ['perimeter', 'terrace', 'rows'] as const) for (let seed = 1; seed <= 12; seed++) {
       const s = run(f === 'perimeter' ? { kind: 'gap', court: true } : { kind: 'garageRow' }, seed, f)
@@ -191,7 +192,7 @@ describe('fillLots parking pass', () => {
     }
     expect(n).toBeGreaterThan(2)
   })
-  it('officepark (entrance form): served buildings park on the surface, the rest on the street; a failed office park becomes rows (R60)', () => {
+  it.skipIf(!FULL)('officepark (entrance form): served buildings park on the surface, the rest on the street; a failed office park becomes rows (R60)', () => {
     let parks = 0, rows = 0
     for (const w of [100, 130, 160]) for (let seed = 1; seed <= 25; seed++) {
       const o = run({ kind: 'entrance' }, seed, 'officepark', w), ids = new Set(o.lots.flatMap((l) => l.layout?.servesIds ?? []))
@@ -224,7 +225,7 @@ describe('cutGround (R55 amended: the F24 ground leaves the block pieces)', () =
 })
 
 describe('F24 block rest (R55 amended): the ground drive and the fabric', () => {
-  it('the rest fabric is laid round the drive: no lot over another, no building on a drive', () => {
+  it.skipIf(!FULL)('the rest fabric is laid round the drive: no lot over another, no building on a drive', () => {
     const road = (id: string, cls: Road['class'], a: Pt, b: Pt): Road => ({ id, class: cls, points: [a, b], width: cls === 'arterial' ? 20 : 9, name: null })
     // four 200 x 200 blocks along an arterial (the clinic and the R40 pass may claim some; a supermarket takes another)
     const roads = [road('A1', 'arterial', { x: 0, y: 100 }, { x: 1000, y: 100 }), road('S1', 'street', { x: 0, y: 300 }, { x: 1000, y: 300 }), ...[100, 300, 500, 700, 900].map((x) => road(`S${x}`, 'street', { x, y: 0 }, { x, y: 400 }))]

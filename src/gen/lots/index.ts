@@ -374,7 +374,7 @@ export function fillLots(
     // an arcology without a ring road keeps a built ring round its grounds in 8 % of cases (once per arcology), else the grounds stay open
     const rim = !home || mulberry32(hashSeed(params.seed, 'arcology-rim', home.id)).next() < 0.08
     const pieces = rest ?? piecesOf(block)
-    const strip = !mega && isStripBlock(block, highway, frontage)
+    const strip = !mega && isStrip(block)
     // R7: the side of the nearest frontage road and the stretch holding the centroid's foot on the highway key the programme draw
     const stripSide = strip && highway ? (() => {
       const near = frontage.reduce((b, f) => (distToPolyline(cc, f.points) < distToPolyline(cc, b.points) ? f : b), frontage[0])
@@ -513,9 +513,10 @@ export function fillLots(
         const gone = !!again && kept(again) === 0 // no dry, accepted building left: no lot without a building
         // a re-lay whose lots overlap, or whose ring `emit` would drop (a hole bridged shut), is not kept;
         // a villas pool lies inside its house lot by design (the only lot drawn on top of another), so pool pairs are skipped
+        const boxes = again ? again.map((l) => boxOf(l.poly)) : []
         const sound = !again || again.every((l, i) => {
           const ps = simpleParts(ccw(l.poly))
-          return ps.length >= 1 && again.slice(i + 1).every((o) => l.kind === 'pool' || o.kind === 'pool' || !boxesMeet(boxOf(l.poly), boxOf(o.poly)) || intersection([toRing(ccw(l.poly))], [toRing(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0) <= 0.5)
+          return ps.length >= 1 && again.every((o, k) => k <= i || l.kind === 'pool' || o.kind === 'pool' || !boxesMeet(boxes[i], boxes[k]) || intersection([toRing(ccw(l.poly))], [toRing(ccw(o.poly))]).reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0) <= 0.5)
         })
         // pass 1 replaces pass 0 only when it parks: a re-lay without a lot would re-roll the buildings for nothing (streams continue)
         const parks = !!again && again.some((l) => l.parking)

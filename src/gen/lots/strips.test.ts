@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea } from '../geometry'
 import { mulberry32 } from '../rng'
@@ -129,7 +130,7 @@ describe('stripLots', () => {
     expect(mean(true)).toBeGreaterThanOrEqual(26)
     expect(mean(true)).toBeGreaterThan(mean() + 2)
   })
-  it('highway strip params: lots at least 35 m long on average, depth 14-30', () => {
+  it.skipIf(!FULL)('highway strip params: lots at least 35 m long on average, depth 14-30', () => {
     const piece = rectPoly(0, 0, 3000, 60), r = mulberry32(5)
     const lens: number[] = []
     for (let k = 0; k < 40; k++) {

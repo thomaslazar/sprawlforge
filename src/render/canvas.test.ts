@@ -1,5 +1,5 @@
+import { FULL, REF, sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
-import { generateSector } from '../gen/sector/generate'
 import type { SectorParams } from '../gen/types'
 import { drawDetail } from './canvas'
 import { hiveBuildingIds, stripBuildingIds } from './landmarks'
@@ -21,7 +21,7 @@ function fakeCtx() {
 }
 
 describe('raster detail', () => {
-  const model = generateSector({ ...base, size: 2 })
+  const model = sector(FULL ? { ...base, size: 2 } : REF.river)
   const theme = getTheme('neon')
   const S = model.meta.sizeM
   const draw = (box: { x: number; y: number; w: number; h: number }, w: number) => {

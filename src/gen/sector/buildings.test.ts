@@ -1,3 +1,4 @@
+import { FULL, sector } from '../../test/sector.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
 import { hashSeed } from '../rng'
@@ -40,7 +41,8 @@ const S2268 = tagged(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'plann
 const P1: SectorParams = { ...resolveTags(materializeTags(42, stateFromSearch('?seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 42).tags)), seed: 42, pack: 'generic', theme: 'print' }
 // C3: the first 4 km seed with the S42 tags whose arcology has a district ground (seed 4 since the park draw, v13; seed 1 is a park ground)
 const C3 = tagged(['coastal', 'river', 'arcology'], 4, 4)
-const SEEDS: Array<[string, SectorParams]> = [['S42', S42], ['S782', S782], ['S426', S426], ['S2268', S2268]]
+// fast tier: the two REF maps (S426 = REF.river, S2268 = REF.planned); P1 = REF.arcology
+const SEEDS: Array<[string, SectorParams]> = FULL ? [['S42', S42], ['S782', S782], ['S426', S426], ['S2268', S2268]] : [['S426', S426], ['S2268', S2268]]
 
 // bound on the share of plain buildings with an angle > 1 degree off 90/180/270, start 0.02, lowered to the measured value
 const NONRECT: Record<number, number> = { 42: 0, 782008753: 0, 426750495: 0, 2268324149: 0 } // measured 0 on all four seeds
@@ -57,7 +59,7 @@ const cache = new Map<string, SectorModel>()
 const gen = (p: SectorParams): SectorModel => {
   const key = JSON.stringify(p)
   let m = cache.get(key)
-  if (!m) { m = generateSector(p); cache.set(key, m) }
+  if (!m) { m = sector(p); cache.set(key, m) }
   return m
 }
 
@@ -159,7 +161,7 @@ describe('buildings phase A', () => {
         expect(Math.abs(ringArea(lots.get(b.lotId)!.poly)), b.id).toBeGreaterThanOrEqual(1500)
       }
     })
-    it('lots', () => {
+    it.skipIf(!FULL)('lots', () => {
       const lots = lotsOf(m)
       const idx = roadIndex(m)
       const plazas = m.arcologies.filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza) // a district or park ground is a block of its own, not a cut
@@ -213,7 +215,7 @@ describe('buildings phase A', () => {
     })
   })
 
-  it('S42 strip-block buildings read as sheds: median long side >= 24 m', () => {
+  it.skipIf(!FULL)('S42 strip-block buildings read as sheds: median long side >= 24 m', () => {
     const m = gen(S42), strips = new Set(m.blocks.filter((b) => b.style === 'strip').map((b) => b.id))
     const longSide = (fp: Pt[]) => Math.max(...Array.from({ length: fp.length }, (_, i) => {
       const a = fp[i], b = fp[(i + 1) % fp.length], c = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / c, uy = (b.y - a.y) / c
@@ -225,12 +227,12 @@ describe('buildings phase A', () => {
     expect(ls[Math.floor(ls.length / 2)]).toBeGreaterThanOrEqual(24 - 1e-6) // highway strip (v14): 28 -> 24 (35 buildings: row 22 at 30.0 m, mixed 12 at 20.5 m, yards 1; the layout stream re-roll gave the mixed programme 12 of them)
   }, 300000)
 
-  it.each([['S42', S42], ['S782', S782]] as const)('%s strip, sheds and bigbox blocks of 3000 m2 or more are never empty', (_, p) => {
+  it.each(FULL ? [['S42', S42], ['S782', S782]] as Array<[string, SectorParams]> : SEEDS)('%s strip, sheds and bigbox blocks of 3000 m2 or more are never empty', (_, p) => {
     const m = gen(p), built = new Set(m.buildings.map((b) => b.blockId))
     none('empty strip/sheds/bigbox blocks', m.blocks.filter((b) => ['strip', 'sheds', 'bigbox'].includes(b.style) && Math.abs(ringArea(b.footprint)) >= 3000 && !built.has(b.id)).map((b) => `${b.id} ${b.style}`))
   }, 300000)
 
-  it.each([['S42', S42], ['S782', S782]] as const)('%s blocks of 0.5 ha or more are built (sparse-block guard)', (_, p) => {
+  it.each(FULL ? [['S42', S42], ['S782', S782]] as Array<[string, SectorParams]> : SEEDS)('%s blocks of 0.5 ha or more are built (sparse-block guard)', (_, p) => {
     const m = gen(p), lotted = new Set(m.lots.map((l) => l.blockId))
     const area = new Map<string, number>()
     for (const b of m.buildings) area.set(b.blockId, (area.get(b.blockId) ?? 0) + Math.abs(ringArea(b.footprint)))
@@ -243,7 +245,7 @@ describe('buildings phase A', () => {
     const ground = (b: Block) => ['park', 'landmark', 'arcology'].includes(b.style) || (b.style === 'plaza' && !!b.flags.arcology)
     const sparse = big.filter((b) => !ground(b) && (area.get(b.id) ?? 0) < 0.1 * Math.abs(ringArea(b.footprint))).length
     console.log(`sparse fabric blocks ${p.seed}: ${sparse}`)
-    expect(sparse).toBeLessThanOrEqual(SPARSE[p.seed])
+    if (FULL) expect(sparse).toBeLessThanOrEqual(SPARSE[p.seed]) // the ratchet is pinned to S42 and S782
   }, 300000)
 
   describe('road strips', () => {
@@ -665,15 +667,15 @@ describe('buildings phase A', () => {
       it('C4 park grounds carry paths and trees on their greens', () => { for (const a of m.arcologies.filter((x) => x.ground === 'park')) checkParkGround(m, a) })
     })
     // T34 fault round: seed 12 B7110 (a join leg missing from the network), seed 36 B8711 and B8314 (no detour drawn though a straight drive exists)
-    it.each([[12, 'B7110'], [36, 'B8711'], [36, 'B8314']] as const)('parking at the entrance: seed %i %s', (seed, id) => {
-      const p = tagged(['arcology'], seed, 4), m = generateSector(p)
+    it.skipIf(!FULL).each([[12, 'B7110'], [36, 'B8711'], [36, 'B8314']] as const)('parking at the entrance: seed %i %s', (seed, id) => {
+      const p = tagged(['arcology'], seed, 4), m = sector(p)
       none(`T34 network faults of ${id}`, networkFaults(m, geoOf(m, p)).bad.filter((x) => x.startsWith(id)))
     }, 600000)
-    it('parking at the entrance on arcology seeds 1-40', () => { // T34 network clauses (spec: seeds 1-40 with the arcology tag, as T33)
+    it.skipIf(!FULL)('parking at the entrance on arcology seeds 1-40', () => { // T34 network clauses (spec: seeds 1-40 with the arcology tag, as T33)
       let ground = 0
       const bad: string[] = []
       for (let seed = 1; seed <= 40; seed++) {
-        const p = tagged(['arcology'], seed, 4), m = generateSector(p), r = networkFaults(m, geoOf(m, p))
+        const p = tagged(['arcology'], seed, 4), m = sector(p), r = networkFaults(m, geoOf(m, p))
         ground += r.ground; bad.push(...r.bad.map((x) => `seed ${seed} ${x}`))
       }
       none('T34 network faults', bad)
@@ -681,7 +683,7 @@ describe('buildings phase A', () => {
     }, 1_800_000)
   })
 
-  it('fabric mix', () => {
+  it.skipIf(!FULL)('fabric mix', () => { // pooled over the four seeds
     // measured after the final fix wave (weights, block fill, coherence 0.4), pooled over the four seeds, arcology blocks left out (share / weight; rows with < 20 blocks are not asserted):
     // residential sparse n=15 detached .47/.50 villas .13/.20 rows .40/.30
     // residential dense n=782 perimeter .12/.15 terrace .30/.32 rows .37/.33 zeilen .17/.15 tower-park .04/.05
@@ -722,7 +724,7 @@ describe('buildings phase A', () => {
     }
   }, 300000)
 
-  it('deterministic', () => {
+  it.skipIf(!FULL)('deterministic', () => {
     const a = generateSector(S426)
     const b = generateSector(S426)
     expect(a.buildings).toEqual(b.buildings)
@@ -731,13 +733,13 @@ describe('buildings phase A', () => {
     expect(a.lots.some((l) => l.layout)).toBe(true)
   }, 300000)
 
-  it('arcologies without a ring road mostly get open grounds', () => {
+  it.skipIf(!FULL)('arcologies without a ring road mostly get open grounds', () => {
     const open: boolean[] = []
     let holeBuilt = 0
     // buildings re-roll (v13): seeds 1..30 -> 1..60: only round grounds count now (square and district grounds are not round), 1..30 holds no open round ground, 1..60 holds 4 round non-ring arcologies, 1 open (seed 49)
     for (let seed = 1; seed <= 60; seed++) {
       const p = tagged(['inland', 'small', 'arcology'], seed, 1)
-      const m = generateSector(p)
+      const m = sector(p)
       // only round grounds can stay open: square, district and park grounds have their own lots
       for (const a of m.arcologies.filter((x) => x.access !== 'ring' && x.ground === 'round')) {
         const bl = m.blocks.find((b) => b.flags?.arcology === a.id)
@@ -809,7 +811,7 @@ describe('buildings phase B', () => {
     })
   })
   // no reference seed has a round or square ground: the uicheck arcology scenes do (check.mjs SQ: the S42 tags, seed 3 round, seed 2 square)
-  it.each([[3, 'round'], [2, 'square']] as const)('ground edge (seed %i, %s)', (seed, kind) => { // T20
+  it.skipIf(!FULL).each([[3, 'round'], [2, 'square']] as const)('ground edge (seed %i, %s)', (seed, kind) => { // T20
     const m = gen(tagged(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology'], seed, 4)), near: string[] = [], tri: string[] = []
     const grounds = m.arcologies.filter((x) => x.ground === kind)
     expect(grounds.length, `seed ${seed} has no ${kind} ground`).toBeGreaterThanOrEqual(1)
@@ -821,7 +823,7 @@ describe('buildings phase B', () => {
     }
     none('3-vertex footprints within 50 m of a ground', tri); none('buildings within 5.5 m of a ground', near)
   }, 300000)
-  it('landmark names and POIs in shadowrunish', { timeout: 300000 }, () => { // T21, T30
+  it.skipIf(!FULL)('landmark names and POIs in shadowrunish', { timeout: 300000 }, () => { // T21, T30
     const m = gen({ ...S426, pack: 'shadowrunish' })
     expect(m.landmarks.length).toBeGreaterThan(0)
     for (const l of m.landmarks) {
@@ -830,7 +832,7 @@ describe('buildings phase B', () => {
       expect(m.pois.filter((p) => p.type === l.kind && p.name === l.name && p.buildingId === (main?.id ?? '') && (main || (p.at.x === l.center.x && p.at.y === l.center.y))), `${l.id} ${l.name}`).toHaveLength(1)
     }
   })
-  it('district ground', () => { // T19
+  it.skipIf(!FULL)('district ground', () => { // T19
     const m = gen(C3), a = m.arcologies.find((x) => x.ground === 'district' && !x.groundFallback)!, bl = m.blocks.find((b) => b.style === 'arcology')!
     expect(a).toBeDefined(); expect(bl.footprint).toEqual(a.plaza)
     const edge = [...bl.footprint, bl.footprint[0]], far: string[] = [], out: string[] = []
@@ -840,7 +842,7 @@ describe('buildings phase B', () => {
     none('street points inside the ground', far); none('building vertices outside the ground', out)
     expect(bs.length).toBeGreaterThanOrEqual(3)
   }, 300000)
-  it('ground lots via layoutParking', () => { // T33
+  it.skipIf(!FULL)('ground lots via layoutParking', () => { // T33
     // the reference seeds and arcology-tagged seeds 1..40 (4 km generations take ~15 s each); non-vacuous: some ground parking lot and a data fort lot (a fenced ground) are seen
     const GROUND = ['mall', 'stadium', 'arena', 'datafort', 'droneport']
     let ground = 0, fort = 0
@@ -851,18 +853,18 @@ describe('buildings phase B', () => {
       none(`${what}: ground parking lots without a layout`, mine.filter((l) => !(l.layout && l.layout.stalls > 0)).map((l) => l.id))
     }
     for (const [name, params] of [['P1', P1] as [string, SectorParams], ...SEEDS]) check(gen(params), name)
-    for (let seed = 1; seed <= 40; seed++) check(generateSector(tagged(['arcology'], seed, 4)), `seed ${seed}`)
+    for (let seed = 1; seed <= 40; seed++) check(sector(tagged(['arcology'], seed, 4)), `seed ${seed}`)
     expect(ground).toBeGreaterThan(0); expect(fort, 'a data fort parking lot was seen').toBeGreaterThan(0)
   }, 1_800_000)
-  it('C4 park ground contents (parkground tag)', () => {
-    const m = generateSector(tagged(['arcology', 'parkground'], 42, 4)), parks = m.arcologies.filter((x) => x.ground === 'park' && !x.groundFallback)
+  it.skipIf(!FULL)('C4 park ground contents (parkground tag)', () => {
+    const m = sector(tagged(['arcology', 'parkground'], 42, 4)), parks = m.arcologies.filter((x) => x.ground === 'park' && !x.groundFallback)
     expect(parks.length, 'seed 42 has no park ground').toBeGreaterThanOrEqual(1)
     expect(parks.reduce((t, a) => t + checkParkGround(m, a), 0), 'no non-margin green of 400 m2 or more').toBeGreaterThanOrEqual(1)
   }, 300_000)
-  it('park ground drive', () => { // T31
+  it.skipIf(!FULL)('park ground drive', () => { // T31
     let seen = 0
     for (let seed = 1; seed <= 200; seed++) {
-      const m = generateSector(tagged(['arcology'], seed, 4))
+      const m = sector(tagged(['arcology'], seed, 4))
       for (const a of m.arcologies.filter((x) => x.ground === 'park' && !x.groundFallback)) {
         seen++
         const bl = m.blocks.find((b) => b.style === 'arcology' && b.flags.arcology === a.id)!, edge = [...bl.footprint, bl.footprint[0]]
@@ -902,19 +904,20 @@ describe('highway strip acceptance', () => {
   const H23 = mk(23, 'coastal,medium,dense,balanced,normal,mixed,river')
   const STRIP_MIN: Record<number, number> = { 42: 20, 3: 15, 23: 10 } // baseline 21 / 15 / 10 flagged blocks on 643d64f; spec §1 (the prototype's 18 / 20 / 11 is not an acceptance level); counts pieces
   const DEEP_MIN = 3 // pieces >= 45 m deep per seed
-  it.each([['H42', H42], ['H3', H3], ['H23', H23]] as const)('%s strip pieces are not below the baseline and 3 or more are 45 m deep', (_, p) => {
+  const three: Array<[string, SectorParams]> = FULL ? [['H42', H42], ['H3', H3], ['H23', H23]] : [['H42', H42]] // H42 = REF.arcology
+  it.each(three)('%s strip pieces are not below the baseline and 3 or more are 45 m deep', (_, p) => {
     const m = gen(p), depths = m.blocks.flatMap((b) => b.flags.stripDepths ?? [])
     expect(depths.length).toBeGreaterThanOrEqual(STRIP_MIN[p.seed])
     expect(depths.filter((d) => d >= 45).length).toBeGreaterThanOrEqual(DEEP_MIN)
   }, 300000)
   it('strip programmes: every strip block carries a programme, deterministic across two gens', () => {
-    const m = gen(H3), flagged = m.blocks.filter((b) => b.flags.stripDepths)
+    const p = FULL ? H3 : H42, m = gen(p), flagged = m.blocks.filter((b) => b.flags.stripDepths)
     expect(flagged.length).toBeGreaterThan(0)
     for (const b of flagged) expect(b.flags.stripProgramme, b.id).toBeDefined()
-    expect(gen(H3).blocks.filter((b) => b.flags.stripDepths).map((b) => b.flags.stripProgramme)).toEqual(flagged.map((b) => b.flags.stripProgramme))
+    expect(gen(p).blocks.filter((b) => b.flags.stripDepths).map((b) => b.flags.stripProgramme)).toEqual(flagged.map((b) => b.flags.stripProgramme))
   }, 300000)
   it('every flagged strip block carries its centroid between the highway and its frontage road (T3)', () => {
-    for (const p of [H42, H3, H23]) {
+    for (const [, p] of three) {
       const m = gen(p), hw = m.roads.find((r) => r.class === 'highway')!, fr = m.roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
       const flagged = m.blocks.filter((b) => b.flags.stripDepths)
       expect(flagged.length).toBeGreaterThanOrEqual(10)
@@ -927,14 +930,13 @@ describe('highway strip acceptance', () => {
       }
     }
   }, 300000)
-  const three = [['H42', H42], ['H3', H3], ['H23', H23]] as const
   it.each(three)('%s strip blocks carry a programme, >= 2 depth classes per seed (T13)', (_, p) => {
     const m = gen(p), flagged = m.blocks.filter((b) => b.flags.stripDepths)
     const classes = new Set(flagged.flatMap((b) => b.flags.stripDepths!.map(depthClass)))
     for (const b of flagged) expect(b.flags.stripProgramme, b.id).toBeDefined()
     expect(classes.size).toBeGreaterThanOrEqual(2)
   }, 300000)
-  it('strip programmes: >= 3 distinct over the three seeds (T13)', () => {
+  it.skipIf(!FULL)('strip programmes: >= 3 distinct over the three seeds (T13)', () => {
     const seen = new Set(three.flatMap(([, p]) => gen(p).blocks.map((b) => b.flags.stripProgramme).filter(Boolean)))
     expect(seen.size).toBeGreaterThanOrEqual(3)
   }, 300000)

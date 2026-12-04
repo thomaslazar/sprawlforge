@@ -1,8 +1,8 @@
+import { sector } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { Pt, Rect } from '../geometry'
 import { getPack } from '../names/packs'
 import type { Building, District, SectorParams } from '../types'
-import { generateSector } from './generate'
 import { placePois } from './pois'
 
 const rectPoly = (r: Rect): Pt[] => [
@@ -127,7 +127,7 @@ describe('placePois', () => {
     })
   })
   it('lottery never places a POI inside a megablock hive', { timeout: 90000 }, () => {
-    const m = generateSector({ ...base, seed: 7, corpDominance: 0.15, landform: 'bay' })
+    const m = sector({ ...base, seed: 7, corpDominance: 0.15, landform: 'bay' })
     const hiveIds = new Set(m.blocks.filter((b) => b.flags.megablock).map((b) => b.id))
     expect(m.megablocks.length).toBeGreaterThan(0)
     for (const id of hiveIds) expect(m.buildings.filter((b) => b.blockId === id).length).toBeGreaterThanOrEqual(6)

@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it, vi } from 'vitest'
 vi.setConfig({ testTimeout: 120000 }) // landscape parks run 60-seed loops of clipper work
 import { mulberry32, hashSeed } from '../rng'
@@ -13,7 +14,7 @@ const sq = rectPoly(0, 0, 120, 100)
 const isPav = (d: { x: number; y: number }[]) => d.length !== 6 && Math.abs(ringArea(d)) > 1 && Math.abs(ringArea(d)) <= 60 // trees are hexagons, the pitch rings are 1000 m² or a 2-vertex line
 
 describe('park contents', () => {
-  it('park contents: paths, pond off the paths, pavilion and trees', () => {
+  it.skipIf(!FULL)('park contents: paths, pond off the paths, pavilion and trees', () => {
     let ponds = 0, trees = 0, pavs = 0
     for (let s = 0; s < 40; s++) {
       const { lots, details } = parkContents(sq, mulberry32(s), { pavilion: true }), paths = lots.filter((l) => l.kind === 'plaza'), pond = lots.filter((l) => l.kind === 'pool')
@@ -51,7 +52,7 @@ describe('park contents', () => {
     for (const d of details) for (const p of d) expect(insideOrOn(p, tilt, 0.05)).toBe(true)
     expect(lots.some((l) => l.kind === 'plaza')).toBe(true)
   })
-  it('the clinic block (F25) is one park with one path network from the clinic out to the street edges', () => {
+  it.skipIf(!FULL)('the clinic block (F25) is one park with one path network from the clinic out to the street edges', () => {
     const piece = rectPoly(0, 0, 200, 160), ground = { origin: { x: 30, y: 0 }, angle: 0, w: 140, d: 120 }, anchor = { x: 101, y: 60 }
     const run = (s: number) => { const r = mulberry32(s); return landmarkLots('F25', CONTENTS.clinic!(140, 120, r), ground, [piece], r) }
     let pavs = 0, ponds = 0
@@ -82,7 +83,7 @@ const poolOf = (lots: { kind: string; poly: { x: number; y: number }[] }[]) => l
 const minDist = (a: { x: number; y: number }[], rs: { x: number; y: number }[][]) => Math.min(...a.flatMap((p) => rs.map((r) => distToRing(p, r))))
 
 describe('park programmes (R58)', () => {
-  it('lake: 3 m strips, spokes reach the area edge, every piece touches the edge or another, all paths one connected piece, the loop stays 3 m off the pond', () => {
+  it.skipIf(!FULL)('lake: 3 m strips, spokes reach the area edge, every piece touches the edge or another, all paths one connected piece, the loop stays 3 m off the pond', () => {
     let n = 0
     for (let s = 1; s <= 100; s++) {
       if (draw(s).kind !== 'lake') continue
@@ -104,7 +105,7 @@ describe('park programmes (R58)', () => {
       expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(40); expect(a).toBeGreaterThan(3 * 40); expect(a).toBeLessThan(3 * 80 * 1.12) // the ends are entrances (up to 30 m in from the ends of the axis), a bend adds up to 12 %
     }
   })
-  it('formal: the 4 m ring has rounded corners, ribs reach the edge, a pond (half the parks) sits inside the ring 3 m off it', () => {
+  it.skipIf(!FULL)('formal: the 4 m ring has rounded corners, ribs reach the edge, a pond (half the parks) sits inside the ring 3 m off it', () => {
     let n = 0, ponds = 0
     for (let s = 1; s <= 100; s++) {
       if (draw(s).kind !== 'formal') continue
@@ -123,7 +124,7 @@ describe('park programmes (R58)', () => {
       expect(r.lots.some((l) => l.kind === 'pool')).toBe(false); expect(r.lots.some((l) => l.role === 'path')).toBe(true) // lake and formal need a bigger box
     }
   })
-  it('every pond and pavilion lies inside the area and 3 m off every path, over 40 seeds', () => {
+  it.skipIf(!FULL)('every pond and pavilion lies inside the area and 3 m off every path, over 40 seeds', () => {
     let ponds = 0, pavs = 0
     for (let s = 1; s <= 40; s++) {
       const { lots, details, paths } = draw(s), pond = lots.find((l) => l.kind === 'pool'), pav = details.find(isPav)
@@ -137,12 +138,12 @@ describe('park programmes (R58)', () => {
 describe('park programmes (visual wave C)', () => {
   const run = (a: { x: number; y: number }[], s: number) => parkContents(a, mulberry32(s), { pavilion: true })
   const treeCentres = (details: { x: number; y: number }[][]) => details.filter((d) => d.length === 6).map(ringCentroid)
-  it('every programme occurs with a share of at least 5 % over 200 seeds on 120 x 100', () => {
+  it.skipIf(!FULL)('every programme occurs with a share of at least 5 % over 200 seeds on 120 x 100', () => {
     const n: Record<string, number> = {}
     for (let s = 0; s < 200; s++) { const k = run(sq, s).kind; n[k] = (n[k] ?? 0) + 1 }
     for (const k of ['lake', 'meadow', 'formal', 'grove', 'pitch']) expect([k, (n[k] ?? 0) / 200 >= 0.05]).toEqual([k, true])
   }, 120000)
-  it('lake never on a box under 80 x 80, pitch never under 70 x 50, formal never under 60 x 60', () => {
+  it.skipIf(!FULL)('lake never on a box under 80 x 80, pitch never under 70 x 50, formal never under 60 x 60', () => {
     for (let s = 0; s < 100; s++) {
       expect(run(rectPoly(0, 0, 70, 70), s).kind).not.toBe('lake')
       expect(run(rectPoly(0, 0, 65, 55), s).kind).not.toBe('pitch')
@@ -150,10 +151,10 @@ describe('park programmes (visual wave C)', () => {
       expect(run(rectPoly(0, 0, 100, 55), s).kind).not.toBe('formal')
     }
   }, 120000)
-  it('meadow and grove have no pool lot', () => {
+  it.skipIf(!FULL)('meadow and grove have no pool lot', () => {
     for (let s = 0; s < 200; s++) { const r = run(sq, s); if (r.kind === 'meadow' || r.kind === 'grove') expect(r.lots.some((l) => l.kind === 'pool')).toBe(false) }
   }, 120000)
-  it('pitch: the 60 x 40 outline and the halfway line in details, inside the area, 3 m clear of every path and every tree', () => {
+  it.skipIf(!FULL)('pitch: the 60 x 40 outline and the halfway line in details, inside the area, 3 m clear of every path and every tree', () => {
     let n = 0, isoParks = 0
     for (let s = 0; s < 200; s++) {
       const { kind, lots, details } = run(sq, s); if (kind !== 'pitch') continue
@@ -172,7 +173,7 @@ describe('park programmes (visual wave C)', () => {
     const small = run(rectPoly(0, 0, 80, 60), [...Array(60).keys()].find((s) => run(rectPoly(0, 0, 80, 60), s).kind === 'pitch')!)
     expect(Math.abs(ringArea(small.details.find((d) => d.length === 4 && Math.abs(ringArea(d)) > 500)!))).toBeCloseTo(40 * 25, 3) // a box under 90 x 60
   }, 120000)
-  it('lake: the loop is a half ring in at least 30 % of 100 seeds (it covers under 70 % of the circle round the pond), 3 m off the pond', () => {
+  it.skipIf(!FULL)('lake: the loop is a half ring in at least 30 % of 100 seeds (it covers under 70 % of the circle round the pond), 3 m off the pond', () => {
     const big = rectPoly(0, 0, 200, 200); let lakes = 0, half = 0
     for (let s = 0; s < 100; s++) {
       const r = run(big, s); if (r.kind !== 'lake') continue
@@ -185,7 +186,7 @@ describe('park programmes (visual wave C)', () => {
     }
     expect(lakes).toBeGreaterThan(15); expect(half / lakes).toBeGreaterThanOrEqual(0.3); expect(half).toBeLessThan(lakes)
   }, 240000)
-  it('meadow: every path lot touches the area edge or another path, all paths one connected piece (lake too)', () => {
+  it.skipIf(!FULL)('meadow: every path lot touches the area edge or another path, all paths one connected piece (lake too)', () => {
     let m = 0
     for (let s = 0; s < 200; s++) {
       const { kind, lots } = run(sq, s); if (kind !== 'meadow' && kind !== 'lake') continue
@@ -196,10 +197,10 @@ describe('park programmes (visual wave C)', () => {
     }
     expect(m).toBeGreaterThan(20)
   }, 240000)
-  it('meadow: the middle stays open lawn, no tree farther from the edge than 25 m plus a cluster radius', () => {
+  it.skipIf(!FULL)('meadow: the middle stays open lawn, no tree farther from the edge than 25 m plus a cluster radius', () => {
     for (let s = 0; s < 200; s++) { const r = run(sq, s); if (r.kind === 'meadow') for (const c of treeCentres(r.details)) expect(distToRing(c, sq)).toBeLessThanOrEqual(25 + 20) }
   }, 120000)
-  it('grove holds up to 300 trees, every other programme at most 200', () => {
+  it.skipIf(!FULL)('grove holds up to 300 trees, every other programme at most 200', () => {
     const big = rectPoly(0, 0, 400, 400); let grove = 0
     let top = 0
     for (let s = 0; s < 40; s++) { const r = run(big, s), n = treeCentres(r.details).length; if (r.kind === 'grove') { grove++; top = Math.max(top, n); expect(n).toBeLessThanOrEqual(300) } else expect(n).toBeLessThanOrEqual(200) }
@@ -209,7 +210,7 @@ describe('park programmes (visual wave C)', () => {
 
 describe('park looks (visual wave A)', () => {
   const crosses = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }, d: { x: number; y: number }) => { const o = (p: typeof a, q: typeof a, r: typeof a) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)); return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b) }
-  it('the pond is a simple lobed ring of at most 128 vertices inside the area, elongated and with bays', () => {
+  it.skipIf(!FULL)('the pond is a simple lobed ring of at most 128 vertices inside the area, elongated and with bays', () => {
     let n = 0, long = 0, bays = 0
     for (let s = 1; s <= 60; s++) {
       const pond = poolOf(draw(s).lots); if (!pond) continue
@@ -224,7 +225,7 @@ describe('park looks (visual wave A)', () => {
     expect(long / n).toBeGreaterThanOrEqual(0.65) // measured 48 / 60 with bounding-box aspect >= 1.3
     expect(bays / n).toBeGreaterThanOrEqual(0.8) // measured all with a concave vertex
   })
-  it('the pavilion stays on the real B5609 area, where the nine inner spots fail and the outer band holds it', () => {
+  it.skipIf(!FULL)('the pavilion stays on the real B5609 area, where the nine inner spots fail and the outer band holds it', () => {
     // S42 B5609 (LMK36 ground, 5 corners, shifted to its first vertex). Without the eight outer-band points 29 of these 60 seeds had no pavilion; under the programme draw seeds 5 and 16 (grove, under the wave D network; seeds 7 and 4 before it) land at these points. Kept on B5609's area for whatever programme a seed draws
     const b5609 = [[0, 0], [17.87, 71.48], [-58.55, 91.38], [-78.86, 10.82], [-1.41, -6.39]].map(([x, y]) => ({ x, y }))
     for (let s = 1; s <= 60; s++) expect([s, parkContents(b5609, mulberry32(s), { pavilion: true }).details.some(isPav)]).toEqual([s, true])
@@ -233,7 +234,7 @@ describe('park looks (visual wave A)', () => {
       expect([s, Math.hypot(c.x - x, c.y - y) < 0.5]).toEqual([s, true])
     }
   })
-  it('trees are off any grid (many distinct x), 3 m apart, 3 m off paths, pond, pavilion and edge, same seed same output', () => {
+  it.skipIf(!FULL)('trees are off any grid (many distinct x), 3 m apart, 3 m off paths, pond, pavilion and edge, same seed same output', () => {
     for (let s = 1; s <= 20; s++) {
       const { lots, details, paths } = draw(s), trees = details.filter((d) => d.length === 6).map(ringCentroid), pav = details.find(isPav), pond = lots.find((l) => l.kind === 'pool')
       expect(new Set(trees.map((t) => Math.round(t.x * 10))).size).toBeGreaterThan(Math.min(10, trees.length / 3))
@@ -248,7 +249,7 @@ describe('park looks (visual wave A)', () => {
 })
 
 describe('park tree clumping', () => {
-  it('the median share of trees with >= 2 other trees within 6 m is >= 0.39 (measured over 60 seeds: 0.64 with clusters, 0.14 with scatter only at 70 trees; 0.39 is halfway)', () => {
+  it.skipIf(!FULL)('the median share of trees with >= 2 other trees within 6 m is >= 0.39 (measured over 60 seeds: 0.64 with clusters, 0.14 with scatter only at 70 trees; 0.39 is halfway)', () => {
     const shares: number[] = []
     for (let s = 1; s <= 60; s++) {
       const t = draw(s).details.filter((d) => d.length === 6).map(ringCentroid)
@@ -260,7 +261,7 @@ describe('park tree clumping', () => {
 
 describe('park odd areas', () => {
   const area = (r: { x: number; y: number }[]) => Math.abs(ringArea(r))
-  it('on an L-shaped area every pond lies inside it (a reflex corner may not poke into the pond)', () => {
+  it.skipIf(!FULL)('on an L-shaped area every pond lies inside it (a reflex corner may not poke into the pond)', () => {
     const L = [[0, 0], [140, 0], [140, 120], [90, 120], [90, 75], [0, 75]].map(([x, y]) => ({ x, y })); let ponds = 0
     for (let s = 1; s <= 120; s++) {
       const pond = parkContents(L, mulberry32(s), { pavilion: true }).lots.find((l) => l.kind === 'pool'); if (!pond) continue
@@ -276,7 +277,7 @@ describe('park odd areas', () => {
 })
 
 describe('park contents, clearances', () => {
-  it('the pavilion lies inside the area, trees keep 3 m off the pavilion and the edge, the cap holds at 200 (300 for a grove)', () => {
+  it.skipIf(!FULL)('the pavilion lies inside the area, trees keep 3 m off the pavilion and the edge, the cap holds at 200 (300 for a grove)', () => {
     const big = rectPoly(0, 0, 400, 400)
     for (let s = 0; s < 10; s++) {
       for (const area of [sq, big]) {
@@ -300,7 +301,7 @@ describe('park path networks (visual wave D)', () => {
   const touchesEdge = (p: P[], a: P[]) => p.some((v) => distToRing(v, a) <= 1)
   const n80 = (a: P[], small = false) => { const per = a.reduce((t, p, i) => t + Math.hypot(a[(i + 1) % a.length].x - p.x, a[(i + 1) % a.length].y - p.y), 0); return small ? Math.min(6, Math.max(2, Math.round(per / 80))) : Math.min(12, Math.max(3, Math.round(per / 80))) }
   const crossesAny = (a: P[], b: P[]) => { const o = (p: P, q: P, r: P) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)); for (let i = 0; i + 1 < a.length; i++) for (let j = 0; j + 1 < b.length; j++) if (o(a[i], a[i + 1], b[j]) !== o(a[i], a[i + 1], b[j + 1]) && o(b[j], b[j + 1], a[i]) !== o(b[j], b[j + 1], a[i + 1])) return true; return false }
-  it('a 160 x 400 park: every programme gets the formula count of entrances, paths in every 100 m slice, a swinging spine, one piece, 2..12 % path', () => {
+  it.skipIf(!FULL)('a 160 x 400 park: every programme gets the formula count of entrances, paths in every 100 m slice, a swinging spine, one piece, 2..12 % path', () => {
     const tall = rectPoly(0, 0, 160, 400), kinds = new Set<string>()
     for (let s = 0; s < 60; s++) {
       const r = run(tall, s), paths = pathsOf(r); kinds.add(r.kind)
@@ -315,7 +316,7 @@ describe('park path networks (visual wave D)', () => {
     }
     expect(kinds.size).toBe(5)
   }, 240000)
-  it('a 100 x 100 park: 3..5 entrances, a meadow or grove star meets at its hub in three lots, a web crosses', () => {
+  it.skipIf(!FULL)('a 100 x 100 park: 3..5 entrances, a meadow or grove star meets at its hub in three lots, a web crosses', () => {
     const b = rectPoly(0, 0, 100, 100); let stars = 0, webs = 0
     const disc = (c: P) => [ptsOf(Array.from({ length: 8 }, (_, j) => ({ x: c.x + 6 * Math.cos((Math.PI * j) / 4), y: c.y + 6 * Math.sin((Math.PI * j) / 4) })))]
     for (let s = 0; s < 100; s++) {
@@ -327,7 +328,7 @@ describe('park path networks (visual wave D)', () => {
     }
     expect(stars).toBeGreaterThan(10); expect(webs).toBeGreaterThan(5)
   }, 240000)
-  it('a pitch is ringed by a path loop on all four sides', () => {
+  it.skipIf(!FULL)('a pitch is ringed by a path loop on all four sides', () => {
     const b = rectPoly(0, 0, 200, 140); let n = 0
     for (let s = 0; s < 80; s++) {
       const r = run(b, s); if (r.kind !== 'pitch') continue
@@ -338,7 +339,7 @@ describe('park path networks (visual wave D)', () => {
     }
     expect(n).toBeGreaterThan(5)
   }, 120000)
-  it('at least 95 % of the entrances lie within 2 m of a path lot', () => {
+  it.skipIf(!FULL)('at least 95 % of the entrances lie within 2 m of a path lot', () => {
     let tot = 0, hit = 0
     for (const a of [rectPoly(0, 0, 160, 400), rectPoly(0, 0, 100, 100), rectPoly(0, 0, 120, 100)]) for (let s = 0; s < 30; s++) {
       const r = run(a, s), paths = pathsOf(r)
@@ -349,7 +350,7 @@ describe('park path networks (visual wave D)', () => {
 })
 
 describe('park green stays a simple ring (fix round 2)', () => {
-  it('no green lot touches itself along the area edge: S782 B1723 (8-gon ground, web of paths) and a turned 60 x 90 box, 40 seeds each', () => {
+  it.skipIf(!FULL)('no green lot touches itself along the area edge: S782 B1723 (8-gon ground, web of paths) and a turned 60 x 90 box, 40 seeds each', () => {
     // S782 B1723: every green was dropped by emit (the strips ended exactly on the edge, the clipper left a self-touching ring)
     const b1723 = [[1619.055, 731.515],[1643.817, 764.995],[1671.787, 791.326],[1635.469, 828.183],[1611.833, 842.521],[1557.371, 866.262],[1513.027, 760.736],[1614.589, 719.292]].map(([x, y]) => ({ x, y }))
     const turned = rectPoly(0, 0, 60, 90).map((p) => ({ x: p.x * Math.cos(0.5) - p.y * Math.sin(0.5), y: p.x * Math.sin(0.5) + p.y * Math.cos(0.5) }))
