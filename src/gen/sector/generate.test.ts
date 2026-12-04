@@ -240,7 +240,7 @@ describe('arcology names', () => {
       for (const a of m.arcologies) if (words[a.design]) { seen++; expect(a.name).toMatch(words[a.design]) }
     }
     expect(seen).toBeGreaterThan(0)
-  })
+  }, 600_000) // six 4 km maps when the cache is cold
 })
 
 describe('toBlocks', () => {
