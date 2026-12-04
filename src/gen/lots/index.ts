@@ -101,7 +101,7 @@ export function fillLots(
   const stream = (name: string, block: Block) => mulberry32(hashSeed(params.seed, name, block.id))
 
   const buildings: Building[] = []
-  const lots: Lot[] = []
+  const lots: Lot[] = [], lotsOf = new Map<string, Lot[]>() // lotsOf: lots by block, so the per-block finish scans its own lots, not all
   const outBlocks: Block[] = []
   const megablockCores = new Map<string, Pt[]>()
   const compounds: Compound[] = []
@@ -150,6 +150,7 @@ export function fillLots(
       const kind = l.buildings.length && !ids.length ? fillerOf(fabric, ctx.zone, 'interior') : l.kind
       const lot: Lot = { id: lotId, blockId: block.id, poly, kind, buildingIds: ids }
       lots.push(lot)
+      const mine = lotsOf.get(block.id); if (mine) mine.push(lot); else lotsOf.set(block.id, [lot])
       if (l.apron) lot.apron = l.apron
       if (l.role) lot.role = l.role
       if (l.parking) parked.push([lot, l])
@@ -530,7 +531,7 @@ export function fillLots(
       for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
       // what no lot serves: hidden and zeilen blocks (R61: a lone slab without room, a dropped lot) park underground, any other form but none on the street
       // a deck's F14 and a garage row's G1 stand on their own lot: that lot says how they park
-      const own = new Set(lots.filter((l) => l.blockId === block.id && (l.layout?.kind === 'deck' || l.layout?.kind === 'garages')).map((l) => l.id))
+      const own = new Set((lotsOf.get(block.id) ?? []).filter((l) => (l.layout?.kind === 'deck' || l.layout?.kind === 'garages')).map((l) => l.id))
       if (main >= 0) for (const b of buildings.slice(b0)) {
         if (own.has(b.lotId)) continue
         // a deck form whose deck fits nowhere parks nothing on the surface: its buildings park hidden (lv 3-4 branch)
@@ -541,7 +542,7 @@ export function fillLots(
       const mine = buildings.slice(b0)
       if (main >= 0 && form.kind === 'entrance' && laid.res[main][0] === 'zeilen' && mine.some((b) => b.parking === 'underground') && mine.some((b) => b.parking === 'surface')) {
         for (const b of mine) b.parking = 'underground'
-        for (const l of lots) if (l.blockId === block.id && l.layout && !landmarkOwn.has(l)) { l.kind = fillerOf('zeilen', ctx.zone, 'interior'); delete l.layout }
+        for (const l of lotsOf.get(block.id) ?? []) if (l.layout && !landmarkOwn.has(l)) { l.kind = fillerOf('zeilen', ctx.zone, 'interior'); delete l.layout }
       }
       outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}), ...(strip ? { stripDepths: laid.depths, stripProgramme: laid.programme } : {}) }, landValue: lv })
       })
