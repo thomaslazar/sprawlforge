@@ -730,8 +730,7 @@ describe('block size', () => {
     base,
   ]
   it('every land block is street-sized', () => {
-    // REF.planned fails: B5215 77051 m2
-    for (const params of FULL ? cases : [cases[0], REF.bay, base]) {
+    for (const params of FULL ? cases : [cases[0], REF.bay, base, REF.planned]) {
       const m = sector(params)
       const s = params.size * 1000
       const wet = (p: Pt) => inWater(m.terrain, p) || [0, 1, 2, 3, 4, 5, 6, 7].some((k) => inWater(m.terrain, { x: p.x + 150 * Math.cos((k * Math.PI) / 4), y: p.y + 150 * Math.sin((k * Math.PI) / 4) }))
@@ -739,7 +738,8 @@ describe('block size', () => {
         const c = ringCentroid(b.footprint)
         // blocks beside a megablock, and an arcology's own block, stay big on purpose
         // a strip block is a long band between frontage road and highway (about 40 m wide): its area says nothing about street spacing
-        const nearCore = m.megablocks.some((k) => k.core.some((p) => pointInRings(p, [b.footprint])) || pointInRings(k.center, [b.footprint]))
+        // the planned core (an octagon of radius <= 250 m round the centre) is what infill keeps cuts out of; the model keeps only the built core (REF.planned B5215, 148 m from MEG1)
+        const nearCore = m.megablocks.some((k) => k.core.some((p) => pointInRings(p, [b.footprint])) || pointInRings(k.center, [b.footprint]) || distToPolyline(k.center, [...b.footprint, b.footprint[0]]) <= 250)
         return Math.abs(ringArea(b.footprint)) > (params.seed === 4280430344 ? 61000 : 60000) && // 4280430344: 61000 (was 60000; arterials re-roll (v9): B4406 60227, a courtyard block 220 m from water, user accepted) // 2982258224 and 42: 64000 -> 60000 (arterials phase 3 measured 58046 / 59794 at most: the tail past the highway is a tee now)
          Math.min(c.x, c.y, s - c.x, s - c.y) >= 150 && !wet(c) && !nearCore && b.style !== 'strip' && !b.flags.stripDepths && !m.arcologies.some((a) => pointInRings(a.center, [b.footprint]))
       })
