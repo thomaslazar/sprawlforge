@@ -481,10 +481,10 @@ await zoomShot(S42Q, 3482, 3456, 300, 'perimeter') // S42 B5601
 await zoomShot(S42Q, 2740, 2673, 300, 'terrace') // S42 B3601
 await zoomShot(S42Q, 1420, 3131, 300, 'zeilen') // S42 B4107 (variant lpair: a pair of L slabs, shape A25; the other S42 variants are plain, staggered, angled, across, parkTower)
 await zoomShot(S42Q, 775, 3442, 300, 'podium') // S42 B5013 (block-form podium, full form: one lot, one A19 slab with an organic 14-vertex edge and 2 towers; no full-form podium reaches 95 % of its piece on S42, the 2 m inset costs 5-15 %, this one fills 89 %)
-await zoomShot(S42Q, 2685, 1928, 300, 'bigbox') // S42 B1203 (bigbox blocks hold 1-3 buildings; probe: tools/uicheck/probe.mts)
-// click-to-inspect: the view is on S42 B1203 — click its factory hall (BLD6904 since the final fix wave, an A2 at 2676.9,1934.6 m)
+await zoomShot(S42Q, 2098, 3433, 300, 'bigbox') // S42 B4308 (a bigbox block with a hall A2 and a front lot; highway strip re-roll (v14): B1203 became rows; probe: tools/uicheck/probe.mts)
+// click-to-inspect: the view is on S42 B4308 — click its factory hall (BLD2832 since the highway strip re-roll (v14), an A2 at 2069.4,3459.0 m)
 {
-  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2676.9, 1934.6).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
+  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(2069.4, 3459.0).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-building: no popover'))
   const txt = (await page.locator('[data-popover]').innerText().then((s) => s.replace(/^×\n/, '')).catch(() => '')) || ''
@@ -532,7 +532,7 @@ async function parkShot(url, x, y, bx, by, name, re) {
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
-await parkShot(S42Q, 2685, 1928, 2723.2, 1915.2, 'parking-bigbox', /^Parking lot · \d+ stalls/) // S42Q B1203 (factory hall A2, front lot LOT10396 with fire lane: 34 stalls, 1 lane; re-derived in the final fix wave: B4303 holds yards only now)
+await parkShot(S42Q, 2098, 3433, 2038.3, 3419.3, 'parking-bigbox', /^Parking lot · \d+ stalls/) // S42Q B4308 (factory hall A2, front lot LOT04343, 28 stalls; re-derived in the highway strip re-roll (v14): B1203 became rows)
 await parkShot(S42Q, 452, 1569, 437.9, 1617.9, 'parking-courtyard', /^Parking lot · \d+ stalls/) // S42Q B0408 (shophouse courtyard lot, 4 stalls, 49 m from the block centre)
 await parkShot(S42Q, 3735, 3340, 3700.9, 3355.9, 'parking-driveways', /^Driveway$/) // S42Q B3002 (perimeter block: lot LOT05592 plus two driveways, LOT05593 at the click point; the app's seed 42 URL has none, this one does)
 // parking v2 scenes on the user's URL (S42U, no arcology): zoom, then popShot per click point; popover line checks. Re-derive with tools/uicheck/probe.mts
@@ -548,28 +548,54 @@ async function popShot(bx, by, name, re, extra) {
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
-await zoomShot(S42U, 1402, 2372, 300, 'parking-industrial') // S42U B2501 (docks hall: employee lot + truck yard)
-await popShot(1441.8, 2334.7, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /)
-await popShot(1381.8, 2337.9, 'parking-industrial-yard', /^Truck yard$/)
-await zoomShot(S42U, 154, 957, 300, 'parking-zeilen') // S42U B0202 (zeilen estate: lots beside its slabs, no garage row; every slab parks on the surface now)
-await popShot(186.1, 936.7, 'parking-zeilen-lot', /^Parking lot · \d+ stalls/)
-await zoomShot(S42U, 794, 1596, 300, 'parking-zeilen-underground') // S42U B0227 (zeilen estate with no lots: both A25 slabs park underground)
-await popShot(816.7, 1563.0, 'parking-zeilen-slab', /./, /^Underground parking$/)
+await zoomShot(S42U, 994, 2762, 300, 'parking-industrial') // S42U B2505 (hall: employee lot + truck yard; highway strip re-roll (v14): was B2501 at 1402, 2372, whose yard is a plain remnant now)
+await popShot(977.2, 2783.7, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /) // LOT01273
+await popShot(1018.6, 2738.0, 'parking-industrial-yard', /^Truck yard$/) // LOT01274
+await zoomShot(S42U, 108, 1797, 300, 'parking-zeilen') // S42U B0502 (zeilen estate: lots beside its slabs, no garage row; every slab parks on the surface now; highway strip re-roll (v14): B0202 became rows)
+await popShot(118.9, 1834.8, 'parking-zeilen-lot', /^Parking lot · \d+ stalls/)
+await zoomShot(S42U, 2727, 3074, 300, 'parking-zeilen-underground') // S42U B4601 (zeilen estate with no lots: both A25 slabs park underground; highway strip re-roll (v14): B0227 is a park now)
+await popShot(2776.1, 3136.3, 'parking-zeilen-slab', /./, /^Underground parking$/)
 await zoomShot(S42U, 2750, 2825, 300, 'parking-pooled') // S42U B3403 (pooled garage F14 at 2755.9,2896.0; hidden parking in B3401's BLD2618, same district)
 await popShot(2755.9, 2896.0, 'parking-pooled-garage', /^Parking garage · ~\d+ stalls on 4 decks$/)
 await popShot(2710.3, 2755.8, 'parking-pooled-hidden', /./, /^Underground parking$/)
-await zoomShot(S42U, 2029, 2231, 300, 'parking-retail') // S42U B2302 (retail strip lot on the strip's own street, ruling R3, not on the arterial)
-await popShot(2099.2, 2248.9, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
-await zoomShot(S42Q, 3603, 3091, 220, 'park') // S42Q B3004 (R57 park, 137 x 170 m, the largest lake programme: shore path round a lobed pond, a star spoke per entrance, clustered trees (full or half ring: check the screenshot); B5609 draws a pitch now; scratch: temp/visual/park-v2.mts)
-{ // scoped to B3004 (centre 3602.5, 3091.1; 137 x 170 m): the subpaths of the merged lot / detail paths that start inside it
+await zoomShot(S42Q, 2008, 2183, 300, 'parking-retail') // S42Q B0517 (retail strip lot LOT01182 on the strip's own street, ruling R3, not on the arterial; highway strip re-roll (v14): the S42U strips hold yards only)
+await popShot(2007.4, 2183.0, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
+await zoomShot(S42Q, 1547.5, 2861.9, 220, 'park') // S42Q B4004 (highway strip re-roll (v14): was B3004; R57 park, about 166 x 164 m with a pond, 70 trees, 6 plaza lots: shore path round a lobed pond, a star spoke per entrance, clustered trees (full or half ring: check the screenshot); B5609 draws a pitch now; scratch: temp/visual/park-v2.mts)
+{ // scoped to B4004 (centre 1547.5, 2861.9; window 85 x 83 m): the subpaths of the merged lot / detail paths that start inside it
   const inBlock = await page.evaluate(() => {
-    const sub = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean)).map((r) => r.replace('Z', '').split('L').map((q) => q.split(',').map(Number))).filter((r) => Math.abs(r[0][0] - 3602.5) < 70 && Math.abs(r[0][1] - 3091.1) < 86)
+    const sub = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean)).map((r) => r.replace('Z', '').split('L').map((q) => q.split(',').map(Number))).filter((r) => Math.abs(r[0][0] - 1547.5) < 85 && Math.abs(r[0][1] - 2861.9) < 83)
     return { pool: sub('svg path[data-lots="pool"]').length, plaza: sub('svg path[data-lots="plaza"]').length, trees: sub('svg path[data-details]').filter((r) => r.length === 6).length, pavilions: sub('svg path[data-details]').filter((r) => r.length !== 6).length }
   })
-  if (inBlock.pool < 1) fail(`park: no pool lot in B3004 (${JSON.stringify(inBlock)})`)
-  if (inBlock.plaza < 5) fail(`park: fewer than 5 plaza lots in B3004 (${JSON.stringify(inBlock)})`) // wave D: the shore path plus one star spoke per entrance (5 entrances, model check 6 lots: B3004's perimeter / 80)
-  if (inBlock.trees < 10) fail(`park: fewer than 10 trees in B3004 (${JSON.stringify(inBlock)})`)
-  if (inBlock.pavilions < 1) fail(`park: no pavilion in B3004 (${JSON.stringify(inBlock)})`)
+  if (inBlock.pool < 1) fail(`park: no pool lot in B4004 (${JSON.stringify(inBlock)})`)
+  if (inBlock.plaza < 5) fail(`park: fewer than 5 plaza lots in B4004 (${JSON.stringify(inBlock)})`) // wave D: the shore path plus one star spoke per entrance (5 entrances, model check 6 lots: B4004's: 6 plaza lots in the model)
+  if (inBlock.trees < 10) fail(`park: fewer than 10 trees in B4004 (${JSON.stringify(inBlock)})`)
+  if (inBlock.pavilions < 1) fail(`park: no pavilion in B4004 (${JSON.stringify(inBlock)})`)
+}
+// highway strip (spec 2026-12-02 §6): S42Q has no drive-in run (no canopy); the deep row run B0903 carries the apron and yards, seed 10 B3115 the canopy
+const hwWin = (cx, cy, r) => page.evaluate(([cx, cy, r]) => {
+  const rings = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean).map((q) => q.replace('Z', '').split('L').map((v) => v.split(',').map(Number))))
+  const near = (rg) => rg.some((v) => Math.abs(v[0] - cx) < r && Math.abs(v[1] - cy) < r)
+  const hw = [...document.querySelectorAll('g[data-level] > polyline:first-child')].map((e) => e.getAttribute('points').split(' ').map((v) => v.split(',').map(Number)))
+  const dseg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) }
+  const dhw = (p) => Math.min(...hw.flatMap((l) => l.slice(1).map((v, i) => dseg(p, l[i], v))))
+  const far = rings('svg path[data-strip]').filter(near).map((rg) => Math.max(...rg.map(dhw)))
+  const sides = (rg) => rg.map((v, i) => Math.hypot(v[0] - rg[(i + 1) % rg.length][0], v[1] - rg[(i + 1) % rg.length][1])).sort((a, b) => a - b)
+  const canopy = rings('svg path[data-details]').filter((rg) => { if (rg.length !== 4) return false; const s = sides(rg); return Math.abs(s[0] - 8) < 0.5 && Math.abs(s[1] - 8) < 0.5 && Math.abs(s[2] - 12) < 0.5 && Math.abs(s[3] - 12) < 0.5 }).length
+  return { far, yard: rings('svg path[data-lots="yard"]').filter(near).length, bays: rings('svg path[data-parking-bays]').filter(near).length, apron: rings('svg path[data-lots="parking"]').filter(near).length, canopy }
+}, [cx, cy, r])
+await zoomShot(S42Q, 400, 2060, 300, 'highway-strip') // v14 (layout stream): 420, 1985 -> 400, 2060, probed in Chromium (node's V8 rolls other lots); S42Q B0903 (row, pieces 50.9 / 16 m deep: a hall behind a stall apron and yards; no S42Q block has a drive-in or a canopy)
+{
+  const w = await hwWin(400, 2060, 150)
+  if (!w.far.some((f) => f >= 52 + 20)) fail(`highway-strip: no strip block reaches 72 m from the highway (${JSON.stringify(w.far)})`)
+  if (w.yard < 1) fail(`highway-strip: no yard lot in the window (${JSON.stringify(w)})`)
+  if (w.apron < 1 || w.bays < 1) fail(`highway-strip: no parking apron with stall ticks (${JSON.stringify(w)})`)
+}
+await zoomShot(SQ(10), 972, 2066, 140, 'highway-strip-canopy') // seed 10 B3115 (drive-in, v14 layout stream: 931, 2072 -> 972, 2066; 12 x 8 m canopy over the apron of the hall BLD2851 at 974, 2070.5 m, apron with stall ticks
+{
+  const w = await hwWin(972, 2066, 60)
+  if (w.canopy < 1) fail(`highway-strip-canopy: no 12 x 8 m canopy ring (${JSON.stringify(w)})`)
+  if (w.apron < 1 || w.bays < 1) fail(`highway-strip-canopy: no apron with stall ticks (${JSON.stringify(w)})`)
+  await popShot(974.4, 2070.5, 'highway-strip-canopy-hall', /fuel station|drive-through/i)
 }
 await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 3003, 409, 300, 'megablock') // seed 14 B1301
 await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 2824, 1260, 300, 'compound') // S2268 B2707

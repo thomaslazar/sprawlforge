@@ -1,4 +1,5 @@
-import { difference, intersection, union, type Geom } from '../clip'
+import { difference, inflate, intersection, union, type Geom } from '../clip'
+import { insetByClipping } from '../streets/lots'
 import { ringArea, ringCentroid, pointInRings, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { LandmarkKind, LotKind } from '../types'
@@ -7,6 +8,7 @@ import { boxRing, subBox, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import type { BoxEdge } from './parking'
 import { parkContents } from './parks'
+import { isSimple } from './strips'
 import { closeShortEdges, fitShape, placeBoxes } from './shapes'
 
 export { LANDMARK_DEFS, type LandmarkZone } from './landmark-defs'
@@ -182,7 +184,9 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
     for (const l of park.lots) { if (l.kind !== 'pool') taken.push(l.poly); subLots.push(l) }
     for (const g of [...parts.slice(1), ...pieces.slice(1), ...cut(ringCcw(pieces[0]), [G, ...parts])]) subLots.push({ poly: g, kind: 'green', buildings: [] })
   }
-  for (const poly of cut(G, taken)) lots.push({ poly, kind: c.filler, buildings: blds.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) })
+  // a remainder that touches itself (a zero-width pinch where a sub-lot meets the ground's edge) is opened by a 5 cm inset and grown back: emit would drop the ring with its buildings
+  const mend = (poly: Pt[]): Pt[][] => isSimple(poly) ? [poly] : insetByClipping(poly, 0.05).flatMap((q) => solids(inflate(ring(q), 0.05)))
+  for (const poly of cut(G, taken).flatMap(mend)) lots.push({ poly, kind: c.filler, buildings: blds.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) })
   lots.push(...parking, ...subLots)
   // the rest of the pieces: yard
   const L = 20000, band = (x0: number, y0: number, x1: number, y1: number) => world(rect(x0, y0, x1, y1))

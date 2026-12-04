@@ -1,5 +1,5 @@
 import { difference, intersection, type Geom } from '../clip'
-import { boxOf, pointInRings, ringArea, ringCentroid, segmentsIntersect, type Box, type Pt } from '../geometry'
+import { boxOf, pointInRings, polylineLength, ringArea, ringCentroid, segmentsIntersect, type Box, type Pt } from '../geometry'
 import { distToPolyline } from '../terrain/rivers'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
@@ -7,7 +7,7 @@ import { simplifyFace } from '../streets/graph'
 import { RoadIndex } from '../streets/trace'
 import { isStripBlock, megablockOf, ringArcologyOf } from '../streets/lots'
 import { fractalNoise2D } from '../terrain/noise'
-import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type District, type Landmark, type Lot, type Building, type Megablock, type Road, type SectorParams, type Terrain } from '../types'
+import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type District, type Landmark, type Lot, type Building, type Megablock, type Road, type StripProgramme, type SectorParams, type Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
 import { accepted, boxRing, fitBox, subBox } from './fitbox'
 import { districtGroundLots, groundRest, nearestRoadPt, parkGroundLots, squareGroundLots, visitorLot } from './arcology'
@@ -19,6 +19,8 @@ import { parkContents } from './parks'
 import { buildLot, fillerOf, garageFits, layoutPiece, officeParkOk, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
+import { drawProgramme, frontChord, programmeFits } from './strip-programmes'
+import { nearestT, stretchOf } from '../streets/highway'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
@@ -89,6 +91,7 @@ export function fillLots(
   withLandmarks = true, // unit tests of the fabrics switch the R40 pass off
 ): { buildings: Building[]; lots: Lot[]; blocks: Block[]; megablockCores: Map<string, Pt[]>; compounds: Compound[]; landmarks: Landmark[]; arcologyDetails: Map<string, Pt[][]>; rejected: number } {
   const sizeM = params.size * 1000
+  const snapWindow = (q: Pt): Pt => { const f = (v: number) => (v < 0 && v > -1e-3 ? 0 : v > sizeM && v < sizeM + 1e-3 ? sizeM : v); return { x: f(q.x), y: f(q.y) } }
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))
   const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
@@ -135,12 +138,12 @@ export function fillLots(
       const lotId = `LOT${String(lots.length + 1).padStart(5, '0')}`
       const ids: string[] = []
       for (const b of l.buildings) {
-        const fp = ccw(b.footprint)
+        const fp = ccw(b.footprint).map(snapWindow) // a vertex a fraction of a millimetre outside the window (rotation noise at a block on the edge) sits on it
         if (inWater(terrain, ringCentroid(fp))) continue
         if (!accepted(fp)) { rejected++; continue }
         const id = `BLD${String(buildings.length + 1).padStart(4, '0')}`
         ids.push(id)
-        const bld: Building = { id, blockId: block.id, districtId: district.id, footprint: fp, shape: b.shape, lotId, ...(b.details.length ? { details: b.details } : {}), ...(b.entrance !== undefined ? { entrance: ccwEntrance(b.footprint, b.entrance).e } : {}) }
+        const bld: Building = { id, blockId: block.id, districtId: district.id, footprint: fp, shape: b.shape, lotId, ...(b.details.length ? { details: b.details } : {}), ...(b.entrance !== undefined ? { entrance: ccwEntrance(b.footprint, b.entrance).e } : {}), ...(b.canopy ? { canopy: true as const } : {}) }
         buildings.push(bld)
         idOf.set(b, id); bldOf.set(id, bld)
       }
@@ -213,6 +216,7 @@ export function fillLots(
   // every block collects (pass 0 and the sparse guard), then V5 pools garages, then the closures finish and emit in block order
   const finish: Array<() => void> = [], pool: PoolBlock[] = [], landmarkOwn = new Set<Lot>()
   const arterials = roads.filter((r) => r.class === 'arterial')
+  const hwLen = highway ? polylineLength(highway.points) : 0
   for (const block of blocks) {
     const district = districtById.get(block.districtId)
     if (!district) { finish.push(() => { outBlocks.push({ ...block, landValue: 0 }) }); continue }
@@ -371,6 +375,12 @@ export function fillLots(
     const rim = !home || mulberry32(hashSeed(params.seed, 'arcology-rim', home.id)).next() < 0.08
     const pieces = rest ?? piecesOf(block)
     const strip = !mega && isStripBlock(block, highway, frontage)
+    // R7: the side of the nearest frontage road and the stretch holding the centroid's foot on the highway key the programme draw
+    const stripSide = strip && highway ? (() => {
+      const near = frontage.reduce((b, f) => (distToPolyline(cc, f.points) < distToPolyline(cc, b.points) ? f : b), frontage[0])
+      const side = /^F\d+([LR])/.exec(near?.id ?? '')?.[1] as 'L' | 'R' | undefined ?? 'L'
+      return { side, k: stretchOf(params.seed, side, nearestT(cc, highway.points).t * hwLen, hwLen).k }
+    })() : undefined
 
     if (mega) {
       // the piece holding the centre, else the biggest; a block with no piece at all lots its footprint
@@ -398,36 +408,56 @@ export function fillLots(
       /** every piece laid out with its drawn fabric, or `fb` for all of them (the sparse-block fallback) */
       const lay = (fb?: BlockStyle) => {
         let st: BlockStyle = 'rows', grounds = false
+        const depths: number[] = []
+        // stripDepths' main piece (the largest hole-free one, as picked for the parking pass); its programme is drawn on 'strip-programme', its layout on 'strip-layout' (no shared draws)
+        let mk = -1
+        pieces.forEach((p, k) => { if (!p.holes.length && (mk < 0 || ringArea(p.poly) > ringArea(pieces[mk].poly))) mk = k })
+        const progRng = stream('strip-programme', block)
+        let programme: StripProgramme = 'row'
         const res = pieces.map((p, k): [BlockStyle, LotOut[]] => {
-          if (!rim && p.holes.length) { st = 'plaza'; grounds = true; return ['plaza', [{ poly: p.poly, kind: 'plaza', buildings: [] }]] }
           const sides = sidesOf(p.poly, p.setbacks)
           const longest = sides.reduce((b, s) => (dist(...s.chord) > dist(...b.chord) ? s : b)).chord
           const box = fitBox(p.poly, longest)
+          depths[k] = Math.round(Math.min(box.w, box.d) * 10) / 10 // every piece, a plaza piece too; only a strip block's are flagged
+          if (!rim && p.holes.length) { st = 'plaza'; grounds = true; return ['plaza', [{ poly: p.poly, kind: 'plaza', buildings: [] }]] }
           const fits = (f: BlockStyle) => { const m = MIN_FIT[f]; return !m || (box.w >= m[0] && box.d >= m[1]) || (box.w >= m[1] && box.d >= m[0]) }
-          // a strip block with a fit box 80 m deep or more is a strip, sheds or bigbox, a third each (the draw only there)
-          const deep = !fb && strip && Math.min(box.w, box.d) >= 80
-          const pick = deep ? fabricRng.pick(['sheds', 'bigbox', 'strip'] as const) : 'strip'
-          let fabric: BlockStyle = fb ?? (strip ? (fits(pick) ? pick : 'strip') : forceStyle ?? chooseFabric(ctx.zone, dc, fabricCell(params.seed, cc), fabricRng, fits))
+          let fabric: BlockStyle = fb ?? (strip ? 'strip' : forceStyle ?? chooseFabric(ctx.zone, dc, fabricCell(params.seed, cc), fabricRng, fits))
           // R39: a piece with an edge on a ground gets a built front; a piece around a plaza hole needs a fabric that builds every side (terrace keeps two)
+          // T25: a zeilen block (its first piece) has no terrace or rows house without an entrance and balconies: its other pieces are slabs too, or open ground where no slab fits
+          if (!fb && !strip && !forceStyle && k > 0 && st === 'zeilen' && !p.holes.length && fabric !== 'zeilen') {
+            if (!fits('zeilen')) return ['zeilen', [{ poly: p.poly, kind: 'green', role: 'open', buildings: [] }]]
+            fabric = 'zeilen'
+          }
           if (!strip && !forceStyle && p.setbacks.some((v) => v === SETBACK.ground) && (WHOLE.has(fabric) || fabric === 'terrace')) fabric = 'perimeter'
           if (p.holes.length && (!STRIP_PARAMS[fabric] || fabric === 'terrace')) fabric = 'perimeter'
+          // R8-R9: the main piece of a strip block takes the drawn programme; a fabric that is not the strip, or a programme without a layout or fit, is the row
+          let pctx = ctx
+          if (strip && k === mk) {
+            const drawn = stripSide ? drawProgramme(params.seed, stripSide.side, stripSide.k, depths[k], ctx.zone, progRng) : 'row'
+            programme = fabric === 'strip' && programmeFits(drawn, p.poly, sides) ? drawn : 'row'
+            // R17-R18: the deep programmes lay their own fabric, on the frontage chord
+            if (programme === 'bigbox' || programme === 'tower') fabric = programme === 'bigbox' ? 'bigbox' : 'tower-park'
+            pctx = { ...ctx, programme, front: programme === 'bigbox' || programme === 'tower' ? frontChord(sides) : undefined, rng: { ...ctx.rng, programme: stream('strip-layout', block) } }
+          }
           let out = p.holes.length
             ? stripLots(p.poly, sides, STRIP_PARAMS[fabric]!(ctx.rng.lots), ctx.rng.lots, p.holes).map((l) => buildLot(l, fabric, ctx))
-            : layoutPiece(p.poly, sides, fabric, ctx)
+            : layoutPiece(p.poly, sides, fabric, pctx)
+          if (pctx.programme && pctx.programme !== 'row' && !p.holes.length && !out.some((l) => l.buildings.length)) { programme = 'row'; fabric = 'strip'; out = layoutPiece(p.poly, sides, fabric, ctx) }
           // R60: fewer than two office buildings, or none to drive to, is no office park: the piece is laid as rows
           if (fabric === 'officepark' && !officeParkOk(out, dryB)) { fabric = 'rows'; out = layoutPiece(p.poly, sides, fabric, ctx) }
           out = inPiece(out, p.poly)
           // a strip block never comes out empty: the strip layout, then lots on its longest side whatever its setback (no vacancy draw); a fallback piece takes the latter too
           const built = () => out.some((l) => l.buildings.length)
           if ((strip || fb) && !p.holes.length && !built()) {
-            if (!fb && fabric !== 'strip') { fabric = 'strip'; out = inPiece(layoutPiece(p.poly, sides, fabric, ctx), p.poly) }
-            if (!built()) out = inPiece(stripLots(p.poly, sides, { ...STRIP_PARAMS.strip!(ctx.rng.lots), sides: () => [sides.findIndex((s) => s.chord === longest)] }, ctx.rng.lots).map((l) => buildLot(l, 'strip', ctx)), p.poly)
+            if (!fb && fabric !== 'strip') { fabric = 'strip'; programme = 'row'; out = inPiece(layoutPiece(p.poly, sides, fabric, ctx), p.poly) }
+            if (!built()) { programme = 'row'; out = inPiece(stripLots(p.poly, sides, { ...STRIP_PARAMS.strip!(ctx.rng.lots), sides: () => [sides.findIndex((s) => s.chord === longest)] }, ctx.rng.lots).map((l) => buildLot(l, 'strip', ctx)), p.poly) }
           }
           if (k === 0 && st !== 'plaza') st = fabric
           return [fabric, out]
         })
         const area = res.reduce((t, [, out]) => t + kept(out), 0)
-        return { res, st, grounds, area }
+        // stripDepths: the main piece first, then the rest in piece order
+        return { res, st, grounds, area, programme, depths: mk < 0 ? depths : [depths[mk], ...depths.filter((_, k) => k !== mk)] }
       }
       let laid = lay()
       // a block of 0.5 ha or more under 10 % built reads as a hole in the city: lay it out again as sheds (industrial, docks) or rows, keep the fuller one
@@ -466,14 +496,16 @@ export function fillLots(
         const b0 = buildings.length
         for (const [fabric, out] of laid.res) emit(block, district, fabric, ctx, out)
         for (const b of buildings.slice(b0)) b.parking = b.shape === 'F14' ? 'garage' : 'underground'
-        outBlocks.push({ ...block, style: 'garage', alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
+        outBlocks.push({ ...block, style: 'garage', alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}), ...(strip ? { stripDepths: laid.depths, stripProgramme: laid.programme } : {}) }, landValue: lv })
         return
       }
       if (main >= 0) {
         const f = laid.res[main][0], mp = pieces[main]
         const open = pieces.reduce((t, p) => t + Math.abs(ringArea(p.poly)) - p.holes.reduce((u, h) => u + Math.abs(ringArea(h)), 0), 0)
         const plan = planFor(form, demand, laid.area, maxFp, open - laid.area, rngP)
-        const again = plan ? inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan }), mp.poly) : null
+        // an open-ground piece (a zeilen secondary no slab fits, or the all-green fallback) that is the largest piece is not re-laid with the plan: stray slabs would come back on ground pass 0 left open
+        const openMain = laid.res[main][1].length > 0 && laid.res[main][1].every((l) => l.kind === 'green' && l.role === 'open')
+        const again = plan && !openMain ? inPiece(layoutPiece(mp.poly, sidesOf(mp.poly, mp.setbacks), f, { ...ctx, park: plan, programme: strip ? laid.programme : undefined, front: strip && (f === 'bigbox' || f === 'tower-park') ? frontChord(sidesOf(mp.poly, mp.setbacks)) : undefined, rng: { ...ctx.rng, programme: stream('strip-layout', block) } }), mp.poly) : null
         // discarded when it leaves no building where pass 0 had one, or takes a 0.5 ha block under 10 % built (the sparse-block guard's floor)
         const after = laid.area - kept(laid.res[main][1]) + (again ? kept(again) : 0)
         // ground the re-lay paves (lots, truck yards; decks and garage rows count as their buildings) is in use, not a hole: it counts toward the guard's floor, for at most half of it
@@ -510,7 +542,7 @@ export function fillLots(
         for (const b of mine) b.parking = 'underground'
         for (const l of lots) if (l.blockId === block.id && l.layout && !landmarkOwn.has(l)) { l.kind = fillerOf('zeilen', ctx.zone, 'interior'); delete l.layout }
       }
-      outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}) }, landValue: lv })
+      outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}), ...(strip ? { stripDepths: laid.depths, stripProgramme: laid.programme } : {}) }, landValue: lv })
       })
     }
   }
