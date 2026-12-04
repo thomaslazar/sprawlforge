@@ -1,8 +1,8 @@
+import { sector } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { ringArea, ringCentroid, type Pt } from '../geometry'
 import type { Block, District, Road, SectorParams, Terrain } from '../types'
 import { selectCompounds } from '../landmarks/compounds'
-import { generateSector } from '../sector/generate'
 import { FRONTAGE_OFF, STRIP_HALF, frontageRoads, frontageStretches } from './highway'
 import { distToPolyline } from '../terrain/rivers'
 import { insetByClipping, insetRing, isLandmarkBlock, isStripBlock } from './lots'
@@ -166,7 +166,7 @@ describe('isStripBlock', () => {
 })
 
 describe('compounds', () => {
-  const m = generateSector({ ...base, seed: 42, size: 4, corpDominance: 0.85, landform: 'inland' })
+  const m = sector({ ...base, seed: 42, size: 4, corpDominance: 0.85, landform: 'inland' })
   it('compounds never sit on strip or landmark blocks', () => {
     const hw = m.roads.find((r) => r.class === 'highway')
     const fr = m.roads.filter((r) => r.id.startsWith('F'))

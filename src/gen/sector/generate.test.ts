@@ -1,3 +1,4 @@
+import { FULL, sector } from '../../test/sector.mjs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, segmentsIntersect, type Pt } from '../geometry'
 import { ISLET_MOAT_OUTER_FACTOR, ISLET_RADIUS_MAX } from '../terrain/field'
@@ -28,27 +29,27 @@ const base: SectorParams = {
 }
 
 describe('generateSector', () => {
-  it('same params give deep-equal models', () => {
+  it.skipIf(!FULL)('same params give deep-equal models', () => {
     expect(generateSector(base)).toEqual(generateSector(base))
   })
   it('different seeds give different models', () => {
-    const a = generateSector(base)
-    const b = generateSector({ ...base, seed: 43 })
+    const a = sector(base)
+    const b = sector({ ...base, seed: 43 })
     expect(JSON.stringify(a)).not.toBe(JSON.stringify(b))
   })
   it('meta carries seed, version and size in meters', () => {
-    const m = generateSector(base)
+    const m = sector(base)
     expect(m.meta).toMatchObject({ seed: 42, generatorVersion: GENERATOR_VERSION, sizeM: 4000 })
     expect(m.meta.params).toEqual(base)
     expect(typeof m.meta.metroSeed).toBe('number')
   })
   it('samples terrain and exposes its landform', () => {
-    const m = generateSector(base)
+    const m = sector(base)
     expect(m.terrain.landform).toBe('inland')
     expect(m.meta.metroSeed).toBe(m.terrain.metroSeed)
   })
   it('every district has a name; highways and arterials are named', () => {
-    const m = generateSector(base)
+    const m = sector(base)
     for (const d of m.districts) expect(d.name.length).toBeGreaterThan(0)
     for (const r of m.roads) {
       if (r.class === 'street' || r.class === 'ramp') expect(r.name).toBeNull()
@@ -56,7 +57,7 @@ describe('generateSector', () => {
     }
   })
   it('cross-references resolve', () => {
-    const m = generateSector(base)
+    const m = sector(base)
     const districtIds = new Set(m.districts.map((d) => d.id))
     const blockIds = new Set(m.blocks.map((b) => b.id))
     const buildingIds = new Set(m.buildings.map((b) => b.id))
@@ -80,12 +81,12 @@ describe('generateSector', () => {
     const inWater = (t: Terrain, p: { x: number; y: number }) =>
       t.water.some((poly) => pointInRings(p, poly.map((ring) => ring.map(([x, y]) => ({ x, y })))))
     for (const seed of [1, 42, 119560026]) {
-      const m = generateSector({ ...base, seed, landform: 'coastal' })
+      const m = sector({ ...base, seed, landform: 'coastal' })
       for (const p of m.pois) expect(inWater(m.terrain, p.at)).toBe(false)
     }
   })
   it('roads include one highway with segments and crossings', () => {
-    const m = generateSector(base)
+    const m = sector(base)
     const hw = m.roads.filter((r) => r.class === 'highway')
     expect(hw.length).toBeGreaterThan(0)
     expect(hw.every((r) => r.id.startsWith('H1'))).toBe(true)
@@ -93,7 +94,7 @@ describe('generateSector', () => {
     expect(Array.isArray(hw[0].crossings)).toBe(true)
   })
   it('districts are faces: every block centroid is inside its district poly', () => {
-    const m = generateSector(base)
+    const m = sector(base)
     expect(m.blocks.length).toBeGreaterThan(0)
     for (const b of m.blocks) {
       const d = m.districts.find((x) => x.id === b.districtId)!
@@ -104,18 +105,18 @@ describe('generateSector', () => {
     }
   })
   it('has crossroads on a planned seed', { timeout: 90000 }, () => {
-    const m = generateSector({ ...base, irregularity: 0.15, landform: 'coastal', river: true })
+    const m = sector({ ...base, irregularity: 0.15, landform: 'coastal', river: true })
     const land = m.terrain.land.map((poly) => poly[0].map(([x, y]) => ({ x, y })))
     const g = buildPlanarGraph(m.roads, [windowRing(4000), ...land])
     expect(degree4Vertices(g).length).toBeGreaterThanOrEqual(20)
   })
   it('2 km sector still has streets and buildings', () => {
-    const m = generateSector({ ...base, size: 2 })
+    const m = sector({ ...base, size: 2 })
     expect(m.roads.filter((r) => r.class === 'street').length).toBeGreaterThanOrEqual(20)
     expect(m.buildings.length).toBeGreaterThanOrEqual(50)
   })
   it('ramps are unnamed and never bridges', () => {
-    const m = generateSector(base)
+    const m = sector(base)
     const ramps = m.roads.filter((r) => r.class === 'ramp')
     expect(ramps.length).toBeGreaterThan(0)
     for (const r of ramps) {
@@ -124,8 +125,8 @@ describe('generateSector', () => {
     }
   })
   it('shadowrunish pack changes names but not geometry', () => {
-    const a = generateSector(base)
-    const b = generateSector({ ...base, pack: 'shadowrunish' })
+    const a = sector(base)
+    const b = sector({ ...base, pack: 'shadowrunish' })
     expect(a.blocks).toEqual(b.blocks)
     expect(a.buildings).toEqual(b.buildings)
     expect(a.districts.map((d) => d.bounds)).toEqual(b.districts.map((d) => d.bounds))
@@ -142,7 +143,7 @@ describe('generateSector', () => {
       pack: 'generic', theme: 'print',
     }
     for (const seed of [2882370099, 4, 40, 95, 96]) {
-      expect(() => generateSector({ ...params, seed })).not.toThrow()
+      expect(() => sector({ ...params, seed })).not.toThrow()
     }
   }, 60000) // highway strip (v14): 20000 -> 60000, 5 x 5-10 s on the devcontainer (generator ~25 % slower); 5 sector generations at islands:true — the moat's extra per-sample
   // work (fix: islets carve a moat) pushed this right up against the 5s default
@@ -160,7 +161,7 @@ describe('generateSector', () => {
     }
     let m: ReturnType<typeof generateSector> | undefined
     expect(() => {
-      m = generateSector(params)
+      m = sector(params)
     }).not.toThrow()
     const sizeM = params.size * 1000
     const inWater = (p: Pt) =>
@@ -216,7 +217,7 @@ describe('landmark names and POIs', () => {
     ['megablocks', { ...base, seed: 7, landform: 'bay' as const, corpDominance: 0.15 }],
   ] as const) {
     it(`every ${label} landmark is named and has exactly one POI at its centre`, () => {
-      const m = generateSector(params)
+      const m = sector(params)
       const marks = [...m.arcologies.map((l) => ({ l, type: 'arcology' })), ...m.megablocks.map((l) => ({ l, type: 'megablock' }))]
       expect(marks.length).toBeGreaterThan(0)
       for (const { l, type } of marks) {
@@ -230,11 +231,11 @@ describe('landmark names and POIs', () => {
 })
 
 describe('arcology names', () => {
-  it('names follow the design pool', () => {
+  it.skipIf(!FULL)('names follow the design pool', () => {
     const words: Record<string, RegExp> = { ziggurat: /Ziggurat|Pyramid/, cluster: /Towers|Complex/, satellites: /Campus|Spire/, twins: /Twin|Gemini/, crescent: /Crescent|Arc/, stack: /Stack|Terrace/ }
     let seen = 0
     for (const seed of [42, 7, 11, 5]) for (const pack of ['generic', 'shadowrunish']) {
-      const m = generateSector({ ...base, seed, corpDominance: 0.9, pack })
+      const m = sector({ ...base, seed, corpDominance: 0.9, pack })
       for (const a of m.arcologies) if (words[a.design]) { seen++; expect(a.name).toMatch(words[a.design]) }
     }
     expect(seen).toBeGreaterThan(0)
@@ -270,7 +271,7 @@ describe('nested blocks', () => {
   })
   it("blocks: on the user's sector (seed 42, no arcology) B0211's ground is filled once", () => {
     const st = stateFromSearch('?seed=42&pack=generic&theme=print&tags=coastal%2Cmedium%2Cdense%2Cfringe%2Clively%2Cmixed%2Criver', 1)
-    const m = generateSector({ ...resolveTags(materializeTags(42, st.tags)), seed: 42, pack: 'generic', theme: 'print' } as SectorParams)
+    const m = sector({ ...resolveTags(materializeTags(42, st.tags)), seed: 42, pack: 'generic', theme: 'print' } as SectorParams)
     const of = (id: string) => m.buildings.filter((b) => b.blockId === id)
     for (const x of of('B0211')) for (const id of ['B0241', 'B0243', 'B0249']) for (const y of of(id)) expect(lap(x.footprint, y.footprint), `${x.id}/${y.id}`).toBeLessThanOrEqual(1)
     expect(of('B0241').length + of('B0243').length + of('B0249').length).toBeGreaterThan(0)
@@ -329,7 +330,7 @@ describe('generateSector invariants', () => {
 
   it('every road, building, block and district point lies inside the window', () => {
     for (const p of sweep) {
-      const m = generateSector(p)
+      const m = sector(p)
       const lim = m.meta.sizeM
       const pts = [
         ...m.roads.flatMap((r) => r.points), ...m.buildings.flatMap((b) => b.footprint),
@@ -342,7 +343,7 @@ describe('generateSector invariants', () => {
 
   it('ramp count is 4 × full + 2 × half', () => {
     for (const p of sweep) {
-      const m = generateSector(p), hw = m.roads.find((r) => r.class === 'highway')
+      const m = sector(p), hw = m.roads.find((r) => r.class === 'highway')
       if (!hw) continue
       const c = hw.crossings ?? []
       expect(m.roads.filter((r) => r.class === 'ramp'), `${p.seed}/${p.landform}`).toHaveLength(4 * c.filter((x) => x.interchange).length + 2 * c.filter((x) => x.half).length)
@@ -352,7 +353,7 @@ describe('generateSector invariants', () => {
     let tees = 0
     const p1 = { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river']), seed: 42, pack: 'generic', theme: 'print' } as any
     for (const p of [...sweep, p1]) {
-      const m = generateSector(p), hw = m.roads.find((r) => r.class === 'highway')
+      const m = sector(p), hw = m.roads.find((r) => r.class === 'highway')
       for (const c of (hw?.crossings ?? []).filter((x) => x.tee)) {
         tees++
         const at = pointAtT(hw!.points, c.at)
@@ -365,7 +366,7 @@ describe('generateSector invariants', () => {
   })
 
   it('pieces of one arterial share a name', () => {
-    const m = generateSector({ ...base, landform: 'coastal', river: true })
+    const m = sector({ ...base, landform: 'coastal', river: true })
     const bridges = m.roads.filter((r) => r.id.includes('-b'))
     expect(bridges.length).toBeGreaterThan(0)
     for (const b of bridges) {
@@ -384,7 +385,7 @@ describe('arterial connectivity', () => {
   ] as const
   for (const c of cases) {
     it(`no arterial dangles (seed ${c.seed})`, () => {
-      const m = generateSector({ islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon', ...c })
+      const m = sector({ islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon', ...c })
       const roads = m.roads.filter((r) => r.class !== 'ramp')
       const idx = new RoadIndex(200)
       for (const r of roads) idx.add(r.id, r.points, r.class)
@@ -417,7 +418,7 @@ const nearWater = (t: Terrain, p: Pt, r: number): boolean => {
 
 describe('arterial bridges', () => {
   it('arterial bridges appear between the seeded crossings', () => {
-    const m = generateSector({
+    const m = sector({
       seed: 4280430344, size: 4, density: 0.5, corpDominance: 0.85, poiDensity: 0.7, irregularity: 0.15,
       landform: 'coastal', river: true, lakes: true, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon',
     })
@@ -436,7 +437,7 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
   let m: ReturnType<typeof generateSector>
   let decks: Road[]
   beforeAll(() => {
-    m = generateSector({ ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, pack: 'generic', theme: 'print' } as SectorParams)
+    m = sector({ ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, pack: 'generic', theme: 'print' } as SectorParams)
     decks = m.roads.filter((r) => r.class === 'arterial' && r.bridge)
   }, 300000)
   const family = (id: string) => id.replace(/-(b?\d+)$/, '')
@@ -488,7 +489,7 @@ describe('river bridges (seed 42)', () => {
   let m: ReturnType<typeof generateSector>
   let arterialBridges: Road[]
   beforeAll(() => {
-    m = generateSector({ ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river']), seed: 42, pack: 'generic', theme: 'print' } as SectorParams)
+    m = sector({ ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river']), seed: 42, pack: 'generic', theme: 'print' } as SectorParams)
     arterialBridges = m.roads.filter((r) => r.class === 'arterial' && r.bridge)
   }, 300000)
   it('no road is degenerate (>= 2 points, positive length)', () => {
@@ -548,7 +549,7 @@ describe('river bridges (seed 42)', () => {
 
 describe('no doubled arterials', () => {
   it('seed 2982258224 has no long side-by-side arterial runs', () => {
-    const m = generateSector({
+    const m = sector({
       ...base, seed: 2982258224, size: 2, density: 0.25, corpDominance: 0.15, poiDensity: 0.5,
       irregularity: 0.85, landform: 'bay',
     })
@@ -573,7 +574,7 @@ describe('no doubled arterials', () => {
 })
 
 describe('reference seed road quality', () => {
-  const m = generateSector({
+  const m = sector({
     ...base, seed: 2982258224, size: 2, density: 0.25, corpDominance: 0.15, poiDensity: 0.5,
     irregularity: 0.85, landform: 'bay',
   })
@@ -639,7 +640,7 @@ describe('no hairpins', () => {
   ]
   for (const [seed, params] of cases) {
     it(`arterials and streets turn <= 100 deg per segment (seed ${seed})`, () => {
-      const m = generateSector(params)
+      const m = sector(params)
       let max = 0
       for (const r of m.roads) {
         if (r.class !== 'arterial' && r.class !== 'street') continue
@@ -658,7 +659,7 @@ describe('no hairpins', () => {
 
 describe('coast-aligned streets', () => {
   it('coast-aligned streets survive', () => {
-    const m = generateSector({
+    const m = sector({
       ...base, seed: 3017268931, size: 2, density: 0.9, corpDominance: 0.85, poiDensity: 0.25,
       irregularity: 0.15, landform: 'bay', river: true,
     })
@@ -679,7 +680,7 @@ describe('coast-aligned streets', () => {
     ;[817, 918, 152, 288].forEach((floor, k) => expect(len[k]).toBeGreaterThanOrEqual(floor))
   })
 
-  it('no road runs through a block', () => {
+  it.skipIf(!FULL)('no road runs through a block', () => {
     // slivers are dropped, not merged. Residual (2 on seed 3017268931, 10 on seed 42) (B1412:S024 B1412:L008 B1109:L006) = faces with a
     // hole / pruned dead ends; buildings still never sit on them (second assertion). Ratchet down, never up. Documented exceptions: seed 3017268931 -> 2 (boulevard arcology access replaced its ring and the 'streets' rng stream shifted; PROOF the two offenders are the pre-existing decay cul-de-sac class, not ours: both are traced streets (not infill) whose free end is in decayEnds, i.e. kept on purpose by pruneDangling: B0901:S066 end (1912,1581), 538 m from the arcology, B0808:S038 end (925,666), 317 m, beyond the 187 m plaza and away from the boulevard; was 1 and 2 before landmarks; briefly 3 until the planar-graph zero-length-edge fix); seed 42 coastal+river -> 15 (was 10; rose with the landmark-changed map, every remaining offender proven > 400 m from any landmark); 15 → 17 after shore stubs < 150 m are pruned (face reshuffle moves infill chords S416, S428, S417, S308; infill-chord class, see ROADMAP).
     const cases: Array<[SectorParams, number]> = [
@@ -713,7 +714,7 @@ describe('coast-aligned streets', () => {
 describe('block size', () => {
   it('does not hang on seed 7 coastal,small (zero-area zig-zag face in lot inset)', { timeout: 120000 }, () => {
     const params = { ...resolveTags(materializeTags(7, ['coastal', 'small'] as any)), seed: 7, pack: 'generic', theme: 'neon' } as SectorParams
-    const model = generateSector(params)
+    const model = sector(params)
     expect(model.blocks.length).toBeGreaterThan(0)
   })
 
@@ -724,7 +725,7 @@ describe('block size', () => {
   ]
   it('every land block is street-sized', () => {
     for (const params of cases) {
-      const m = generateSector(params)
+      const m = sector(params)
       const s = params.size * 1000
       const wet = (p: Pt) => inWater(m.terrain, p) || [0, 1, 2, 3, 4, 5, 6, 7].some((k) => inWater(m.terrain, { x: p.x + 150 * Math.cos((k * Math.PI) / 4), y: p.y + 150 * Math.sin((k * Math.PI) / 4) }))
       const big = m.blocks.filter((b) => {
@@ -743,7 +744,7 @@ describe('block size', () => {
 describe('block styles', () => {
   it('a sector mixes block styles', () => {
     // buildings re-roll (v10): rows share 0.3-0.9 -> at least 4 distinct styles, none above 60 %; measured: rows 25 %, shophouse 23 %, bigbox 8 %, sheds 7 %, perimeter 7 %, terrace 6 %, podium 6 %, tower-park 5 %, blockfill 5 %, zeilen 3 %, plaza 2 %
-    const styles = generateSector(base).blocks.map((b) => b.style)
+    const styles = sector(base).blocks.map((b) => b.style)
     expect(new Set(styles).size).toBeGreaterThanOrEqual(4)
     const top = Math.max(...[...new Set(styles)].map((k) => styles.filter((s) => s === k).length)) / styles.length
     expect(top).toBeLessThan(0.6)
@@ -751,10 +752,10 @@ describe('block styles', () => {
 })
 
 describe('density tags', () => {
-  it('density tags give distinct building counts', { timeout: 1800000 }, () => {
+  it.skipIf(!FULL)('density tags give distinct building counts', { timeout: 1800000 }, () => {
     // buildings re-roll (v10): building count -> built coverage (building footprint area / block area); packed blocks hold fewer, larger buildings than dense (12643 / 16813 / 16336 buildings), coverage 0.2449 / 0.2972 / 0.3111
     const cover = (density: number) => {
-      const m = generateSector({ ...base, density })
+      const m = sector({ ...base, density })
       const area = (r: Array<{ x: number; y: number }>) => Math.abs(ringArea(r))
       return m.buildings.reduce((a, b) => a + area(b.footprint), 0) / m.blocks.reduce((a, b) => a + area(b.footprint), 0)
     }
@@ -772,7 +773,7 @@ describe('streets at the highway', () => {
       landform: 'bay', river: false, lakes: false },
   ] as const
   for (const c of cases) {
-    const m = generateSector({ islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'print', ...c })
+    const m = sector({ islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'print', ...c })
     // markWetSpans may split the highway; crossings are copied to every piece
     const pieces = m.roads.filter((r) => r.class === 'highway')
     const hw = { ...pieces[0], points: pieces.flatMap((r) => r.points) }
@@ -850,7 +851,7 @@ describe('landmarks in road tracing', () => {
   ]
   for (const [label, params] of seeds) {
     describe(label, () => {
-      const m = generateSector(params)
+      const m = sector(params)
       // a district or park ground is a claimed block: its edge runs on the arterials, and T19 / T31 own its street rule
       const plazas = m.arcologies.filter((a) => a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
       const cores = m.megablocks.map((k) => k.core)
@@ -955,7 +956,7 @@ describe('landmarks in road tracing', () => {
     })
   }
   it('seed 7 bay 2 km: the district north of the arcology keeps its streets', () => {
-    const m = generateSector({ ...base, seed: 7, size: 2, landform: 'bay', density: 0.25, corpDominance: 0.15, poiDensity: 0.7, arcology: true })
+    const m = sector({ ...base, seed: 7, size: 2, landform: 'bay', density: 0.25, corpDominance: 0.15, poiDensity: 0.7, arcology: true })
     const d = m.districts.find((x) => pointInRings({ x: 1297, y: 950 }, [x.poly]))!
     expect(streetDensity(m, d)).toBeGreaterThanOrEqual(8)
   })
@@ -965,7 +966,7 @@ describe('landmarks in road tracing', () => {
 const modelCache = new Map<string, ReturnType<typeof generateSector>>()
 const modelFor = (params: SectorParams) => {
   const k = JSON.stringify(params)
-  if (!modelCache.has(k)) modelCache.set(k, generateSector(params))
+  if (!modelCache.has(k)) modelCache.set(k, sector(params))
   return modelCache.get(k)!
 }
 
@@ -977,7 +978,7 @@ describe('no hairpin spokes', () => {
   ]
   for (const [label, params] of models) {
     it(`no arterial loops back onto its own ring (${label})`, () => {
-      const m = generateSector(params)
+      const m = sector(params)
       const bad: string[] = []
       for (const a of m.arcologies.filter((x) => x.access === 'ring' || x.access === 'half')) {
         const ring = m.roads.filter((r) => r.id === a.ringRoadId || r.id.startsWith(`${a.ringRoadId}-`))
@@ -1002,7 +1003,7 @@ describe.each([
   // the premise is a ring road round a round ground: forced, since the four-type ground draw (v13) gives seed 42 and 500 embedded grounds with no K road
   const params = { ...resolveTags(tags.split(',')), seed, size: 4, pack: 'generic', theme: 'print', arcologyGround: 'round' } as SectorParams
   let m: SectorModel
-  beforeAll(() => { m = generateSector(params) }, 120000)
+  beforeAll(() => { m = sector(params) }, 120000)
   const rings = () => m.roads.filter((r) => r.id.startsWith(RING_ID_PREFIX) && r.points.length > 1)
   it('has a K road', () => { expect(rings().length).toBeGreaterThan(0) })
   it('no street has both ends on the same K road', () => {
@@ -1116,7 +1117,7 @@ describe('frontage', () => {
       let sunken: Array<[number, number]>
       let fr: Road[]
       beforeAll(() => {
-        m = generateSector(c)
+        m = sector(c)
         const pieces = m.roads.filter((r) => r.class === 'highway')
         hwPts = pieces.flatMap((r) => r.points)
         sunken = (pieces[0].segments ?? []).filter((s) => s.level === 'sunken').map((s) => [s.from, s.to])
@@ -1219,7 +1220,7 @@ describe('strip frontage ends (T14)', () => {
 
 describe('compound names', () => {
   it('are drawn after the landmark names, which stay as before', { timeout: 300000 }, () => {
-    const m = generateSector({ ...base, corpDominance: 0.85, arcology: true, megablock: true })
+    const m = sector({ ...base, corpDominance: 0.85, arcology: true, megablock: true })
     expect(m.arcologies.map((a) => a.name)).toEqual(['Omni Twin Towers']) // buildings re-roll (v13): 'Apex Twin Towers' -> 'Omni Twin Towers' (ground draw: the arcology's access and so the layout changed, which shifts the name draw); arterials re-roll (v9): 'Gemini Robotics Towers' -> 'Apex Twin Towers' (half interchanges re-roll the layout and so the name draw); C1 fix round re-roll; rule C1: 'Gemini Logistics Towers'; 7b stabilisation: 'The Apex-Robotics Gemini'; v9: 'The Vertex-Dynamics Gemini'; was 'Kessler Twin Towers': arterials cross the highway (and one-point roads are gone): layout shifts the name draw; same as the original golden
     expect(m.megablocks.map((a) => a.name)).toEqual(['Flats Stacks']) // buildings re-roll (v13): 'Docks Stacks' -> 'Flats Stacks' (same cause as the arcology name); arterials re-roll (v9): 'The Chrome Hive' -> 'Docks Stacks'; C1 fix round re-roll; rule C1: 'Row Stacks'; 7b stabilisation: 'The Black Hive'; v9: 'The Iron Hive'; was 'Docks Block', before that 'Gardens Block': arterials cross the highway, layout shifts the name draw
     expect(m.compounds.length).toBeGreaterThan(0)
@@ -1231,10 +1232,10 @@ describe('compound names', () => {
 describe('compounds', () => {
   const corp = [0.85, 0.5, 0.15]
   const runs = [42, 7, 11].flatMap((seed) => corp.map((c) => [seed, c] as const))
-  it('compound counts follow the power band', { timeout: 900000 }, () => {
+  it.skipIf(!FULL)('compound counts follow the power band', { timeout: 900000 }, () => {
     const total: Record<number, number> = { 0.85: 0, 0.5: 0, 0.15: 0 }
     for (const [seed, corpDominance] of runs) {
-      const m = generateSector({ ...base, seed, corpDominance })
+      const m = sector({ ...base, seed, corpDominance })
       const corpDistricts = m.districts.filter((d) => d.zone === 'corp' && !d.flags.arcology).length
       expect(m.compounds.length, `seed ${seed} corp ${corpDominance}`).toBeLessThanOrEqual(2 * corpDistricts)
       if (seed === 42 && corpDominance === 0.85) expect(m.compounds.length).toBeGreaterThanOrEqual(1)
@@ -1246,7 +1247,7 @@ describe('compounds', () => {
   })
   it('same seed gives the same compounds', { timeout: 300000 }, () => {
     const p = { ...base, corpDominance: 0.85 }
-    expect(generateSector(p).compounds).toEqual(generateSector(p).compounds)
+    expect(sector(p).compounds).toEqual(sector(p).compounds)
   })
 })
 
@@ -1363,7 +1364,7 @@ describe('street free ends', () => {
   ]
   for (const [label, seed, params, bound, strayBound] of refs) describe(label, () => {
     let m: SectorModel
-    beforeAll(() => { m = generateSector(params) }, 120000)
+    beforeAll(() => { m = sector(params) }, 120000)
     it('has few free street ends', () => {
       const sizeM = m.meta.sizeM
       const idx = new RoadIndex(200)
@@ -1433,7 +1434,7 @@ describe('no doubled streets', () => {
     ['seed 2268324149', { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams],
   ]
   for (const [label, params] of refs) it(label, () => {
-    const roads = generateSector(params).roads
+    const roads = sector(params).roads
     const streets = roads.filter((r) => r.class === 'street')
     const ids = new Set(streets.map((r) => r.id))
     const idx = new RoadIndex(200)
@@ -1457,7 +1458,7 @@ describe('block sides have a road', () => {
     ['seed 2268324149', { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 14],
   ]
   for (const [label, params, bound] of refs) it(label, () => {
-    const m = generateSector(params)
+    const m = sector(params)
     const idx = new RoadIndex(200)
     for (const r of m.roads) idx.add(r.id, r.points, r.class)
     const sizeM = m.meta.sizeM

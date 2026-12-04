@@ -1,5 +1,5 @@
+import { sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
-import { generateSector } from '../gen/sector/generate'
 import { resolveTerrain } from '../gen/terrain'
 import type { SectorParams } from '../gen/types'
 import { DEFAULT_PARAMS, TAG_GROUPS, materializeTags, normalizeTags, resolveTags } from './tags'
@@ -138,7 +138,7 @@ describe('materialized tags drive generation honestly', () => {
     for (const seed of [1, 2, 42]) {
       const tags = materializeTags(seed, [])
       const params: SectorParams = { seed, pack: 'generic', theme: 'neon', ...resolveTags(tags) }
-      const model = generateSector(params)
+      const model = sector(params)
       expect(tags).toContain(model.terrain.landform)
       expect(tags.includes('river')).toBe(model.terrain.river)
       expect(tags.includes('lakes')).toBe(model.terrain.lakes)

@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
@@ -662,7 +663,7 @@ describe('parking at the entrance: zeilen', () => {
   const pc = rectPoly(0, 0, 200, 150), sides = sidesOf(pc, pc.map(() => 7.5)), streets = streetSegs(sides)
   const addFabric = (c: BlockCtx, s: number, v?: ZeilenVariant): BlockCtx => ({ ...c, rng: { ...c.rng, fabric: v ? ({ ...mulberry32(s + 5000), weighted: () => v, pick: () => 12 } as unknown as Rng) : mulberry32(s + 5000) } })
   const net = (out: LotOut[]) => out.filter((l) => l.parking && l.kind !== 'pool').map((l) => ({ poly: l.poly, drive: l.parking!.layout.path !== undefined, entry: l.parking!.layout.entries.length > 0, path: l.parking!.layout.path, paths: l.parking!.layout.paths, pathKinds: l.parking!.layout.pathKinds, stub: l.parking!.layout.stub === true, extension: l.parking!.layout.extension === true, aisles: l.parking!.layout.aisles }))
-  it('every zeilen lot runs a full front and the block is one network', () => {   // T26/T34 unit
+  it.skipIf(!FULL)('every zeilen lot runs a full front and the block is one network', () => {   // T26/T34 unit
     const miss: string[] = []
     for (let s = 0; s < 140; s++) {                                     // the 'fabric' draw covers all seven variants over these seeds
       const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking'), drives = out.filter((l) => l.parking?.layout.kind === 'driveway')
@@ -690,13 +691,13 @@ describe('parking at the entrance: zeilen', () => {
     const row = rectPoly(10, 13, 30, 11), restA = rectPoly(10, 13, 30, 11), restB = rectPoly(10, 28, 30, 11)                     // the row dropped 1-12 m off A; B's would-be lot 1-12 m off B overlaps it too
     expect(droppedEnd(restA, [row], A)).toBe(true); expect(droppedEnd(restB, [row], B)).toBe(false); expect(droppedEnd(rectPoly(45, 13, 10, 11), [row], A)).toBe(false)
   })
-  it('R61.8e stubs are at most 10 % of the lots, and a real stub occurs', () => { // T34
+  it.skipIf(!FULL)('R61.8e stubs are at most 10 % of the lots, and a real stub occurs', () => { // T34
     let total = 0, stubs = 0
     for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length + out.reduce((t, l) => t + (l.parking?.layout.droppedRows?.length ?? 0), 0) } // a dropped row counts with the stubs
     expect(total).toBeGreaterThan(200); expect(stubs, 'no stub at all: the stub path is untested').toBeGreaterThan(0)
     expect(stubs / total, `${stubs} stubs of ${total} lots`).toBeLessThanOrEqual(0.1)                      // T34: fallback stubs <= 10 % of lots
   }, 120000)
-  it('estate drives: one outline per network, no sliver, square joins, two bends only where the search says why', () => { // Task 15b (a)(b)(d)(e) over the sweep
+  it.skipIf(!FULL)('estate drives: one outline per network, no sliver, square joins, two bends only where the search says why', () => { // Task 15b (a)(b)(d)(e) over the sweep
     const d = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y), bad: string[] = []
     let joins = 0, three = 0, nets = 0
     for (let s = 0; s < 140; s++) {
@@ -723,7 +724,7 @@ describe('parking at the entrance: zeilen', () => {
     expect(joins, 'no join at all: the square clause is untested').toBeGreaterThan(0); expect(nets, 'no network lot at all: the union is untested').toBeGreaterThan(0)
     console.log(`Task 15b sweep: ${joins} joins, ${nets} network lots, ${three} two-bend paths`)
   }, 120000)
-  it('a zeilen block parks all or none', () => {                      // Task 15b part 3 (T26 amended 2026-10-23): no block with a slab no lot serves and a lot
+  it.skipIf(!FULL)('a zeilen block parks all or none', () => {                      // Task 15b part 3 (T26 amended 2026-10-23): no block with a slab no lot serves and a lot
     let none = 0, all = 0
     for (let s = 0; s < 140; s++) {
       const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking'), bs = out.flatMap((l) => l.buildings)
@@ -735,7 +736,7 @@ describe('parking at the entrance: zeilen', () => {
     console.log(`Task 15b part 3 sweep: ${all} blocks park all, ${none} none`)
     expect(all).toBeGreaterThan(0)
   }, 120000)
-  it('access shares on 400 synthetic blocks', () => {                     // T34 shares (controller ruling 20: synthetic blocks through the real estateDrives; +-0.075 = 3 sd of a 0.3 share at 400 draws)
+  it.skipIf(!FULL)('access shares on 400 synthetic blocks', () => {                     // T34 shares (controller ruling 20: synthetic blocks through the real estateDrives; +-0.075 = 3 sd of a 0.3 share at 400 draws)
     const share = (w: number, d: number) => { const pc2 = rectPoly(0, 0, w, d), sd = sidesOf(pc2, pc2.map(() => 7.5)), extra: number[] = []
       for (let s = 0; s < 400; s++) { const z = layZeilen(pc2, [pc2[0], pc2[1]], ctx(s, 'residential'), { variant: 'plain', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc2, sd)
         const e = estateDrives(pc2, sd, frontLots(fronts, pairs, pc2, sd, mulberry32(s)), z.slabs.map((x) => x.b.footprint), mulberry32(s))

@@ -1,5 +1,5 @@
+import { sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
-import { generateSector } from '../gen/sector/generate'
 import type { Pt, Rect } from '../gen/geometry'
 import { GENERATOR_VERSION, type SectorModel, type SectorParams } from '../gen/types'
 import { insetOrLargest } from '../gen/streets/lots'
@@ -18,7 +18,7 @@ const base: SectorParams = {
   seed: 42, size: 4, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5,
   landform: 'coastal', river: false, lakes: false, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon',
 }
-const model = generateSector(base)
+const model = sector(base)
 const podiumCount = (svg: string) => (svg.match(/<path data-podiums="1" d="([^"]*)"/)?.[1].split('M').length ?? 1) - 1
 const frontageCount = (svg: string) => [...svg.matchAll(/<path data-frontage="1" data-count="(\d+)"/g)].reduce((a, x) => a + Number(x[1]), 0)
 
@@ -44,7 +44,7 @@ describe('renderSector', () => {
   // generation-heavy tests in this codebase already use
   it('has a metric scale bar', { timeout: 90000 }, () => {
     expect(renderSector(model, getTheme('neon'))).toContain('500 m')
-    const big = generateSector({ ...base, size: 6 })
+    const big = sector({ ...base, size: 6 })
     expect(renderSector(big, getTheme('neon'))).toContain('1 km')
   })
   it('draws no scale bar in the interactive svg (MapView overlays one)', () => {
@@ -301,7 +301,7 @@ describe('renderSector', () => {
   })
 
   it('export keeps per-element detail; interactive batches and drops filters', { timeout: 90000 }, () => {
-    const m = generateSector({ ...base, landform: 'inland', irregularity: 0.15 })
+    const m = sector({ ...base, landform: 'inland', irregularity: 0.15 })
     const theme = getTheme('neon')
     const svg = renderSector(m, theme)
     expect(svg).toMatch(/data-class="ramp"/)
@@ -331,7 +331,7 @@ describe('renderSector', () => {
   })
 
   it('interactive halo is one path per class', { timeout: 90000 }, () => {
-    const m = generateSector({
+    const m = sector({
       ...base, seed: 2982258224, size: 2, density: 0.25, corpDominance: 0.15, irregularity: 0.85, landform: 'bay',
     })
     const ia = renderSector(m, getTheme('neon'), { interactive: true })
@@ -356,11 +356,11 @@ const hsl = (hex: string): [number, number] => {
 describe('lots and details', () => {
   const s42 = { ...base, seed: 42, size: 4, landform: 'coastal', river: true, arcology: true } as SectorParams
   it('parking renders in every theme', { timeout: 120000 }, () => {
-    const m = generateSector(s42)
+    const m = sector(s42)
     for (const id of Object.keys(themes)) for (const interactive of [false, true]) { const s = renderSector(m, getTheme(id), { interactive }); expect(s).toContain('data-parking-kerb'); expect(s).toContain('data-parking-entries') }
   })
   it('lot and details paths in both modes', { timeout: 120000 }, () => {
-    const m = generateSector(s42)
+    const m = sector(s42)
     for (const interactive of [false, true]) {
       const svg = renderSector(m, getTheme('neon'), { interactive })
       for (const k of ['parking', 'plaza', 'yard', 'green'] as const) {
@@ -420,7 +420,7 @@ describe('lots and details', () => {
 
 describe('landmarks', () => {
   it('landmark details are drawn', { timeout: 300000 }, () => {
-    const m = generateSector({ ...base, seed: 426750495, size: 2, landform: 'inland', density: 0.7, river: true, pack: 'generic', theme: 'print' })
+    const m = sector({ ...base, seed: 426750495, size: 2, landform: 'inland', density: 0.7, river: true, pack: 'generic', theme: 'print' })
     const l = m.landmarks.find((x) => x.details.length > 0)!
     expect(l).toBeDefined()
     const ia = renderSector(m, getTheme('print'), { interactive: true })
@@ -429,8 +429,8 @@ describe('landmarks', () => {
     const sum = [...ia.matchAll(/<path data-buildings="1" data-count="(\d+)"/g)].reduce((a, x) => a + Number(x[1]), 0)
     expect(sum + frontageCount(ia) + podiumCount(ia) + (ia.match(/<polygon points=[^>]*stroke-width="0.5"/g) ?? []).length).toBe(m.buildings.length)
   })
-  const corp = generateSector({ ...base, landform: 'inland', corpDominance: 0.85 })
-  const fringe = generateSector({ ...base, seed: 7, landform: 'bay', corpDominance: 0.15 })
+  const corp = sector({ ...base, landform: 'inland', corpDominance: 0.85 })
+  const fringe = sector({ ...base, seed: 7, landform: 'bay', corpDominance: 0.15 })
   it('landmark names print once as text (no duplicate POI label)', { timeout: 90000 }, () => {
     const a = renderSector(corp, getTheme('neon'), { interactive: false })
     const k = corp.arcologies[0]
@@ -499,7 +499,7 @@ describe('landmarks', () => {
     }
   })
   it('strip lots render in the frontage batch', { timeout: 120000 }, () => {
-    const m = generateSector({ ...base, seed: 42, size: 4, landform: 'coastal', river: true })
+    const m = sector({ ...base, seed: 42, size: 4, landform: 'coastal', river: true })
     const strip = new Set(m.blocks.filter((b) => b.style === 'strip').map((b) => b.id))
     const count = m.buildings.filter((b) => strip.has(b.blockId)).length
     expect(count).toBeGreaterThan(0)
@@ -514,7 +514,7 @@ describe('landmarks', () => {
 
 describe('compounds', () => {
   it('renders compound ground and double fence with a gate gap', { timeout: 300000 }, () => {
-    const m = generateSector({ ...base, landform: 'inland', corpDominance: 0.85 })
+    const m = sector({ ...base, landform: 'inland', corpDominance: 0.85 })
     expect(m.compounds.length).toBeGreaterThan(0)
     const svg = renderSector(m, getTheme('neon'))
     expect(svg.match(/<polygon data-compound="CMP\d+"/g)).toHaveLength(m.compounds.length)
@@ -548,7 +548,7 @@ describe('xml well-formedness', () => {
 })
 
 describe('level of detail', () => {
-  const small = generateSector({ ...base, size: 2 })
+  const small = sector({ ...base, size: 2 })
   const theme = getTheme('neon')
   const S = small.meta.sizeM
   it('detail:false drops lots, buildings, details, towers and parking but keeps streets, water, labels', () => {

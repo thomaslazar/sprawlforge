@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { pointAtT, polylineLength, type Pt } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
@@ -460,7 +461,7 @@ describe('highway coast and mouth', () => {
     expect(edgeOf(pts.at(-1)!, s)).not.toBe(edgeOf(pts[0], s))
   })
   // ratchet, down only: highways with an end inside the window or back on the entry edge (of 200)
-  it('highway sweep: few highways stop inside the window', { timeout: 300000 }, () => {
+  it.skipIf(!FULL)('highway sweep: few highways stop inside the window', { timeout: 300000 }, () => {
     let inside = 0
     for (let seed = 1; seed <= 25; seed++) for (const landform of ['coastal', 'bay'] as const) for (const river of [true, false]) for (const size of [2, 4]) {
       const p = params({ seed, size, landform, river }), s = size * 1000, pts = traceHighway(p, sampleTerrain(p, s), s).road.points

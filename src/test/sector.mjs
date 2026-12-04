@@ -42,3 +42,6 @@ export function sector(params) {
   mem.set(key, m)
   return m
 }
+
+/** the full tier (CI, pre-merge): `npm run test:all` sets VITEST_ALL; multi-seed sweeps run only there */
+export const FULL = !!process.env.VITEST_ALL

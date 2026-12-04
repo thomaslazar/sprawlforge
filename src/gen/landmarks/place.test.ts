@@ -1,3 +1,4 @@
+import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { pointInRings, type Pt } from '../geometry'
 import { buildRoadField } from '../streets/field'
@@ -37,7 +38,7 @@ describe('placeLandmarks', () => {
   const ARC = [[[0, 1], [1, 2], [2, 3]], [[0, 0], [0, 1], [0, 1]], [[0, 0], [0, 0], [0, 1]]]
   const MEGA = [[[0, 0], [0, 0], [0, 1]], [[0, 1], [0, 1], [1, 2]], [[1, 1], [1, 3], [2, 4]]]
   const cells = () => [42, 7, 1443928265].flatMap((seed) => [2, 4, 6].flatMap((size, c) => [0.85, 0.5, 0.15].map((corp, r) => ({ seed, size, corp, r, c }))))
-  it('counts follow the table', () => {
+  it.skipIf(!FULL)('counts follow the table', () => {
     for (const { seed, size, corp, r, c } of cells()) {
       const { out } = run(mk({ seed, size, corpDominance: corp, landform: 'coastal', river: true }))
       const at = `${seed}/${size}km/${corp}`
@@ -176,7 +177,7 @@ describe('placeLandmarks', () => {
 })
 
 describe('arcology grounds', () => {
-  it('ground types', () => {                                        // T18
+  it.skipIf(!FULL)('ground types', () => {                                        // T18
     const n = { round: 0, square: 0, district: 0, park: 0 }                 // runs on placeLandmarks (before any claim), so no fallback arcology appears here
     for (let seed = 1; seed <= 200; seed++) {
       const as = run(mk({ seed, arcology: true })).out.arcologies

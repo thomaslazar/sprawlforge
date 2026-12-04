@@ -1,3 +1,4 @@
+import { FULL, sector } from '../../test/sector.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
 import { hashSeed } from '../rng'
@@ -57,7 +58,7 @@ const cache = new Map<string, SectorModel>()
 const gen = (p: SectorParams): SectorModel => {
   const key = JSON.stringify(p)
   let m = cache.get(key)
-  if (!m) { m = generateSector(p); cache.set(key, m) }
+  if (!m) { m = sector(p); cache.set(key, m) }
   return m
 }
 
@@ -666,14 +667,14 @@ describe('buildings phase A', () => {
     })
     // T34 fault round: seed 12 B7110 (a join leg missing from the network), seed 36 B8711 and B8314 (no detour drawn though a straight drive exists)
     it.each([[12, 'B7110'], [36, 'B8711'], [36, 'B8314']] as const)('parking at the entrance: seed %i %s', (seed, id) => {
-      const p = tagged(['arcology'], seed, 4), m = generateSector(p)
+      const p = tagged(['arcology'], seed, 4), m = sector(p)
       none(`T34 network faults of ${id}`, networkFaults(m, geoOf(m, p)).bad.filter((x) => x.startsWith(id)))
     }, 600000)
-    it('parking at the entrance on arcology seeds 1-40', () => { // T34 network clauses (spec: seeds 1-40 with the arcology tag, as T33)
+    it.skipIf(!FULL)('parking at the entrance on arcology seeds 1-40', () => { // T34 network clauses (spec: seeds 1-40 with the arcology tag, as T33)
       let ground = 0
       const bad: string[] = []
       for (let seed = 1; seed <= 40; seed++) {
-        const p = tagged(['arcology'], seed, 4), m = generateSector(p), r = networkFaults(m, geoOf(m, p))
+        const p = tagged(['arcology'], seed, 4), m = sector(p), r = networkFaults(m, geoOf(m, p))
         ground += r.ground; bad.push(...r.bad.map((x) => `seed ${seed} ${x}`))
       }
       none('T34 network faults', bad)
@@ -731,13 +732,13 @@ describe('buildings phase A', () => {
     expect(a.lots.some((l) => l.layout)).toBe(true)
   }, 300000)
 
-  it('arcologies without a ring road mostly get open grounds', () => {
+  it.skipIf(!FULL)('arcologies without a ring road mostly get open grounds', () => {
     const open: boolean[] = []
     let holeBuilt = 0
     // buildings re-roll (v13): seeds 1..30 -> 1..60: only round grounds count now (square and district grounds are not round), 1..30 holds no open round ground, 1..60 holds 4 round non-ring arcologies, 1 open (seed 49)
     for (let seed = 1; seed <= 60; seed++) {
       const p = tagged(['inland', 'small', 'arcology'], seed, 1)
-      const m = generateSector(p)
+      const m = sector(p)
       // only round grounds can stay open: square, district and park grounds have their own lots
       for (const a of m.arcologies.filter((x) => x.access !== 'ring' && x.ground === 'round')) {
         const bl = m.blocks.find((b) => b.flags?.arcology === a.id)
@@ -840,7 +841,7 @@ describe('buildings phase B', () => {
     none('street points inside the ground', far); none('building vertices outside the ground', out)
     expect(bs.length).toBeGreaterThanOrEqual(3)
   }, 300000)
-  it('ground lots via layoutParking', () => { // T33
+  it.skipIf(!FULL)('ground lots via layoutParking', () => { // T33
     // the reference seeds and arcology-tagged seeds 1..40 (4 km generations take ~15 s each); non-vacuous: some ground parking lot and a data fort lot (a fenced ground) are seen
     const GROUND = ['mall', 'stadium', 'arena', 'datafort', 'droneport']
     let ground = 0, fort = 0
@@ -851,18 +852,18 @@ describe('buildings phase B', () => {
       none(`${what}: ground parking lots without a layout`, mine.filter((l) => !(l.layout && l.layout.stalls > 0)).map((l) => l.id))
     }
     for (const [name, params] of [['P1', P1] as [string, SectorParams], ...SEEDS]) check(gen(params), name)
-    for (let seed = 1; seed <= 40; seed++) check(generateSector(tagged(['arcology'], seed, 4)), `seed ${seed}`)
+    for (let seed = 1; seed <= 40; seed++) check(sector(tagged(['arcology'], seed, 4)), `seed ${seed}`)
     expect(ground).toBeGreaterThan(0); expect(fort, 'a data fort parking lot was seen').toBeGreaterThan(0)
   }, 1_800_000)
   it('C4 park ground contents (parkground tag)', () => {
-    const m = generateSector(tagged(['arcology', 'parkground'], 42, 4)), parks = m.arcologies.filter((x) => x.ground === 'park' && !x.groundFallback)
+    const m = sector(tagged(['arcology', 'parkground'], 42, 4)), parks = m.arcologies.filter((x) => x.ground === 'park' && !x.groundFallback)
     expect(parks.length, 'seed 42 has no park ground').toBeGreaterThanOrEqual(1)
     expect(parks.reduce((t, a) => t + checkParkGround(m, a), 0), 'no non-margin green of 400 m2 or more').toBeGreaterThanOrEqual(1)
   }, 300_000)
-  it('park ground drive', () => { // T31
+  it.skipIf(!FULL)('park ground drive', () => { // T31
     let seen = 0
     for (let seed = 1; seed <= 200; seed++) {
-      const m = generateSector(tagged(['arcology'], seed, 4))
+      const m = sector(tagged(['arcology'], seed, 4))
       for (const a of m.arcologies.filter((x) => x.ground === 'park' && !x.groundFallback)) {
         seen++
         const bl = m.blocks.find((b) => b.style === 'arcology' && b.flags.arcology === a.id)!, edge = [...bl.footprint, bl.footprint[0]]
