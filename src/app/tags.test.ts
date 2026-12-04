@@ -1,4 +1,4 @@
-import { sector } from '../test/sector.mjs'
+import { FULL, sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { resolveTerrain } from '../gen/terrain'
 import type { SectorParams } from '../gen/types'
@@ -135,8 +135,10 @@ describe('materializeTags', () => {
 
 describe('materialized tags drive generation honestly', () => {
   it('the generated terrain matches the materialized terrain tags', () => {
-    for (const seed of [1, 2, 42]) {
-      const tags = materializeTags(seed, [])
+    // fast tier: the staged tags of REF.arcology, REF.river and REF.planned
+    const cases: Array<[number, string]> = FULL ? [[1, ''], [2, ''], [42, '']] : [[42, 'coastal,medium,dense,fringe,lively,mixed,river,arcology'], [426750495, 'inland,small,dense,balanced,quiet,sprawl,river'], [2268324149, 'coastal,medium,packed,balanced,quiet,planned']]
+    for (const [seed, staged] of cases) {
+      const tags = materializeTags(seed, staged.split(',').filter(Boolean) as Parameters<typeof materializeTags>[1])
       const params: SectorParams = { seed, pack: 'generic', theme: 'neon', ...resolveTags(tags) }
       const model = sector(params)
       expect(tags).toContain(model.terrain.landform)
