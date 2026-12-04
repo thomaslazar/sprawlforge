@@ -102,7 +102,7 @@ const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 /** R47 / R58: a park ground's contents: tree rings (no pavilion), a path lot, and paths touching every non-margin green of 400 m2 or more; returns the number of such greens (0 when the ground fell back to round) */
 function checkParkGround(m: SectorModel, a: SectorModel['arcologies'][number]): number {
   expect(a.details?.length ?? 0, a.id).toBeGreaterThan(0)
-  expect(a.details!.every((d) => d.length === 6), `${a.id} has a pavilion`).toBe(true)
+  expect(a.details!.some((d) => d.length !== 6 && Math.abs(ringArea(d)) > 1 && Math.abs(ringArea(d)) <= 60), `${a.id} has a pavilion`).toBe(false) // trees are hexagons; a pitch (programmes round) adds its outline and halfway line
   const bl = m.blocks.find((b) => b.style === 'arcology' && b.flags.arcology === a.id)
   if (!bl) return 0
   const ls = m.lots.filter((l) => l.blockId === bl.id), big = ls.filter((l) => l.kind === 'green' && Math.abs(ringArea(l.poly)) >= 400)
