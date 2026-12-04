@@ -429,6 +429,38 @@ are one round of their own, after the building pass:
   parking lot keeps its own drive; the park paths stay at the back as the
   patients' exit to the park (one-park clinic block, fix/clinic-park).
 
+- **NEXT — Clinic park loses its main green lot** (found 2026-12-04, S2268
+  B5907): the one-park block's big green lot (about 13900 m² from
+  `parkContents`) and the ring outside the ground never reach the emitted
+  lots; the block shows the clinic in a bare filler lot, F25's park share is
+  0.19 (rule 0.4) and `F25 clinic` is red on S2268. The loss sits between
+  `parkContents` and the model (landmarkLots' `taken` / filler cut, or `emit`
+  dropping a non-simple ring). Add an F25 assertion that the clinic block's
+  lots cover >= 98 % of its pieces. Probe: temp/cp-round/clinic2268.mts.
+
+- **NEXT — Two phase A rule failures left red on main** (highway strip
+  merge, 2026-12-04): T34 "parking at the entrance" on P1 B0202 (its
+  footprint overlaps road S375 by 2-4 m after a clearance cut; the piece's
+  setback inherits 5 instead of 7.5, so the right side is no street side and
+  its drive reaches no street — the fix re-rolls every piece cut by a
+  clearance strip) and on arcology seeds 24 B3244 (drive opens on a water
+  edge), 28 B2504 and 34 B1905 (detour widths 90.6 / 93.5 over the bound).
+  Pre-existing fabric weaknesses the v14 re-roll exposed; all pass on the
+  pre-strip main by luck of the roll.
+
+- **NEXT — Node and Chromium roll different lots on the same seed** (found
+  2026-12-04): seed 10 gives 12580 buildings under node (tsx / vitest) and
+  12831 in the built app; streets agree, the lot roll diverges. Suspects: V8
+  Math.sin / cos / hypot differences between node and Chromium, the esbuild
+  bundle vs the tsx transform, parameter resolution in the worker. Until it
+  is found, uicheck scene points must be probed in Chromium (esbuild bundle
+  and script in temp/gen-bundle.js, temp/cmp.mts of the strip worktree).
+
+- **NEXT — Highway strip leftovers**: a per-building piece hint for the
+  zeilen secondary-piece rule (final review nit 13); the strip branch is
+  about 25 % slower than main (see the perf line below); the rear-anchored
+  clinic park paths get their front access from the drop-off item above.
+
 - **More variety in what buildings actually are** (user, 2026-10-16) — the
   click popover names a use from fabric × zone × shape (`src/gen/lots/uses.ts`)
   with two or three names per cell, so whole districts repeat ("too many boat
