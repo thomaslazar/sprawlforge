@@ -412,7 +412,7 @@ describe('buildings phase A', () => {
           for (const l of ls.filter((x) => x.layout?.kind === 'lot' && !onLandmark(x) && !G.along(x.poly, b.id) && !x.layout.entries.some((e) => G.streetEntry(e, x)))) { // a courtyard lot opens on its drive; an end lot a little off the street opens on the street
             // the courtyard left beside the lot: every building-less part within 0.5 m but the 4 m drive its entries open on (a courtyard may reach a street at a block end)
             const drive = (x: Lot) => x.kind === 'yard' && minWidth(x.poly) <= 4.5 && l.layout!.entries.some((e) => e.some((p, i) => distToPolyline({ x: (p.x + e[(i + 1) % e.length].x) / 2, y: (p.y + e[(i + 1) % e.length].y) / 2 }, [...x.poly, x.poly[0]]) <= 0.5))
-            const free = ls.filter((x) => !x.layout && x.kind !== 'pool' && !x.buildingIds.length && !drive(x) && ringGap(l.poly, x.poly) <= 0.5).reduce((t, x) => t + area(x.poly), 0)
+            const free = ls.filter((x) => !x.layout && x.kind !== 'pool' && !x.buildingIds?.length && !drive(x) && ringGap(l.poly, x.poly) <= 0.5).reduce((t, x) => t + area(x.poly), 0)
             if (free > 0) min = Math.min(min, 1 - area(l.poly) / (area(l.poly) + free)) // a lot with no courtyard of its own beside it (open to the street) has nothing to measure
           }
         }
@@ -505,9 +505,8 @@ describe('buildings phase A', () => {
         for (const l of c) {
           const ls = G.byBlock.get(l.blockId) ?? [], g = area(l.ground)
           expect(ls.filter((x) => x.kind === 'parking' && x.layout!.stalls > 0)).toHaveLength(1)
-          // ground frame y 60-120: the polygon's centroid rotated into the landmark's frame (centre, angle, ground 140 x 120 centred)
-          const inBand = (poly: Pt[]) => { const q = ringCentroid(poly), dx = q.x - l.center.x, dy = q.y - l.center.y, y = -Math.sin(l.angle) * dx + Math.cos(l.angle) * dy + 60; return y >= 60 && y <= 120 }
-          const park = ls.filter((x) => ['green', 'plaza', 'pool'].includes(x.kind) && inBand(x.poly)).reduce((t, x) => t + area(x.poly), 0)
+          // clinic park (v13): the block is one park, so the rule counts every green / plaza / pool lot that holds no building (was: the ground's y 60-120 band)
+          const park = ls.filter((x) => ['green', 'plaza', 'pool'].includes(x.kind) && !x.buildingIds?.length).reduce((t, x) => t + area(x.poly), 0)
           expect(park / g).toBeGreaterThanOrEqual(0.4)
           for (const b of G.bldBy.get(l.blockId) ?? []) expect(insideRing(b.footprint, l.ground, 0.05)).toBe(true)
         }

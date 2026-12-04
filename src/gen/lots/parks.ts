@@ -65,7 +65,7 @@ const TREES: Record<Kind, { c: [number, number]; r: [number, number]; scatter: n
   meadow: { c: [2, 4], r: [8, 20], scatter: 1000, cap: 200, edge: 25 }, grove: { c: [6, 10], r: [10, 20], scatter: 300, cap: 300 },
   pitch: { c: [2, 3], r: [8, 20], scatter: 1000, cap: 200 },
 }
-export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { lots: LotOut[]; details: Pt[][]; kind: Kind; entrances: Pt[]; lines: Pt[][]; spine?: Pt[]; hub?: Pt; net: 'spine' | 'star' | 'web' } {
+export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; anchors?: Pt[] }): { lots: LotOut[]; details: Pt[][]; kind: Kind; entrances: Pt[]; lines: Pt[][]; spine?: Pt[]; hub?: Pt; net: 'spine' | 'star' | 'web' } {
   const draw0 = rng.next()
   const [ea, eb] = area.map((p, i): [Pt, Pt] => [p, area[(i + 1) % area.length]]).reduce((x, y) => (Math.hypot(y[1].x - y[0].x, y[1].y - y[0].y) > Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) ? y : x))
   const box = fitBox(area, [ea, eb]), at = (x: number, y: number) => subBox(box, x, y, 0, 0).origin, world = (r: Pt[]) => r.map((p) => at(p.x, p.y))
@@ -192,6 +192,16 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean }): { 
   }
   // 2. the network: entrances, then a spine (long park) or a star / web (compact)
   const es = entranceSet(small ? Math.min(6, Math.max(2, Math.round(total / 80))) : Math.min(12, Math.max(3, Math.round(total / 80))))
+  for (const a of o.anchors ?? []) { // an anchor is one more entrance on the perimeter point nearest it (no draw); entrances within 20 m of it give way
+    let best = { d: Infinity, f: 0, p: a }, c = 0
+    for (let k = 0; k < area.length; k++) {
+      const u = area[k], v = area[(k + 1) % area.length], t = Math.min(1, Math.max(0, ((a.x - u.x) * (v.x - u.x) + (a.y - u.y) * (v.y - u.y)) / (perim[k] ** 2 || 1))), p = { x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t }, d = Math.hypot(p.x - a.x, p.y - a.y)
+      if (d < best.d) best = { d, f: (c + t * perim[k]) / total, p }
+      c += perim[k]
+    }
+    for (let i = es.length - 1; i >= 0; i--) if (Math.hypot(es[i].p.x - best.p.x, es[i].p.y - best.p.y) < 20) es.splice(i, 1)
+    es.push({ p: best.p, f: best.f }); es.sort((x, y) => x.f - y.f)
+  }
   const net: 'spine' | 'star' | 'web' = long ? 'spine' : rng.next() < 0.6 || !(kind === 'meadow' || kind === 'grove') ? 'star' : 'web' // the draw is made for every compact park
   const innerG: Geom | null = inner ? geom(inner) : null; let lines: Pt[][] = []
   const hasPond = kind === 'lake' && pond

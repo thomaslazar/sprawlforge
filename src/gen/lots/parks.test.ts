@@ -3,7 +3,6 @@ vi.setConfig({ testTimeout: 120000 }) // landscape parks run 60-seed loops of cl
 import { mulberry32, hashSeed } from '../rng'
 import { ringArea, ringCentroid } from '../geometry'
 import { CONTENTS, landmarkLots } from './landmark-table'
-import { boxRing } from './fitbox'
 import { distToRing, insideOrOn, pairOverlapMax, rectPoly } from './fixtures'
 import { parkContents } from './parks'
 import { pointInRings } from '../geometry'
@@ -52,18 +51,27 @@ describe('park contents', () => {
     for (const d of details) for (const p of d) expect(insideOrOn(p, tilt, 0.05)).toBe(true)
     expect(lots.some((l) => l.kind === 'plaza')).toBe(true)
   })
-  it('the clinic park (F25) carries the contents in y 60-120', () => {
-    const ground = { origin: { x: 0, y: 0 }, angle: 0, w: 140, d: 120 }, cr = mulberry32(5)
-    const out = landmarkLots('F25', CONTENTS.clinic!(140, 120, cr), ground, [boxRing(ground)], cr)
-    const band = (p: { x: number; y: number }[]) => ringCentroid(p).y >= 60
-    let pavs = 0 // the pavilion is skipped when no spot clears the paths and pond, so count it over a few seeds
-    for (let s = 1; s <= 8; s++) { const r = mulberry32(s), o = landmarkLots('F25', CONTENTS.clinic!(140, 120, r), ground, [boxRing(ground)], r); pavs += o.details.filter((d) => isPav(d) && band(d)).length }
+  it('the clinic block (F25) is one park with one path network from the clinic out to the street edges', () => {
+    const piece = rectPoly(0, 0, 200, 160), ground = { origin: { x: 30, y: 0 }, angle: 0, w: 140, d: 120 }, anchor = { x: 101, y: 60 }
+    const run = (s: number) => { const r = mulberry32(s); return landmarkLots('F25', CONTENTS.clinic!(140, 120, r), ground, [piece], r) }
+    let pavs = 0, ponds = 0
+    for (let s = 1; s <= 12; s++) {
+      const o = run(s), kinds = new Set(o.lots.map((l) => l.kind))
+      expect(kinds.has('yard')).toBe(false); expect(o.lots.filter((l) => l.kind === 'pool').length).toBeLessThanOrEqual(1); ponds += o.lots.filter((l) => l.kind === 'pool').length
+      pavs += o.details.filter(isPav).length
+      expect(Math.abs(o.lots.filter((l) => l.kind !== 'pool').reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0) - 200 * 160)).toBeLessThanOrEqual(1) // lots tile the piece (a pool lies over green, as in F26)
+      expect(pairOverlapMax(o.lots.filter((l) => l.kind !== 'pool').map((l) => l.poly))).toBeLessThanOrEqual(1)
+      const paths = o.lots.filter((l) => l.kind === 'plaza' && l.role === 'path').map((l) => l.poly)
+      expect(paths.length).toBeGreaterThan(0)
+      const edges = [(p: { x: number; y: number }) => p.x, (p: { x: number; y: number }) => 200 - p.x, (p: { x: number; y: number }) => p.y, (p: { x: number; y: number }) => 160 - p.y]
+      expect(edges.filter((e) => paths.some((r) => r.some((p) => e(p) < 2.5))).length).toBeGreaterThanOrEqual(2)
+      expect(Math.min(...paths.map((r) => distToRing(anchor, r)))).toBeLessThanOrEqual(6)
+    }
     expect(pavs).toBeGreaterThanOrEqual(1)
-    expect(out.lots.filter((l) => l.kind === 'plaza' && band(l.poly)).length).toBeGreaterThan(0)
-    expect(out.lots.filter((l) => l.kind === 'pool').length).toBeLessThanOrEqual(1)
-    let ponds = 0; for (let s = 1; s <= 40; s++) { const r = mulberry32(s); ponds += landmarkLots('F25', CONTENTS.clinic!(140, 120, r), ground, [boxRing(ground)], r).lots.filter((l) => l.kind === 'pool').length }
-    expect(ponds).toBeGreaterThanOrEqual(1); expect(ponds).toBeLessThanOrEqual(12) // the 140 x 60 band allows meadow, formal, grove and pitch: a pond only in a formal park, with chance 0.5 (measured 3 of 40 seeds, 0 of seeds 1..8)
-    expect(out.details.filter((d) => d.length === 6).length).toBeGreaterThan(10)
+  })
+  it('anchors undefined draws exactly as before', () => {
+    for (const s of [1, 2, 3]) expect(parkContents(sq, mulberry32(s), { pavilion: true, anchors: undefined })).toEqual(parkContents(sq, mulberry32(s), { pavilion: true }))
+    expect(parkContents(sq, mulberry32(1), { pavilion: true, anchors: [{ x: 0, y: 50 }] }).entrances.some((e) => Math.hypot(e.x, e.y - 50) < 0.01)).toBe(true)
   })
 })
 
