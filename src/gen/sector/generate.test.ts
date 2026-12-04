@@ -386,8 +386,7 @@ describe('arterial connectivity', () => {
     { seed: 2982258224, size: 2, density: 0.25, corpDominance: 0.15, poiDensity: 0.5, irregularity: 0.85,
       landform: 'bay', river: false, lakes: false },
   ] as const
-  // REF.inland, corp, arcology, planned, river fail: 1 end dangles (of 140, 140, 96, 112, 40); REF.bay fails: 3 of 102
-  for (const c of FULL ? cases : [REF.sprawl, REF.small, REF.water]) {
+  for (const c of FULL ? cases : Object.values(REF)) {
     it(`no arterial dangles (seed ${c.seed})`, () => {
       const m = sector({ islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon', ...c })
       const roads = m.roads.filter((r) => r.class !== 'ramp')
@@ -396,12 +395,14 @@ describe('arterial connectivity', () => {
       const S = m.meta.sizeM
       let ends = 0
       let dangling = 0
+      const tees = new Set(roads.flatMap((x) => x.crossings ?? []).filter((x) => x.tee).map((x) => x.roadId))
       // a closed arcology ring has no ends
       for (const r of roads.filter((x) => x.class === 'arterial' && Math.hypot(x.points[0].x - x.points.at(-1)!.x, x.points[0].y - x.points.at(-1)!.y) >= 1)) {
         for (const e of [r.points[0], r.points[r.points.length - 1]]) {
           ends++
           if (e.x < 1 || e.y < 1 || e.x > S - 1 || e.y > S - 1) continue
           if (idx.nearestMatching(e, 6, (h) => h.id !== r.id && h.cls === 'arterial')) continue
+          if (tees.has(r.id.split('-')[0]) && idx.nearestMatching(e, 6, (h) => h.cls === 'highway')) continue // §6.1: an arterial may end on the highway
           if (nearWater(m.terrain, e, 15)) continue
           dangling++
         }
@@ -643,8 +644,7 @@ describe('no hairpins', () => {
     [3017268931, sp(3017268931, 0.9, 0.85, 0.25, 0.15, 'bay', true)],
     [2982258224, sp(2982258224, 0.25, 0.15, 0.5, 0.85, 'bay', false)],
   ]
-  // REF.planned fails: a 164 deg turn (expected 2.85 to be <= 1.75 rad)
-  for (const [seed, params] of FULL ? cases : [REF.sprawl, REF.river, REF.bay].map((p) => [p.seed, p] as const)) {
+  for (const [seed, params] of FULL ? cases : [REF.sprawl, REF.river, REF.bay, REF.planned].map((p) => [p.seed, p] as const)) {
     it(`arterials and streets turn <= 100 deg per segment (seed ${seed})`, () => {
       const m = sector(params)
       let max = 0
