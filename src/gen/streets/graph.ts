@@ -58,6 +58,44 @@ function bboxCells(a: Pt, b: Pt): Array<[number, number]> {
  * Both passes bucket segments in a 200 m grid so only nearby pairs are tested.
  */
 export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5): PlanarGraph {
+  return weldGraph(roads, boundaries, snapTol).graph
+}
+
+/**
+ * The streets as the planar graph laid them: every point moved to the vertex it welded to, an edge split
+ * or cut on the way (another road's end, a crossing) as a vertex of its own, a free end extended to the
+ * foreign edge it was linked to. Faces are cut from the graph, so streets drawn this way meet their blocks'
+ * edges exactly (a street end welded 4 m away ran inside its block: P1 B0202). Other roads keep their points.
+ */
+export function snapStreets(roads: Road[], boundaries: Pt[][], snapTol = 5): Road[] {
+  const { graph, seqOf, expand, link, onRing } = weldGraph(roads, boundaries, snapTol)
+  return roads.map((r) => {
+    const seq = seqOf.get(r)
+    if (r.class !== 'street' || !seq) return r
+    // (vertex, the street's own point when it welded onto a ring: the street keeps it)
+    const own = (i: number): Pt => (onRing.has(seq[i]) ? r.points[i] : graph.vertices[seq[i]])
+    const pts: Pt[] = [own(0)]
+    for (let i = 1; i < seq.length; i++) {
+      for (const v of expand(seq[i - 1], seq[i]).slice(1, -1)) if (!onRing.has(v)) pts.push(graph.vertices[v])
+      pts.push(own(i))
+    }
+    // a link is drawn only when it carries the street on: one that doubles back (onto the street itself or behind its end) stays a graph-only weld
+    const ext = (v: number | undefined, end: Pt, prev: Pt): Pt[] => {
+      if (v === undefined) return []
+      const f = graph.vertices[v], ux = end.x - prev.x, uy = end.y - prev.y, wx = f.x - end.x, wy = f.y - end.y
+      const turn = Math.abs(Math.atan2(ux * wy - uy * wx, ux * wx + uy * wy))
+      return pts.some((q) => q.x === f.x && q.y === f.y) || turn > (100 * Math.PI) / 180 ? [] : [f]
+    }
+    const n = pts.length
+    const all = [...ext(link.get(seq[0]), pts[0], pts[1] ?? pts[0]), ...pts, ...ext(link.get(seq[seq.length - 1]), pts[n - 1], pts[n - 2] ?? pts[n - 1])]
+      .filter((q, i, a) => i === 0 || q.x !== a[i - 1].x || q.y !== a[i - 1].y)
+    if (all.length < 2) return r
+    const points = all.map((q) => ({ x: q.x, y: q.y }))
+    return points.length === r.points.length && points.every((q, i) => q.x === r.points[i].x && q.y === r.points[i].y) ? r : { ...r, points }
+  })
+}
+
+function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
   const vertices: Pt[] = []
   const vGrid = new Map<number, number[]>()
   const edges = new Map<number, Edge>()
@@ -140,9 +178,24 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
     return e
   }
 
+  // how the graph subdivided an edge (a, b): its interior vertices from a to b; a road's point sequence expands through them
+  const sub = new Map<string, { a: number; mid: number[] }>()
+  const subdivide = (a: number, b: number, mid: number[]): void => { const m = mid.filter((v) => v !== a && v !== b); if (m.length) sub.set(eKey(a, b), { a, mid: m }) }
+  const expand = (p: number, q: number, depth = 0): number[] => {
+    const d = sub.get(eKey(p, q))
+    if (!d || depth > 64) return [p, q]
+    const mid = d.a === p ? d.mid : [...d.mid].reverse(), seq = [p, ...mid, q]
+    return seq.slice(1).flatMap((v, i) => expand(seq[i], v, depth + 1).slice(i ? 1 : 0))
+  }
+  const link = new Map<number, number>() // a free road end -> the foot on the foreign edge it was linked to
+  const onRing = new Set<number>() // vertices of the boundary rings (window, land): not roads, so no street is drawn onto them
+  const seqOf = new Map<Road, number[]>()
+
   const splitEdge = (id: number, proj: Pt): number => {
     const e = removeEdge(id)!
     const v = vAdd(proj)
+    if (e.roadId === null) onRing.add(v)
+    subdivide(e.a, e.b, [v])
     addEdge(e.a, v, e.roadId)
     addEdge(v, e.b, e.roadId)
     return v
@@ -172,15 +225,18 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
     return vAdd(p)
   }
 
-  const addPolyline = (points: Pt[], roadId: string | null, closed: boolean): void => {
+  const addPolyline = (points: Pt[], roadId: string | null, closed: boolean): number[] => {
     const n = points.length
     const steps = closed ? n : n - 1
-    for (let i = 0; i < steps; i++) addEdge(weld(points[i]), weld(points[(i + 1) % n]), roadId)
+    const seq: number[] = []
+    for (let i = 0; i < steps; i++) { const a = weld(points[i]), b = weld(points[(i + 1) % n]); addEdge(a, b, roadId); if (!i) seq.push(a); seq.push(b) }
+    return seq
   }
 
   for (const ring of boundaries) addPolyline(ring, null, true)
+  for (let i = 0; i < vertices.length; i++) onRing.add(i)
   for (const road of [...roads].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)))
-    addPolyline(road.points, road.id, false)
+    seqOf.set(road, addPolyline(road.points, road.id, false))
 
   // weld only looks at edges that already exist, so a vertex inserted before a later
   // road passed by was never joined to it: a free road end within 2 x snapTol of a
@@ -217,9 +273,11 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
       addEdge(e.a, w, e.roadId)
       addEdge(w, e.b, e.roadId)
       addEdge(v, w, own!.roadId)
+      subdivide(e.a, e.b, [w]); if (e.roadId === null) onRing.add(w); else link.set(v, w)
     } else {
       addEdge(e.a, v, e.roadId)
       addEdge(v, e.b, e.roadId)
+      subdivide(e.a, e.b, [v])
     }
   }
 
@@ -236,7 +294,7 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
     }
   })
 
-  const cuts: Array<Array<{ t: number; pt: Pt }>> = snapshot.map(() => [])
+  const cuts: Array<Array<{ t: number; pt: Pt; ring: boolean }>> = snapshot.map(() => [])
   const tested = new Set<number>()
   for (const key of [...grid.keys()].sort()) {
     const ids = grid.get(key)!
@@ -252,8 +310,8 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
         if (ei.a === ej.a || ei.a === ej.b || ei.b === ej.a || ei.b === ej.b) continue
         const hit = segIntersect(vertices[ei.a], vertices[ei.b], vertices[ej.a], vertices[ej.b])
         if (!hit) continue
-        cuts[i].push({ t: hit.t, pt: hit.pt })
-        cuts[j].push({ t: hit.u, pt: hit.pt })
+        cuts[i].push({ t: hit.t, pt: hit.pt, ring: ej.roadId === null })
+        cuts[j].push({ t: hit.u, pt: hit.pt, ring: ei.roadId === null })
       }
     }
   }
@@ -267,13 +325,15 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
     if (cuts[i].length === 0) continue
     const [id, e] = snapshot[i]
     removeEdge(id)
-    const chain = cuts[i].slice().sort((p, q) => p.t - q.t).map((c) => wNear(c.pt))
+    const sorted = cuts[i].slice().sort((p, q) => p.t - q.t), chain = sorted.map((c) => wNear(c.pt))
+    sorted.forEach((c, k) => { if (c.ring || e.roadId === null) onRing.add(chain[k]) })
     const seq = [e.a, ...chain, e.b]
+    subdivide(e.a, e.b, chain)
     for (let k = 0; k < seq.length - 1; k++) addEdge(seq[k], seq[k + 1], e.roadId)
   }
 
   const finalEdges = [...edges.values()].sort((p, q) => p.a - q.a || p.b - q.b)
-  return { vertices, edges: finalEdges }
+  return { graph: { vertices, edges: finalEdges } as PlanarGraph, seqOf, expand, link, onRing }
 }
 
 /** iteratively drops degree-1 vertices (cul-de-sacs do not split faces) */

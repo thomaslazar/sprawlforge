@@ -3,7 +3,7 @@ import { ringArea, type Pt } from '../geometry'
 import { sampleTerrain } from '../terrain'
 import type { Road, SectorParams } from '../types'
 import {
-  buildPlanarGraph, clipFacesToLand, degree4Vertices, facesOf, dropSlivers, pruneDanglers, simplifyFace, repeatSpans, isPalindromeSpan, windowRing,
+  buildPlanarGraph, clipFacesToLand, degree4Vertices, snapStreets, facesOf, dropSlivers, pruneDanglers, simplifyFace, repeatSpans, isPalindromeSpan, windowRing,
 } from './graph'
 
 const road = (id: string, points: Pt[]): Road => ({ id, class: 'street', points, width: 9, name: null })
@@ -17,6 +17,18 @@ const totalArea = (faces: Pt[][]): number => faces.reduce((s, f) => s + Math.abs
 
 const SEED7_RING: Pt[] = ([[0,1236.214],[40.834,1239.875],[70.225,1245.833],[156.112,1272.689],[377.551,1334.838],[386.232,1336.995],[371.77,1366.376],[312.109,1349.64],[120.57,1295.913],[120.778,1295.168],[102.466,1290.505],[0,1264.41],[96.382,1283.786],[95.146,1288.641],[89.705,1287.255],[102.466,1290.505],[95.146,1288.641],[96.382,1283.786],[0,1264.41]] as Array<[number, number]>).map(([x, y]) => ({ x, y }))
 describe('streets/graph', () => {
+  it('snapStreets draws a street as the graph welds it: ends 4 m off the ring land on it, an end near a vertex on the vertex (P1 B0202)', () => {
+    const ring = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]
+    const s1 = road('S1', [{ x: 50, y: 4 }, { x: 50, y: 96 }]), s2 = road('S2', [{ x: 3, y: 40 }, { x: 47, y: 40 }]), art = { ...road('A1', [{ x: 0, y: 60 }, { x: 100, y: 60 }]), class: 'arterial' as const }
+    const [a, s1s, s2s] = snapStreets([art, s1, s2], [ring])
+    expect(a).toBe(art) // only streets move
+    expect(s1s.points).toEqual([{ x: 50, y: 4 }, { x: 50, y: 40 }, { x: 50, y: 60 }, { x: 50, y: 96 }]) // ends welded onto the ring keep their own points; split where S2 ends, cut where the arterial crosses
+    expect(s2s.points).toEqual([{ x: 3, y: 40 }, { x: 50, y: 40 }])
+    // every face edge is a ring edge or lies on a drawn road
+    const g = buildPlanarGraph([art, s1s, s2s], [ring])
+    expect(snapStreets([art, s1s, s2s], [ring]).map((r) => r.points)).toEqual([art, s1s, s2s].map((r) => r.points))
+    expect(facesOf(g).length).toBe(5)
+  })
   const noLoops = (r: Pt[]): boolean => repeatSpans(r).every(([i, j]) => isPalindromeSpan(r, i, j) || Math.abs(ringArea(r.slice(i, j))) >= 1)
 
   it('simplifyFace excises the zero-area zig-zag but keeps the filament', () => {

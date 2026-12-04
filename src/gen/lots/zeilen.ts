@@ -65,7 +65,7 @@ function lines(geom: Geom, piece: Pt[], ang: number, need: number, t: number, r:
       const close = () => { if (run && (!best || run[1] - run[0] > best[1] - best[0])) best = run; run = null }
       for (let i = 0; i + 1 < xs.length; i++) {
         if (xs[i + 1] - xs[i] < 1e-6) continue
-        if (len(xs[i] + 1e-6) >= depth - 0.02 && len(xs[i + 1] - 1e-6) >= depth - 0.02) run = run ? [run[0], xs[i + 1]] : [xs[i], xs[i + 1]]
+        if (len(xs[i] + 1e-6) >= depth - 0.002 && len(xs[i + 1] - 1e-6) >= depth - 0.002) run = run ? [run[0], xs[i + 1]] : [xs[i], xs[i + 1]]
         else close()
       }
       close()

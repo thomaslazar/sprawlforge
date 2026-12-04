@@ -7,7 +7,7 @@ import {
   assignHighwayLevels, buildInterchanges, cutStreetsAtGround, highwayCrossings,
 } from '../streets/highway'
 import {
-  buildPlanarGraph, clipFacesToLand, facesOf, dropSlivers, pruneDanglers, windowRing,
+  buildPlanarGraph, clipFacesToLand, snapStreets, facesOf, dropSlivers, pruneDanglers, windowRing,
 } from '../streets/graph'
 import { weldConverging } from '../streets/cleanup'
 import { FRONTAGE_ID_PREFIX, RoadIndex, endKey, pruneDangling } from '../streets/trace'
@@ -317,7 +317,8 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
       // footprints may contain water: sub-faces with no land are dropped (landM2 > 0), the rest keep their footprint
       const sub: Face[] = pieces.length ? dropSlivers(facesOf(pruneDanglers(buildPlanarGraph([...pieces, ...kept], [f.footprint, ...gaps])))).map((poly) => ({ poly, footprint: poly })).filter((x) => landM2(x.footprint) > 0) : []
       if (sub.length < 2) { out.push(f); continue }
-      infill.push(...pieces)
+      // the pieces as that graph welds them to the face ring (snapStreets): an end it moved 4 m would run inside its sub-face (P1 B0202)
+      infill.push(...snapStreets([...pieces, ...kept], [f.footprint, ...gaps]).slice(0, pieces.length))
       for (const id of gone) dropped.add(id)
       out.push(...sub)
       split = true
@@ -464,12 +465,14 @@ export function lotStageInputs(params: SectorParams) {
   const levelRng = mulberry32(hashSeed(params.seed, 'highway-levels'))
   const segments = highway ? assignHighwayLevels(highway, districts, terrain, levelRng) : []
   const streets = highway ? joinFrontageEnds(withTrimmedFrontage(tracedStreets, frontage, highway, segments, arterials, terrain, sizeM), sizeM) : tracedStreets
-  const minorAll = highway ? pruneCutStreets(cutStreetsAtGround(streets, highway, segments), arterials, highway, terrain, sizeM) : streets
-  const crossings = highway ? highwayCrossings(highway, [...arterials, ...minorAll], segments, levelRng) : []
+  const minorCut = highway ? pruneCutStreets(cutStreetsAtGround(streets, highway, segments), arterials, highway, terrain, sizeM) : streets
+  const crossings = highway ? highwayCrossings(highway, [...arterials, ...minorCut], segments, levelRng) : []
   const { crossings: finalCrossings, ramps } = highway
     ? buildInterchanges(highway, crossings, arterials, segments, terrain, sizeM, mulberry32(hashSeed(params.seed, 'half-interchanges')))
     : { crossings, ramps: [] as Road[] }
   const hw = highway ? [{ ...highway, segments, crossings: finalCrossings }] : []
+  // the streets as the block faces' graph welds them (snapStreets): a street end the graph moves would otherwise run inside its block
+  const minorAll = snapStreets([...hw, ...arterials, ...minorCut], boundaries).slice(hw.length + arterials.length)
 
   const { faces, infill, dropped } = infillFaces(facesFor([...hw, ...arterials, ...minorAll], boundaries, terrain), minorAll, arterials, highway, terrain, sizeM, [...arcologies.filter((a) => a.access === 'ring'), ...megablocks].map((l) => l.center), [...megablocks.map((k) => k.core), ...arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza)])
   const infillIds = new Set(infill.map((r) => r.id))
