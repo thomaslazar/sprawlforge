@@ -9,7 +9,7 @@
 // Env: VITEST_ALL=1 full tier (CI, pre-merge) · SPRAWL_NOCACHE=1 bypass the
 // cache · SPRAWL_CACHE_LOG=<file> log which test uses which map (jsonl).
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deserialize, serialize } from 'node:v8'
 import { expect } from 'vitest'
@@ -49,7 +49,13 @@ const genHash = () => {
   h.update(readFileSync(join(ROOT, 'package-lock.json')))
   return h.digest('hex').slice(0, 12)
 }
-const DIR = join(ROOT, 'node_modules/.cache/sprawlforge-sectors', genHash())
+const BASE_DIR = join(ROOT, 'node_modules/.cache/sprawlforge-sectors')
+const DIR = join(BASE_DIR, genHash())
+// every generator edit starts a new directory (a full-tier run writes hundreds of maps): keep the newest 3
+try {
+  readdirSync(BASE_DIR).map((d) => [d, statSync(join(BASE_DIR, d)).mtimeMs]).sort((a, b) => b[1] - a[1]).slice(3)
+    .forEach(([d]) => { if (join(BASE_DIR, d) !== DIR) rmSync(join(BASE_DIR, d), { recursive: true, force: true }) })
+} catch { /* no cache yet */ }
 const off = !!process.env.SPRAWL_NOCACHE
 const LOG = process.env.SPRAWL_CACHE_LOG
 const mem = new Map()

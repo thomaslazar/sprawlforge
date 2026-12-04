@@ -45,6 +45,15 @@ See `docs/specs/` for design docs.
   Do not run it for fix rounds or non-UI commits in between; unit tests
   and `tsc` still run every step.
 - Look at the uicheck screenshots; don't just trust the exit code.
+- **Test tiers.** `npm test` is the dev loop: ~2 min warm, ~5 min after a
+  generator edit (devcontainer). `npm run test:all` (CI, pre-merge) runs
+  everything. Tests get sectors through `src/test/sector.mjs` `sector()`,
+  never `generateSector` (except determinism checks): it caches maps on
+  disk keyed by the generator source, and in the fast tier allows only the
+  `REF` maps. A test that needs another map, a seed sweep or more than ~1 s
+  is `it.skipIf(!FULL)`; a universal invariant runs over `REF` maps in the
+  fast tier and its pinned maps in the full tier.
+- Typecheck is TypeScript 7 (native): `npx tsc -b` takes seconds.
 - Full e2e testing (multi-page flows, export file contents) is a separate
   topic — see ROADMAP when it becomes real.
 

@@ -14,14 +14,14 @@ if [ ! -d "$HOME/.cache/ms-playwright" ]; then
   npx playwright install --with-deps chromium
 fi
 
-SHA=$(git rev-parse HEAD)
-if git diff --quiet HEAD && [ -z "$(git ls-files --others --exclude-standard src index.html)" ]; then CLEAN=1; else CLEAN=0; fi
-if [ "$CLEAN" = 1 ] && [ -d dist ] && [ "$(cat dist/.uicheck-build 2>/dev/null)" = "$SHA" ]; then
-  echo "build cached ($SHA)"
+# build cache: keyed by the content of everything the build reads (edits to
+# tools/ or docs no longer force a rebuild; any src edit, committed or not, does)
+KEY=$(find src index.html package-lock.json vite.config.ts tsconfig.json -type f -not -name "*.test.ts" 2>/dev/null | sort | xargs md5sum | md5sum | cut -c1-16)
+if [ -d dist ] && [ "$(cat dist/.uicheck-build 2>/dev/null)" = "$KEY" ]; then
+  echo "build cached ($KEY)"
 else
   npm run build
-  # only a clean tree is cacheable; a dirty one always rebuilds
-  if [ "$CLEAN" = 1 ]; then echo "$SHA" >dist/.uicheck-build; else rm -f dist/.uicheck-build; fi
+  echo "$KEY" >dist/.uicheck-build
 fi
 # Invoke the local binary directly (not via `npx`, which wraps it in extra
 # shell/npm layers whose PID isn't the one $! captures, leaking the server
