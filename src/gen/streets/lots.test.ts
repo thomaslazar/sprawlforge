@@ -3,7 +3,7 @@ import { ringArea, ringCentroid, type Pt } from '../geometry'
 import type { Block, District, Road, SectorParams, Terrain } from '../types'
 import { selectCompounds } from '../landmarks/compounds'
 import { generateSector } from '../sector/generate'
-import { FRONTAGE_OFF, STRIP_HALF } from './highway'
+import { FRONTAGE_OFF, STRIP_HALF, frontageRoads, frontageStretches } from './highway'
 import { distToPolyline } from '../terrain/rivers'
 import { insetByClipping, insetRing, isLandmarkBlock, isStripBlock } from './lots'
 
@@ -102,6 +102,66 @@ describe('isStripBlock', () => {
   })
   it('a block on the far side of the frontage road is not a strip', () => {
     expect(isStripBlock(blockOf(rectPoly(0, FRONTAGE_OFF, 1000, 100)), hw, fr)).toBe(false)
+  })
+
+  describe('on a profiled frontage', () => {
+    const hw2: Road = { id: 'H2', class: 'highway', points: [{ x: 2000, y: 0 }, { x: 2000, y: 4000 }], width: 32, name: null }
+    const off0 = (st: { extra: number }) => FRONTAGE_OFF + st.extra
+    const sideOf = (tag: 'L' | 'R') => (tag === 'L' ? -1 : 1)
+    /** a rectangle from the highway side to `depth` m out, over y0..y1 */
+    const band = (tag: 'L' | 'R', from: number, depth: number, y0: number, y1: number) => {
+      const a = 2000 + sideOf(tag) * from, b = 2000 + sideOf(tag) * depth
+      return blockOf(rectPoly(Math.min(a, b), y0, Math.abs(b - a), y1 - y0))
+    }
+    it('blocks between the highway and a profiled frontage road, 8-90 m deep, are strip blocks', () => {
+      let n = 0
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const fr = frontageRoads(hw2, dryTerrain, 4000, [], seed)
+        for (const tag of ['L', 'R'] as const) for (const st of frontageStretches(seed, tag, 4000)) {
+          if (st.s1 - st.s0 < 260) continue
+          const off = FRONTAGE_OFF + st.extra, mid = (st.s0 + st.s1) / 2
+          if (!fr.some((r) => r.id.endsWith(tag) && distToPolyline({ x: 2000 + sideOf(tag) * off0(st), y: mid }, r.points) < 2)) continue
+          expect(isStripBlock(band(tag, STRIP_HALF + 1, off - 7.5, mid - 100, mid + 100), hw2, fr)).toBe(true)
+          n++
+        }
+      }
+      expect(n).toBeGreaterThan(10)
+    })
+    it('a block spanning a ramp is a strip block', () => {
+      let n = 0
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const fr = frontageRoads(hw2, dryTerrain, 4000, [], seed)
+        for (const tag of ['L', 'R'] as const) {
+          const sts = frontageStretches(seed, tag, 4000)
+          for (let k = 1; k < sts.length; k++) {
+            if (sts[k].extra === sts[k - 1].extra) continue
+            const y = sts[k].s0, off = FRONTAGE_OFF + Math.min(sts[k].extra, sts[k - 1].extra)
+            if (!fr.some((r) => r.id.endsWith(tag) && distToPolyline({ x: 2000 + sideOf(tag) * (FRONTAGE_OFF + sts[k].extra), y: y + 40 }, r.points) < 2)) continue
+            expect(isStripBlock(band(tag, STRIP_HALF + 1, off - 7.5, y - 50, y + 50), hw2, fr)).toBe(true)
+            n++
+          }
+        }
+      }
+      expect(n).toBeGreaterThan(0)
+    })
+    it('a normal block 40 m deep behind a standard frontage road is not', () => {
+      let n = 0
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const fr = frontageRoads(hw2, dryTerrain, 4000, [], seed)
+        for (const tag of ['L', 'R'] as const) for (const st of frontageStretches(seed, tag, 4000)) {
+          if (st.extra !== 0 || st.s1 - st.s0 < 260) continue
+          const mid = (st.s0 + st.s1) / 2
+          if (!fr.some((r) => r.id.endsWith(tag) && distToPolyline({ x: 2000 + sideOf(tag) * off0(st), y: mid }, r.points) < 2)) continue
+          expect(isStripBlock(band(tag, FRONTAGE_OFF + 9, FRONTAGE_OFF + 49, mid - 100, mid + 100), hw2, fr)).toBe(false)
+          n++
+        }
+      }
+      expect(n).toBeGreaterThan(0)
+    })
+    it('a block beside a sunken stretch is not a strip block', () => {
+      const fr = frontageRoads(hw2, dryTerrain, 4000, [], 1).map((r) => ({ ...r, points: r.points.filter((p) => p.y > 3000) })).filter((r) => r.points.length > 1)
+      expect(isStripBlock(band('L', STRIP_HALF + 1, FRONTAGE_OFF - 7.5, 500, 700), hw2, fr)).toBe(false)
+    })
   })
 })
 

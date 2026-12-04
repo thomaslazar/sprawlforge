@@ -1,6 +1,6 @@
 import type { Pt, Rect } from './geometry'
 
-export const GENERATOR_VERSION = 13
+export const GENERATOR_VERSION = 14
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -130,7 +130,9 @@ export interface Arcology {
   details?: Pt[][]
 }
 export interface Megablock { id: string; name: string; center: Pt; core: Pt[]; footprint: Pt[] }
-export type LandmarkFlags = Partial<{ arcology: string; megablock: string; compound: string }>
+/** the highway strip's programme of a block's main piece */
+export type StripProgramme = 'row' | 'kiosks' | 'mixed' | 'drivein' | 'bigbox' | 'tower' | 'yards'
+export type LandmarkFlags = Partial<{ arcology: string; /** the effective strip programme of the block's main piece */ stripProgramme: StripProgramme; megablock: string; compound: string; /** fit depth (m) of each piece of a strip block as laid */ stripDepths: number[] }>
 
 export interface District {
   id: string
@@ -185,6 +187,8 @@ export interface Building {
   details?: Pt[][]
   /** edge index of the entrance side (edge i runs footprint[i] -> footprint[i + 1]); phase B buildings only */
   entrance?: number
+  /** a canopy ring sits in `details` (highway strip drive-ins) */
+  canopy?: true
   /** how the building parks its cars, when it is told (popover) */
   parking?: 'surface' | 'underground' | 'street' | 'garage'
 }

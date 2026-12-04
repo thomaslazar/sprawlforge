@@ -15,7 +15,7 @@ import { distToPolyline } from '../terrain/rivers'
 import { SIDEWALK, clipSegmentToRing, insetRing, isStripBlock, longestEdgeAngle } from '../streets/lots'
 import { fillLots } from '../lots'
 import { sampleTerrain } from '../terrain'
-import { HIGHWAY_WIDTH, trimFrontage } from '../streets/highway'
+import { HIGHWAY_WIDTH, joinFrontageEnds, trimFrontage } from '../streets/highway'
 import { GENERATOR_VERSION, type Block, type District, type HighwaySegment, type Road, type SectorModel, type SectorParams, type Terrain } from '../types'
 import { placePiers } from './piers'
 import { placePois } from './pois'
@@ -151,7 +151,9 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
     if (centres.some((c) => pointInRings(c, [f.footprint]))) return false
     const c = ringCentroid(f.footprint)
     if (Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) < INFILL_NEAR_M) return false
-    return landM2(f.footprint) > MAX_BLOCK_M2
+    // a pond's worth of water (under 5 %) does not make a face smaller than the bound the block check measures (footprint area)
+    const land = landM2(f.footprint)
+    return land > MAX_BLOCK_M2 || land > 0.95 * Math.abs(ringArea(f.footprint))
   }
   let work = faces
   for (let pass = 0; pass < INFILL_PASSES; pass++) {
@@ -190,8 +192,15 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
         }
         return near > 20
       }
-      const frontage = highway ? frontageOf(f, highway) : []
-      for (const pl of frontage) add(pl)
+      // a face's footprint may hold water: its frontage runs only over dry vertices (the longest dry run, at least a segment)
+      const dryRun = (pl: Pt[]): Pt[] => {
+        let best: Pt[] = [], cur: Pt[] = []
+        for (const q of [...pl, null]) { if (q && !inWater(terrain, q)) cur.push(q); else { if (cur.length > best.length) best = cur; cur = [] } }
+        return best
+      }
+      const frontage = highway ? frontageOf(f, highway).map(dryRun).filter((pl) => pl.length >= 2) : []
+      const frontIds = new Set<string>()
+      for (const pl of frontage) { add(pl); if (pieces.length && pieces[pieces.length - 1].points === pl) frontIds.add(pieces[pieces.length - 1].id) }
       const frontSegs = frontage.flatMap(segs)
       const nearHw = (e: Pt) => !!highway && distToPolyline(e, highway.points) <= HIGHWAY_NEAR_M
       for (const { axis, strip } of cuts) {
@@ -273,7 +282,13 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
       // a piece must be anchored at both ends (another piece, or the face ring away from the highway); dead ends go
       const closed = [...f.footprint, f.footprint[0]]
       // an end near the highway is anchored by another piece only: the face ring there is the corridor edge, and a shore beside it is no junction
+      // a frontage piece ends on the ring by construction, where the run along the highway turns away: a ring edge that is no highway edge anchors it even beside the highway
+      const crossEdge = (e: Pt) => closed.slice(1).some((q, i) => {
+        const p = closed[i]
+        return distToPolyline(e, [p, q]) <= 6 && distToPolyline({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, highway!.points) > 6
+      })
       const anchored = (e: Pt, self: Road) => (!nearHw(e) && (shore(e) || distToPolyline(e, closed) <= 6))
+        || (frontIds.has(self.id) && !!highway && crossEdge(e))
         || pieces.some((o) => o !== self && distToPolyline(e, o.points) <= 8)
       for (let again = true; again;) {
         again = false
@@ -293,7 +308,9 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
           // an end on the window edge or at the water is anchored by it (the inset face ring lies ~17 m off there)
           const loose = [r.points[0], r.points[r.points.length - 1]].some((e) => distToPolyline(e, closed) > 6 && !onWindowEdge(e, sizeM, 1) && !nearWater(terrain, e, 15)
             && ![...others, ...roads.filter((o) => !dropped.has(o.id) && !gone.has(o.id)), ...infill, ...pieces].some((o) => o.id !== r.id && distToPolyline(e, o.points) <= 6))
-          if (loose) { gone.add(r.id); again = true }
+          // a street an earlier piece (or one of this face) ends on stays: dropping it would leave that piece's end resting on nothing
+          const carries = loose && [...infill, ...pieces].some((o) => [o.points[0], o.points[o.points.length - 1]].some((e) => distToPolyline(e, r.points) <= 8))
+          if (loose && !carries) { gone.add(r.id); again = true }
         }
       }
       const kept = inside.filter((r) => !gone.has(r.id))
@@ -445,7 +462,7 @@ export function generateSector(params: SectorParams): SectorModel {
   // highway levels decide where streets stop at the ground-level highway
   const levelRng = mulberry32(hashSeed(params.seed, 'highway-levels'))
   const segments = highway ? assignHighwayLevels(highway, districts, terrain, levelRng) : []
-  const streets = highway ? withTrimmedFrontage(tracedStreets, frontage, highway, segments, arterials, terrain, sizeM) : tracedStreets
+  const streets = highway ? joinFrontageEnds(withTrimmedFrontage(tracedStreets, frontage, highway, segments, arterials, terrain, sizeM), sizeM) : tracedStreets
   const minorAll = highway ? pruneCutStreets(cutStreetsAtGround(streets, highway, segments), arterials, highway, terrain, sizeM) : streets
   const crossings = highway ? highwayCrossings(highway, [...arterials, ...minorAll], segments, levelRng) : []
   const { crossings: finalCrossings, ramps } = highway

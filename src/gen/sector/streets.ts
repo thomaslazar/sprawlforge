@@ -94,7 +94,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
     ? ringsOrNull[i]!.points.map((p) => ({ x: a.center.x + 0.95 * (p.x - a.center.x), y: a.center.y + 0.95 * (p.y - a.center.y) })) : a.plaza))
   const cores = megablocks.map((k) => k.core)
 
-  const frontage = highway ? frontageRoads(highway, terrain, sizeM, [...plazas, ...cores]) : []
+  const frontage = highway ? frontageRoads(highway, terrain, sizeM, [...plazas, ...cores], params.seed) : []
   let index = new RoadIndex(200)
   if (highway) index.add(highway.id, highway.points, 'highway')
   ringRoads.forEach((r) => index.add(r.id, r.points, r.class))

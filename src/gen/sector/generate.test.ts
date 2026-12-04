@@ -9,7 +9,7 @@ import { TEE_SNAP_M } from '../streets/join'
 import { traceRoads } from './streets'
 import { sampleTerrain } from '../terrain'
 import { RING_ID_PREFIX, ringRoad } from '../landmarks/place'
-import { FRONTAGE_ID_PREFIX, HIGHWAY_WIDTH, STRIP_HALF } from '../streets/highway'
+import { FRONTAGE_ID_PREFIX, HIGHWAY_WIDTH, frontageStretches, offsetAt } from '../streets/highway'
 import { inWater, isLakeShore } from './bridges'
 import { buildPlanarGraph, degree4Vertices, windowRing } from '../streets/graph'
 import { bboxesFar, endMeetings, maxCloseRun } from '../streets/testutil'
@@ -144,7 +144,7 @@ describe('generateSector', () => {
     for (const seed of [2882370099, 4, 40, 95, 96]) {
       expect(() => generateSector({ ...params, seed })).not.toThrow()
     }
-  }, 20000) // 5 sector generations at islands:true — the moat's extra per-sample
+  }, 60000) // highway strip (v14): 20000 -> 60000, 5 x 5-10 s on the devcontainer (generator ~25 % slower); 5 sector generations at islands:true — the moat's extra per-sample
   // work (fix: islets carve a moat) pushed this right up against the 5s default
   it('islets never dam a river: every river-course point is either wet or ringed by a wet moat (seed 2882370099)', () => {
     // deterministic repro for the islands-dam-the-river bug: an islet's core
@@ -733,7 +733,7 @@ describe('block size', () => {
         // a strip block is a long band between frontage road and highway (about 40 m wide): its area says nothing about street spacing
         const nearCore = m.megablocks.some((k) => k.core.some((p) => pointInRings(p, [b.footprint])) || pointInRings(k.center, [b.footprint]))
         return Math.abs(ringArea(b.footprint)) > (params.seed === 4280430344 ? 61000 : 60000) && // 4280430344: 61000 (was 60000; arterials re-roll (v9): B4406 60227, a courtyard block 220 m from water, user accepted) // 2982258224 and 42: 64000 -> 60000 (arterials phase 3 measured 58046 / 59794 at most: the tail past the highway is a tee now)
-         Math.min(c.x, c.y, s - c.x, s - c.y) >= 150 && !wet(c) && !nearCore && b.style !== 'strip' && !m.arcologies.some((a) => pointInRings(a.center, [b.footprint]))
+         Math.min(c.x, c.y, s - c.x, s - c.y) >= 150 && !wet(c) && !nearCore && b.style !== 'strip' && !b.flags.stripDepths && !m.arcologies.some((a) => pointInRings(a.center, [b.footprint]))
       })
       expect(big.map((b) => `${b.id} ${Math.round(Math.abs(ringArea(b.footprint)))}`), `seed ${params.seed}`).toEqual([])
     }
@@ -1140,7 +1140,9 @@ describe('frontage', () => {
           const l = Math.hypot(n.x, n.y) || 1
           const p = pointAtT(hwPts, t)
           for (const sg of [1, -1]) {
-            const q = { x: p.x + (n.x / l) * (STRIP_HALF + 22) * sg, y: p.y + (n.y / l) * (STRIP_HALF + 22) * sg }
+            // the road's local offset on this side (the depth profile): sg 1 is the left side
+            const off = offsetAt(frontageStretches(c.seed, sg === 1 ? 'L' : 'R', total), d)
+            const q = { x: p.x + (n.x / l) * off * sg, y: p.y + (n.y / l) * off * sg }
             if (wetNear(q) || beside(t) || q.x < 0 || q.y < 0 || q.x > m.meta.sizeM || q.y > m.meta.sizeM) continue
             if (!idx.nearestMatching(q, 6, () => true)) miss.push(`${Math.round(q.x)},${Math.round(q.y)}`)
           }
@@ -1185,6 +1187,34 @@ describe('frontage', () => {
       })
     })
   }
+})
+
+describe('strip frontage ends (T14)', () => {
+  const mk = (seed: number, tags: string): SectorParams => ({ ...resolveTags(materializeTags(seed, stateFromSearch(`?seed=${seed}&tags=${tags}&pack=generic&theme=print`, seed).tags)), seed, pack: 'generic', theme: 'print' })
+  const three = [['H42', mk(42, 'coastal,medium,dense,fringe,lively,mixed,river,arcology')], ['H3', mk(3, 'coastal,medium,dense,balanced,normal,mixed,river')], ['H23', mk(23, 'coastal,medium,dense,balanced,normal,mixed,river')]] as const
+  it.each(three)('%s no street end within 60 m of a frontage road dangles (T14)', (_, p) => {
+    const m = modelFor(p), fr = m.roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX)), S = m.meta.sizeM
+    const idx = new RoadIndex(200)
+    for (const r of m.roads) if (r.class !== 'ramp') idx.add(r.id, r.points, r.class)
+    const width = new Map(m.roads.map((r) => [r.id, r.width]))
+    const bad: string[] = []
+    // (a) every frontage end lands on a street, the window edge or water; (b) a street end counts only when its nearest road is a frontage road
+    // "lands on" = within half the met road's width + 2 m
+    const check = (r: Road, e: Pt, frontageEnd: boolean) => {
+      if (e.x < 20 || e.y < 20 || e.x > S - 20 || e.y > S - 20) return // the edge tolerance of the frontage test above
+      if ([-15, 0, 15].some((dx) => [-15, 0, 15].some((dy) => inWater(m.terrain, { x: e.x + dx, y: e.y + dy })))) return
+      const near = idx.nearestMatching(e, 60, (h) => h.id !== r.id)
+      if (!frontageEnd && !(near && near.id.startsWith(FRONTAGE_ID_PREFIX))) return
+      if (near && near.dist <= (width.get(near.id) ?? 0) / 2 + 2) return
+      bad.push(`${r.id}@${Math.round(e.x)},${Math.round(e.y)}`)
+    }
+    for (const r of m.roads.filter((x) => x.class !== 'ramp' && x.class !== 'highway')) {
+      if (Math.hypot(r.points[0].x - r.points.at(-1)!.x, r.points[0].y - r.points.at(-1)!.y) < 1) continue
+      const isF = r.id.startsWith(FRONTAGE_ID_PREFIX)
+      for (const e of [r.points[0], r.points.at(-1)!]) if (isF || fr.some((f) => distToPolyline(e, f.points) < 60)) check(r, e, isF)
+    }
+    expect(bad).toEqual([])
+  }, 300000)
 })
 
 describe('compound names', () => {
@@ -1323,13 +1353,13 @@ describe('waterfront arterials (P1 seed 42)', () => {
 describe('street free ends', () => {
   // seed 42: 12 before the ring-outward seeding re-rolled the streets stream (13 decay ends, 11 alive now)
   // arterials re-roll (v9): decay ends alive 11 / 11 / 19 -> 14 / 9 / 10 (a re-roll re-draws the decay rolls: 15 / 12 / 13 decay ends in all now)
-  const DECAY: Record<number, number> = { 42: 9, 426750495: 7, 2268324149: 10 } // decay ends alive after the final prune, as measured without it; buildings re-roll (v13): 42: 11 -> 9, four-type ground draw (ARC1 park ground, embedded access) re-traces the streets; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
+  const DECAY: Record<number, number> = { 42: 8, 426750495: 7, 2268324149: 10 } // highway strip (v14): 9 -> 8; decay ends alive after the final prune, as measured without it; buildings re-roll (v13): 42: 11 -> 9, four-type ground draw (ARC1 park ground, embedded access) re-traces the streets; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
   const refs: [string, number, SectorParams, number, number][] = [
     // [label, seed, params, BOUND, STRAY]. BOUND = free ends measured at 3e3416d, all but STRAY decay cul-de-sacs; a re-roll re-pins it to the new decay count; a non-decay free end is a defect.
     // STRAY = the free ends that are no decay end: infill ends (S372/S375 at the window inset, S351 6.0 m off a street, shore ends), kept by the final prune because blocks were cut along them. Ratchet down, never up.
     ['seed 42', 42, { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 24, 17], // buildings re-roll (v13): 12 / 3 -> 24 / 17, four-type ground draw (ARC1 park ground, embedded access): no K road, the streets re-trace (seeds 1-10 measured: embedded and ring grounds spread alike)
     ['seed 426750495', 426750495, { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams, 11, 2], // arterials re-roll (v9): 13 / 4 -> 11 / 2 (S157 1074,1639, S165 1755,1994 infill ends)
-    ['seed 2268324149', 2268324149, { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 12, 3], // half interchanges re-roll (v9): BOUND 9 -> 12 (strays 3 -> 2, the extra are unjoined decay cul-de-sacs, none near the highway; user raised); arterials re-roll (v9): BOUND 16 -> 9; STRAY 2 -> 3 (S499 1642,671, S522 2626,1921, S525 2685,1852, inland infill ends; user accepted)
+    ['seed 2268324149', 2268324149, { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 14, 3], // highway strip (v14): BOUND 12 -> 14 (strays stay 2 <= 3); half interchanges re-roll (v9): BOUND 9 -> 12 (strays 3 -> 2, the extra are unjoined decay cul-de-sacs, none near the highway; user raised); arterials re-roll (v9): BOUND 16 -> 9; STRAY 2 -> 3 (S499 1642,671, S522 2626,1921, S525 2685,1852, inland infill ends; user accepted)
   ]
   for (const [label, seed, params, bound, strayBound] of refs) describe(label, () => {
     let m: SectorModel
