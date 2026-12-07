@@ -429,7 +429,7 @@ are one round of their own, after the building pass:
   parking lot keeps its own drive; the park paths stay at the back as the
   patients' exit to the park (one-park clinic block, fix/clinic-park).
 
-- **NEXT — Clinic park loses its main green lot** (found 2026-12-04, S2268
+- **Clinic park loses its main green lot** — *done* (fix/generator-bugs, 2026-12-07: parks keep a self-touching green whole, edge5 only when the split loses area) (found 2026-12-04, S2268
   B5907): the one-park block's big green lot (about 13900 m² from
   `parkContents`) and the ring outside the ground never reach the emitted
   lots; the block shows the clinic in a bare filler lot, F25's park share is
@@ -438,7 +438,7 @@ are one round of their own, after the building pass:
   dropping a non-simple ring). Add an F25 assertion that the clinic block's
   lots cover >= 98 % of its pieces. Probe: temp/cp-round/clinic2268.mts.
 
-- **NEXT — Two phase A rule failures left red on main** (highway strip
+- **Two phase A rule failures left red on main** — *done* (fix/generator-bugs, 2026-12-07: snapStreets for B0202, path-length drive detours for seeds 28 / 34) (highway strip
   merge, 2026-12-04): T34 "parking at the entrance" on P1 B0202 (its
   footprint overlaps road S375 by 2-4 m after a clearance cut; the piece's
   setback inherits 5 instead of 7.5, so the right side is no street side and
