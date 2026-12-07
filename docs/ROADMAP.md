@@ -288,6 +288,8 @@ are one round of their own, after the building pass:
   Measure on a laptop and profile before optimizing.
   Highway strip branch (v14): about 25 % slower than main at 4 km and 6 km on the devcontainer
   (main 26.4 / 51.7 s, branch 32.9 / 63.2 s, same host state); perf is not a gate.
+  Re-measured 2026-12-07 (v16, clinic drop-off, after the dev-loop rounds): 23.9 / 46.0 s,
+  below the pre-strip main (`PERF=1 PERF_SLACK=100 npx vitest run src/gen/sector/perf.test.ts`).
 - **Overlapping block faces** — partly fixed 2026-10-17 (parking branch):
   the planar graph emits some faces that also cover other faces (user's
   seed 42: B0211 is exactly B0241 + B0243 + B0249; B0615 likewise), so the
@@ -422,7 +424,7 @@ are one round of their own, after the building pass:
   the frontage road; a stretch-length / extra setting in the UI; city-style
   strips; a modelled tower plinth.
 
-- **NEXT — Clinic drop-off drive** (user, 2026-12-03): a 6 m driveway lot
+- **Clinic drop-off drive** — *done* (feat/clinic-dropoff, 2026-12-07: a U-shaped 6 m drive from the street to a lane at the main facade round a green island, the building 18 m back; `dropoffLot` in landmark-table.ts, version 16. Skipped where the ground's front reaches no block outline within 40 m: S2268 B5907, whose front faces no street) (user, 2026-12-03): a 6 m driveway lot
   (existing `ParkingLayout` kind `driveway`) from the street to the clinic's
   forecourt plaza, ending in a drop-off loop around a small island in front of
   the entrance, so ambulances and pick-ups drive in, turn and leave. The
@@ -456,7 +458,10 @@ are one round of their own, after the building pass:
   is found, uicheck scene points must be probed in Chromium (esbuild bundle
   and script in temp/gen-bundle.js, temp/cmp.mts of the strip worktree).
 
-- **NEXT — Highway strip leftovers**: a per-building piece hint for the
+- **Highway strip leftovers** — *done* (2026-12-07: nit 13 closed without a
+  change, the zeilen secondary-piece rule works and is tested; the clinic's
+  front access is the drop-off above; the perf line is re-measured): a
+  per-building piece hint for the
   zeilen secondary-piece rule (final review nit 13); the strip branch is
   about 25 % slower than main (see the perf line below); the rear-anchored
   clinic park paths get their front access from the drop-off item above.
