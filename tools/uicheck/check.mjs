@@ -545,11 +545,11 @@ const SQ = (seed) => `seed=${seed}&tags=coastal,medium,dense,fringe,lively,mixed
 await zoomShot(SQ(3), 1480, 1614, 600, 'arcology-round') // seed 3 ARC1 (round ground, satellites, half ring road)
 await zoomShot(SQ(2), 2063, 2362, 600, 'arcology-square') // seed 2 ARC1 (square ground, crescent, ring road)
 await zoomShot(SQ(4), 1488, 2447, 800, 'arcology-district') // seed 4 ARC1 (district ground, ziggurat, claimed blocks)
-await zoomShot(SQ(5), 888, 1922, 400, 'landmark') // seed 5 LMK2 B2501 (cemetery with drawn details)
+await zoomShot(SQ(5), 1020, 1698, 400, 'landmark') // seed 5 LMK2 B1810 (cemetery with drawn details; generator-bugs re-roll: was B2501 at 888, 1922)
 if ((await page.locator('svg [data-details]').count()) < 1) fail('landmark: no details rendered')
-// click-landmark: seed 5 LMK2 is a cemetery with no building (a ground only), so the click is its centre (888.1, 1922.4 m; scratch temp/t19/c.mts)
+// click-landmark: seed 5 LMK2 is a cemetery whose only building (BLD4727 F19) sits 43 m south, so the click is its centre (1020.3, 1697.6 m; scratch temp/t19/c2.mts)
 {
-  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(888.1, 1922.4).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
+  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(1020.3, 1697.6).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-landmark: no popover'))
   const lines = ((await page.locator('[data-popover]').innerText().then((s) => s.replace(/^×\n/, '')).catch(() => '')) || '').split('\n')
@@ -597,8 +597,8 @@ await popShot(2776.1, 3136.3, 'parking-zeilen-slab', /./, /^Underground parking$
 await zoomShot(S42U, 2750, 2825, 300, 'parking-pooled') // S42U B3403 (pooled garage F14 at 2755.9,2896.0; hidden parking in B3401's BLD2618, same district)
 await popShot(2755.9, 2896.0, 'parking-pooled-garage', /^Parking garage · ~\d+ stalls on 4 decks$/)
 await popShot(2710.3, 2755.8, 'parking-pooled-hidden', /./, /^Underground parking$/)
-await zoomShot(S42Q, 2008, 2183, 300, 'parking-retail') // S42Q B0517 (retail strip lot LOT01182 on the strip's own street, ruling R3, not on the arterial; highway strip re-roll (v14): the S42U strips hold yards only)
-await popShot(2007.4, 2183.0, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
+await zoomShot(S42Q, 1540, 2007, 300, 'parking-retail') // S42Q B1401 (superstore lot LOT01866 at the arterial; generator-bugs re-roll: B0517 became zeilen, the probe finds no other retail lot)
+await popShot(1526.4, 2045.8, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
 await zoomShot(S42Q, 1547.5, 2861.9, 220, 'park') // S42Q B4004 (highway strip re-roll (v14): was B3004; R57 park, about 166 x 164 m with a pond, 70 trees, 6 plaza lots: shore path round a lobed pond, a star spoke per entrance, clustered trees (full or half ring: check the screenshot); B5609 draws a pitch now; scratch: temp/visual/park-v2.mts)
 { // scoped to B4004 (centre 1547.5, 2861.9; window 85 x 83 m): the subpaths of the merged lot / detail paths that start inside it
   const inBlock = await page.evaluate(() => {
