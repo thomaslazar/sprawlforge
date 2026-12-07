@@ -53,14 +53,14 @@ describe('park contents', () => {
     expect(lots.some((l) => l.kind === 'plaza')).toBe(true)
   })
   it.skipIf(!FULL)('the clinic block (F25) is one park with one path network from the clinic out to the street edges', () => {
-    const piece = rectPoly(0, 0, 200, 160), ground = { origin: { x: 30, y: 0 }, angle: 0, w: 140, d: 120 }, anchor = { x: 101, y: 60 }
+    const piece = rectPoly(0, 0, 200, 160), ground = { origin: { x: 30, y: 0 }, angle: 0, w: 140, d: 120 }, anchor = { x: 101, y: 78 } // the contents anchor (71, 78) on this ground (drop-off v16: was y 60)
     const run = (s: number) => { const r = mulberry32(s); return landmarkLots('F25', CONTENTS.clinic!(140, 120, r), ground, [piece], r) }
     let pavs = 0, ponds = 0
     for (let s = 1; s <= 12; s++) {
       const o = run(s), kinds = new Set(o.lots.map((l) => l.kind))
       expect(kinds.has('yard')).toBe(false); expect(o.lots.filter((l) => l.kind === 'pool').length).toBeLessThanOrEqual(1); ponds += o.lots.filter((l) => l.kind === 'pool').length
       pavs += o.details.filter(isPav).length
-      expect(Math.abs(o.lots.filter((l) => l.kind !== 'pool').reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0) - 200 * 160)).toBeLessThanOrEqual(1) // lots tile the piece (a pool lies over green, as in F26)
+      expect(Math.abs(o.lots.filter((l) => l.kind !== 'pool').reduce((t, l) => t + Math.abs(ringArea(l.poly)), 0) - 200 * 160)).toBeLessThanOrEqual(2) // lots tile the piece (a pool lies over green, as in F26); park path slivers under 0.5 m2 drop (drop-off v16: up to 1.4 m2 on seed 11)
       expect(pairOverlapMax(o.lots.filter((l) => l.kind !== 'pool').map((l) => l.poly))).toBeLessThanOrEqual(1)
       const paths = o.lots.filter((l) => l.kind === 'plaza' && l.role === 'path').map((l) => l.poly)
       expect(paths.length).toBeGreaterThan(0)

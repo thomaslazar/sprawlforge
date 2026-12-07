@@ -517,6 +517,10 @@ describe('buildings phase A', () => {
           const park = ls.filter((x) => ['green', 'plaza', 'pool'].includes(x.kind) && !x.buildingIds?.length).reduce((t, x) => t + area(x.poly), 0)
           expect(park / g).toBeGreaterThanOrEqual(0.4)
           for (const b of G.bldBy.get(l.blockId) ?? []) expect(insideRing(b.footprint, l.ground, 0.05)).toBe(true)
+          // the drop-off (v16): one driveway with a street mouth at both ends, on no building
+          const drop = ls.filter((x) => x.layout?.kind === 'driveway' && !x.layout.paths && x.layout.entries.length === 2)
+          expect(drop.length, `${l.blockId} drop-off`).toBe(name === 'S2268' ? 0 : 1) // S2268 B5907: the ground's front faces no street, so no drop-off
+          for (const d of drop) for (const b of G.bldBy.get(l.blockId) ?? []) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5)
         }
       })
       it('parks', () => { // T29

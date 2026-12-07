@@ -14,7 +14,7 @@ import { districtGroundLots, groundRest, nearestRoadPt, parkGroundLots, squareGr
 import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
 import { pickClinic, pickLandmarks, pickParks, pickSupermarkets, type LocalOpts } from './landmark-sites'
-import { CONTENTS, LANDMARK_DEFS, landmarkLots } from './landmark-table'
+import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots } from './landmark-table'
 import { parkContents } from './parks'
 import { buildLot, fillerOf, garageFits, layoutPiece, officeParkOk, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
@@ -350,15 +350,15 @@ export function fillLots(
       // so the drives stay on the ground and that strip (the block rest keeps its fabric), the strip's open part a yard
       const gp = rest?.length ? groundPart(main0, front) : null, main = gp ?? main0
       if (gp) out.lots.push(...solids(difference([toRing(gp.poly)], [toRing(ccw(boxRing(ground)))])).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly): LotOut => ({ poly, kind: 'yard', buildings: [] })))
-      const parked = out.lots.filter((l) => l.parking)
-      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), stream('parking-v2', block), { footprint: block.footprint, keep: parked, strict: true }) : null // a landmark's R48 lots are part of its design: never dropped
-      const drives = (est?.drives ?? []).map((l) => [toRing(ccw(l.poly))] as Geom)
+      const parked = out.lots.filter((l) => l.parking), drop = dropoffLot(c, ground, block.footprint) // the clinic's drop-off loop: the estate drives keep off it, the other lots are carved round it
+      const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, [...out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), ...(drop ? [drop.poly] : [])], stream('parking-v2', block), { footprint: block.footprint, keep: parked, strict: true }) : null // a landmark's R48 lots are part of its design: never dropped
+      const drives = [...(est?.drives ?? []), ...(drop ? [drop] : [])].map((l) => [toRing(ccw(l.poly))] as Geom)
       // an entry at a ground corner may cross into the rest, and with no ground part (the strip has no street side) the drives run on the whole piece: the rest's fabric is laid round them
       if (rest?.length && est) rest = est.drives.reduce((ps, d) => ps.flatMap((p) => cutGround(p, d.poly)), rest!)
       const lotsOut = [...out.lots.filter((l) => !l.parking).flatMap((l): LotOut[] => {
         if (!drives.length) return [l]
         return solids(difference([toRing(ccw(l.poly))], ...drives)).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly) => ({ ...l, poly, buildings: l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly])) }))
-      }), ...(est ? [...est.lots, ...est.drives] : parked)]
+      }), ...(est ? [...est.lots, ...est.drives] : parked), ...(drop ? [drop] : [])]
       landmarksOut.push({ id: site.id, kind: site.kind, ...(c.variant ? { variant: c.variant } : {}), name: '', blockId: block.id, districtId: district.id, center: ringCentroid(boxRing(ground)), angle: ground.angle, ground: boxRing(ground), details: out.details })
       if (rest?.length) {
         finish.push(() => {

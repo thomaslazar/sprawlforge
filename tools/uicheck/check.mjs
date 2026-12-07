@@ -538,7 +538,7 @@ await zoomShot(S42Q, 2098, 3433, 300, 'bigbox') // S42 B4308 (a bigbox block wit
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: dragging the map did not close the popover')
 }
 await zoomShot(S42Q, 1019, 1514, 300, 'supermarket') // S42 LMK4 B0233 (supermarket landmark, hall + lot, block keeps its fabric)
-await zoomShot(S42Q, 2971, 3085, 300, 'clinic') // S42 LMK3 B4801 (clinic landmark)
+await zoomShot(S42Q, 3198, 2254, 300, 'clinic') // S42 LMK3 B1905 (clinic landmark with its drop-off loop, v16; was B4801 at 2971, 3085)
 await zoomShot(S42Q, 2077, 2671, 800, 'arcology-park') // S42 ARC1 (park ground, twins, embedded; drawn on S42, no parkground tag needed)
 // phase B arcology grounds and a landmark on other seeds (same tags as S42Q): first 4 km seed with the ground (scratch: temp/buildings/scenes-b.mts)
 const SQ = (seed) => `seed=${seed}&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print`
@@ -576,17 +576,19 @@ await parkShot(S42Q, 452, 1569, 437.9, 1617.9, 'parking-courtyard', /^Parking lo
 await parkShot(S42Q, 3735, 3340, 3700.9, 3355.9, 'parking-driveways', /^Driveway$/) // S42Q B3002 (perimeter block: lot LOT05592 plus two driveways, LOT05593 at the click point; the app's seed 42 URL has none, this one does)
 // parking v2 scenes on the user's URL (S42U, no arcology): zoom, then popShot per click point; popover line checks. Re-derive with tools/uicheck/probe.mts
 const S42U = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river&pack=generic&theme=print'
-async function popShot(bx, by, name, re, extra) {
+async function popShot(bx, by, name, re, extra, land = true) { // land: false on a landmark block (its popover names the landmark, no land value)
   const at = await page.evaluate(([px, py]) => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } }, [bx, by])
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail(`${name}: no popover`))
   const lines = ((await page.locator('[data-popover]').innerText().then((s) => s.replace(/^×\n/, '')).catch(() => '')) || '').split('\n')
   if (!re.test(lines[0])) fail(`${name}: first line ${JSON.stringify(lines[0])}`)
   if (extra && !lines.some((l) => extra.test(l))) fail(`${name}: no line ${extra} in ${JSON.stringify(lines)}`)
-  if (!lines.some((l) => /^Land value: [0-4] of 4$/.test(l))) fail(`${name}: no land value line in ${JSON.stringify(lines)}`)
+  if (land && !lines.some((l) => /^Land value: [0-4] of 4$/.test(l))) fail(`${name}: no land value line in ${JSON.stringify(lines)}`)
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
+await zoomShot(S42Q, 3198, 2254, 300, 'clinic-dropoff') // S42Q LMK3 B1905: the drop-off loop (LOT06910), clicked on its lane at the entrance
+await popShot(3237.8, 2245.8, 'clinic-dropoff', /^Clinic$/, /LOT06910/, false) // a landmark lot's popover is the landmark's; the lot id line names the drop-off
 await zoomShot(S42U, 994, 2762, 300, 'parking-industrial') // S42U B2505 (hall: employee lot + truck yard; highway strip re-roll (v14): was B2501 at 1402, 2372, whose yard is a plain remnant now)
 await popShot(977.2, 2783.7, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /) // LOT01273
 await popShot(1018.6, 2738.0, 'parking-industrial-yard', /^Truck yard$/) // LOT01274

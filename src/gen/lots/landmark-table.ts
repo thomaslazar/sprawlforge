@@ -3,12 +3,12 @@ import { insetByClipping } from '../streets/lots'
 import { ringArea, ringCentroid, pointInRings, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { LandmarkKind, LotKind } from '../types'
-import { entranceEdge } from './entrance'
+import { driveLot, entranceEdge, rayHit } from './entrance'
 import { boxRing, subBox, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import type { BoxEdge } from './parking'
 import { parkContents } from './parks'
-import { isSimple } from './strips'
+import { isSimple, simpleParts } from './strips'
 import { closeShortEdges, fitShape, placeBoxes } from './shapes'
 import * as trig from '../math'
 
@@ -26,6 +26,8 @@ export interface Contents {
   greens?: Pt[][]
   /** the whole block is one park: everything of the main piece but the compound box [x0, y0, x1, y1] (ground frame, taken out to the piece's front edge); `anchor` is an extra path entrance on the compound's edge */
   park?: { compound: [number, number, number, number]; anchor: Pt }
+  /** a drop-off loop's centreline (a 6 m driveway), first and last point on the front (y = 0): the site runs both ends on to the block outline (`dropoffLot`) */
+  dropoff?: Pt[]
   variant?: 'discounter'
   /** the ground's depth when the draw shortens it (F24's discounter: 49 of the table's 70) */
   depth?: number
@@ -120,10 +122,13 @@ export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng
   }),
   biodome: () => ({ buildings: [{ footprint: circle(50, 50, 80), details: [circle(50, 50, 50)] }], details: [], subs: [], filler: 'green' }),
   supermarket: (_gw, _gd, rng) => supermarket(rng),
+  // the drop-off (user 2026-12-03): a U drive from the street to a lane at the main facade round a green island (the ground's filler); the forecourt plaza round it
   clinic: () => ({
-    buildings: [{ footprint: merge(rect(20, 10, 80, 28), rect(62, 28, 80, 58)), details: [] }], details: [], subs: [{ poly: rect(20, 0, 80, 10), kind: 'plaza' }],
+    buildings: [{ footprint: merge(rect(20, 28, 80, 46), rect(62, 46, 80, 76)), details: [] }], details: [],
+    subs: [rect(20, 0, 80, 8), rect(20, 8, 38, 28), rect(62, 8, 80, 28), rect(38, 22, 62, 28)].map((poly) => ({ poly, kind: 'plaza' as const })),
     filler: 'green', lots: [{ box: [90, 0, 140, 56], front: 'start', street: 'front' }],
-    park: { compound: [20, 0, 140, 60], anchor: { x: 71, y: 60 } }, // the wing's rear, on the compound's back edge: always open to the park behind
+    park: { compound: [20, 0, 140, 78], anchor: { x: 71, y: 78 } }, // the wing's rear, on the compound's back edge: always open to the park behind
+    dropoff: [{ x: 35, y: 0 }, { x: 35, y: 25 }, { x: 65, y: 25 }, { x: 65, y: 0 }],
   }),
   droneport: () => ({
     buildings: [{ footprint: rect(50, 4, 80, 24), details: [] }],
@@ -197,5 +202,14 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
     for (const poly of parts) lots.push({ poly, kind: 'yard', buildings: [] })
   }
   return { lots, details }
+}
+/** `c.dropoff` on the site as a driveway lot: both front ends run out to the block outline (`footprint`), entries at both; null when an end finds it more than 40 m off (P1 B1905: a 28 m band; S2268 B5907: the front faces no street) */
+export function dropoffLot(c: Contents, ground: FitBox, footprint: Pt[]): LotOut | null {
+  if (!c.dropoff) return null
+  const at = (p: Pt) => subBox(ground, p.x, p.y, 0, 0).origin, o = at({ x: 0, y: 0 }), f = at({ x: 0, y: -1 }), u = { x: f.x - o.x, y: f.y - o.y }
+  const path = c.dropoff.map(at), n = path.length - 1, a = rayHit(path[0], u, footprint), b = rayHit(path[n], u, footprint)
+  if (!a || !b || trig.hypot(a.x - path[0].x, a.y - path[0].y) > 40 || trig.hypot(b.x - path[n].x, b.y - path[n].y) > 40) return null
+  const d = driveLot([a, ...path.slice(1, n), b], footprint, 'both'), ps = simpleParts(ringCcw(d.poly)) // the lot pass keeps a drive ring only as it is simple (T11, as estateDrives' strict)
+  return ps.length === 1 ? { ...d, poly: ps[0] } : null
 }
 const ringCcw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
