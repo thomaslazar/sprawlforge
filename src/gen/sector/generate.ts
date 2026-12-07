@@ -25,6 +25,7 @@ import { difference, intersection } from '../clip'
 import { dryRuns, inWater, landM2 as landM2Of, markWetSpans, nearWater } from './bridges'
 import { streetWaterAnchor, traceRoads } from './streets'
 import { assignZones } from './zoning'
+import * as trig from '../math'
 
 /**
  * Districts whose blocks all drowned to waterline clipping have nothing to
@@ -87,7 +88,7 @@ export function frontageOf(f: { footprint: Pt[] }, highway: Road): Pt[][] {
   const first = Math.max(start, 0)
   const unit = (i: number) => {
     const a = ring[i % n], b = ring[(i + 1) % n]
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    const len = trig.hypot(b.x - a.x, b.y - a.y) || 1
     const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len }
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
     let nm = { x: -u.y, y: u.x }
@@ -106,7 +107,7 @@ export function frontageOf(f: { footprint: Pt[] }, highway: Road): Pt[][] {
       const p = ring[(s0 + k) % n]
       const e0 = edges[Math.max(k - 1, 0)], e1 = edges[Math.min(k, len - 1)]
       let m = { x: e0.nm.x + e1.nm.x, y: e0.nm.y + e1.nm.y }
-      const ml = Math.hypot(m.x, m.y) || 1
+      const ml = trig.hypot(m.x, m.y) || 1
       m = { x: m.x / ml, y: m.y / ml }
       const d = Math.min(FRONTAGE_M / Math.max(m.x * e0.nm.x + m.y * e0.nm.y, 1e-6), 2 * FRONTAGE_M)
       const ext = k === 0 ? { k: -60, u: edges[0].u } : k === len ? { k: 60, u: edges[len - 1].u } : null
@@ -119,7 +120,7 @@ export function frontageOf(f: { footprint: Pt[] }, highway: Road): Pt[][] {
       const clipped = clipSegmentToRing(pts[k], pts[k + 1], ring)
       if (clipped.length === 0) { flush(); continue }
       for (const [p, q] of clipped) {
-        if (chain.length && Math.hypot(chain[chain.length - 1].x - p.x, chain[chain.length - 1].y - p.y) < 0.5) chain.push(q)
+        if (chain.length && trig.hypot(chain[chain.length - 1].x - p.x, chain[chain.length - 1].y - p.y) < 0.5) chain.push(q)
         else { flush(); chain = [p, q] }
       }
     }
@@ -176,9 +177,9 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
       const inside = roads.filter((r) => !dropped.has(r.id) && r.class === 'street' && pointInRings(r.points[Math.floor(r.points.length / 2)], [f.footprint]))
       // a cut that runs parallel (15 deg) and within 15 m of another piece, a street inside the face or the face ring (its bounding road) over more than 20 m is a twin of it: skipped
       const isTwin = (p: Pt, q: Pt) => {
-        const ang = Math.atan2(q.y - p.y, q.x - p.x), len = Math.hypot(q.x - p.x, q.y - p.y)
+        const ang = trig.atan2(q.y - p.y, q.x - p.x), len = trig.hypot(q.x - p.x, q.y - p.y)
         const others = [...pieces, ...inside].flatMap((r) => segs(r.points)).concat(segs([...f.footprint, f.footprint[0]])).filter(([c, d]) => {
-          let da = Math.abs(Math.atan2(d.y - c.y, d.x - c.x) - ang) % Math.PI
+          let da = Math.abs(trig.atan2(d.y - c.y, d.x - c.x) - ang) % Math.PI
           if (da > Math.PI / 2) da = Math.PI - da
           return da <= Math.PI / 12
         })
@@ -208,8 +209,8 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
           const runs = dryRuns(terrain, u, v)
           // the wet stretches between runs are not roads but still divide the face, so a lake never joins its two shores
           let from = u
-          for (const [r0, r1] of runs) { if (Math.hypot(r0.x - from.x, r0.y - from.y) > 1) gaps.push([from, r0]); from = r1 }
-          if (Math.hypot(v.x - from.x, v.y - from.y) > 1) gaps.push([from, v])
+          for (const [r0, r1] of runs) { if (trig.hypot(r0.x - from.x, r0.y - from.y) > 1) gaps.push([from, r0]); from = r1 }
+          if (trig.hypot(v.x - from.x, v.y - from.y) > 1) gaps.push([from, v])
           for (const [p0, q0] of runs) {
           let p = p0, q = q0
           // stop a cut that would end on the highway at the frontage street; none there: drop it
@@ -220,19 +221,19 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
             const hit = frontSegs.map(([c, d]) => segCross(o, e, c, d)).find((x) => x !== null)
             if (hit) { if (end) q = hit; else p = hit } else ok = false
           }
-          if (ok && Math.hypot(q.x - p.x, q.y - p.y) > 5 && !isTwin(p, q)) add([p, q])
+          if (ok && trig.hypot(q.x - p.x, q.y - p.y) > 5 && !isTwin(p, q)) add([p, q])
           }
         }
       }
       // the BSP box is the ring's bbox, so on a concave face a cut can stop short of the ring: run a loose end on
       // until it meets the ring or another piece (nearest hit within 300 m)
       const reach = (e: Pt, from: Pt, self: Road): Pt | null => {
-        const len = Math.hypot(e.x - from.x, e.y - from.y) || 1
+        const len = trig.hypot(e.x - from.x, e.y - from.y) || 1
         const far = { x: e.x + ((e.x - from.x) / len) * 300, y: e.y + ((e.y - from.y) / len) * 300 }
         let best: Pt | null = null, bestD = Infinity
         const consider = (c: Pt, d: Pt, onRing: boolean) => {
           const h = segCross(e, far, c, d)
-          const dist = h ? Math.hypot(h.x - e.x, h.y - e.y) : Infinity
+          const dist = h ? trig.hypot(h.x - e.x, h.y - e.y) : Infinity
           if (dist > 0.5 && dist < bestD && !(onRing && nearHw(h!))) { best = h; bestD = dist }
         }
         for (let i = 0; i < f.footprint.length; i++) consider(f.footprint[i], f.footprint[(i + 1) % f.footprint.length], true)
@@ -240,7 +241,7 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
         return best
       }
       // a cut trimmed at the shore ends up to 10 m short of the water: that end is anchored (the shore is the block edge)
-      const shore = (e: Pt) => [0, 1, 2, 3, 4, 5, 6, 7].some((k) => inWater(terrain, { x: e.x + 12 * Math.cos((k * Math.PI) / 4), y: e.y + 12 * Math.sin((k * Math.PI) / 4) }))
+      const shore = (e: Pt) => [0, 1, 2, 3, 4, 5, 6, 7].some((k) => inWater(terrain, { x: e.x + 12 * trig.cos((k * Math.PI) / 4), y: e.y + 12 * trig.sin((k * Math.PI) / 4) }))
       const looseAt = (e: Pt, self: Road) => !shore(e) && !pieces.some((o) => o !== self && distToPolyline(e, o.points) <= 8) && distToPolyline(e, [...f.footprint, f.footprint[0]]) > 6
       for (const r of pieces) {
         for (const end of [0, r.points.length - 1]) {
@@ -260,7 +261,7 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
             const l2 = (d.x - c.x) ** 2 + (d.y - c.y) ** 2 || 1
             const t = Math.max(0, Math.min(1, ((e.x - c.x) * (d.x - c.x) + (e.y - c.y) * (d.y - c.y)) / l2))
             const q = { x: c.x + t * (d.x - c.x), y: c.y + t * (d.y - c.y) }
-            const dist = Math.hypot(q.x - e.x, q.y - e.y)
+            const dist = trig.hypot(q.x - e.x, q.y - e.y)
             if (dist < bd) { bd = dist; best = q }
           }
           if (best) r.points[end] = best
@@ -272,7 +273,7 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
       const ringLine = [...f.footprint, f.footprint[0]]
       for (let i = pieces.length - 1; i >= 0; i--) {
         const pts = pieces[i].points, a = pts[0], z = pts[pts.length - 1]
-        if (Math.hypot(a.x - z.x, a.y - z.y) < 40 && polylineLength(pts) < 80 && distToPolyline(a, ringLine) <= 6 && distToPolyline(z, ringLine) <= 6) pieces.splice(i, 1)
+        if (trig.hypot(a.x - z.x, a.y - z.y) < 40 && polylineLength(pts) < 80 && distToPolyline(a, ringLine) <= 6 && distToPolyline(z, ringLine) <= 6) pieces.splice(i, 1)
       }
       // loose ends were run on above: one that now reaches into a core goes
       for (let i = pieces.length - 1; i >= 0; i--) if (inCore(pieces[i].points)) pieces.splice(i, 1)
@@ -410,7 +411,7 @@ function withTrimmedFrontage(
   const orphan = (p: Pt) => onAny(frontage, p) && !onAny(kept, p)
   const endsOf = (rs: Road[]) => rs.flatMap((r) => [r.points[0], r.points[r.points.length - 1]])
   const origEnds = endsOf(frontage)
-  const cutEnd = (p: Pt) => !origEnds.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1) // a trim made this end: it hangs at a sunken boundary
+  const cutEnd = (p: Pt) => !origEnds.some((q) => trig.hypot(p.x - q.x, p.y - q.y) < 1) // a trim made this end: it hangs at a sunken boundary
   if (!endsOf(streets).some(orphan) && !endsOf(kept).some(cutEnd)) return [...streets, ...kept]
   const all = [...streets, ...kept]
   const index = new RoadIndex(200)

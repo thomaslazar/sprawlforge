@@ -6,6 +6,7 @@ import type { RoadField } from '../streets/field'
 import { distToPolyline } from '../terrain/rivers'
 import { designShape, openingOf } from './designs'
 import type { Arcology, ArcologyAccess, ArcologyGround, ArcologyDesign, Megablock, Road, SectorParams, Terrain } from '../types'
+import * as trig from '../math'
 
 export interface Landmarks { arcologies: Arcology[]; megablocks: Megablock[] }
 
@@ -27,7 +28,7 @@ export function octagon(center: Pt, radius: number, angle: number, jitter: (i: n
   return Array.from({ length: 8 }, (_, i) => {
     const a = angle + (i * Math.PI) / 4
     const r = radius * jitter(i)
-    return { x: center.x + r * Math.cos(a), y: center.y + r * Math.sin(a) }
+    return { x: center.x + r * trig.cos(a), y: center.y + r * trig.sin(a) }
   })
 }
 
@@ -35,7 +36,7 @@ export function octagon(center: Pt, radius: number, angle: number, jitter: (i: n
 export function ringRoad(a: Arcology): Road | null {
   if (a.access === 'boulevard' || a.access === 'embedded') return null
   const r = a.radius + 60
-  const at = (t: number, rr = r) => ({ x: a.center.x + rr * Math.cos(t), y: a.center.y + rr * Math.sin(t) })
+  const at = (t: number, rr = r) => ({ x: a.center.x + rr * trig.cos(t), y: a.center.y + rr * trig.sin(t) })
   let points: Pt[]
   if (a.access === 'half') {
     return { id: a.ringRoadId, class: 'arterial', width: 18, name: null,
@@ -47,15 +48,15 @@ export function ringRoad(a: Arcology): Road | null {
     const c = 30, o = r - c
     points = []
     for (let q = 0; q < 4; q++) {
-      const base = a.angle + q * (Math.PI / 2) + Math.PI / 4, k = { x: a.center.x + o * Math.SQRT2 * Math.cos(base), y: a.center.y + o * Math.SQRT2 * Math.sin(base) }
-      for (let i = 0; i < 12; i++) { const t = base - Math.PI / 4 + (i * Math.PI) / 2 / 11; points.push({ x: k.x + c * Math.cos(t), y: k.y + c * Math.sin(t) }) }
+      const base = a.angle + q * (Math.PI / 2) + Math.PI / 4, k = { x: a.center.x + o * Math.SQRT2 * trig.cos(base), y: a.center.y + o * Math.SQRT2 * trig.sin(base) }
+      for (let i = 0; i < 12; i++) { const t = base - Math.PI / 4 + (i * Math.PI) / 2 / 11; points.push({ x: k.x + c * trig.cos(t), y: k.y + c * trig.sin(t) }) }
     }
   } else points = Array.from({ length: 48 }, (_, i) => at((i * 2 * Math.PI) / 48))
   points.push({ ...points[0] })
   return { id: a.ringRoadId, class: 'arterial', width: 18, points, name: null }
 }
 
-const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
+const dist = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 
 function distToWater(terrain: Terrain, p: Pt): number {
   let best = Infinity
@@ -140,7 +141,7 @@ export function placeLandmarks(
     usedGround.add(`${design}/${ground}`)
     return { ground, shift: ground === 'square' ? (groundRng.chance(0.5) ? 1 : -1) : 0 }
   })
-  const angleOf = arcCentres.map((c) => { const m = field.sample(c).major; return Math.atan2(m.y, m.x) })
+  const angleOf = arcCentres.map((c) => { const m = field.sample(c).major; return trig.atan2(m.y, m.x) })
   const accessOf = arcCentres.map((_, i) => {
     const r = accessRng.next()
     const round = groundOf[i].ground === 'round'
@@ -159,9 +160,9 @@ export function placeLandmarks(
     // a boulevard follows the field, so it must run tangentially there or it rams the plaza and is pruned: flip to the other side if the drawn one doesn't
     if (access === 'boulevard') {
       const tangential = (t: number) => {
-        const f = field.sample({ x: arcCentres[i].x + (radii[i] + 60) * Math.cos(t), y: arcCentres[i].y + (radii[i] + 60) * Math.sin(t) })
-        const nx = -Math.sin(t), ny = Math.cos(t)
-        return Math.max(Math.abs(f.major.x * nx + f.major.y * ny), Math.abs(f.minor.x * nx + f.minor.y * ny)) >= Math.cos(0.45)
+        const f = field.sample({ x: arcCentres[i].x + (radii[i] + 60) * trig.cos(t), y: arcCentres[i].y + (radii[i] + 60) * trig.sin(t) })
+        const nx = -trig.sin(t), ny = trig.cos(t)
+        return Math.max(Math.abs(f.major.x * nx + f.major.y * ny), Math.abs(f.minor.x * nx + f.minor.y * ny)) >= trig.cos(0.45)
       }
       const t0 = angleOf[i] + side!
       if (!tangential(t0) && tangential(t0 + Math.PI)) side = side === 0 ? Math.PI : 0
@@ -184,10 +185,10 @@ export function placeLandmarks(
     const design = order[i % order.length]
     const { ground, shift } = groundOf[i]
     const sh = shift * Math.min(0.25 * radius, 30)
-    const towerAt = { x: center.x + sh * Math.cos(angle), y: center.y + sh * Math.sin(angle) }
+    const towerAt = { x: center.x + sh * trig.cos(angle), y: center.y + sh * trig.sin(angle) }
     const h = (radius + 40) * Math.SQRT2
     const plaza = ground === 'square'
-      ? Array.from({ length: 4 }, (_, q) => ({ x: center.x + h * Math.cos(angle + Math.PI / 4 + (q * Math.PI) / 2), y: center.y + h * Math.sin(angle + Math.PI / 4 + (q * Math.PI) / 2) }))
+      ? Array.from({ length: 4 }, (_, q) => ({ x: center.x + h * trig.cos(angle + Math.PI / 4 + (q * Math.PI) / 2), y: center.y + h * trig.sin(angle + Math.PI / 4 + (q * Math.PI) / 2) }))
       : octagon(center, radius + 40, angle)
     return {
       id: `ARC${i + 1}`, name: '', design, angle, center, radius, ground, towerAt,
@@ -210,7 +211,7 @@ export function placeLandmarks(
     const m = field.sample(center).major
     return {
       id: `MEG${i + 1}`, name: '', center,
-      core: octagon(center, megaRadii[i], Math.atan2(m.y, m.x), (v) => jitters[i][v]),
+      core: octagon(center, megaRadii[i], trig.atan2(m.y, m.x), (v) => jitters[i][v]),
       footprint: [],
     }
   })

@@ -5,6 +5,7 @@ import type { Rng } from '../rng'
 import type { BlockStyle } from '../types'
 import type { FitBox } from './fitbox'
 import { SHAPES, cleanRing, fitShape, type DensityClass, type SheetZone } from './shapes'
+import * as trig from '../math'
 
 type Id = 'E1' | 'E2' | 'E3' | 'E4' | 'E5' | 'E6'
 interface CompositeDef { bodies: string[]; zones: SheetZone[]; density: DensityClass[]; rarity: number; inside: boolean }
@@ -94,7 +95,7 @@ const PLAN: Record<Id, Planner> = {
     const D = even(rng, Math.max(6, 0.3 * body.w), Math.min(16, 0.5 * body.w))
     if (D === null) return null
     const R = D / 2, by = 2 * Math.ceil(R / 2), cx = 2 * Math.round(body.w / 4)
-    const arc = Array.from({ length: 13 }, (_, i) => { const a = Math.PI * (1 - i / 12); return P(cx + R * Math.cos(a), by - R * Math.sin(a)) })
+    const arc = Array.from({ length: 13 }, (_, i) => { const a = Math.PI * (1 - i / 12); return P(cx + R * trig.cos(a), by - R * trig.sin(a)) })
     return { body, bx: 0, by, outer: [[...arc, P(cx + R, by + 2), P(cx - R, by + 2)]], inner: [] }
   },
   E5(rng, gw, gd, cont) { // stepped squares 0.8 and 0.6 of the side, in one corner with a 2 m margin
@@ -139,7 +140,7 @@ export function makeComposite(fit: FitBox, zone: SheetZone, density: DensityClas
       ring = u[0][0].slice(0, -1).map(([x, y]) => P(x, y))
       if (ringArea(ring) < 0) ring.reverse()
     }
-    const c = Math.cos(fit.angle), s = Math.sin(fit.angle)
+    const c = trig.cos(fit.angle), s = trig.sin(fit.angle)
     const world = (p: Pt): Pt => P(fit.origin.x + c * p.x - s * p.y, fit.origin.y + s * p.x + c * p.y)
     return { shape: id, footprint: cleanRing(ring.map(world)), details: [...b.details, ...plan.inner].map((r) => r.map(world)) }
   }

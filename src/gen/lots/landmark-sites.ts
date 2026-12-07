@@ -8,6 +8,7 @@ import { difference } from '../clip'
 import { boxRing, holds, subBox, type FitBox } from './fitbox'
 import { SETBACK, type Side } from './setback'
 import { LANDMARK_DEFS, type LandmarkZone } from './landmark-table'
+import * as trig from '../math'
 
 /** R40: landmarks per sector by size */
 export const slotsFor = (sizeM: number): number => (sizeM <= 2000 ? 1 : sizeM <= 4000 ? 2 : 3)
@@ -18,7 +19,7 @@ const ZONES: Record<Exclude<LandmarkZone, 'centre' | 'any'>, ZoneType[]> = {
 /** R41: does a block of district zone `zone` at `at` belong to landmark zone `z` */
 export function zoneHit(z: LandmarkZone, zone: ZoneType, at: Pt, sizeM: number): boolean {
   if (z === 'any') return true
-  if (z === 'centre') return Math.hypot(at.x - sizeM / 2, at.y - sizeM / 2) <= 0.15 * sizeM
+  if (z === 'centre') return trig.hypot(at.x - sizeM / 2, at.y - sizeM / 2) <= 0.15 * sizeM
   return ZONES[z].includes(zone)
 }
 
@@ -49,7 +50,7 @@ export function pickLandmarks(blocks: Block[], districts: District[], sizeM: num
   const fits = new Map<string, ReturnType<typeof o.fit>>()
   const fitOf = (b: Block) => { if (!fits.has(b.id)) fits.set(b.id, o.fit(b)); return fits.get(b.id)! }
   const sites: Site[] = [], used = new Set<LandmarkKind>()
-  const apart = (p: Pt, others: Pt[]) => others.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= MIN_APART)
+  const apart = (p: Pt, others: Pt[]) => others.every((q) => trig.hypot(p.x - q.x, p.y - q.y) >= MIN_APART)
   for (let slot = 0; slot < slotsFor(sizeM); slot++) {
     const centres = [...o.centres, ...sites.map((s) => subBox(s.ground, s.ground.w / 2, s.ground.d / 2, 0, 0).origin)]
     const options: Array<[Site, number]> = []
@@ -65,7 +66,7 @@ export function pickLandmarks(blocks: Block[], districts: District[], sizeM: num
       for (const b of inZone) {
         if (o.excluded(b) || !apart(centroid(b), centres)) continue
         const f = fitOf(b), g = f && holds(f.box, gw, gd) ? groundIn(f.box, gw, gd) : null
-        const dd = Math.hypot(centroid(b).x - c.x, centroid(b).y - c.y)
+        const dd = trig.hypot(centroid(b).x - c.x, centroid(b).y - c.y)
         if (f && g && dd < bd) { best = { kind, block: b, ground: g, pieces: f.pieces }; bd = dd }
       }
       if (best) options.push([best, def.rarity])
@@ -91,13 +92,13 @@ export interface LocalOpts {
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 /** R55 / F24: the ground (gw along the side's chord, gd inward), its front on the chord and centred on it, else flush with either end; null when it leaves the piece by more than 1 m2 */
 export function frontGround(piece: Pt[], side: Side, gw: number, gd: number): FitBox | null {
-  const [a, b] = side.chord, l = Math.hypot(b.x - a.x, b.y - a.y)
+  const [a, b] = side.chord, l = trig.hypot(b.x - a.x, b.y - a.y)
   if (l < 1e-9) return null
   // the piece's left is inward when it winds counter-clockwise; the box's y runs left of its x
   const flip = ringArea(piece) < 0, u = { x: ((flip ? -1 : 1) * (b.x - a.x)) / l, y: ((flip ? -1 : 1) * (b.y - a.y)) / l }, from = flip ? b : a
   const outside = (g: FitBox) => difference([ring(boxRing(g))], [ring(piece)]).reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
   for (const x of [(l - gw) / 2, 0, l - gw]) {
-    const g: FitBox = { origin: { x: from.x + u.x * x, y: from.y + u.y * x }, angle: Math.atan2(u.y, u.x), w: gw, d: gd }
+    const g: FitBox = { origin: { x: from.x + u.x * x, y: from.y + u.y * x }, angle: trig.atan2(u.y, u.x), w: gw, d: gd }
     if (outside(g) <= 1 && boxRing(g).every((q) => pointInRings(q, [piece]) || distToPolyline(q, [...piece, piece[0]]) <= 0.05)) return g // and every corner on the piece (T4's 0.05 m)
   }
   return null
@@ -107,7 +108,7 @@ const areaCentroid = (bs: Block[]): Pt => {
   const w = bs.map((b) => Math.abs(ringArea(b.footprint))), t = w.reduce((s, v) => s + v, 0)
   return { x: bs.reduce((s, b, i) => s + w[i] * centroid(b).x, 0) / t, y: bs.reduce((s, b, i) => s + w[i] * centroid(b).y, 0) / t }
 }
-const gap = (p: Pt, q: Pt) => Math.hypot(p.x - q.x, p.y - q.y)
+const gap = (p: Pt, q: Pt) => trig.hypot(p.x - q.x, p.y - q.y)
 
 /** R56: the eligible residential or slum block nearest those zones' area-weighted centroid, 300 m clear of `centres` (R40 grounds, arcology centres); the ground 140 x 120 centred as R42 */
 export function pickClinic(blocks: Block[], districts: District[], centres: Pt[], o: LocalOpts): Site | null {

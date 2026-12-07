@@ -1,4 +1,5 @@
 import type { Rng } from './rng'
+import * as trig from './math'
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Pt { x: number; y: number }
@@ -175,7 +176,7 @@ export function segmentCrossesPolyline(a: Pt, b: Pt, line: Pt[]): boolean {
 
 export function polylineLength(pts: Pt[]): number {
   let len = 0
-  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+  for (let i = 1; i < pts.length; i++) len += trig.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
   return len
 }
 
@@ -184,7 +185,7 @@ export function pointAtT(pts: Pt[], t: number): Pt {
   const total = polylineLength(pts)
   let target = Math.max(0, Math.min(1, t)) * total
   for (let i = 1; i < pts.length; i++) {
-    const seg = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+    const seg = trig.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
     if (target <= seg || i === pts.length - 1) {
       const f = seg === 0 ? 0 : target / seg
       return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f }
@@ -200,7 +201,7 @@ export function slicePolyline(pts: Pt[], t0: number, t1: number): Pt[] {
   const out: Pt[] = [pointAtT(pts, t0)]
   let acc = 0
   for (let i = 1; i < pts.length - 1; i++) {
-    acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+    acc += trig.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
     const t = acc / total
     if (t > t0 && t < t1) out.push(pts[i])
   }
@@ -209,8 +210,8 @@ export function slicePolyline(pts: Pt[], t0: number, t1: number): Pt[] {
 }
 
 export function rotatePt(p: Pt, theta: number, c: Pt): Pt {
-  const cos = Math.cos(theta)
-  const sin = Math.sin(theta)
+  const cos = trig.cos(theta)
+  const sin = trig.sin(theta)
   const dx = p.x - c.x
   const dy = p.y - c.y
   return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos }
@@ -265,13 +266,13 @@ export function simplifyPolyline(points: Pt[], tolerance: number): Pt[] {
   const b = points[points.length - 1]
   const dx = b.x - a.x
   const dy = b.y - a.y
-  const len = Math.hypot(dx, dy)
+  const len = trig.hypot(dx, dy)
   let worst = -1
   let at = 0
   for (let i = 1; i < points.length - 1; i++) {
     const p = points[i]
     const d = len === 0
-      ? Math.hypot(p.x - a.x, p.y - a.y)
+      ? trig.hypot(p.x - a.x, p.y - a.y)
       : Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len
     if (d > worst) { worst = d; at = i }
   }
@@ -325,7 +326,7 @@ export function convexApart(a: Pt[], b: Pt[], eps = 1e-6): boolean {
   for (const [p, q] of [[a, b], [b, a]] as const) {
     for (let i = 0; i < p.length; i++) {
       const s = p[i], t = p[(i + 1) % p.length]
-      const nx = t.y - s.y, ny = s.x - t.x, l = Math.hypot(nx, ny)
+      const nx = t.y - s.y, ny = s.x - t.x, l = trig.hypot(nx, ny)
       if (l < 1e-12) continue
       let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity
       for (const v of p) { const d = (v.x * nx + v.y * ny) / l; if (d < p0) p0 = d; if (d > p1) p1 = d }
@@ -341,7 +342,7 @@ export function insideConvex(a: Pt[], b: Pt[], eps = 1e-6): boolean {
   if (!isConvex(b)) return false
   const ccw = ringArea(b) > 0 ? 1 : -1
   for (let i = 0; i < b.length; i++) {
-    const s = b[i], t = b[(i + 1) % b.length], l = Math.hypot(t.x - s.x, t.y - s.y)
+    const s = b[i], t = b[(i + 1) % b.length], l = trig.hypot(t.x - s.x, t.y - s.y)
     if (l < 1e-12) continue
     for (const v of a) if ((ccw * ((t.x - s.x) * (v.y - s.y) - (t.y - s.y) * (v.x - s.x))) / l < -eps) return false
   }

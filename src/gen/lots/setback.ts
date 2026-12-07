@@ -6,6 +6,7 @@ import { STRIP_HALF, levelAt, nearestT } from '../streets/highway'
 import type { RoadIndex } from '../streets/trace'
 import { distToPolyline } from '../terrain/rivers'
 import type { Road, RoadClass, Terrain } from '../types'
+import * as trig from '../math'
 
 export const SETBACK = { street: 7.5, ramp: 7.0, arterial: 12.0, sunken: 19.0, highway: STRIP_HALF, water: 5.0, window: 0, ground: 6.0, other: 7.5 }
 
@@ -14,7 +15,7 @@ export interface SetbackCtx { index: RoadIndex; highway?: Road; terrain: Terrain
 const BY_CLASS: Record<RoadClass, number> = { street: SETBACK.street, ramp: SETBACK.ramp, arterial: SETBACK.arterial, highway: SETBACK.highway }
 const REACH = 2
 
-const dirOf = (a: Pt, b: Pt): Pt => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
+const dirOf = (a: Pt, b: Pt): Pt => { const l = trig.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
 /** unit inward normal of a counter-clockwise (ringArea > 0) edge */
 const inward = (d: Pt): Pt => ({ x: -d.y, y: d.x })
 
@@ -82,16 +83,16 @@ export function buildable(footprint: Pt[], setbacks: number[]): Pt[][] {
     const [dp, dc, np, nc] = [d[p], d[i], inward(d[p]), inward(d[i])]
     const [sp, sc] = [vals[p], vals[i]]
     const cross = dp.x * dc.y - dp.y * dc.x
-    const turn = Math.atan2(cross, dp.x * dc.x + dp.y * dc.y)
+    const turn = trig.atan2(cross, dp.x * dc.x + dp.y * dc.y)
     if (cross > 0 && Math.abs(turn) >= SMALL_TURN) {
       // convex and sharp: lines meet; fall back to the bisector when the meeting point is too far out
       const p1 = { x: v.x + np.x * sp, y: v.y + np.y * sp }
       const p2 = { x: v.x + nc.x * sc, y: v.y + nc.y * sc }
       const t = ((p2.x - p1.x) * dc.y - (p2.y - p1.y) * dc.x) / cross
       const x = { x: p1.x + dp.x * t, y: p1.y + dp.y * t }
-      if (Math.hypot(x.x - v.x, x.y - v.y) <= 2 * Math.max(sp, sc)) { out.push(x); continue }
+      if (trig.hypot(x.x - v.x, x.y - v.y) <= 2 * Math.max(sp, sc)) { out.push(x); continue }
     }
-    const l = Math.hypot(np.x + nc.x, np.y + nc.y) || 1
+    const l = trig.hypot(np.x + nc.x, np.y + nc.y) || 1
     const b = { x: (np.x + nc.x) / l, y: (np.y + nc.y) / l }
     const ka = sp / Math.max(0.1, b.x * np.x + b.y * np.y)
     const kb = sc / Math.max(0.1, b.x * nc.x + b.y * nc.y)
@@ -111,7 +112,7 @@ export function sidesOf(piece: Pt[], edgeSetback?: number[]): Side[] {
   const d = piece.map((a, i) => dirOf(a, piece[(i + 1) % n]))
   const brk = (i: number) => { // break between edge i-1 and edge i
     const p = (i + n - 1) % n
-    return sb(p) !== sb(i) || Math.abs(Math.atan2(d[p].x * d[i].y - d[p].y * d[i].x, d[p].x * d[i].x + d[p].y * d[i].y)) >= SIDE_TURN
+    return sb(p) !== sb(i) || Math.abs(trig.atan2(d[p].x * d[i].y - d[p].y * d[i].x, d[p].x * d[i].x + d[p].y * d[i].y)) >= SIDE_TURN
   }
   const start = Array.from({ length: n }, (_, i) => i).find(brk)
   if (start === undefined) return [{ pts: [...piece, piece[0]], chord: [piece[0], piece[n >> 1]], setback: sb(0) }] // ponytail: closed smooth ring, chord = diameter
@@ -138,7 +139,7 @@ export function pieceSetbacks(piece: Pt[], footprint: Pt[], setbacks: number[]):
     let best = -1, bestGap = Infinity
     f.ring.forEach((p, k) => {
       const q = f.ring[(k + 1) % fn]
-      const dk = dirOf(p, q), nk = inward(dk), len = Math.hypot(q.x - p.x, q.y - p.y)
+      const dk = dirOf(p, q), nk = inward(dk), len = trig.hypot(q.x - p.x, q.y - p.y)
       if (Math.abs((m.x - p.x) * nk.x + (m.y - p.y) * nk.y - f.vals[k]) > 0.05) return
       const along = (m.x - p.x) * dk.x + (m.y - p.y) * dk.y
       const lo = -Math.max(f.vals[k], f.vals[(k + fn - 1) % fn]) - 0.05
@@ -156,8 +157,8 @@ export function pieceSetbacks(piece: Pt[], footprint: Pt[], setbacks: number[]):
 
 /** a 16-gon holding the disc of radius r around c */
 const disc = (c: Pt, r: number): Pt[] => {
-  const R = r / Math.cos(Math.PI / 16)
-  return Array.from({ length: 16 }, (_, k) => ({ x: c.x + R * Math.cos(((k + 0.5) * Math.PI) / 8), y: c.y + R * Math.sin(((k + 0.5) * Math.PI) / 8) }))
+  const R = r / trig.cos(Math.PI / 16)
+  return Array.from({ length: 16 }, (_, k) => ({ x: c.x + R * trig.cos(((k + 0.5) * Math.PI) / 8), y: c.y + R * trig.sin(((k + 0.5) * Math.PI) / 8) }))
 }
 
 /**
@@ -183,16 +184,16 @@ export function roadClearance(piece: Pt[], ctx: SetbackCtx): Pt[][] {
     const n = inward(dirOf(a, b))
     out.push([{ x: a.x - n.x * s, y: a.y - n.y * s }, { x: b.x - n.x * s, y: b.y - n.y * s }, { x: b.x + n.x * s, y: b.y + n.y * s }, { x: a.x + n.x * s, y: a.y + n.y * s }], disc(a, s), disc(b, s))
   }
-  const c = { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 }, R = Math.hypot(bb.x1 - bb.x0, bb.y1 - bb.y0) / 2 + SETBACK.arterial
+  const c = { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 }, R = trig.hypot(bb.x1 - bb.x0, bb.y1 - bb.y0) / 2 + SETBACK.arterial
   ctx.index.forEachInRadius(c, R, (seg) => add(seg.a, seg.b, BY_CLASS[seg.cls]))
   const hw = ctx.highway
   if (hw) {
     const pts = hw.points
     let total = 0
-    for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
+    for (let i = 0; i + 1 < pts.length; i++) total += trig.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
     let acc = 0
     for (let i = 0; i + 1 < pts.length; i++) {
-      const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
+      const l = trig.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
       add(pts[i], pts[i + 1], hw.segments && levelAt(hw.segments, (acc + l / 2) / (total || 1)) === 'sunken' ? SETBACK.sunken : SETBACK.highway)
       acc += l
     }

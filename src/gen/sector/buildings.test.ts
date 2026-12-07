@@ -1,3 +1,4 @@
+import * as trig from '../math'
 import { FULL, sector } from '../../test/sector.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
@@ -290,7 +291,7 @@ describe('buildings phase A', () => {
     const ROWRES_SHARE: Record<string, number> = { P1: 0.072, S42: 0.125, S782: 0.0617, S426: 0, S2268: 0.0708 } // street snap re-roll: S2268 0.0646 -> 0.0708; highway strip re-roll (v14): P1 0.0543 -> 0.072 (after Tasks 3-7; was 0.049 before the round),  S42 0.0958 -> 0.125, S782 0.046 -> 0.0617; gap fix: S42 0.092 -> 0.0958, S2268 0.059 -> 0.0646; measured (parking v2 Task 8)
     const CORP_SURF: Record<string, number> = { P1: 0, S42: 0, S782: 0.0107, S426: 0, S2268: 0 } // highway strip re-roll (v14): S782 0.0098 -> 0.0107; gap fix: S782 D68 0 -> 0.0098 (one lot in 103 blocks, pre-existing since Task 16); measured (parking v2 Task 8)
     const area = (r: Pt[]) => Math.abs(ringArea(r))
-    const PARK_COUNT: Record<string, number> = { P1: 23, S42: 17, S782: 68, S426: 7, S2268: 31 } // generator speed round (clipper2-ts): S782 67 -> 68; highway strip re-roll (v14): P1 22 -> 23; measured (buildings B Task 13): R57 count minus districts with no eligible block
+    const PARK_COUNT: Record<string, number> = { P1: 23, S42: 17, S782: 68, S426: 9, S2268: 31 } // portable trig re-roll (v15): S426 7 -> 9; generator speed round (clipper2-ts): S782 67 -> 68; highway strip re-roll (v14): P1 22 -> 23; measured (buildings B Task 13): R57 count minus districts with no eligible block
     const F24_COUNT: Record<string, number> = { P1: 15, S42: 10, S782: 46, S426: 6, S2268: 20 } // generator speed round (clipper2-ts): S782 47 -> 46; highway strip re-roll (v14): P1 14 -> 15, S782 46 -> 47, S2268 21 -> 20; buildings re-roll (v13): P1 15 -> 14, S782 44 -> 46 (Task 15c: F24 grounds, 70 x 70 fits more blocks and moves the 400 m picks); measured (buildings B Task 12): R55 count minus districts with no eligible block
     const segDist = (p: Pt, a: Pt, b: Pt) => {
       const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy
@@ -478,7 +479,7 @@ describe('buildings phase A', () => {
       it('open-ground share: loose sanity ceiling', () => expect(openShare()).toBeLessThanOrEqual(OPEN_SHARE[name]))
       it('parked lot count ratchet (lower bound)', () => { expect(parked().length).toBeGreaterThanOrEqual(MIN_LOTS[name]) })
       // T27 / T28 (buildings B Task 12)
-      const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
+      const dist = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y) // the generator's own length: Math.hypot can sit an ulp off it at a whole 20 m
       const bc = (l: { blockId: string }) => ringCentroid(m.blocks.find((b) => b.id === l.blockId)!.footprint)
       it('F24 supermarkets', () => { // T27
         const f = m.landmarks.filter((l) => l.kind === 'supermarket')

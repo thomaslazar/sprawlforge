@@ -4,6 +4,7 @@ import type { Rng } from '../rng'
 import { fitBox, holds } from './fitbox'
 import type { BlockStyle } from '../types'
 import { sidesOf, type Side } from './setback'
+import * as trig from '../math'
 
 export interface StripParams { depth: number; width: [number, number]; wide?: true; gap: [number, number] | null; sides?: (s: Side[]) => number[] }
 /** `corner` = interior angle in degrees; `filler` = gap, interior leftover or failed merge */
@@ -11,7 +12,7 @@ export interface StripLot { poly: Pt[]; chord: [Pt, Pt]; side: number; corner?: 
 
 const CORNER_MAX = 155
 const EPS = 1e-6
-const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 const unit = (a: Pt, b: Pt): Pt => { const l = dist(a, b) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
 const left = (d: Pt): Pt => ({ x: -d.y, y: d.x })
 /** offset vector of length-k offset lines meeting at a vertex between edges with inward normals n1, n2 */
@@ -118,9 +119,9 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
       const da = unit(A[A.length - 2], v), db = unit(B[0], B[1])
       const cross = da.x * db.y - da.y * db.x
       if (cross <= 0) return
-      const theta = Math.PI - Math.atan2(cross, da.x * db.x + da.y * db.y)
+      const theta = Math.PI - trig.atan2(cross, da.x * db.x + da.y * db.y)
       if ((theta * 180) / Math.PI >= CORNER_MAX) return
-      const t = D / Math.tan(theta / 2)
+      const t = D / trig.tan(theta / 2)
       const p1 = atArc(A.slice().reverse(), t), p2 = atArc(B, t), m = miter(left(da), left(db), D)
       const quad = [v, p2, { x: v.x + m.x, y: v.y + m.y }, p1], qb = boxOf(quad)
       const poly = trim(quad, laid.filter((l) => overlaps(l.box, qb)).map((l) => l.poly)) // the whole quad's box: the inner point reaches past the corner's
@@ -266,7 +267,7 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
 /** R13: the longest side and the longest side within 25 degrees of antiparallel to it with chord >= 40 m */
 const terraceSides = (s: Side[]): number[] => {
   const len = (x: Side) => dist(x.chord[0], x.chord[1])
-  const dir = (x: Side) => Math.atan2(x.chord[1].y - x.chord[0].y, x.chord[1].x - x.chord[0].x)
+  const dir = (x: Side) => trig.atan2(x.chord[1].y - x.chord[0].y, x.chord[1].x - x.chord[0].x)
   const i = s.reduce((b, x, k) => (len(x) > len(s[b]) ? k : b), 0)
   let j = -1
   s.forEach((x, k) => {
@@ -310,7 +311,7 @@ function dropSpikes(r0: Pt[]): Pt[] {
   for (let i = 0, quiet = 0; r.length > 3 && quiet < r.length; i = (i + 1) % r.length) {
     const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length]
     const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y
-    if (Math.hypot(ux, uy) < SNAP || (Math.abs(ux * vy - uy * vx) < 0.02 && Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > Math.PI - Math.PI / 180)) { r.splice(i, 1); i = Math.max(-1, i - 2); quiet = 0 } else quiet++
+    if (trig.hypot(ux, uy) < SNAP || (Math.abs(ux * vy - uy * vx) < 0.02 && Math.abs(trig.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > Math.PI - Math.PI / 180)) { r.splice(i, 1); i = Math.max(-1, i - 2); quiet = 0 } else quiet++
   }
   return r
 }
@@ -323,6 +324,17 @@ function pinches(r0: Pt[]): Pt[][] {
   }
   return n >= 3 && ringArea(r) >= 1 ? [r] : []
 }
+/** a vertex within SNAP of a non-adjacent edge's interior is copied into that edge, so `pinches` sees the touch (REF.river B1901: a hall notch's corner 0.4 mm off the yard's outer edge) */
+function touchSplit(r: Pt[]): Pt[] {
+  const n = r.length, add: Array<Array<{ t: number; p: Pt }>> = r.map(() => []) // one pass over the original vertices: inserted copies are never tested again
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const a = r[j], b = r[(j + 1) % n], p = r[i]
+    if (i === j || i === (j + 1) % n || dist(p, a) < SNAP || dist(p, b) < SNAP) continue
+    const dx = b.x - a.x, dy = b.y - a.y, t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)
+    if (t > 0 && t < 1 && dist(p, { x: a.x + t * dx, y: a.y + t * dy }) < SNAP) add[j].push({ t, p: { ...p } })
+  }
+  return r.flatMap((v, j) => [v, ...add[j].sort((x, y) => x.t - y.t).map((x) => x.p)])
+}
 /**
  * A counter-clockwise lot ring made simple (T11): spikes and duplicates go; a ring that still crosses or touches itself is
  * re-filled by the clipper (positive winding only) and its outlines split at their pinches (the clipper's zero-width necks); clockwise loops,
@@ -331,5 +343,5 @@ function pinches(r0: Pt[]): Pt[][] {
 export function simpleParts(r0: Pt[]): Pt[][] {
   const r = dropSpikes(r0)
   if (r.length >= 3 && isSimple(r) && pinches(r).length === 1) return ringArea(r) >= 1 ? [r] : []
-  return unionPositive(ring(r)).flatMap((pg) => pinches(unring(pg[0]))).filter(isSimple) // positive fill: a lobe twisted clockwise is no part of the lot
+  return unionPositive(ring(r)).flatMap((pg) => pinches(touchSplit(unring(pg[0])))).filter(isSimple) // positive fill: a lobe twisted clockwise is no part of the lot
 }

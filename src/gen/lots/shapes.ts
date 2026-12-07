@@ -3,6 +3,7 @@ import { pointInRings, ringArea, segmentsIntersect } from '../geometry'
 import type { Rng } from '../rng'
 import type { BlockStyle } from '../types'
 import type { FitBox } from './fitbox'
+import * as trig from '../math'
 
 export type SheetZone = 'residential' | 'mixed' | 'commerce' | 'corp' | 'industrial' | 'fringe'
 export type DensityClass = 'sparse' | 'dense' | 'packed'
@@ -64,7 +65,7 @@ const rect = (w: number, d: number): Pt[] => [P(0, 0), P(w, 0), P(w, d), P(0, d)
 
 /** n + 1 points of the arc around (cx, cy) from deg0 to deg1 */
 const arcPts = (cx: number, cy: number, rx: number, ry: number, deg0: number, deg1: number, n: number): Pt[] =>
-  Array.from({ length: n + 1 }, (_, i) => { const a = ((deg0 + ((deg1 - deg0) * i) / n) * Math.PI) / 180; return P(cx + rx * Math.cos(a), cy + ry * Math.sin(a)) })
+  Array.from({ length: n + 1 }, (_, i) => { const a = ((deg0 + ((deg1 - deg0) * i) / n) * Math.PI) / 180; return P(cx + rx * trig.cos(a), cy + ry * trig.sin(a)) })
 
 const rounded = (w: number, d: number, r: number): Pt[] => [
   ...arcPts(w - r, r, r, r, -90, 0, 6), ...arcPts(w - r, d - r, r, r, 0, 90, 6),
@@ -119,7 +120,7 @@ function build(id: string, w: number, d: number, rng: Rng): Built {
     case 'A13': { // points at equal normal-angle steps, so the turning stays near 15 degrees at the tight ends
       const a = w / 2, b = d / 2
       return plain(Array.from({ length: 24 }, (_, i) => {
-        const c = Math.cos((i * Math.PI) / 12), n = Math.sin((i * Math.PI) / 12), q = Math.hypot(a * c, b * n)
+        const c = trig.cos((i * Math.PI) / 12), n = trig.sin((i * Math.PI) / 12), q = trig.hypot(a * c, b * n)
         return P(a + (a * a * c) / q, b + (b * b * n) / q)
       }))
     }
@@ -197,11 +198,11 @@ export function closeShortEdges(r: Pt[], min = 3, maxMove = 2): Pt[] {
     let next: Pt[] | null = null
     for (let i = 0; i < m && !next; i++) {
       const a = f[(i + m - 1) % m], b = f[i], c = f[(i + 1) % m], e = f[(i + 2) % m]
-      if (Math.hypot(b.x - c.x, b.y - c.y) >= min) continue
+      if (trig.hypot(b.x - c.x, b.y - c.y) >= min) continue
       const d1x = b.x - a.x, d1y = b.y - a.y, d2x = e.x - c.x, d2y = e.y - c.y, den = d1x * d2y - d1y * d2x
-      if (Math.abs(den) < 1e-6 * Math.hypot(d1x, d1y) * Math.hypot(d2x, d2y)) continue
+      if (Math.abs(den) < 1e-6 * trig.hypot(d1x, d1y) * trig.hypot(d2x, d2y)) continue
       const t = ((c.x - a.x) * d2y - (c.y - a.y) * d2x) / den, q = { x: a.x + t * d1x, y: a.y + t * d1y }
-      if (Math.hypot(q.x - b.x, q.y - b.y) > maxMove || Math.hypot(q.x - c.x, q.y - c.y) > maxMove) continue
+      if (trig.hypot(q.x - b.x, q.y - b.y) > maxMove || trig.hypot(q.x - c.x, q.y - c.y) > maxMove) continue
       next = f.filter((_, j) => j !== i && j !== (i + 1) % m); next.splice(i + 1 === m ? next.length : i, 0, q)
     }
     if (!next) break
@@ -212,7 +213,7 @@ export function closeShortEdges(r: Pt[], min = 3, maxMove = 2): Pt[] {
 
 /** drops repeated and collinear vertices */
 export function cleanRing(ring: Pt[]): Pt[] {
-  let r = ring.filter((p, i) => { const q = ring[(i + ring.length - 1) % ring.length]; return Math.hypot(p.x - q.x, p.y - q.y) > 1e-9 })
+  let r = ring.filter((p, i) => { const q = ring[(i + ring.length - 1) % ring.length]; return trig.hypot(p.x - q.x, p.y - q.y) > 1e-9 })
   for (let again = true; again;) {
     again = false
     r = r.filter((p, i) => {
@@ -231,7 +232,7 @@ export function cleanRing(ring: Pt[]): Pt[] {
 export function fitShape(id: string, box: FitBox, rng: Rng): { footprint: Pt[]; details: Pt[][] } {
   const mirror = rng.chance(0.5)
   const b = build(id, box.w, box.d, rng)
-  const u = { x: Math.cos(box.angle), y: Math.sin(box.angle) }
+  const u = { x: trig.cos(box.angle), y: trig.sin(box.angle) }
   const to = (p: Pt): Pt => {
     const x = mirror ? box.w - p.x : p.x
     return P(box.origin.x + u.x * x - u.y * p.y, box.origin.y + u.y * x + u.x * p.y)
@@ -259,7 +260,7 @@ export function sizeShape(id: string, fit: FitBox, mode: 'continuous' | 'detache
   const s = SHAPES[id]
   if (!s || !s.aspect) return null
   const at = (x: number, y: number, w: number, d: number): FitBox => {
-    const ux = Math.cos(fit.angle), uy = Math.sin(fit.angle)
+    const ux = trig.cos(fit.angle), uy = trig.sin(fit.angle)
     return { origin: P(fit.origin.x + ux * x - uy * y, fit.origin.y + uy * x + ux * y), angle: fit.angle, w, d }
   }
   if (mode === 'continuous') {
@@ -288,8 +289,8 @@ export function cornerShape(quad: Pt[], thetaDeg: number, fabric: BlockStyle, co
   if (thetaDeg >= 80 && thetaDeg <= 100) return fabric === 'perimeter' ? { id: 'A4' } : { id: null, fit: true }
   if (thetaDeg < 50) {
     if (area < 1500) return { id: null }
-    const v = quad[0], a = quad[1], b = quad[3], la = Math.hypot(a.x - v.x, a.y - v.y), lb = Math.hypot(b.x - v.x, b.y - v.y)
-    const k = 4 / Math.cos((thetaDeg * Math.PI) / 360) // blunt: leg length where the bisector projection is 4 m
+    const v = quad[0], a = quad[1], b = quad[3], la = trig.hypot(a.x - v.x, a.y - v.y), lb = trig.hypot(b.x - v.x, b.y - v.y)
+    const k = 4 / trig.cos((thetaDeg * Math.PI) / 360) // blunt: leg length where the bisector projection is 4 m
     const at = (p: Pt, l: number, t: number) => P(v.x + ((p.x - v.x) / l) * t, v.y + ((p.y - v.y) / l) * t)
     const L = Math.min(70, la, lb)
     const f = [at(a, la, k), at(a, la, L), at(b, lb, L), at(b, lb, k)]

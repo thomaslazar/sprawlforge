@@ -22,12 +22,13 @@ import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { drawProgramme, frontChord, programmeFits } from './strip-programmes'
 import { nearestT, stretchOf } from '../streets/highway'
 import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
+import * as trig from '../math'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const toRing = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const fromRing = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
-const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 const WHOLE = new Set<BlockStyle>(Object.keys(MIN_FIT) as BlockStyle[])
 const MIN_LOT_AREA = 0.5
 /** a C4 green smaller than this stays plain green (paths over a sliver would pave it) */
@@ -197,8 +198,9 @@ export function fillLots(
   const fit = (b: Block) => {
     const ps = piecesOf(b).filter((p) => !p.holes.length).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
     if (!ps.length) return null
-    const sides = sidesOf(ps[0].poly, ps[0].setbacks)
-    const box = fitBox(ps[0].poly, sides.reduce((s, x) => (dist(...x.chord) > dist(...s.chord) ? x : s)).chord)
+    const sides = sidesOf(ps[0].poly, ps[0].setbacks), streets = sides.filter((x) => x.setback >= 7) // the ground faces a street: a window edge (setback 0) is no front (seed 4 B5302)
+    if (!streets.length) return null
+    const box = fitBox(ps[0].poly, streets.reduce((s, x) => (dist(...x.chord) > dist(...s.chord) ? x : s)).chord)
     const at = boxRing(box).reduce((t, p) => ({ x: t.x + p.x / 4, y: t.y + p.y / 4 }), { x: 0, y: 0 })
     return inWater(terrain, at) ? null : { pieces: ps.map((p) => p.poly), box, sides }
   }
@@ -341,7 +343,7 @@ export function fillLots(
       const c = CONTENTS[site.kind]!(gw, gd, cr), ground = c.depth ? { ...site.ground, d: c.depth } : site.ground
       const f24 = site.kind === 'supermarket'
       // F24: the ground and the strip in front of it out to the piece edge (the ground sits on the side's chord, the edge may bend away from it) leave the fabric
-      const front = f24 ? boxRing({ ...ground, origin: { x: ground.origin.x + Math.sin(ground.angle) * FRONT, y: ground.origin.y - Math.cos(ground.angle) * FRONT }, d: ground.d + FRONT }) : []
+      const front = f24 ? boxRing({ ...ground, origin: { x: ground.origin.x + trig.sin(ground.angle) * FRONT, y: ground.origin.y - trig.cos(ground.angle) * FRONT }, d: ground.d + FRONT }) : []
       if (f24) rest = piecesOf(block).flatMap((p) => cutGround(p, front))
       const out = landmarkLots(def.id, c, ground, rest?.length ? [] : site.pieces, cr) // no rest piece: the remnants stay yard lots
       const main0 = piecesOf(block).find((p) => p.poly === site.pieces[0])!

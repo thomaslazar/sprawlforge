@@ -3,6 +3,7 @@ import { hashSeed, mulberry32 } from '../rng'
 import type { Landform } from '../types'
 import { METRO_SIZE, applyIslands, makeFieldBase, sectorWindow, type TerrainFieldBase } from './field'
 import { fractalNoise2D } from './noise'
+import * as trig from '../math'
 
 export interface River {
   course: Pt[]
@@ -45,7 +46,7 @@ export function nearestOnPolyline(p: Pt, line: Pt[]): { dist: number; t01: numbe
     const aby = b.y - a.y
     const len2 = abx * abx + aby * aby || 1
     const t = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2))
-    const d = Math.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby))
+    const d = trig.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby))
     if (d < best) {
       best = d
       bestT = (i + t) / (line.length - 1)
@@ -122,20 +123,20 @@ export function traceRiver(base: TerrainFieldBase, metroSeed: number, sizeM: num
     if (p.x < 0 || p.y < 0 || p.x > METRO_SIZE || p.y > METRO_SIZE) break
     const gx = (base.heightSea(p.x + EPS, p.y) - base.heightSea(p.x - EPS, p.y)) / (2 * EPS)
     const gy = (base.heightSea(p.x, p.y + EPS) - base.heightSea(p.x, p.y - EPS)) / (2 * EPS)
-    const gLen = Math.hypot(gx, gy) || 1
+    const gLen = trig.hypot(gx, gy) || 1
     const down = { x: -gx / gLen, y: -gy / gLen }
-    if (!passedVia && Math.hypot(p.x - via.x, p.y - via.y) < STEP * 2) passedVia = true
+    if (!passedVia && trig.hypot(p.x - via.x, p.y - via.y) < STEP * 2) passedVia = true
     const target = passedVia ? dest : via
     let dir = down
     if (target) {
-      const td = Math.hypot(target.x - p.x, target.y - p.y) || 1
+      const td = trig.hypot(target.x - p.x, target.y - p.y) || 1
       const toT = { x: (target.x - p.x) / td, y: (target.y - p.y) / td }
       dir = { x: 0.45 * down.x + 0.55 * toT.x, y: 0.45 * down.y + 0.55 * toT.y }
     }
     // meander wobble, perpendicular to travel — noise-driven, not a metronome
     const wob = (meanderNoise(s * MEANDER_FREQ, phase) - 0.5) * 2 * MEANDER_AMP
     const perp = { x: -dir.y, y: dir.x }
-    const dl = Math.hypot(dir.x, dir.y) || 1
+    const dl = trig.hypot(dir.x, dir.y) || 1
     p = {
       x: p.x + (dir.x / dl + perp.x * wob) * STEP,
       y: p.y + (dir.y / dl + perp.y * wob) * STEP,

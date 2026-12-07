@@ -5,6 +5,7 @@ import { distToPolyline } from '../terrain/rivers'
 import { fitBox, subBox } from './fitbox'
 import { solids, type LotOut } from './layout'
 import { simpleParts } from './strips'
+import * as trig from '../math'
 
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const geom = (p: Pt[]): Geom => [ring(p)]
@@ -18,13 +19,13 @@ export const parkCount = (ha: number, sparse: boolean): number => Math.min(3, (h
 
 /** Douglas-Peucker (tolerance in m) on an open chain; kept points are on the chain */
 const dp = (t: Pt[], tol: number): Pt[] => {
-  const dev = (p: Pt, a: Pt, b: Pt) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / l }
+  const dev = (p: Pt, a: Pt, b: Pt) => { const l = trig.hypot(b.x - a.x, b.y - a.y) || 1; return Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / l }
   const keep = (a: number, b: number): Pt[] => { let k = -1, m = tol; for (let i = a + 1; i < b; i++) { const d = dev(t[i], t[a], t[b]); if (d > m) { m = d; k = i } } return k < 0 ? [] : [...keep(a, k), t[k], ...keep(k, b)] }
   return [t[0], ...keep(0, t.length - 1), t[t.length - 1]]
 }
 /** a closed ring with the points that deviate < tol from the chord of their neighbours dropped: the shore has 40-100 points and the offset unions cost per point */
 const simplify = (r: Pt[], tol: number): Pt[] => {
-  const far = r.reduce((b, p, i) => (Math.hypot(p.x - r[0].x, p.y - r[0].y) > Math.hypot(r[b].x - r[0].x, r[b].y - r[0].y) ? i : b), 0)
+  const far = r.reduce((b, p, i) => (trig.hypot(p.x - r[0].x, p.y - r[0].y) > trig.hypot(r[b].x - r[0].x, r[b].y - r[0].y) ? i : b), 0)
   return [...dp(r.slice(0, far + 1), tol), ...dp([...r.slice(far), r[0]], tol).slice(1, -1)]
 }
 
@@ -67,9 +68,9 @@ const TREES: Record<Kind, { c: [number, number]; r: [number, number]; scatter: n
 }
 export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; anchors?: Pt[] }): { lots: LotOut[]; details: Pt[][]; kind: Kind; entrances: Pt[]; lines: Pt[][]; spine?: Pt[]; hub?: Pt; net: 'spine' | 'star' | 'web' } {
   const draw0 = rng.next()
-  const [ea, eb] = area.map((p, i): [Pt, Pt] => [p, area[(i + 1) % area.length]]).reduce((x, y) => (Math.hypot(y[1].x - y[0].x, y[1].y - y[0].y) > Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) ? y : x))
+  const [ea, eb] = area.map((p, i): [Pt, Pt] => [p, area[(i + 1) % area.length]]).reduce((x, y) => (trig.hypot(y[1].x - y[0].x, y[1].y - y[0].y) > trig.hypot(x[1].x - x[0].x, x[1].y - x[0].y) ? y : x))
   const box = fitBox(area, [ea, eb]), at = (x: number, y: number) => subBox(box, x, y, 0, 0).origin, world = (r: Pt[]) => r.map((p) => at(p.x, p.y))
-  const u = { x: Math.cos(box.angle), y: Math.sin(box.angle) }
+  const u = { x: trig.cos(box.angle), y: trig.sin(box.angle) }
   const q = area.map((p) => ({ x: (p.x - box.origin.x) * u.x + (p.y - box.origin.y) * u.y, y: -(p.x - box.origin.x) * u.y + (p.y - box.origin.y) * u.x }))
   const x0 = Math.min(...q.map((p) => p.x)) - 1, x1 = Math.max(...q.map((p) => p.x)) + 1, y0 = Math.min(...q.map((p) => p.y)) - 1, y1 = Math.max(...q.map((p) => p.y)) + 1
   const cx = box.w / 2, cy = box.d / 2, S = Math.min(box.w, box.d), L = Math.max(box.w, box.d), small = S < MIN_SIDE
@@ -81,9 +82,9 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   const rect = (ax: number, ay: number, bx: number, by: number): Pt[] => [{ x: ax, y: ay }, { x: bx, y: ay }, { x: bx, y: by }, { x: ax, y: by }]
   const G = (r: Pt[]): Geom => geom(world(r))
   const areaG = geom(area)
-  const rrect = (ax: number, ay: number, bx: number, by: number, r: number): Pt[] => [[bx - r, by - r, 0], [ax + r, by - r, 1], [ax + r, ay + r, 2], [bx - r, ay + r, 3]].flatMap(([mx, my, qd]) => Array.from({ length: 7 }, (_, j) => ({ x: mx + r * Math.cos((Math.PI / 2) * (qd + j / 6)), y: my + r * Math.sin((Math.PI / 2) * (qd + j / 6)) })))
+  const rrect = (ax: number, ay: number, bx: number, by: number, r: number): Pt[] => [[bx - r, by - r, 0], [ax + r, by - r, 1], [ax + r, ay + r, 2], [bx - r, ay + r, 3]].flatMap(([mx, my, qd]) => Array.from({ length: 7 }, (_, j) => ({ x: mx + r * trig.cos((Math.PI / 2) * (qd + j / 6)), y: my + r * trig.sin((Math.PI / 2) * (qd + j / 6)) })))
   const bend = (a: Pt, b: Pt, sg: number, mag: number): Pt[] => { // entrance a to target b through a midpoint shifted sideways by mag of the distance; two corner cuts; straight under 10 m
-    const l = Math.hypot(b.x - a.x, b.y - a.y)
+    const l = trig.hypot(b.x - a.x, b.y - a.y)
     if (l < 10) return [a, b]
     const m = { x: (a.x + b.x) / 2 - ((b.y - a.y) / l) * sg * mag * l, y: (a.y + b.y) / 2 + ((b.x - a.x) / l) * sg * mag * l }
     return chaikin([a, m, b], false)
@@ -100,8 +101,8 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
     const A = 2 * Math.max(0.2 * box.w, 0.16 * box.d), long = 0.2 * box.w >= 0.16 * box.d ? 0 : Math.PI / 2
     let len = 0, ang = long, c = { x: mx, y: my }
     const rects: Geom[] = lobeDraws.map((l, i) => {
-      if (i === 0) { len = f * l.lf * A; ang = long + l.sg * l.da } else { const pl = len, pa = ang; len = pl * l.lf; ang = pa + l.sg * l.da; c = { x: c.x + (pl / 2 - 0.3 * len) * Math.cos(pa), y: c.y + (pl / 2 - 0.3 * len) * Math.sin(pa) } }
-      const wd = l.wf * len, ca = Math.cos(ang), sa = Math.sin(ang)
+      if (i === 0) { len = f * l.lf * A; ang = long + l.sg * l.da } else { const pl = len, pa = ang; len = pl * l.lf; ang = pa + l.sg * l.da; c = { x: c.x + (pl / 2 - 0.3 * len) * trig.cos(pa), y: c.y + (pl / 2 - 0.3 * len) * trig.sin(pa) } }
+      const wd = l.wf * len, ca = trig.cos(ang), sa = trig.sin(ang)
       return [ring([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => ({ x: c.x + (a * len / 2) * ca - (b * wd / 2) * sa, y: c.y + (a * len / 2) * sa + (b * wd / 2) * ca })))]
     })
     const rings = solids(rects.reduce((a, b) => union(a, b)) as Array<[number, number][][]>)
@@ -129,7 +130,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
     }
     return ts.length ? { lo: Math.min(...ts), hi: Math.max(...ts), alongX } : null // the axis misses the area (a sliver): no spine
   }
-  const perim = area.map((p, i) => Math.hypot(area[(i + 1) % area.length].x - p.x, area[(i + 1) % area.length].y - p.y)), total = perim.reduce((t, v) => t + v, 0)
+  const perim = area.map((p, i) => trig.hypot(area[(i + 1) % area.length].x - p.x, area[(i + 1) % area.length].y - p.y)), total = perim.reduce((t, v) => t + v, 0)
   const entranceSet = (n: number): { p: Pt; f: number }[] => { // n entrances spread evenly round the perimeter (one draw each, plus the start), 10 m off the corners, 20 m apart
     const f0 = rng.next() / n, got: { p: Pt; f: number }[] = []
     for (let i = 0; i < n; i++) {
@@ -137,13 +138,13 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
       let r = f * total, k = 0; while (r > perim[k] && k < perim.length - 1) r -= perim[k++]
       if (perim[k] < 20) continue
       const o = Math.min(Math.max(r, 10), perim[k] - 10), a = area[k], b = area[(k + 1) % area.length], p = { x: a.x + ((b.x - a.x) * o) / perim[k], y: a.y + ((b.y - a.y) * o) / perim[k] }
-      if (area.every((v) => Math.hypot(v.x - p.x, v.y - p.y) >= 10) && got.every((e) => Math.hypot(e.p.x - p.x, e.p.y - p.y) >= 20)) got.push({ p, f })
+      if (area.every((v) => trig.hypot(v.x - p.x, v.y - p.y) >= 10) && got.every((e) => trig.hypot(e.p.x - p.x, e.p.y - p.y) >= 20)) got.push({ p, f })
     }
     return got.sort((a, b) => a.f - b.f)
   }
   const sampleLine = (pl: Pt[], closed: boolean): Pt[] => { // a point every 2 m or less. ponytail: targets are these samples, so a join is placed to 2 m; exact projection if a join ever looks off
     const out: Pt[] = []
-    for (let i = 0; i < pl.length - (closed ? 0 : 1); i++) { const a = pl[i], b = pl[(i + 1) % pl.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2)); for (let j = 0; j < n; j++) out.push({ x: a.x + ((b.x - a.x) * j) / n, y: a.y + ((b.y - a.y) * j) / n }) }
+    for (let i = 0; i < pl.length - (closed ? 0 : 1); i++) { const a = pl[i], b = pl[(i + 1) % pl.length], n = Math.max(1, Math.ceil(trig.hypot(b.x - a.x, b.y - a.y) / 2)); for (let j = 0; j < n; j++) out.push({ x: a.x + ((b.x - a.x) * j) / n, y: a.y + ((b.y - a.y) * j) / n }) }
     if (!closed) out.push(pl[pl.length - 1])
     return out
   }
@@ -169,7 +170,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
       const centre = solids(inflate(ring(cm), d + TOL) as Array<[number, number][][]>)[0]
       const outerG = inflate(ring(cm), d + TOL + h), innerG = inflate(ring(cm), d + TOL - h)
       const wantFull = rng.next() < 0.5, th = rng.next() * 2 * Math.PI, fullRing = wantFull || long, pc = ringCentroid(pond) // both draws are always made; a long park always takes the full ring (the angle is then ignored)
-      const  nx = Math.cos(th), ny = Math.sin(th), far = 2000
+      const  nx = trig.cos(th), ny = trig.sin(th), far = 2000
       const side = (p: Pt) => fullRing || (p.x - pc.x) * nx + (p.y - pc.y) * ny >= 0 // the kept half of the ring: the side the drawn direction points to
       const halfG: Geom[] = fullRing ? [] : [geom([{ x: pc.x - far * -ny, y: pc.y - far * nx }, { x: pc.x - far * -ny + far * nx, y: pc.y - far * nx + far * ny }, { x: pc.x + far * -ny + far * nx, y: pc.y + far * nx + far * ny }, { x: pc.x + far * -ny, y: pc.y + far * nx }])]
       strips.push(halfG.reduce((a, b) => intersection(a, b), intersection(difference(outerG, innerG), insetG()))) // intersection(a, b, c) clips by the union of b and c
@@ -195,11 +196,11 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   for (const a of o.anchors ?? []) { // an anchor is one more entrance on the perimeter point nearest it (no draw); entrances within 20 m of it give way
     let best = { d: Infinity, f: 0, p: a }, c = 0
     for (let k = 0; k < area.length; k++) {
-      const u = area[k], v = area[(k + 1) % area.length], t = Math.min(1, Math.max(0, ((a.x - u.x) * (v.x - u.x) + (a.y - u.y) * (v.y - u.y)) / (perim[k] ** 2 || 1))), p = { x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t }, d = Math.hypot(p.x - a.x, p.y - a.y)
+      const u = area[k], v = area[(k + 1) % area.length], t = Math.min(1, Math.max(0, ((a.x - u.x) * (v.x - u.x) + (a.y - u.y) * (v.y - u.y)) / (perim[k] ** 2 || 1))), p = { x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t }, d = trig.hypot(p.x - a.x, p.y - a.y)
       if (d < best.d) best = { d, f: (c + t * perim[k]) / total, p }
       c += perim[k]
     }
-    for (let i = es.length - 1; i >= 0; i--) if (Math.hypot(es[i].p.x - best.p.x, es[i].p.y - best.p.y) < 20) es.splice(i, 1)
+    for (let i = es.length - 1; i >= 0; i--) if (trig.hypot(es[i].p.x - best.p.x, es[i].p.y - best.p.y) < 20) es.splice(i, 1)
     es.push({ p: best.p, f: best.f }); es.sort((x, y) => x.f - y.f)
   }
   const net: 'spine' | 'star' | 'web' = long ? 'spine' : rng.next() < 0.6 || !(kind === 'meadow' || kind === 'grove') ? 'star' : 'web' // the draw is made for every compact park
@@ -207,13 +208,13 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   const hasPond = kind === 'lake' && pond
   const shy = (pl: Pt[]) => hasPond && pl.some((p, i) => distToRing(p, pond!) < CLEAR + h + 0.3 || distToRing({ x: (p.x + pl[(i + 1) % pl.length].x) / 2, y: (p.y + pl[(i + 1) % pl.length].y) / 2 }, pond!) < CLEAR + h + 0.3)
   const reach = (pl: Pt[]): Pt[] => { // an end on the area edge runs 1.5 m on, outside: the strip then crosses the edge, it does not end exactly on it (a stroke ending on the edge leaves the green a ring that touches itself)
-    const out = (p: Pt, q: Pt) => { const l = Math.hypot(p.x - q.x, p.y - q.y) || 1; return distToRing(p, area) < 0.01 ? [{ x: p.x + ((p.x - q.x) / l) * 1.5, y: p.y + ((p.y - q.y) / l) * 1.5 }] : [] }
+    const out = (p: Pt, q: Pt) => { const l = trig.hypot(p.x - q.x, p.y - q.y) || 1; return distToRing(p, area) < 0.01 ? [{ x: p.x + ((p.x - q.x) / l) * 1.5, y: p.y + ((p.y - q.y) / l) * 1.5 }] : [] }
     return [...out(pl[0], pl[1]), ...pl, ...out(pl[pl.length - 1], pl[pl.length - 2])]
   }
   const add = (pl: Pt[], w: number): boolean => { const g = innerG ? difference(strokeG(reach(pl), w), innerG) : strokeG(reach(pl), w); if (!g.length) return false; lines.push(pl); strips.push(g); return true }
-  const nearest = (e: Pt, ts: Pt[]) => [...ts].sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))
+  const nearest = (e: Pt, ts: Pt[]) => [...ts].sort((a, b) => trig.hypot(a.x - e.x, a.y - e.y) - trig.hypot(b.x - e.x, b.y - e.y))
   const pathTo = (e: Pt, bd: { sg: number; mag: number }, cands: Pt[], more: Pt[] = []): boolean => { // the bent path to the first candidate (nearest first) that keeps off the pond; then the nearest points of the network so far. ponytail: at most 6 targets 12 m apart, then 6 network points; a rib that finds none is dropped, a spatial index if parks ever need more
-    const spread = (ts: Pt[]) => { const out: Pt[] = []; for (const c of ts) if (out.length < 6 && out.every((o) => Math.hypot(o.x - c.x, o.y - c.y) >= 12)) out.push(c); return out }
+    const spread = (ts: Pt[]) => { const out: Pt[] = []; for (const c of ts) if (out.length < 6 && out.every((o) => trig.hypot(o.x - c.x, o.y - c.y) >= 12)) out.push(c); return out }
     for (const t of [...spread(cands), ...spread(nearest(e, more))]) { const pl = bendIn(e, t, bd); if (!shy(pl) && add(pl, hr)) return true }
     return false
   }
@@ -221,7 +222,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   const ends = long ? axisEnds() : null
   if (ends) {
     const cr = ends.alongX ? [at(ends.lo, cy), at(ends.hi, cy)] : [at(cx, ends.lo), at(cx, ends.hi)]
-    const pick = (c: Pt, not?: Pt): Pt => { const e = es.filter((x) => x.p !== not).sort((a, b) => Math.hypot(a.p.x - c.x, a.p.y - c.y) - Math.hypot(b.p.x - c.x, b.p.y - c.y))[0]; return e && Math.hypot(e.p.x - c.x, e.p.y - c.y) <= 30 ? e.p : c }
+    const pick = (c: Pt, not?: Pt): Pt => { const e = es.filter((x) => x.p !== not).sort((a, b) => trig.hypot(a.p.x - c.x, a.p.y - c.y) - trig.hypot(b.p.x - c.x, b.p.y - c.y))[0]; return e && trig.hypot(e.p.x - c.x, e.p.y - c.y) <= 30 ? e.p : c }
     const e0 = pick(cr[0]), e1 = pick(cr[1], e0), k = Math.max(1, Math.round(L / 80) - 1)
     let sg = rng.next() < 0.5 ? -1 : 1
     const wps = Array.from({ length: k }, (_, j) => { const t = ends.lo + ((ends.hi - ends.lo) * (j + 1)) / (k + 1), s = (0.1 + 0.1 * rng.next()) * S * sg; sg = -sg; return ends.alongX ? at(t, cy + s) : at(cx + s, t) })
@@ -232,12 +233,12 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
     if (hubPt && kind === 'meadow' && plaza && tg.length) hubPt = nearest(hubPt, tg)[0]
     hub = hubPt ?? undefined
     // ribs: every other entrance to the nearest point of the spine or the hub, two on opposite sides of the spine that land within 15 m of each other share one join
-    const jobs = es.filter((e) => e.p !== e0 && e.p !== e1).map((e) => ({ e: e.p, bd: bendDraw() })).filter(({ e }) => [e0, e1].every((s) => Math.hypot(s.x - e.x, s.y - e.y) >= 20)).map((j) => ({ ...j, c: nearest(j.e, [...tg, ...hubSamples]), paired: false }))
+    const jobs = es.filter((e) => e.p !== e0 && e.p !== e1).map((e) => ({ e: e.p, bd: bendDraw() })).filter(({ e }) => [e0, e1].every((s) => trig.hypot(s.x - e.x, s.y - e.y) >= 20)).map((j) => ({ ...j, c: nearest(j.e, [...tg, ...hubSamples]), paired: false }))
     const side = (j: { e: Pt }, t: { x: number; y: number; tx: number; ty: number }) => Math.sign(t.tx * (j.e.y - t.y) - t.ty * (j.e.x - t.x))
     jobs.forEach((a, i) => {
       const ta = a.c[0] as (typeof tg)[number]
       if (!ta || ta.tx === undefined) return
-      for (let n = 0; n < i; n++) { const b = jobs[n], tb = b.c[0] as (typeof tg)[number]; if (!b.paired && tb && tb.tx !== undefined && Math.hypot(ta.x - tb.x, ta.y - tb.y) <= 15 && side(a, ta) !== side(b, tb)) { a.c = [tb, ...a.c]; a.paired = b.paired = true; break } }
+      for (let n = 0; n < i; n++) { const b = jobs[n], tb = b.c[0] as (typeof tg)[number]; if (!b.paired && tb && tb.tx !== undefined && trig.hypot(ta.x - tb.x, ta.y - tb.y) <= 15 && side(a, ta) !== side(b, tb)) { a.c = [tb, ...a.c]; a.paired = b.paired = true; break } }
     })
     for (const j of jobs) pathTo(j.e, j.bd, j.c, lines.flatMap((l) => sampleLine(l, false)))
   } else if (net === 'web') {
@@ -245,7 +246,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
     for (let i = 0; i < m; i++) add(bendIn(es[i].p, es[i + m].p, bendDraw()), hr) // the pairs cross where they cross
     if (es.length >= 2 && es.length % 2) { const bd = bendDraw(); pathTo(es[es.length - 1].p, bd, nearest(es[es.length - 1].p, lines.flatMap((l) => sampleLine(l, false)))) }
   } else for (const e of es) pathTo(e.p, bendDraw(), nearest(e.p, hubSamples), lines.flatMap((l) => sampleLine(l, false)))
-  if (kind === 'meadow' && plaza && hub) strips.unshift(geom(Array.from({ length: 8 }, (_, j) => ({ x: hub!.x + 4 * Math.cos((Math.PI * j) / 4), y: hub!.y + 4 * Math.sin((Math.PI * j) / 4) })))) // the meadow's plaza, an 8-gon of 8 m across, before every path
+  if (kind === 'meadow' && plaza && hub) strips.unshift(geom(Array.from({ length: 8 }, (_, j) => ({ x: hub!.x + 4 * trig.cos((Math.PI * j) / 4), y: hub!.y + 4 * trig.sin((Math.PI * j) / 4) })))) // the meadow's plaza, an 8-gon of 8 m across, before every path
   // lots: each strip clipped to the area and less the strips before it, so the plaza lots do not overlap
   const keep = (r: Pt[]) => Math.abs(ringArea(r)) >= MIN_AREA
   const all = (gs: Geom[]): Geom => (gs.length ? union(gs[0], ...gs.slice(1)) : []) // one clipper run for all of them
@@ -281,8 +282,8 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   if (pitchR && pitchLine) details.push(pitchR, pitchLine) // the outline and the halfway line
   let pav: Pt[] | undefined
   if (o.pavilion) {
-    const square = rng.next() < 0.5, k0 = rng.int(0, PAV_SPOTS - 1), R = 4.25 / Math.cos(Math.PI / 8), half = square ? 3.5 : 4.25
-    const shape = (mx: number, my: number): Pt[] => world(square ? rect(mx - 3.5, my - 3.5, mx + 3.5, my + 3.5) : Array.from({ length: 8 }, (_, j) => ({ x: mx + R * Math.cos((Math.PI / 8) * (2 * j + 1)), y: my + R * Math.sin((Math.PI / 8) * (2 * j + 1)) })))
+    const square = rng.next() < 0.5, k0 = rng.int(0, PAV_SPOTS - 1), R = 4.25 / trig.cos(Math.PI / 8), half = square ? 3.5 : 4.25
+    const shape = (mx: number, my: number): Pt[] => world(square ? rect(mx - 3.5, my - 3.5, mx + 3.5, my + 3.5) : Array.from({ length: 8 }, (_, j) => ({ x: mx + R * trig.cos((Math.PI / 8) * (2 * j + 1)), y: my + R * trig.sin((Math.PI / 8) * (2 * j + 1)) })))
     const e = half + 1 + 0.3 * RHO // the outer band: eight points (side midpoints, corners) this far in from the box edge
     const band: [number, number][] = [[e, cy], [box.w - e, cy], [cx, e], [cx, box.d - e], [e, e], [box.w - e, e], [e, box.d - e], [box.w - e, box.d - e]]
     const order = Array.from({ length: PAV_SPOTS }, (_, i) => (k0 + i) % PAV_SPOTS)
@@ -294,11 +295,11 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   }
   const blocked = [...paths, ...(pond ? [pond] : []), ...(pav ? [pav] : []), ...(pitchR ? [pitchR] : [])], centres: Pt[] = []
   const T = TREES[kind]
-  const ok = (c: Pt) => pointInRings(c, [area]) && !(pitchIn && pointInRings(c, [pitchIn])) && distToRing(c, area) >= CLEAR && !blocked.some((r) => near(c, r)) && centres.every((t) => Math.hypot(t.x - c.x, t.y - c.y) >= TREE_SPACE)
+  const ok = (c: Pt) => pointInRings(c, [area]) && !(pitchIn && pointInRings(c, [pitchIn])) && distToRing(c, area) >= CLEAR && !blocked.some((r) => near(c, r)) && centres.every((t) => trig.hypot(t.x - c.x, t.y - c.y) >= TREE_SPACE)
   const plant = (draw: () => Pt, lim = Infinity): boolean => {
     for (let i = 0; i < TRIES && centres.length < T.cap; i++) {
       const c = draw()
-      if (ok(c) && distToRing(c, area) <= lim) { centres.push(c); details.push(Array.from({ length: 6 }, (_, j) => ({ x: c.x + Math.cos(box.angle + (Math.PI * j) / 3), y: c.y + Math.sin(box.angle + (Math.PI * j) / 3) }))); return true }
+      if (ok(c) && distToRing(c, area) <= lim) { centres.push(c); details.push(Array.from({ length: 6 }, (_, j) => ({ x: c.x + trig.cos(box.angle + (Math.PI * j) / 3), y: c.y + trig.sin(box.angle + (Math.PI * j) / 3) }))); return true }
     }
     return false
   }
@@ -307,7 +308,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
     let c: Pt | null = null
     for (let i = 0; i < TRIES && !c; i++) { const p = anywhere(); if (pointInRings(p, [area]) && distToRing(p, area) >= CLEAR && (T.edge === undefined || distToRing(p, area) <= T.edge) && !blocked.some((r) => near(p, r))) c = p }
     const radius = T.r[0] + rng.next() * (T.r[1] - T.r[0])
-    if (c) for (let n = Math.round(radius); n > 0; n--) plant(() => { const a = rng.next() * 2 * Math.PI, d = radius * Math.sqrt(rng.next()); return { x: c!.x + d * Math.cos(a), y: c!.y + d * Math.sin(a) } })
+    if (c) for (let n = Math.round(radius); n > 0; n--) plant(() => { const a = rng.next() * 2 * Math.PI, d = radius * Math.sqrt(rng.next()); return { x: c!.x + d * trig.cos(a), y: c!.y + d * trig.sin(a) } })
   }
   if (T.scatter) for (let n = Math.floor(green.reduce((t, r) => t + Math.abs(ringArea(r)), 0) / T.scatter); n > 0; n--) plant(anywhere, T.edge)
   return { lots, details, kind, entrances: es.map((e) => e.p), lines, spine, hub, net }

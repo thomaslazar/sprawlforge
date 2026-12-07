@@ -8,6 +8,7 @@ import { PARK, ringGap } from './parking'
 import { CLEAR, MIN_OVERLAP, dist, entranceEdge, entranceFacades, pairFacing, rayHit, type Fronted } from './entrance'
 import type { Side } from './setback'
 import { fitShape, lSlab, offsetSlab, placeBoxes } from './shapes'
+import * as trig from '../math'
 
 /** R49: the zeilen variants (sheet A, B, D, F, G, H, I) with their weights */
 export type ZeilenVariant = 'plain' | 'staggered' | 'offset' | 'lpair' | 'angled' | 'parkTower' | 'across'
@@ -41,7 +42,7 @@ interface Line { y: number; a: number; b: number; /** the gap before this line i
  * any pattern tried laid: deterministic, but more patterns tried consume more draws before the variant's later ones).
  */
 function lines(geom: Geom, piece: Pt[], ang: number, need: number, t: number, r: Rng): Line[] {
-  const c = Math.cos(ang), s = Math.sin(ang), h = need / 2
+  const c = trig.cos(ang), s = trig.sin(ang), h = need / 2
   const toF = (p: Pt): Pt => ({ x: p.x * c + p.y * s, y: -p.x * s + p.y * c })
   const fromF = (x: number, y: number): Pt => ({ x: x * c - y * s, y: x * s + y * c })
   const F = piece.map(toF), ymin = Math.min(...F.map((p) => p.y)), ymax = Math.max(...F.map((p) => p.y))
@@ -142,7 +143,7 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
   const r = ctx.rng.lots, sh = ctx.rng.shapes
   const out: Slab[] = []
   const done = (ang: number): Zeilen => {
-    const c = Math.cos(ang), s = Math.sin(ang)
+    const c = trig.cos(ang), s = trig.sin(ang)
     for (const sl of out) { // the slab frame box of every footprint
       const xs = sl.b.footprint.map((p) => p.x * c + p.y * s), ys = sl.b.footprint.map((p) => -p.x * s + p.y * c)
       sl.x0 = Math.min(...xs); sl.x1 = Math.max(...xs); sl.y0 = Math.min(...ys); sl.y1 = Math.max(...ys)
@@ -159,12 +160,12 @@ function lay(piece: Pt[], chord: [Pt, Pt], fit: FitBox, ctx: BlockCtx, variant: 
     return done(fit.angle)
   }
 
-  const chordAng = Math.atan2(chord[1].y - chord[0].y, chord[1].x - chord[0].x)
+  const chordAng = trig.atan2(chord[1].y - chord[0].y, chord[1].x - chord[0].x)
   const sign = r.chance(0.5) ? 1 : -1
   const ang = chordAng + (variant === 'across' ? Math.PI / 2 : 0) + sign * (variant === 'angled' ? rad(15) : r.next() * rad(15))
   const shift = variant === 'offset' ? (r.chance(0.5) ? 1 : -1) as 1 | -1 : 1
   const headStart = variant === 'angled' ? r.chance(0.5) : false
-  const c = Math.cos(ang), s = Math.sin(ang), fromF = (x: number, y: number): Pt => ({ x: x * c - y * s, y: x * s + y * c })
+  const c = trig.cos(ang), s = trig.sin(ang), fromF = (x: number, y: number): Pt => ({ x: x * c - y * s, y: x * s + y * c })
   const a3 = (x0: number, y0: number, L: number) => ({ shape: 'A3', ...fitShape('A3', { origin: fromF(x0, y0), angle: ang, w: L, d: t }, sh) })
 
   let geom: Geom = [ring(piece)], head: Bld | null = null
@@ -250,7 +251,7 @@ export function slabDetails(fp: Pt[], shape: 'A3' | 'A24' | 'A25', entrance: num
  * ponytail: an off-frame A3 (the `angled` head slab) never pairs: its long sides face along the rows, no frame slab's facade is parallel to them. No rng.
  */
 export function zeilenFronts(z: Zeilen, piece: Pt[], sides: Side[]): { fronts: Fronted[]; pairs: Array<[number, number]> } {
-  const c = Math.cos(z.ang), s = Math.sin(z.ang), up: Pt = { x: -s, y: c }, down: Pt = { x: s, y: -c }
+  const c = trig.cos(z.ang), s = trig.sin(z.ang), up: Pt = { x: -s, y: c }, down: Pt = { x: s, y: -c }
   const toward = (b: Bld, d: Pt) => entranceEdge(b.footprint, { x: b.footprint[0].x + d.x * 1e5, y: b.footprint[0].y + d.y * 1e5 })
   /** the facades `b` would enter toward `d`; `set` also stores the entrance (scoring a pairing must not) */
   const face = (b: Bld, d: Pt, set = false) => { const e = toward(b, d); if (set) b.entrance = e; return { ...entranceFacades({ ...b, entrance: e }), b } }

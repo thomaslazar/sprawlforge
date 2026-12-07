@@ -7,6 +7,7 @@ import { axisOf, detourOvershoots, drivePoly, entranceFacades } from './entrance
 import type { ParkingLayout } from '../types'
 import type { Bld } from './layout'
 import type { Side } from './setback'
+import * as trig from '../math'
 export { ringGap }
 // test helpers for the lot pass (not production code)
 import { boxOf, pointInRings, ringArea, segHit, segmentsIntersect, type Pt } from '../geometry'
@@ -26,7 +27,7 @@ export const dryTerrain: Terrain = {
 }
 
 export const circleRing = (c: Pt, r: number, n: number): Pt[] =>
-  Array.from({ length: n }, (_, i) => ({ x: c.x + r * Math.cos((2 * Math.PI * i) / n), y: c.y + r * Math.sin((2 * Math.PI * i) / n) }))
+  Array.from({ length: n }, (_, i) => ({ x: c.x + r * trig.cos((2 * Math.PI * i) / n), y: c.y + r * trig.sin((2 * Math.PI * i) / n) }))
 
 export const distToRing = (p: Pt, ring: Pt[]): number => distToPolyline(p, [...ring, ring[0]])
 
@@ -40,12 +41,12 @@ export const expectBox = (ring: Pt[], box: { x0: number; y0: number; x1: number;
 
 /** circular-arc points from a to b (both included) with total angle `degrees`, bulging to the left of a -> b ('inward' for a counter-clockwise lot) */
 export const arc = (a: Pt, b: Pt, degrees: number, n: number, _side: 'inward'): Pt[] => {
-  const th = (degrees * Math.PI) / 180, L = Math.hypot(b.x - a.x, b.y - a.y), r = L / 2 / Math.sin(th / 2)
+  const th = (degrees * Math.PI) / 180, L = trig.hypot(b.x - a.x, b.y - a.y), r = L / 2 / trig.sin(th / 2)
   const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, nrm = { x: -u.y, y: u.x }
-  const c = { x: (a.x + b.x) / 2 + nrm.x * (r * Math.cos(th / 2) * -1), y: (a.y + b.y) / 2 + nrm.y * (r * Math.cos(th / 2) * -1) }
+  const c = { x: (a.x + b.x) / 2 + nrm.x * (r * trig.cos(th / 2) * -1), y: (a.y + b.y) / 2 + nrm.y * (r * trig.cos(th / 2) * -1) }
   return Array.from({ length: n }, (_, i) => {
     const f = -th / 2 + (th * i) / (n - 1)
-    return { x: c.x + r * (Math.sin(f) * u.x + Math.cos(f) * nrm.x), y: c.y + r * (Math.sin(f) * u.y + Math.cos(f) * nrm.y) }
+    return { x: c.x + r * (trig.sin(f) * u.x + trig.cos(f) * nrm.x), y: c.y + r * (trig.sin(f) * u.y + trig.cos(f) * nrm.y) }
   })
 }
 
@@ -60,7 +61,7 @@ export const lShape = (w: number, h: number, bite: number): Pt[] => [
 export const arcSide = (c: Pt, r: number, degrees: number, n: number): Pt[] =>
   Array.from({ length: n }, (_, i) => {
     const a = (degrees * Math.PI / 180 * i) / (n - 1)
-    return { x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) }
+    return { x: c.x + r * trig.cos(a), y: c.y + r * trig.sin(a) }
   })
 
 /** largest intersection area over all pairs of polygons */
@@ -93,14 +94,14 @@ export const overlapPairs = (polys: Pt[][], min: number): Array<[number, number,
 }
 
 /** length of a lot's chord */
-export const frontage = (lot: { chord: [Pt, Pt] }): number => Math.hypot(lot.chord[1].x - lot.chord[0].x, lot.chord[1].y - lot.chord[0].y)
+export const frontage = (lot: { chord: [Pt, Pt] }): number => trig.hypot(lot.chord[1].x - lot.chord[0].x, lot.chord[1].y - lot.chord[0].y)
 
 /** interior angles in degrees (ring in either orientation) */
 export const interiorAngles = (ring: Pt[]): number[] => {
   const s = ringArea(ring) >= 0 ? 1 : -1, n = ring.length
   return ring.map((p, i) => {
     const a = ring[(i + n - 1) % n], b = ring[(i + 1) % n]
-    const turn = Math.atan2((p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x), (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y))
+    const turn = trig.atan2((p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x), (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y))
     return 180 - (s * turn * 180) / Math.PI
   })
 }
@@ -111,14 +112,14 @@ export const minNonArcEdge = (ring: Pt[]): number => {
   const arcPt = interiorAngles(ring).map((a) => Math.abs(180 - a) <= 15.5)
   const arc = arcEdges(ring, (i) => arcPt[i])
   let m = Infinity
-  for (let i = 0; i < n; i++) if (!arc[i]) m = Math.min(m, Math.hypot(ring[(i + 1) % n].x - ring[i].x, ring[(i + 1) % n].y - ring[i].y))
+  for (let i = 0; i < n; i++) if (!arc[i]) m = Math.min(m, trig.hypot(ring[(i + 1) % n].x - ring[i].x, ring[(i + 1) % n].y - ring[i].y))
   return m
 }
 
 /** R7 corner lot quad (corner, projection, inner point, projection) for interior angle theta, depth D 16 */
 export const cornerQuad = (thetaDeg: number, D = 16): Pt[] => {
-  const th = (thetaDeg * Math.PI) / 180, t = D / Math.tan(th / 2), m = D / Math.sin(th / 2)
-  return [{ x: 0, y: 0 }, { x: t, y: 0 }, { x: m * Math.cos(th / 2), y: m * Math.sin(th / 2) }, { x: t * Math.cos(th), y: t * Math.sin(th) }]
+  const th = (thetaDeg * Math.PI) / 180, t = D / trig.tan(th / 2), m = D / trig.sin(th / 2)
+  return [{ x: 0, y: 0 }, { x: t, y: 0 }, { x: m * trig.cos(th / 2), y: m * trig.sin(th / 2) }, { x: t * trig.cos(th), y: t * trig.sin(th) }]
 }
 export const q90 = cornerQuad(90), q65 = cornerQuad(65), q40 = cornerQuad(40)
 
@@ -140,7 +141,7 @@ export const insideRing = (inner: Pt[], outer: Pt[], tol: number): boolean => in
 
 /** the smaller fit-box side on the ring's longest edge */
 export const minWidth = (r: Pt[]): number => {
-  const e = r.map((p, i): [Pt, Pt] => [p, r[(i + 1) % r.length]]).reduce((b, x) => (Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) > Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) ? x : b))
+  const e = r.map((p, i): [Pt, Pt] => [p, r[(i + 1) % r.length]]).reduce((b, x) => (trig.hypot(x[1].x - x[0].x, x[1].y - x[0].y) > trig.hypot(b[1].x - b[0].x, b[1].y - b[0].y) ? x : b))
   const f = fitBox(r, e)
   return Math.min(f.w, f.d)
 }
@@ -155,10 +156,10 @@ export const connected = (polys: Pt[][]): boolean => {
 /** the polygon has an edge parallel (<= 5 degrees) to one of the building's entrance facades, its midpoint within `tol` m of it (R61.3) */
 export const nearFacade = (poly: Pt[], b: { shape: string; footprint: Pt[]; details?: Pt[][]; entrance?: number }, tol: number): boolean =>
   entranceFacades({ details: [], ...b } as Bld).facades.some((f) => {
-    const u = { x: f.b.x - f.a.x, y: f.b.y - f.a.y }, L = Math.hypot(u.x, u.y)
+    const u = { x: f.b.x - f.a.x, y: f.b.y - f.a.y }, L = trig.hypot(u.x, u.y)
     return poly.some((p, i) => {
-      const q = poly[(i + 1) % poly.length], e = { x: q.x - p.x, y: q.y - p.y }, l = Math.hypot(e.x, e.y)
-      if (l <= 1e-6 || Math.abs(u.x * e.y - u.y * e.x) / (L * l) > Math.sin((5 * Math.PI) / 180)) return false
+      const q = poly[(i + 1) % poly.length], e = { x: q.x - p.x, y: q.y - p.y }, l = trig.hypot(e.x, e.y)
+      if (l <= 1e-6 || Math.abs(u.x * e.y - u.y * e.x) / (L * l) > trig.sin((5 * Math.PI) / 180)) return false
       // the part of the lot edge that runs along the facade (a merged gap lot, visual wave B, runs past a staggered slab's end): its middle within tol of the facade
       const t = (v: Pt) => ((v.x - f.a.x) * u.x + (v.y - f.a.y) * u.y) / L, t0 = Math.max(0, Math.min(t(p), t(q))), t1 = Math.min(L, Math.max(t(p), t(q)))
       if (t1 < t0) return distToPolyline({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, [f.a, f.b]) <= tol
@@ -209,7 +210,7 @@ const segRing = (a: Pt, b: Pt, ring: Pt[]): number =>
  * chord), else its first point; every side within 1.25 m of the mouth is measured by its chord and the best counts; no side so near: the chord nearest the first point
  */
 export const legAngle = (a: Pt, b: Pt, chords: Array<[Pt, Pt]>, reach?: Pt[][]): number => {
-  const deg = ([c0, c1]: [Pt, Pt]) => (Math.asin(Math.min(1, Math.abs((b.x - a.x) * (c1.y - c0.y) - (b.y - a.y) * (c1.x - c0.x)) / (Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c1.x - c0.x, c1.y - c0.y)))) * 180) / Math.PI
+  const deg = ([c0, c1]: [Pt, Pt]) => (trig.asin(Math.min(1, Math.abs((b.x - a.x) * (c1.y - c0.y) - (b.y - a.y) * (c1.x - c0.x)) / (trig.hypot(b.x - a.x, b.y - a.y) * trig.hypot(c1.x - c0.x, c1.y - c0.y)))) * 180) / Math.PI
   const ts = (reach ?? []).flatMap((r) => r.slice(1).flatMap((q, i) => { const t = segHit(a, b, r[i], q); return t === null ? [] : [t] }))
   const m = ts.length ? { x: a.x + (b.x - a.x) * Math.min(...ts), y: a.y + (b.y - a.y) * Math.min(...ts) } : a
   const near = reach ? chords.filter((_, k) => reach[k] && distToPolyline(m, reach[k]) <= 1.25) : []
@@ -223,7 +224,7 @@ export const legAngle = (a: Pt, b: Pt, chords: Array<[Pt, Pt]>, reach?: Pt[][]):
 export const extensionFaults = (net: NetLot[], chords: Array<[Pt, Pt]>, buildings: Pt[][], reach?: Pt[][]): string[] => net.flatMap((l) => drivesOf(l).filter((d) => d.kind === 'extension').map((d) => d.p)).flatMap((p, k) => {
   const out: string[] = []
   if (p.length !== 2) return [`${k}: ${p.length - 1} legs`]
-  const [a, b] = p, len = Math.hypot(b.x - a.x, b.y - a.y)
+  const [a, b] = p, len = trig.hypot(b.x - a.x, b.y - a.y)
   if (len > 15 + 1e-6) out.push(`${k}: ${len.toFixed(1)} m long`)
   const lots = net.filter((x) => !x.drive && !insideOrOn(b, x.poly, 0.05)).map((x) => x.poly), gap = Math.min(Infinity, ...[...buildings, ...lots].map((r) => segRing(a, b, r)))
   if (gap < 2 - 0.05) out.push(`${k}: ${gap.toFixed(2)} m clear`)

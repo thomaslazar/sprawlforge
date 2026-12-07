@@ -2,6 +2,7 @@ import * as clip from '../clip'
 import type { MultiPolygon } from '../clip'
 import { boxOf, makeNearTieCheck, pointInRings, ringArea, segTouchesBox, type Pt } from '../geometry'
 import type { Road, Terrain } from '../types'
+import * as trig from '../math'
 
 export interface PlanarGraph {
   vertices: Pt[]
@@ -13,7 +14,7 @@ type Edge = PlanarGraph['edges'][number]
 const CELL = 200
 const EPS = 1e-7
 
-const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
+const dist = (a: Pt, b: Pt): number => trig.hypot(a.x - b.x, a.y - b.y)
 const cellOf = (p: Pt): [number, number] => [Math.floor(p.x / CELL), Math.floor(p.y / CELL)]
 const cellKey = (cx: number, cy: number): string => `${cx},${cy}`
 
@@ -83,7 +84,7 @@ export function snapStreets(roads: Road[], boundaries: Pt[][], snapTol = 5): Roa
     const ext = (v: number | undefined, end: Pt, prev: Pt): Pt[] => {
       if (v === undefined) return []
       const f = graph.vertices[v], ux = end.x - prev.x, uy = end.y - prev.y, wx = f.x - end.x, wy = f.y - end.y
-      const turn = Math.abs(Math.atan2(ux * wy - uy * wx, ux * wx + uy * wy))
+      const turn = Math.abs(trig.atan2(ux * wy - uy * wx, ux * wx + uy * wy))
       return pts.some((q) => q.x === f.x && q.y === f.y) || turn > (100 * Math.PI) / 180 ? [] : [f]
     }
     const n = pts.length
@@ -133,7 +134,7 @@ function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
         if (!arr) continue
         for (const i of arr) {
           const v = vertices[i]
-          const d = Math.hypot(v.x - p.x, v.y - p.y)
+          const d = trig.hypot(v.x - p.x, v.y - p.y)
           if (d > bestD) continue
           const rank = (Math.floor(v.x / CELL) - bx + 1) * 3 + (Math.floor(v.y / CELL) - by + 1)
           if (d < bestD || rank > bestRank || (rank === bestRank && i > best)) { bestD = d; best = i; bestRank = rank }
@@ -268,7 +269,7 @@ function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
     // a free end lying exactly on the edge (a spoke starting on a ring road laid down after it) splits the edge
     // at itself: linking it to a coincident new vertex made a zero-length edge, which has no angle for the face walk
     if (free && bestD >= 1e-3) {
-      const end = [e.a, e.b].find((i) => Math.hypot(vertices[i].x - bestPt!.x, vertices[i].y - bestPt!.y) < 1)
+      const end = [e.a, e.b].find((i) => trig.hypot(vertices[i].x - bestPt!.x, vertices[i].y - bestPt!.y) < 1)
       const w = end ?? vAdd(bestPt)
       addEdge(e.a, w, e.roadId)
       addEdge(w, e.b, e.roadId)
@@ -382,8 +383,8 @@ export function facesOf(g: PlanarGraph): Pt[][] {
   const sortedAdj: number[][] = neighborSet.map((set, v) => {
     const p = g.vertices[v]
     return [...set].sort((i, j) => {
-      const ai = Math.atan2(g.vertices[i].y - p.y, g.vertices[i].x - p.x)
-      const aj = Math.atan2(g.vertices[j].y - p.y, g.vertices[j].x - p.x)
+      const ai = trig.atan2(g.vertices[i].y - p.y, g.vertices[i].x - p.x)
+      const aj = trig.atan2(g.vertices[j].y - p.y, g.vertices[j].x - p.x)
       return ai - aj
     })
   })
@@ -425,7 +426,7 @@ export function facesOf(g: PlanarGraph): Pt[][] {
   return rings.filter((r) => new Set(r.map((p) => `${p.x},${p.y}`)).size >= 3 && ringArea(r) > 0)
 }
 
-const samePt = (a: Pt, b: Pt): boolean => Math.hypot(a.x - b.x, a.y - b.y) < 1e-6
+const samePt = (a: Pt, b: Pt): boolean => trig.hypot(a.x - b.x, a.y - b.y) < 1e-6
 
 /** repeated-vertex spans v[i..j] (i < j) of a ring */
 export function repeatSpans(ring: Pt[]): Array<[number, number]> {

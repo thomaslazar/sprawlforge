@@ -1,6 +1,7 @@
 import { pointInRings, ringArea, type Pt } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import type { District, Pier, SectorParams, Terrain } from '../types'
+import * as trig from '../math'
 
 const EDGE_STEP = 30
 const ROOT_WATER_TOL = 30
@@ -12,7 +13,7 @@ const MAX_PIERS_PER_DISTRICT = 2
 // compass probes, clockwise from east
 const COMPASS: Pt[] = [0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
   const r = (deg * Math.PI) / 180
-  return { x: Math.cos(r), y: Math.sin(r) }
+  return { x: trig.cos(r), y: trig.sin(r) }
 })
 
 const toPt = ([x, y]: [number, number]): Pt => ({ x, y })
@@ -22,7 +23,7 @@ function nearestOnSegment(p: Pt, a: Pt, b: Pt): number {
   const aby = b.y - a.y
   const len2 = abx * abx + aby * aby || 1
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2))
-  return Math.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby))
+  return trig.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby))
 }
 
 function distToRings(p: Pt, rings: Pt[][]): number {
@@ -39,7 +40,7 @@ function perimeterSamples(poly: Pt[], step: number): Pt[] {
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i]
     const b = poly[(i + 1) % poly.length]
-    const len = Math.hypot(b.x - a.x, b.y - a.y)
+    const len = trig.hypot(b.x - a.x, b.y - a.y)
     const steps = Math.max(1, Math.floor(len / step))
     for (let k = 0; k < steps; k++)
       pts.push({ x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps })

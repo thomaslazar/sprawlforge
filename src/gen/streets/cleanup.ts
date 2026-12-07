@@ -2,6 +2,7 @@ import { polylineLength, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import type { Road } from '../types'
 import { FRONTAGE_ID_PREFIX, type RoadIndex } from './trace'
+import * as trig from '../math'
 
 const STEP = 5
 
@@ -19,7 +20,7 @@ export function closeRuns(pts: Pt[], index: RoadIndex, near: number, selfId: str
   let done = 0
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i]
-    const seg = Math.hypot(b.x - a.x, b.y - a.y)
+    const seg = trig.hypot(b.x - a.x, b.y - a.y)
     const n = Math.max(1, Math.ceil(seg / STEP))
     for (let k = i === 1 ? 0 : 1; k <= n; k++) {
       const q = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }
@@ -119,7 +120,7 @@ export function dropStreetHairpins(streets: Road[], index: RoadIndex, chord = 40
     if (r.id.startsWith(FRONTAGE_ID_PREFIX) || r.points.length < 2) return true
     const a = r.points[0], b = r.points[r.points.length - 1]
     const ha = index.nearestMatching(a, 6, (h) => h.id !== r.id), hb = index.nearestMatching(b, 6, (h) => h.id !== r.id)
-    const hook = ha && hb && ha.id === hb.id && Math.hypot(a.x - b.x, a.y - b.y) < chord && polylineLength(r.points) < maxLength
+    const hook = ha && hb && ha.id === hb.id && trig.hypot(a.x - b.x, a.y - b.y) < chord && polylineLength(r.points) < maxLength
     if (hook) index.remove(r.id)
     return !hook
   })

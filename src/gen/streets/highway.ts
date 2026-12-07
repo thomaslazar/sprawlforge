@@ -9,6 +9,7 @@ import type {
 import { TEE_SNAP_M } from './join'
 import { buildRoadField, type BasisField, type RoadField } from './field'
 import { FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
+import * as trig from '../math'
 
 export const HIGHWAY_WIDTH = 32
 
@@ -24,7 +25,7 @@ const clamp = (lo: number, hi: number, v: number) => Math.max(lo, Math.min(hi, v
 const clampToWindow = (p: Pt, sizeM: number): Pt => ({ x: clamp(0, sizeM, p.x), y: clamp(0, sizeM, p.y) })
 
 const normalize = (v: Pt): Pt => {
-  const len = Math.hypot(v.x, v.y) || 1
+  const len = trig.hypot(v.x, v.y) || 1
   return { x: v.x / len, y: v.y / len }
 }
 
@@ -34,11 +35,11 @@ export function spineBasis(angle: number, weight = 2): BasisField {
 
 /** clamp the angle of `to` to at most maxRad from `from` (both unit vectors) */
 function clampAngleTo(from: Pt, to: Pt, maxRad: number): Pt {
-  const a0 = Math.atan2(from.y, from.x)
-  const a1 = Math.atan2(to.y, to.x)
-  const diff = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0))
+  const a0 = trig.atan2(from.y, from.x)
+  const a1 = trig.atan2(to.y, to.x)
+  const diff = trig.atan2(trig.sin(a1 - a0), trig.cos(a1 - a0))
   const a = a0 + clamp(-maxRad, maxRad, diff)
-  return { x: Math.cos(a), y: Math.sin(a) }
+  return { x: trig.cos(a), y: trig.sin(a) }
 }
 
 interface EdgeSpec {
@@ -121,7 +122,7 @@ function traceFromEdge(
 
     // R12: the recent approach heading is the last ~50 m (a single step jitters on a bend)
     let back = points.length - 1
-    for (let run = 0; back > 0 && run < APPROACH_M; back--) run += Math.hypot(points[back].x - points[back - 1].x, points[back].y - points[back - 1].y)
+    for (let run = 0; back > 0 && run < APPROACH_M; back--) run += trig.hypot(points[back].x - points[back - 1].x, points[back].y - points[back - 1].y)
     const prev = back < points.length - 1 ? points[back] : last
     const heading = normalize({ x: last.x - prev.x, y: last.y - prev.y })
     const tangent = courseTangentAt(river.course, last)
@@ -325,9 +326,9 @@ export function nearestT(p: Pt, line: Pt[]): { dist: number; t: number } {
     const b = line[i + 1]
     const abx = b.x - a.x
     const aby = b.y - a.y
-    const l = Math.hypot(abx, aby)
+    const l = trig.hypot(abx, aby)
     const f = clamp(0, 1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / (l * l || 1))
-    const d = Math.hypot(p.x - (a.x + f * abx), p.y - (a.y + f * aby))
+    const d = trig.hypot(p.x - (a.x + f * abx), p.y - (a.y + f * aby))
     if (d < best) { best = d; bestT = (acc + f * l) / total }
     acc += l
   }
@@ -343,12 +344,12 @@ export function highwayCrossings(highway: Road, roads: Road[], segments: Highway
     for (let i = 0; i < road.points.length - 1; i++) {
       let acc = 0
       for (let j = 0; j < hp.length - 1; j++) {
-        const l = Math.hypot(hp[j + 1].x - hp[j].x, hp[j + 1].y - hp[j].y)
+        const l = trig.hypot(hp[j + 1].x - hp[j].x, hp[j + 1].y - hp[j].y)
         const f = segHit(hp[j], hp[j + 1], road.points[i], road.points[i + 1])
         // a road that merely ends on the highway (T-junction, or an end inside the highway strip) does not cross it
         const rp = road.points
         const hitPt = f === null ? null : { x: hp[j].x + f * (hp[j + 1].x - hp[j].x), y: hp[j].y + f * (hp[j + 1].y - hp[j].y) }
-        const atEnd = hitPt && [rp[0], rp[rp.length - 1]].some((e) => Math.hypot(e.x - hitPt.x, e.y - hitPt.y) < HIGHWAY_WIDTH / 2 + 6)
+        const atEnd = hitPt && [rp[0], rp[rp.length - 1]].some((e) => trig.hypot(e.x - hitPt.x, e.y - hitPt.y) < HIGHWAY_WIDTH / 2 + 6)
         if (f !== null && !atEnd) {
           const at = (acc + f * l) / total
           const level = levelAt(segments, at)
@@ -398,7 +399,7 @@ function nearestTWithin(line: Pt[], reach: number): (p: Pt) => { dist: number; t
   for (let i = 0; i < line.length - 1; i++) {
     const a = line[i]
     const b = line[i + 1]
-    const l = Math.hypot(b.x - a.x, b.y - a.y)
+    const l = trig.hypot(b.x - a.x, b.y - a.y)
     accAt.push(acc)
     lens.push(l)
     acc += l
@@ -425,7 +426,7 @@ function nearestTWithin(line: Pt[], reach: number): (p: Pt) => { dist: number; t
       const aby = b.y - a.y
       const l = lens[i]
       const f = clamp(0, 1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / (l * l || 1))
-      const d = Math.hypot(p.x - (a.x + f * abx), p.y - (a.y + f * aby))
+      const d = trig.hypot(p.x - (a.x + f * abx), p.y - (a.y + f * aby))
       if (d < best) { best = d; bestT = (accAt[i] + f * l) / total }
     }
     return best < reach ? { dist: best, t: bestT } : null
@@ -443,7 +444,7 @@ export function cutStreetsAtGround(streets: Road[], highway: Road, segments: Hig
     for (let i = 1; i < street.points.length; i++) {
       const a = street.points[i - 1]
       const b = street.points[i]
-      const k = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / DENSE_M)
+      const k = Math.ceil(trig.hypot(b.x - a.x, b.y - a.y) / DENSE_M)
       for (let s = 1; s <= k; s++) dense.push({ x: a.x + ((b.x - a.x) * s) / k, y: a.y + ((b.y - a.y) * s) / k })
     }
     const cut = dense.map(inCut)
@@ -504,7 +505,7 @@ export function buildInterchanges(
       const ta = artT + (side * RAMP_ART_M) / artLen
       if (ta < 0 || ta > 1) return null
       const a = pointAtT(art.points, ta)
-      const d = Math.hypot(a.x - at.x, a.y - at.y) || 1
+      const d = trig.hypot(a.x - at.x, a.y - at.y) || 1
       const ctrl = { x: at.x + ((a.x - at.x) / d) * RAMP_BULGE_M, y: at.y + ((a.y - at.y) / d) * RAMP_BULGE_M }
       for (const dir of [-1, 1]) {
         const th = c.at + (dir * RAMP_HWY_M) / len
@@ -523,7 +524,7 @@ export function buildInterchanges(
     const at = pointAtT(hp, c.at)
     const h = courseTangentAt(hp, at)
     const a = courseTangentAt(arterials.get(c.roadId)!.points, at)
-    return Math.abs(h.x * a.x + h.y * a.y) <= Math.cos(Math.PI / 4)
+    return Math.abs(h.x * a.x + h.y * a.y) <= trig.cos(Math.PI / 4)
   }
   /** both sides run >= IC_CONTINUE_M of arc from the crossing, or meet another arterial within it */
   const continues = (c: HighwayCrossing) => {
@@ -714,7 +715,7 @@ export function trimFrontage(frontage: Road[], highway: Road, segments: HighwayS
     for (let i = 1; i < r.points.length; i++) {
       const a = r.points[i - 1]
       const b = r.points[i]
-      const k = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / DENSE_M)
+      const k = Math.ceil(trig.hypot(b.x - a.x, b.y - a.y) / DENSE_M)
       for (let s = 1; s <= k; s++) dense.push({ x: a.x + ((b.x - a.x) * s) / k, y: a.y + ((b.y - a.y) * s) / k })
     }
     const keep = (p: Pt) => levelAt(segments, nearestT(p, highway.points).t) !== 'sunken'

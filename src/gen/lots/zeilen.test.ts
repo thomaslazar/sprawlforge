@@ -1,3 +1,4 @@
+import * as trig from '../math'
 import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea, type Pt } from '../geometry'
@@ -17,7 +18,7 @@ import { ZEILEN_VARIANTS, drawZeilen, layZeilen, serveFacing, slabDetails, zeile
 
 const pc = rectPoly(0, 0, 200, 150), chord: [Pt, Pt] = [pc[0], pc[1]]
 const ctx = (seed: number, zone: SheetZone): BlockCtx => ({ zone, density: densityClass(0.5), rng: { lots: mulberry32(seed), shapes: mulberry32(seed + 1000), composites: mulberry32(seed + 2000) } })
-const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y) // the generator's own length: Math.hypot can sit an ulp off it at a whole 20 m
 /** `c` with a fabric stream: mulberry32(s + 5000), or with `v` a stub whose weighted() gives `v` and whose pick() gives 12 */
 const addFabric = (c: BlockCtx, s: number, v?: ZeilenVariant): BlockCtx => ({ ...c, rng: { ...c.rng, fabric: v ? ({ ...mulberry32(s + 5000), weighted: () => v, pick: () => 12 } as unknown as Rng) : mulberry32(s + 5000) } })
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
