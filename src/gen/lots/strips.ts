@@ -324,6 +324,17 @@ function pinches(r0: Pt[]): Pt[][] {
   }
   return n >= 3 && ringArea(r) >= 1 ? [r] : []
 }
+/** a vertex within SNAP of a non-adjacent edge's interior is copied into that edge, so `pinches` sees the touch (REF.river B1901: a hall notch's corner 0.4 mm off the yard's outer edge) */
+function touchSplit(r: Pt[]): Pt[] {
+  const n = r.length, add: Array<Array<{ t: number; p: Pt }>> = r.map(() => []) // one pass over the original vertices: inserted copies are never tested again
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const a = r[j], b = r[(j + 1) % n], p = r[i]
+    if (i === j || i === (j + 1) % n || dist(p, a) < SNAP || dist(p, b) < SNAP) continue
+    const dx = b.x - a.x, dy = b.y - a.y, t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)
+    if (t > 0 && t < 1 && dist(p, { x: a.x + t * dx, y: a.y + t * dy }) < SNAP) add[j].push({ t, p: { ...p } })
+  }
+  return r.flatMap((v, j) => [v, ...add[j].sort((x, y) => x.t - y.t).map((x) => x.p)])
+}
 /**
  * A counter-clockwise lot ring made simple (T11): spikes and duplicates go; a ring that still crosses or touches itself is
  * re-filled by the clipper (positive winding only) and its outlines split at their pinches (the clipper's zero-width necks); clockwise loops,
@@ -332,5 +343,5 @@ function pinches(r0: Pt[]): Pt[][] {
 export function simpleParts(r0: Pt[]): Pt[][] {
   const r = dropSpikes(r0)
   if (r.length >= 3 && isSimple(r) && pinches(r).length === 1) return ringArea(r) >= 1 ? [r] : []
-  return unionPositive(ring(r)).flatMap((pg) => pinches(unring(pg[0]))).filter(isSimple) // positive fill: a lobe twisted clockwise is no part of the lot
+  return unionPositive(ring(r)).flatMap((pg) => pinches(touchSplit(unring(pg[0])))).filter(isSimple) // positive fill: a lobe twisted clockwise is no part of the lot
 }

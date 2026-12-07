@@ -114,6 +114,9 @@ describe('stripLots', () => {
     // a pinch (one vertex visited twice) splits into its two loops
     const pinched = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 10 }, { x: 20, y: 20 }, { x: 10, y: 10 }, { x: 0, y: 10 }]
     expect(simpleParts(pinched).map((r) => Math.round(ringArea(r))).sort((a, b) => a - b)).toEqual([50, 100])
+    // a vertex 0.4 mm across another edge's interior is a pinch too (REF.river B1901 yard: a hall notch's corner on the outer edge): its loops, not nothing
+    const touch = [{ x: 1004.33, y: 753.832 }, { x: 1004.442, y: 754.103 }, { x: 1006.491, y: 756.152 }, { x: 1007.076, y: 756.807 }, { x: 1005.677, y: 758.273 }, { x: 1089.311, y: 854.256 }, { x: 1117.576, y: 893.839 }, { x: 1139.353, y: 927.48 }, { x: 1147.165, y: 954.703 }, { x: 1147.165, y: 954.995 }, { x: 1147.373, y: 955.497 }, { x: 1154.743, y: 989.582 }, { x: 1154.743, y: 990.042 }, { x: 1154.87, y: 990.349 }, { x: 1156.177, y: 1000.346 }, { x: 1153.888, y: 999.4 }, { x: 1127.164, y: 1007.676 }, { x: 1099.802, y: 963.665 }, { x: 1142.177, y: 937.32 }, { x: 1117.361, y: 897.406 }, { x: 1074.986, y: 923.75 }, { x: 993.061, y: 791.977 }, { x: 1000.575, y: 749.819 }]
+    expect(simpleParts(touch).map((r) => Math.round(ringArea(r))).sort((a, b) => a - b)).toEqual([2288, 7401])
     // a lobe twisted clockwise is dropped, a long thin needle is kept
     const bow = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }, { x: 10, y: 10 }]
     for (const r of simpleParts(bow)) expect(ringArea(r)).toBeGreaterThan(0)
