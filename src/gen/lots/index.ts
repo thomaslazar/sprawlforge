@@ -198,8 +198,9 @@ export function fillLots(
   const fit = (b: Block) => {
     const ps = piecesOf(b).filter((p) => !p.holes.length).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
     if (!ps.length) return null
-    const sides = sidesOf(ps[0].poly, ps[0].setbacks)
-    const box = fitBox(ps[0].poly, sides.reduce((s, x) => (dist(...x.chord) > dist(...s.chord) ? x : s)).chord)
+    const sides = sidesOf(ps[0].poly, ps[0].setbacks), streets = sides.filter((x) => x.setback >= 7) // the ground faces a street: a window edge (setback 0) is no front (seed 4 B5302)
+    if (!streets.length) return null
+    const box = fitBox(ps[0].poly, streets.reduce((s, x) => (dist(...x.chord) > dist(...s.chord) ? x : s)).chord)
     const at = boxRing(box).reduce((t, p) => ({ x: t.x + p.x / 4, y: t.y + p.y / 4 }), { x: 0, y: 0 })
     return inWater(terrain, at) ? null : { pieces: ps.map((p) => p.poly), box, sides }
   }
