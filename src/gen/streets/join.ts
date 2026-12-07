@@ -5,6 +5,7 @@ import type { Road, Terrain } from '../types'
 import { distToPolyline } from '../terrain/rivers'
 import { PIN_SLACK, smoothBends } from './smooth'
 import type { RoadIndex } from './trace'
+import * as trig from '../math'
 
 /** how far along the target road (fraction of separation) a join aims past the foot */
 export const JOIN_AHEAD = 0.5
@@ -23,7 +24,7 @@ const JOIN_ARRIVE = (60 * Math.PI) / 180
 /** end pass: widest total turn of a connector (end heading → chord → arrival direction) */
 const JOIN_MAX_TURN = Math.PI / 2
 
-const angleBetween = (u: Pt, v: Pt) => Math.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y)))
+const angleBetween = (u: Pt, v: Pt) => trig.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y)))
 
 /** unit direction in which a join from p (heading dir) arrives at target on a road with direction `tangent` */
 function arrival(p: Pt, dir: Pt, target: Pt, tangent: Pt): Pt {
@@ -32,8 +33,8 @@ function arrival(p: Pt, dir: Pt, target: Pt, tangent: Pt): Pt {
   let n = { x: -t.y, y: t.x }
   if (n.x * (p.x - target.x) + n.y * (p.y - target.y) < 0) n = { x: -n.x, y: -n.y }
   // a walker already heading into the road more steeply than JOIN_ARRIVE keeps its own heading (a grid T stays straight)
-  return -(n.x * dir.x + n.y * dir.y) > Math.sin(JOIN_ARRIVE) ? dir
-    : { x: t.x * Math.cos(JOIN_ARRIVE) - n.x * Math.sin(JOIN_ARRIVE), y: t.y * Math.cos(JOIN_ARRIVE) - n.y * Math.sin(JOIN_ARRIVE) }
+  return -(n.x * dir.x + n.y * dir.y) > trig.sin(JOIN_ARRIVE) ? dir
+    : { x: t.x * trig.cos(JOIN_ARRIVE) - n.x * trig.sin(JOIN_ARRIVE), y: t.y * trig.cos(JOIN_ARRIVE) - n.y * trig.sin(JOIN_ARRIVE) }
 }
 
 /**
@@ -42,7 +43,7 @@ function arrival(p: Pt, dir: Pt, target: Pt, tangent: Pt): Pt {
  * sample is excluded (p is already on the road); null when `reject` is true for any sample.
  */
 export function joinCurve(p: Pt, dir: Pt, target: Pt, tangent: Pt, reject: (q: Pt, dirAt: Pt) => boolean): Pt[] | null {
-  const len = Math.hypot(target.x - p.x, target.y - p.y)
+  const len = trig.hypot(target.x - p.x, target.y - p.y)
   if (len <= JOIN_SNAP) {
     const dl = len || 1, d = { x: (target.x - p.x) / dl, y: (target.y - p.y) / dl }
     const k = Math.max(3, Math.ceil(len / 10)) // every 10 m, at least 2 interior samples
@@ -64,7 +65,7 @@ export function joinCurve(p: Pt, dir: Pt, target: Pt, tangent: Pt, reject: (q: P
       x: u * u * u * p.x + 3 * u * u * s * c1.x + 3 * u * s * s * c2.x + s * s * s * target.x,
       y: u * u * u * p.y + 3 * u * u * s * c1.y + 3 * u * s * s * c2.y + s * s * s * target.y,
     }
-    const dl = Math.hypot(q.x - prev.x, q.y - prev.y) || 1
+    const dl = trig.hypot(q.x - prev.x, q.y - prev.y) || 1
     if (reject(q, { x: (q.x - prev.x) / dl, y: (q.y - prev.y) / dl })) return null
     prev = q
     out.push(q)
@@ -95,7 +96,7 @@ export function crossingGuard(index: RoadIndex, from: Pt, target: Pt, ownId: str
     const third = index.firstCrossing(prev, q, (id, cls) => cls === 'arterial' && id !== targetId && id !== ownId)
     if (third) {
       const pts = [...seen, third.at]
-      if (angleGapLines(Math.atan2(q.y - prev.y, q.x - prev.x), third.segAngle) >= JOIN_CUT_ANGLE
+      if (angleGapLines(trig.atan2(q.y - prev.y, q.x - prev.x), third.segAngle) >= JOIN_CUT_ANGLE
         && polylineLength([from, ...pts]) >= JOIN_CUT_MIN && !index.segmentCrosses(prev, third.at, (id, cls) => id !== third.id && blocks(id, cls))) guard.cut = { id: third.id, pts }
       return true
     }
@@ -139,30 +140,30 @@ export function joinFreeEnds(
         const other = fwd[0]
         if (onWindowEdge(end, sizeM, 1) || nearWater(terrain, end, 15) || index.nearestMatching(end, 6, (h) => h.id !== road.id && h.cls === 'arterial')) continue
         const back = pointAtT(fwd, Math.max(0, 1 - 20 / polylineLength(fwd)))
-        const hl = Math.hypot(end.x - back.x, end.y - back.y)
+        const hl = trig.hypot(end.x - back.x, end.y - back.y)
         if (hl === 0) continue
         const dir = { x: (end.x - back.x) / hl, y: (end.y - back.y) / hl }
         const byRoad = new Map<string, { id: string; at: Pt; dist: number; ang: number }>()
         index.forEachInRadius(end, JOIN_REACH * separation, (seg, at, dist, edge) => {
           if (seg.cls !== 'arterial' || seg.id === road.id || edge < 30) return
           const vx = at.x - end.x, vy = at.y - end.y
-          const vl = Math.hypot(vx, vy)
-          if (vl > 0 && Math.acos(Math.max(-1, Math.min(1, (vx * dir.x + vy * dir.y) / vl))) > JOIN_CONE) return
+          const vl = trig.hypot(vx, vy)
+          if (vl > 0 && trig.acos(Math.max(-1, Math.min(1, (vx * dir.x + vy * dir.y) / vl))) > JOIN_CONE) return
           // nearest segment per road, so one road cannot eat the whole END_TRY budget
-          if (!((byRoad.get(seg.id)?.dist ?? Infinity) <= dist)) byRoad.set(seg.id, { id: seg.id, at, dist, ang: Math.atan2(seg.b.y - seg.a.y, seg.b.x - seg.a.x) })
+          if (!((byRoad.get(seg.id)?.dist ?? Infinity) <= dist)) byRoad.set(seg.id, { id: seg.id, at, dist, ang: trig.atan2(seg.b.y - seg.a.y, seg.b.x - seg.a.x) })
         })
         const cands = [...byRoad.values()].sort((a, b) => a.dist - b.dist)
         for (const c of cands.slice(0, END_TRY)) {
           // a road with both ends on one road is a hairpin
           if (index.nearestMatching(other, 6, (h) => h.id === c.id)) continue
-          const tangent = { x: Math.cos(c.ang), y: Math.sin(c.ang) }
+          const tangent = { x: trig.cos(c.ang), y: trig.sin(c.ang) }
           // some tangent of the connector is parallel to its chord: it turns at least heading → chord → arrival
-          const cl = Math.hypot(c.at.x - end.x, c.at.y - end.y) || 1, chord = { x: (c.at.x - end.x) / cl, y: (c.at.y - end.y) / cl }
+          const cl = trig.hypot(c.at.x - end.x, c.at.y - end.y) || 1, chord = { x: (c.at.x - end.x) / cl, y: (c.at.y - end.y) / cl }
           if (angleBetween(dir, chord) + angleBetween(chord, arrival(end, dir, c.at, tangent)) > JOIN_MAX_TURN) continue
           const crosses = crossingGuard(index, end, c.at, road.id, c.id)
           const reject = (q: Pt, dirAt: Pt) => inWater(terrain, q) || !inWindow(q, sizeM)
             || obstacles.some((r) => pointInRings(q, [r]))
-            || !!index.nearestMatching(q, 0.15 * separation, (h) => h.id !== road.id && h.id !== c.id && h.cls === 'arterial' && angleGapLines(Math.atan2(dirAt.y, dirAt.x), h.segAngle) < PARALLEL_ANGLE)
+            || !!index.nearestMatching(q, 0.15 * separation, (h) => h.id !== road.id && h.id !== c.id && h.cls === 'arterial' && angleGapLines(trig.atan2(dirAt.y, dirAt.x), h.segAngle) < PARALLEL_ANGLE)
             || crosses(q)
           let curve = joinCurve(end, dir, c.at, tangent, reject)
           // crossing a third road: end on it instead (unless the other end already sits on it: a hairpin)
@@ -208,8 +209,8 @@ function teeEnds(out: Road[], terrain: Terrain, sizeM: number, index: RoadIndex)
       for (let i = fwd.length - 2; i >= 0; i--) {
         const hit = index.firstCrossing(fwd[i + 1], fwd[i], isHighway)
         if (!hit) continue
-        if (angleGapLines(Math.atan2(fwd[i + 1].y - fwd[i].y, fwd[i + 1].x - fwd[i].x), hit.segAngle) < TEE_MIN_ANGLE) break
-        const kept = [...fwd.slice(0, Math.hypot(fwd[i].x - hit.at.x, fwd[i].y - hit.at.y) <= 1 ? i : i + 1), hit.at]
+        if (angleGapLines(trig.atan2(fwd[i + 1].y - fwd[i].y, fwd[i + 1].x - fwd[i].x), hit.segAngle) < TEE_MIN_ANGLE) break
+        const kept = [...fwd.slice(0, trig.hypot(fwd[i].x - hit.at.x, fwd[i].y - hit.at.y) <= 1 ? i : i + 1), hit.at]
         if (polylineLength(kept) < TEE_MIN_M) break
         const tail = [hit.at, ...fwd.slice(i + 1)], tl = polylineLength(tail)
         let clear = true

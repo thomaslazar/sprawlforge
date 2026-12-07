@@ -12,6 +12,7 @@ import { joinFreeEnds } from '../streets/join'
 import { dropStreetHairpins } from '../streets/cleanup'
 import { distToPolyline } from '../terrain/rivers'
 import { effectiveIrregularity } from './zoning'
+import * as trig from '../math'
 
 export interface TracedRoads {
   /** undefined when every window edge is sea */
@@ -80,11 +81,11 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
       // boulevard: one seed beside the plaza, heading tangentially; embedded: nothing
       if (a.access !== 'boulevard') return []
       const t = a.angle + (a.side ?? 0), r = a.radius + 60
-      return crossing(field, [{ at: { x: a.center.x + r * Math.cos(t), y: a.center.y + r * Math.sin(t) }, dir: { x: -Math.sin(t), y: Math.cos(t) } }])
+      return crossing(field, [{ at: { x: a.center.x + r * trig.cos(t), y: a.center.y + r * trig.sin(t) }, dir: { x: -trig.sin(t), y: trig.cos(t) } }])
     }
     const ends = a.access === 'half' ? [{ at: ring.points[0] }, { at: ring.points.at(-1)! }] : []
     return [...ends, ...seedsAlong(ring.points, RING_SEED_M, false)].map((x) => {
-      const dx = x.at.x - a.center.x, dy = x.at.y - a.center.y, len = Math.hypot(dx, dy) || 1
+      const dx = x.at.x - a.center.x, dy = x.at.y - a.center.y, len = trig.hypot(dx, dy) || 1
       // major axis: the radial basis is the field's major there; sampled ON the ring (d ~ R) its weight is 0 and `crossing` would pick the grid's axis
       return { ...x, dir: { x: dx / len, y: dy / len }, axis: 'major' as const, oneWay: true }
     })
@@ -148,7 +149,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
     if (i < 0) return crossing(field, seedsAlong(a.points, 100, true, undefined, { size: sizeM, m: 400 }))
     const c = arcologies[i].center
     return seedsAlong(a.points, 100, false).map((x) => {
-      const dx = x.at.x - c.x, dy = x.at.y - c.y, len = Math.hypot(dx, dy) || 1
+      const dx = x.at.x - c.x, dy = x.at.y - c.y, len = trig.hypot(dx, dy) || 1
       return { ...x, dir: { x: dx / len, y: dy / len }, axis: 'major' as const, oneWay: true }
     })
   })

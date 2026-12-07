@@ -6,6 +6,7 @@ import { USES } from './uses'
 import { fitBox, subBox, type FitBox } from './fitbox'
 import type { Side } from './setback'
 import { distToPolyline } from '../terrain/rivers'
+import * as trig from '../math'
 
 /**
  * Parking: strategy by land value and demand, one plan per block. Draw order on `stream('parking-v2', block)`:
@@ -17,7 +18,7 @@ import { distToPolyline } from '../terrain/rivers'
 export const LAND_BASE: Record<ZoneType, number> = { corp: 3, entertainment: 3, residential: 2, docks: 1, industrial: 1, slum: 0 }
 /** 0-4: zone base, +1 within a quarter of the sector side of the centre, -1 in the outer eighth band, +-1 by density class */
 export function landValue(zone: ZoneType, at: Pt, sizeM: number, dc: DensityClass): number {
-  const centre = Math.hypot(at.x - sizeM / 2, at.y - sizeM / 2) <= sizeM / 4 ? 1 : 0
+  const centre = trig.hypot(at.x - sizeM / 2, at.y - sizeM / 2) <= sizeM / 4 ? 1 : 0
   const edge = Math.min(at.x, at.y, sizeM - at.x, sizeM - at.y) < sizeM / 8 ? 1 : 0
   return Math.max(0, Math.min(4, LAND_BASE[zone] + centre - edge + (dc === 'packed' ? 1 : dc === 'sparse' ? -1 : 0)))
 }
@@ -97,7 +98,7 @@ export function strategyFor(b: { fabric: BlockStyle; zone: ZoneType }, landValue
 
 /** the highest-class side: largest setback >= 7 (highway or sunken > arterial > street > ramp), the longest chord on a tie; no street at all: the longest chord */
 export function frontSide(sides: Side[]): Side {
-  const key = (s: Side): [number, number] => [s.setback >= 7 ? s.setback : 0, Math.hypot(s.chord[1].x - s.chord[0].x, s.chord[1].y - s.chord[0].y)]
+  const key = (s: Side): [number, number] => [s.setback >= 7 ? s.setback : 0, trig.hypot(s.chord[1].x - s.chord[0].x, s.chord[1].y - s.chord[0].y)]
   return sides.reduce((b, s) => { const [a, l] = key(s), [ba, bl] = key(b); return a > ba || (a === ba && l > bl) ? s : b })
 }
 
@@ -128,7 +129,7 @@ export const opposite = (e: BoxEdge): BoxEdge => OPP[e]
 
 /** frame point (a along the box x axis, b along its y axis) in world meters */
 const boxPt = (box: FitBox, a: number, b: number): Pt => {
-  const c = Math.cos(box.angle), s = Math.sin(box.angle)
+  const c = trig.cos(box.angle), s = trig.sin(box.angle)
   return { x: box.origin.x + c * a - s * b, y: box.origin.y + s * a + c * b }
 }
 
@@ -143,7 +144,7 @@ export function edgeOf(box: FitBox, e: BoxEdge): [Pt, Pt] {
 export function nearestEdge(box: FitBox, p: Pt): BoxEdge {
   let best: BoxEdge = 'front', bd = Infinity
   for (const e of ['front', 'back', 'start', 'end'] as const) {
-    const [a, b] = edgeOf(box, e), t = Math.hypot((a.x + b.x) / 2 - p.x, (a.y + b.y) / 2 - p.y)
+    const [a, b] = edgeOf(box, e), t = trig.hypot((a.x + b.x) / 2 - p.x, (a.y + b.y) / 2 - p.y)
     if (t < bd) { bd = t; best = e }
   }
   return best
@@ -161,7 +162,7 @@ interface Strip { lo: number; hi: number; s0: number; s1: number; aisle: number;
 export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: Lane, rng: Rng, single: boolean | 'front' = false, whole = false): ParkingLayout {
   if (street === front) throw new Error('street edge equals the served edge')
   const { stall, bay, aisle, module: M, lane: LANE, walk, island: ISL } = PARK
-  const c = Math.cos(box.angle), s = Math.sin(box.angle)
+  const c = trig.cos(box.angle), s = trig.sin(box.angle)
   const un = { x: -s, y: c }, u0 = { x: c, y: s }
   const neg = (p: Pt) => ({ x: -p.x, y: -p.y })
   const fr = {
@@ -174,7 +175,7 @@ export function layoutBox(box: FitBox, front: BoxEdge, street: BoxEdge, lane: La
   const W2 = (x: number, y: number): Pt => ({ x: fr.o.x + fr.u.x * x + fr.v.x * y, y: fr.o.y + fr.u.y * x + fr.v.y * y })
   const ring = (pts: Array<[number, number]>): Pt[] => pts.map(([x, y]) => W2(x, y))
   const rect = (x0: number, y0: number, x1: number, y1: number) => ring([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
-  const out: ParkingLayout = { stalls: 0, angle: Math.atan2(fr.u.y, fr.u.x), bays: [], aisles: [], lanes: [], walkways: [], islands: [], entries: [], servesIds: [], kind: 'lot' }
+  const out: ParkingLayout = { stalls: 0, angle: trig.atan2(fr.u.y, fr.u.x), bays: [], aisles: [], lanes: [], walkways: [], islands: [], entries: [], servesIds: [], kind: 'lot' }
   const r = rng.next() // always drawn
 
   const y0 = lane === 'fire' ? LANE : lane === 'walk' ? walk : 0

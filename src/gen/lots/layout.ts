@@ -16,6 +16,7 @@ import { sidesOf, simplifyR1 } from './setback'
 import { driveLot, driveOk, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, unionDrives } from './entrance'
 import { drawZeilen, layZeilen, serveFacing, slabDetails, zeilenFronts } from './zeilen'
 import { insetOrLargest } from '../streets/lots'
+import * as trig from '../math'
 
 /*
  * Draw order (rng.lots / rng.shapes / rng.composites), fixed per fabric:
@@ -41,7 +42,7 @@ export type Bld = { shape: string; footprint: Pt[]; details: Pt[][]; entrance?: 
 export interface LotOut { poly: Pt[]; kind: LotKind; role?: 'path' | 'walkway' | 'margin' | 'open'; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
 export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng; fabric?: Rng; /** the strip programme's own draws (mixed, drive-in; absent: lots) */ programme?: Rng }; park?: ParkPlan; /** the strip block's programme (absent = row, today's code path) */ programme?: StripProgramme; /** the strip's front chord (set by programmes that need it) */ front?: [Pt, Pt]; /** the block outline R61 drives are clipped to (default: the piece) */ footprint?: Pt[] }
 
-const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const unring = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
 
@@ -59,7 +60,7 @@ export function solids(pgs: Array<[number, number][][]>, depth = 0): Pt[][] {
       const b = h[(k + 1) % h.length], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
       o.forEach((c, n) => {
         const e = o[(n + 1) % o.length], dx = e.x - c.x, dy = e.y - c.y, t = Math.max(0, Math.min(1, ((m.x - c.x) * dx + (m.y - c.y) * dy) / ((dx * dx + dy * dy) || 1)))
-        const q = { x: c.x + t * dx, y: c.y + t * dy }, d = Math.hypot(m.x - q.x, m.y - q.y)
+        const q = { x: c.x + t * dx, y: c.y + t * dy }, d = trig.hypot(m.x - q.x, m.y - q.y)
         if (d < best.d) best = { d, m, q }
       })
     })
@@ -94,10 +95,10 @@ const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, avoid: Pt[][] = [], inner = 
     if (Math.abs(den) < 1e-9) return { x: p.x + f.nx, y: p.y + f.ny }
     const t = ((f.x - e.x) * f.uy - (f.y - e.y) * f.ux) / den, q = { x: e.x + e.ux * t, y: e.y + e.uy * t }
     // two near-parallel edges meet far off (REF.planned B4706: 25 km): the needle would cut a strip through the lots beside; the corner keeps its own offset
-    return dist(q, p) > 2 + 2 * Math.max(Math.hypot(e.nx, e.ny), Math.hypot(f.nx, f.ny)) ? { x: p.x + f.nx, y: p.y + f.ny } : q
+    return dist(q, p) > 2 + 2 * Math.max(trig.hypot(e.nx, e.ny), trig.hypot(f.nx, f.ny)) ? { x: p.x + f.nx, y: p.y + f.ny } : q
   }))
 }
-const circle = (c: Pt, r: number): Pt[] => Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * Math.cos((i * Math.PI) / 12), y: c.y + r * Math.sin((i * Math.PI) / 12) }))
+const circle = (c: Pt, r: number): Pt[] => Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * trig.cos((i * Math.PI) / 12), y: c.y + r * trig.sin((i * Math.PI) / 12) }))
 const CONTINUOUS = new Set<BlockStyle>(['perimeter', 'terrace', 'shophouse'])
 const MODE: Partial<Record<BlockStyle, 'continuous' | 'detached' | 'villas' | 'gapped'>> = { perimeter: 'continuous', terrace: 'continuous', shophouse: 'continuous', detached: 'detached', villas: 'villas', rows: 'gapped', strip: 'gapped' }
 const HALLS = ['A1', 'A2', 'A3', 'A18']
@@ -144,7 +145,7 @@ function cornerQuad(lot: StripLot): Pt[] | null {
   if (p.length !== 4) return null
   const ang = p.map((v, i) => {
     const a = p[(i + 3) % 4], b = p[(i + 1) % 4]
-    return (Math.acos(Math.max(-1, Math.min(1, ((a.x - v.x) * (b.x - v.x) + (a.y - v.y) * (b.y - v.y)) / (dist(a, v) * dist(b, v))))) * 180) / Math.PI
+    return (trig.acos(Math.max(-1, Math.min(1, ((a.x - v.x) * (b.x - v.x) + (a.y - v.y) * (b.y - v.y)) / (dist(a, v) * dist(b, v))))) * 180) / Math.PI
   })
   const k = ang.reduce((b, a, i) => (Math.abs(a - lot.corner!) < Math.abs(ang[b] - lot.corner!) ? i : b), 0)
   return [p[k], p[(k + 1) % 4], p[(k + 2) % 4], p[(k + 3) % 4]]
@@ -152,7 +153,7 @@ function cornerQuad(lot: StripLot): Pt[] | null {
 
 /** continuous fronts: fitBox snaps to a 1 m grid, so stretch the box over the whole chord (party walls touch) when the lot still holds it */
 function widen(fit: FitBox, lot: StripLot): FitBox {
-  const u = { x: Math.cos(fit.angle), y: Math.sin(fit.angle) }
+  const u = { x: trig.cos(fit.angle), y: trig.sin(fit.angle) }
   const xs = lot.chord.map((p) => (p.x - fit.origin.x) * u.x + (p.y - fit.origin.y) * u.y)
   const x0 = Math.min(...xs), w = Math.max(...xs) - x0
   if (w <= fit.w + 1e-9) return fit
@@ -210,7 +211,7 @@ function scatter(fit: FitBox, n: number, size: () => [number, number] | null, al
       const sz = size()
       if (!sz) break
       const [w, d] = sz, x = r.int(0, Math.floor(fit.w - w)), y = r.int(0, Math.floor(fit.d - d))
-      if (placed.some((p) => Math.hypot(Math.max(0, x - p[0] - p[2], p[0] - x - w), Math.max(0, y - p[1] - p[3], p[1] - y - d)) < spacing)) continue
+      if (placed.some((p) => trig.hypot(Math.max(0, x - p[0] - p[2], p[0] - x - w), Math.max(0, y - p[1] - p[3], p[1] - y - d)) < spacing)) continue
       const id = chooseShape(allowed, ctx.zone, ctx.density, { ...fit, w, d }, ctx.rng.shapes)
       if (!id) continue
       const dd = id === 'A13' ? Math.round(w * 0.65) : d
@@ -274,7 +275,7 @@ export function garageRow(box: FitBox, lane: BoxEdge, street: BoxEdge, n: number
  */
 function truckYard(fit: FitBox, hall: Placed, at: HallAt, m: number, sides: Side[], piece: Pt[], others: Placed[] = []): LotOut | null {
   // the hall's footprint extent in the fit frame (a shape can stand inside its box): the yard and its apron touch the building, not the box
-  const cs = Math.cos(fit.angle), sn = Math.sin(fit.angle), loc = hall.b.footprint.map((p) => ({ x: (p.x - fit.origin.x) * cs + (p.y - fit.origin.y) * sn, y: -(p.x - fit.origin.x) * sn + (p.y - fit.origin.y) * cs }))
+  const cs = trig.cos(fit.angle), sn = trig.sin(fit.angle), loc = hall.b.footprint.map((p) => ({ x: (p.x - fit.origin.x) * cs + (p.y - fit.origin.y) * sn, y: -(p.x - fit.origin.x) * sn + (p.y - fit.origin.y) * cs }))
   const x0 = Math.min(...loc.map((p) => p.x)), x1 = Math.max(...loc.map((p) => p.x)), y0 = Math.min(...loc.map((p) => p.y)), y1 = Math.max(...loc.map((p) => p.y))
   const left = at === 'end', A = Math.abs(ringArea(hall.b.footprint)) // floor below: m < 2 stays under twice the footprint
   const behind = { x: x0, y: y1, w: x1 - x0, d: Math.min(fit.d - y1, Math.floor(m * A / (x1 - x0))) }
@@ -297,7 +298,7 @@ function truckYard(fit: FitBox, hall: Placed, at: HallAt, m: number, sides: Side
  * the innermost point of the whole chord side, so a lot on a street that bends away from the chord would stand off it (one point of contact stays)
  */
 function flushFront(fit: FitBox, piece: Pt[], x: number, w: number, d: number): FitBox {
-  const cs = Math.cos(fit.angle), sn = Math.sin(fit.angle), q = piece.map((p) => ({ x: (p.x - fit.origin.x) * cs + (p.y - fit.origin.y) * sn, y: -(p.x - fit.origin.x) * sn + (p.y - fit.origin.y) * cs }))
+  const cs = trig.cos(fit.angle), sn = trig.sin(fit.angle), q = piece.map((p) => ({ x: (p.x - fit.origin.x) * cs + (p.y - fit.origin.y) * sn, y: -(p.x - fit.origin.x) * sn + (p.y - fit.origin.y) * cs }))
   // the rim below the box front at a: the highest crossing at or below y = 0
   const rim = (a: number) => Math.max(-Infinity, ...q.flatMap((p, i) => { const o = q[(i + 1) % q.length]; if ((p.x <= a) === (o.x <= a)) return []; const y = p.y + (a - p.x) / (o.x - p.x) * (o.y - p.y); return y <= 1e-6 ? [y] : [] }))
   const y0 = Math.min(0, Math.max(...[x + 1e-6, x + w - 1e-6, ...q.map((p) => p.x).filter((v) => v > x && v < x + w)].map(rim)))
@@ -324,7 +325,7 @@ function stripPark(l: StripLot, fabric: BlockStyle, ctx: BlockCtx, sides: Side[]
   if (!b) return null
   let lot: LotOut | null
   if (d.front) {
-    const c = Math.cos(fit.angle), sn = Math.sin(fit.angle), xs = b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
+    const c = trig.cos(fit.angle), sn = trig.sin(fit.angle), xs = b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
     const x0 = Math.min(...xs), F = Math.max(...xs) - x0, w = Math.min(Math.round(d.g * F), Math.floor(park.area / M))
     if (w < Math.max(13, Math.ceil(0.4 * F))) return null
     lot = parkLot(subBox(fit, Math.round(x0 + d.off * (F - w)), 0, w, M), 'back', 'front', 'none', [b], r)
@@ -346,7 +347,7 @@ export function frontPark(l: StripLot, ctx: BlockCtx, sides: Side[], W: number, 
   if (rest.w < 15 || rest.d < 10) return null
   const b: Bld | undefined = hall ? { shape: 'A1', ...fitShape('A1', hall(rest), ctx.rng.shapes) } : buildLot(l, 'strip', ctx, undefined, undefined, rest).buildings[0]
   if (!b) return null
-  const c = Math.cos(fit.angle), sn = Math.sin(fit.angle), xs = b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
+  const c = trig.cos(fit.angle), sn = trig.sin(fit.angle), xs = b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
   const F = Math.max(...xs) - Math.min(...xs), w = Math.min(Math.max(Math.ceil(F), 14), Math.floor(fit.w), Math.floor(ctx.park!.area / W))
   if (w < Math.max(13, Math.ceil(0.4 * F))) return null
   const x0 = Math.min(Math.max(0, Math.round((Math.min(...xs) + Math.max(...xs)) / 2 - w / 2)), Math.floor(fit.w) - w), box = subBox(fit, x0, 0, w, W), lot = parkLot(box, 'back', 'front', 'none', [b], rng, W < 16)
@@ -401,7 +402,7 @@ function reserve(piece: Pt[], fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, si
   const m = ind ? 1 + r.next() : 0
   // industrial: the employee lot sits at the end nearer a street corner (the drawn end breaks a tie)
   const corners = sides.filter((s) => s.setback >= 7).flatMap((s) => s.chord)
-  const cd = (x: number, y: number) => { const p = subBox(fit, x, y, 0, 0).origin; return Math.min(...corners.map((c) => Math.hypot(c.x - p.x, c.y - p.y))) }
+  const cd = (x: number, y: number) => { const p = subBox(fit, x, y, 0, 0).origin; return Math.min(...corners.map((c) => trig.hypot(c.x - p.x, c.y - p.y))) }
   const nearer = (a: number, b: number, dflt: 'start' | 'end') => (a < b - 1e-9 ? 'start' as const : a > b + 1e-9 ? 'end' as const : dflt)
   const attempt = (st: 'front' | 'side', k: number, flip: boolean) => {
     const A = park.area
@@ -418,7 +419,7 @@ function reserve(piece: Pt[], fit: FitBox, fabric: BlockStyle, ctx: BlockCtx, si
     const parks: LotOut[] = []
     let served = adj, lotEnd: 'start' | 'end' = at
     if (st === 'front') {
-      const c = Math.cos(fit.angle), sn = Math.sin(fit.angle), xs = big.b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
+      const c = trig.cos(fit.angle), sn = trig.sin(fit.angle), xs = big.b.footprint.map((p) => (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn)
       const x0 = Math.min(...xs), F = Math.max(...xs) - x0 // the served frontage is the footprint's, which can be narrower than its box
       const w = Math.max(Math.ceil(0.4 * F), Math.min(Math.round(g * F), Math.floor(A / D))) // the 0.4 F frontage wins over a small plan area; the cap stays the limit
       if (w < 13 || w * D > park.capArea) return null
@@ -505,7 +506,7 @@ function sheds(piece: Pt[], chord: [Pt, Pt], sides: Side[], fabric: BlockStyle, 
 /** a counter-clockwise ring with its edges under 3 m cut away at a convex end (the cut stays inside); arc runs keep theirs */
 function trimShortEdges(r0: Pt[]): Pt[] {
   const r = r0.slice()
-  const turn = (i: number) => { const n = r.length, a = r[(i + n - 1) % n], b = r[i], c = r[(i + 1) % n]; return Math.atan2((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x), (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) }
+  const turn = (i: number) => { const n = r.length, a = r[(i + n - 1) % n], b = r[i], c = r[(i + 1) % n]; return trig.atan2((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x), (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) }
   const arc = (i: number) => Math.abs(turn(i)) <= (15.5 * Math.PI) / 180
   for (let guard = r0.length; guard > 0 && r.length > 4; guard--) {
     const n = r.length
@@ -525,7 +526,7 @@ function trimShortEdges(r0: Pt[]): Pt[] {
  * shapes: per mass lightwell or courtyard count and sizes and positions, then the towers.
  */
 function blockfill(piece: Pt[], chord: [Pt, Pt], ctx: BlockCtx): LotOut[] {
-  const r = ctx.rng.lots, ang = Math.atan2(chord[1].y - chord[0].y, chord[1].x - chord[0].x), c = Math.cos(ang), sn = Math.sin(ang)
+  const r = ctx.rng.lots, ang = trig.atan2(chord[1].y - chord[0].y, chord[1].x - chord[0].x), c = trig.cos(ang), sn = trig.sin(ang)
   const toF = (p: Pt): Pt => ({ x: p.x * c + p.y * sn, y: -p.x * sn + p.y * c })
   const fromF = (p: Pt): Pt => ({ x: p.x * c - p.y * sn, y: p.x * sn + p.y * c })
   const F = piece.map(toF), x0 = Math.min(...F.map((p) => p.x)), x1 = Math.max(...F.map((p) => p.x)), y0 = Math.min(...F.map((p) => p.y)) - 1, y1 = Math.max(...F.map((p) => p.y)) + 1
@@ -756,7 +757,7 @@ export function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan, opts:
     }
     if (narrow) { const s = stripAt(narrow, fits.get(narrow)!, Math.floor((fits.get(narrow)!.w - D) / 2)); if (s) yield { host: narrow, strip: s, drop: true } }
   }
-  const u = { x: Math.cos(cf.angle), y: Math.sin(cf.angle) }
+  const u = { x: trig.cos(cf.angle), y: trig.sin(cf.angle) }
   for (const c of drives()) {
     const cen = ringCentroid(c.strip), px = (cen.x - cf.origin.x) * u.x + (cen.y - cf.origin.y) * u.y
     const x = Math.min(Math.floor(cf.w - w), Math.max(0, Math.round(px - w / 2)))
@@ -799,7 +800,7 @@ function frontLot(l: LotOut, sides: Side[], plan: ParkPlan, keep: Bld[] = [], ne
   for (const [D, mw] of opts.sizes ?? FRONT_SIZES) {
     const w = Math.min(Math.floor(ef.w), Math.floor(plan.area / D))
     if (ef.d < D || w < mw) continue
-    const px = near ? (near.x - ef.origin.x) * Math.cos(ef.angle) + (near.y - ef.origin.y) * Math.sin(ef.angle) : ef.w / 2
+    const px = near ? (near.x - ef.origin.x) * trig.cos(ef.angle) + (near.y - ef.origin.y) * trig.sin(ef.angle) : ef.w / 2
     const box = subBox(ef, Math.min(Math.floor(ef.w - w), Math.max(0, Math.round(px - w / 2))), 0, w, D), lot = (opts.make ?? defaultMake(plan))(box, 'back', 'front')
     if (lot && opensOnStreet(lot, sides) && keep.every((b) => overlap(lot.poly, b.footprint) < 0.01)) return lot
   }
@@ -841,7 +842,7 @@ export function driveways(out: LotOut[], plan: ParkPlan, sides?: Side[]): LotOut
   return out.flatMap((l) => {
     if (!l.chord || !l.buildings.length) return [l]
     const s = r.chance(0.5) ? 2 : 1
-    const fit = fitBox(l.poly, l.chord), c = Math.cos(fit.angle), sn = Math.sin(fit.angle)
+    const fit = fitBox(l.poly, l.chord), c = trig.cos(fit.angle), sn = trig.sin(fit.angle)
     const fp = l.buildings[0].footprint.map((p) => ({ x: (p.x - fit.origin.x) * c + (p.y - fit.origin.y) * sn, y: -(p.x - fit.origin.x) * sn + (p.y - fit.origin.y) * c }))
     const hx0 = Math.min(...fp.map((p) => p.x)), hx1 = Math.max(...fp.map((p) => p.x)), hy0 = Math.min(...fp.map((p) => p.y))
     const left = hx0 >= fit.w - hx1, free = left ? hx0 : fit.w - hx1, L = hy0 + PARK.bay
@@ -991,14 +992,14 @@ const PODIUM_FORM = { depth: [0.55, 0.2], corner: [0.3, 0.1], fit: 40, far: 2000
  */
 function cutPodium(form: 'strip' | 'corner', fp: Pt[], piece: Pt[], chord: [Pt, Pt], sides: Side[], fab: Rng): { fp: Pt[]; podium: Pt[]; rest: Pt[]; kind: LotKind } | null {
   const { depth, corner, fit, far, street, cornerTol } = PODIUM_FORM
-  const at = (g: FitBox, x0: number, x1: number, y0: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([a, b]) => ({ x: g.origin.x + Math.cos(g.angle) * a - Math.sin(g.angle) * b, y: g.origin.y + Math.sin(g.angle) * a + Math.cos(g.angle) * b }))
+  const at = (g: FitBox, x0: number, x1: number, y0: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([a, b]) => ({ x: g.origin.x + trig.cos(g.angle) * a - trig.sin(g.angle) * b, y: g.origin.y + trig.sin(g.angle) * a + trig.cos(g.angle) * b }))
   let cut: Pt[], kind: LotKind = 'plaza'
   if (form === 'strip') {
     const g = fitBox(fp, frontSide(sides).chord), line = (depth[0] + depth[1] * fab.next()) * g.d
     kind = fab.chance(0.5) ? 'plaza' : 'green'
     cut = at(g, -far, far, line, far)
   } else {
-    const g = fitBox(fp, chord), corners = [[0, 0], [g.w, 0], [g.w, g.d], [0, g.d]], c = Math.cos(g.angle), sn = Math.sin(g.angle)
+    const g = fitBox(fp, chord), corners = [[0, 0], [g.w, 0], [g.w, g.d], [0, g.d]], c = trig.cos(g.angle), sn = trig.sin(g.angle)
     const onStreetSide = corners.filter(([a, b]) => { const p = { x: g.origin.x + c * a - sn * b, y: g.origin.y + sn * a + c * b }; return sides.some((sd) => sd.setback >= street && distToPolyline(p, sd.pts) <= cornerTol) })
     const [cx, cy] = (onStreetSide.length ? onStreetSide : corners)[fab.int(0, 3) % (onStreetSide.length || 4)], w = (corner[0] + corner[1] * fab.next()) * g.w, d = (corner[0] + corner[1] * fab.next()) * g.d
     cut = at(g, cx === 0 ? -far : g.w - w, cx === 0 ? w : far, cy === 0 ? -far : g.d - d, cy === 0 ? d : far)
@@ -1028,7 +1029,7 @@ export function organicEdge(poly: Pt[], chord: [Pt, Pt], fab: Rng): Pt[] {
   const { notchEdge, notches, notchChance, notchW, notchD, notchAt, cornerEdge, roundEdge, corners, chamfer, radius, arc, eps } = ORGANIC, base = cleanRing(ccw(poly)), n = base.length
   const rects: Array<[number, number][]> = []
   base.forEach((a, i) => {
-    const b = base[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y)
+    const b = base[(i + 1) % n], l = trig.hypot(b.x - a.x, b.y - a.y)
     if (l < notchEdge || rects.length >= notches || !fab.chance(notchChance)) return
     const w = (notchW[0] + notchW[1] * fab.next()) * l, d = 2 * Math.round((notchD[0] + notchD[1] * fab.next()) / 2), m = (notchAt[0] + notchAt[1] * fab.next()) * l
     const u = { x: (b.x - a.x) / l, y: (b.y - a.y) / l }, at = (t: number, k: number): [number, number] => [a.x + u.x * t - u.y * k, a.y + u.y * t + u.x * k] // k inward (left of a ccw edge)
@@ -1038,7 +1039,7 @@ export function organicEdge(poly: Pt[], chord: [Pt, Pt], fab: Rng): Pt[] {
   const notched = (rects.length && one(difference([ring(base)], rects))) || base
   const m = notched.length, out: Pt[] = []
   notched.forEach((p, i) => {
-    const a = notched[(i + m - 1) % m], c = notched[(i + 1) % m], la = Math.hypot(p.x - a.x, p.y - a.y), lc = Math.hypot(c.x - p.x, c.y - p.y)
+    const a = notched[(i + m - 1) % m], c = notched[(i + 1) % m], la = trig.hypot(p.x - a.x, p.y - a.y), lc = trig.hypot(c.x - p.x, c.y - p.y)
     const convex = (p.x - a.x) * (c.y - p.y) - (p.y - a.y) * (c.x - p.x) > eps
     if (!convex || la < cornerEdge || lc < cornerEdge) { out.push(p); return }
     const drawn = fab.weighted(corners), kind = drawn === 'round' && Math.min(la, lc) < roundEdge ? 'chamfer' : drawn
@@ -1046,10 +1047,10 @@ export function organicEdge(poly: Pt[], chord: [Pt, Pt], fab: Rng): Pt[] {
     const ua = { x: (a.x - p.x) / la, y: (a.y - p.y) / la }, uc = { x: (c.x - p.x) / lc, y: (c.y - p.y) / lc }
     if (kind === 'chamfer') { const t = chamfer[0] + chamfer[1] * fab.next(); out.push({ x: p.x + ua.x * t, y: p.y + ua.y * t }, { x: p.x + uc.x * t, y: p.y + uc.y * t }); return }
     // arc of radius r tangent to both edges (a quarter circle at 90 degrees): tangent points t = r / tan(theta / 2) from the corner, centre on the bisector
-    const r = 2 * Math.round((radius[0] + radius[1] * fab.next()) / 2), theta = Math.acos(Math.max(-1, Math.min(1, ua.x * uc.x + ua.y * uc.y))), t = r / Math.tan(theta / 2)
-    const bx = ua.x + uc.x, by = ua.y + uc.y, bl = Math.hypot(bx, by) || 1, h = r / Math.sin(theta / 2), o = { x: p.x + (bx / bl) * h, y: p.y + (by / bl) * h }
-    const a0 = Math.atan2(p.y + ua.y * t - o.y, p.x + ua.x * t - o.x) // ccw ring, convex corner: the arc turns left, the angle round the centre grows by pi - theta
-    for (let j = 0; j < arc; j++) { const g = a0 + (j / (arc - 1)) * (Math.PI - theta); out.push({ x: o.x + r * Math.cos(g), y: o.y + r * Math.sin(g) }) }
+    const r = 2 * Math.round((radius[0] + radius[1] * fab.next()) / 2), theta = trig.acos(Math.max(-1, Math.min(1, ua.x * uc.x + ua.y * uc.y))), t = r / trig.tan(theta / 2)
+    const bx = ua.x + uc.x, by = ua.y + uc.y, bl = trig.hypot(bx, by) || 1, h = r / trig.sin(theta / 2), o = { x: p.x + (bx / bl) * h, y: p.y + (by / bl) * h }
+    const a0 = trig.atan2(p.y + ua.y * t - o.y, p.x + ua.x * t - o.x) // ccw ring, convex corner: the arc turns left, the angle round the centre grows by pi - theta
+    for (let j = 0; j < arc; j++) { const g = a0 + (j / (arc - 1)) * (Math.PI - theta); out.push({ x: o.x + r * trig.cos(g), y: o.y + r * trig.sin(g) }) }
   })
   const q = one(intersection([ring(base)], [ring(cleanRing(out))]))
   return q && accepted(q) && holds(fitBox(q, chord), PODIUM_FORM.fit, PODIUM_FORM.fit) ? q : poly
@@ -1072,7 +1073,7 @@ function blockFormPodium(piece: Pt[], f: FitBox, chord: [Pt, Pt], sides: Side[],
   }
   fp = organicEdge(fp, chord, fab)
   if (fp.length < 4) return null // a corner cut can leave a triangle: triangles are A16 only (T10)
-  const area = Math.abs(ringArea(fp)), r = ctx.rng.shapes, c = Math.cos(f.angle), s = Math.sin(f.angle)
+  const area = Math.abs(ringArea(fp)), r = ctx.rng.shapes, c = trig.cos(f.angle), s = trig.sin(f.angle)
   const local = fp.map((p) => ({ x: c * (p.x - f.origin.x) + s * (p.y - f.origin.y), y: -s * (p.x - f.origin.x) + c * (p.y - f.origin.y) })) // the fit-box frame
   const [lo, hi] = towerSide(area), kinds: string[] = []
   const boxes = placeBoxes(local, Math.max(1, Math.min(3, Math.round(area / 4000))), () => {

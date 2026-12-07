@@ -5,6 +5,7 @@ import { isLandmarkBlock } from '../streets/lots'
 import type { Landmarks } from './place'
 import { landM2 } from '../sector/bridges'
 import type { Block, District, Road, SectorParams, Terrain } from '../types'
+import * as trig from '../math'
 
 const MIN_LAND_M2 = 15_000
 const BIG_DISTRICT_M2 = 400_000
@@ -26,7 +27,7 @@ function gateToward(block: Block, district: District, roads: Road[]): Pt {
   }
   const edges = fp.map((p, i) => ({ a: p, b: fp[(i + 1) % fp.length] }))
   const near = (e: { a: Pt; b: Pt }) => {
-    if (!best) return Math.hypot((e.a.x + e.b.x) / 2 - target.x, (e.a.y + e.b.y) / 2 - target.y)
+    if (!best) return trig.hypot((e.a.x + e.b.x) / 2 - target.x, (e.a.y + e.b.y) / 2 - target.y)
     return distToPolyline({ x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 }, best.points)
   }
   let pick = edges[0]

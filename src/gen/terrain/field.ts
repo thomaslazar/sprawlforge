@@ -2,6 +2,7 @@ import type { Pt, Rect } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import type { Landform } from '../types'
 import { domainWarp2D, fractalNoise2D } from './noise'
+import * as trig from '../math'
 
 export const METRO_SIZE = 32000
 
@@ -11,7 +12,7 @@ export const METRO_SIZE = 32000
 // both agree on the same side without depending on each other's internals.
 function seedDir(metroSeed: number): { x: number; y: number } {
   const theta = mulberry32(hashSeed(metroSeed, 'field')).next() * Math.PI * 2
-  return { x: Math.cos(theta), y: Math.sin(theta) }
+  return { x: trig.cos(theta), y: trig.sin(theta) }
 }
 
 /**
@@ -148,9 +149,9 @@ function basinFalloff(
 ): number {
   const dx = x - center.x
   const dy = y - center.y
-  const d = Math.hypot(dx, dy)
-  const theta = Math.atan2(dy, dx)
-  const wobble = (shoreNoise(Math.cos(theta) * LAKE_SHORE_FREQ, Math.sin(theta) * LAKE_SHORE_FREQ) - 0.5) * 2
+  const d = trig.hypot(dx, dy)
+  const theta = trig.atan2(dy, dx)
+  const wobble = (shoreNoise(trig.cos(theta) * LAKE_SHORE_FREQ, trig.sin(theta) * LAKE_SHORE_FREQ) - 0.5) * 2
   const effR = radius * (1 + LAKE_SHORE_AMP * wobble)
   const t = Math.max(0, 1 - d / effR)
   return t * t * (3 - 2 * t) // smooth falloff, no basin-edge crease
@@ -182,7 +183,7 @@ export function makeFieldBase(
     }
     case 'bay': {
       const c = { x: cx + dir.x * BAY_CENTER_OFFSET, y: cy + dir.y * BAY_CENTER_OFFSET }
-      gradient = (x, y) => (Math.hypot(x - c.x, y - c.y) - BAY_RADIUS) / 2500
+      gradient = (x, y) => (trig.hypot(x - c.x, y - c.y) - BAY_RADIUS) / 2500
       amp = 0.35
       break
     }
@@ -194,7 +195,7 @@ export function makeFieldBase(
     const lrng = mulberry32(hashSeed(metroSeed, 'lake-basin'))
     const langle = lrng.next() * Math.PI * 2
     const lr = lrng.next() * LAKE_DIP_SPREAD
-    const dc: Pt = { x: cx + Math.cos(langle) * lr, y: cy + Math.sin(langle) * lr }
+    const dc: Pt = { x: cx + trig.cos(langle) * lr, y: cy + trig.sin(langle) * lr }
     const shoreNoise1 = fractalNoise2D(hashSeed(metroSeed, 'lake-shore', 0))
 
     // secondary basin: seeded offset 1.2-1.8R from the main dip, smaller
@@ -203,8 +204,8 @@ export function makeFieldBase(
     const l2angle = lrng.next() * Math.PI * 2
     const l2offset = LAKE2_OFFSET_MIN + lrng.next() * (LAKE2_OFFSET_MAX - LAKE2_OFFSET_MIN)
     const dc2: Pt = {
-      x: dc.x + Math.cos(l2angle) * LAKE_DIP_RADIUS * l2offset,
-      y: dc.y + Math.sin(l2angle) * LAKE_DIP_RADIUS * l2offset,
+      x: dc.x + trig.cos(l2angle) * LAKE_DIP_RADIUS * l2offset,
+      y: dc.y + trig.sin(l2angle) * LAKE_DIP_RADIUS * l2offset,
     }
     const shoreNoise2 = fractalNoise2D(hashSeed(metroSeed, 'lake-shore', 1))
 
@@ -315,8 +316,8 @@ function probeLocalWaterWidth(height: (x: number, y: number) => number, center: 
   const dist: number[] = []
   for (let i = 0; i < ISLET_PROBE_DIRS; i++) {
     const theta = (i / ISLET_PROBE_DIRS) * Math.PI * 2
-    const dx = Math.cos(theta)
-    const dy = Math.sin(theta)
+    const dx = trig.cos(theta)
+    const dy = trig.sin(theta)
     let d = ISLET_PROBE_MAX_WALK
     for (let s = ISLET_PROBE_STEP; s <= ISLET_PROBE_MAX_WALK; s += ISLET_PROBE_STEP) {
       if (height(center.x + dx * s, center.y + dy * s) >= ISLET_WET_THRESHOLD) {
@@ -389,7 +390,7 @@ export function applyIslands(
     // if smoke/uicheck ever show a bitten-into island.
     for (const isl of islets) h += isl.bump * basinFalloff(x, y, isl.center, isl.coreR, isl.shoreNoise)
     for (const isl of islets) {
-      const d = Math.hypot(x - isl.center.x, y - isl.center.y)
+      const d = trig.hypot(x - isl.center.x, y - isl.center.y)
       const mask =
         smoothstep01(isl.coreR, isl.coreR + isl.band, d) *
         (1 - smoothstep01(isl.moatOuterR - isl.band, isl.moatOuterR, d))

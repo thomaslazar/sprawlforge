@@ -1,3 +1,4 @@
+import * as trig from '../math'
 import { FULL, sector } from '../../test/sector.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
@@ -478,7 +479,7 @@ describe('buildings phase A', () => {
       it('open-ground share: loose sanity ceiling', () => expect(openShare()).toBeLessThanOrEqual(OPEN_SHARE[name]))
       it('parked lot count ratchet (lower bound)', () => { expect(parked().length).toBeGreaterThanOrEqual(MIN_LOTS[name]) })
       // T27 / T28 (buildings B Task 12)
-      const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
+      const dist = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y) // the generator's own length: Math.hypot can sit an ulp off it at a whole 20 m
       const bc = (l: { blockId: string }) => ringCentroid(m.blocks.find((b) => b.id === l.blockId)!.footprint)
       it('F24 supermarkets', () => { // T27
         const f = m.landmarks.filter((l) => l.kind === 'supermarket')

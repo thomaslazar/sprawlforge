@@ -10,6 +10,7 @@ import { PARK, nearestEdge, ringGap, type BoxEdge } from './parking'
 import type { Side } from './setback'
 import { simpleParts } from './strips'
 import { clipSegmentToRing } from '../streets/lots'
+import * as trig from '../math'
 
 /** R61: parking at the entrance. Each building has an entrance edge; its lot lies in front of it over the full front. */
 
@@ -21,7 +22,7 @@ const MIN_LEN = 10                  // a lot shorter than this is dropped (R61.9
 const NARROW = 24                   // an entrance side this short gets a double row (R61.5)
 export const CLEAR: [number, number] = [16, 22]
 export const MIN_OVERLAP = 10
-const SIN5 = Math.sin((5 * Math.PI) / 180), COS5 = Math.cos((5 * Math.PI) / 180)
+const SIN5 = trig.sin((5 * Math.PI) / 180), COS5 = trig.cos((5 * Math.PI) / 180)
 
 /** a straight piece of an entrance side with its outward unit normal */
 export interface Facade { a: Pt; b: Pt; n: Pt }
@@ -37,7 +38,7 @@ export function ccwEntrance(fp: Pt[], e: number): { fp: Pt[]; e: number } {
 
 /** outward unit normal of edge i, either way round */
 function outward(fp: Pt[], i: number): Pt {
-  const a = fp[i], b = fp[(i + 1) % fp.length], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, s = ringArea(fp) >= 0 ? 1 : -1
+  const a = fp[i], b = fp[(i + 1) % fp.length], l = trig.hypot(b.x - a.x, b.y - a.y) || 1, s = ringArea(fp) >= 0 ? 1 : -1
   return { x: (s * (b.y - a.y)) / l, y: (-s * (b.x - a.x)) / l }
 }
 const facadeOf = (fp: Pt[], i: number): Facade => ({ a: fp[i], b: fp[(i + 1) % fp.length], n: outward(fp, i) })
@@ -48,8 +49,8 @@ export function entranceEdge(fp: Pt[], access: Pt, skip?: (i: number) => boolean
   fp.forEach((a, i) => {
     const b = fp[(i + 1) % fp.length]
     if (skip?.(i)) return
-    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, n = outward(fp, i), l = Math.hypot(access.x - m.x, access.y - m.y) || 1
-    const d = (n.x * (access.x - m.x) + n.y * (access.y - m.y)) / l, len = Math.hypot(b.x - a.x, b.y - a.y)
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, n = outward(fp, i), l = trig.hypot(access.x - m.x, access.y - m.y) || 1
+    const d = (n.x * (access.x - m.x) + n.y * (access.y - m.y)) / l, len = trig.hypot(b.x - a.x, b.y - a.y)
     if (d > bd + 1e-9 || (Math.abs(d - bd) <= 1e-9 && len > bl)) { best = i; bd = d; bl = len }
   })
   return best
@@ -79,7 +80,7 @@ const axis = (f: Facade): Pt => ({ x: f.n.y, y: -f.n.x })
 const tOf = (f: Facade, p: Pt): number => { const u = axis(f); return (p.x - f.a.x) * u.x + (p.y - f.a.y) * u.y }
 const sOf = (f: Facade, p: Pt): number => (p.x - f.a.x) * f.n.x + (p.y - f.a.y) * f.n.y
 const ptAt = (f: Facade, t: number, s: number): Pt => { const u = axis(f); return { x: f.a.x + u.x * t + f.n.x * s, y: f.a.y + u.y * t + f.n.y * s } }
-const lenOf = (f: Facade): number => Math.hypot(f.b.x - f.a.x, f.b.y - f.a.y)
+const lenOf = (f: Facade): number => trig.hypot(f.b.x - f.a.x, f.b.y - f.a.y)
 
 /** where two entrance facades face each other (R61.2 off-frame rule): clear distance and the overlap interval in `fa`'s frame */
 function facing(fa: Facade, fb: Facade): { clear: number; lo: number; hi: number } | null {
@@ -114,7 +115,7 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
   const streetFor = (box: FitBox): BoxEdge => {
     const ring = boxRing(box), c = { x: ring.reduce((t, p) => t + p.x, 0) / 4, y: ring.reduce((t, p) => t + p.y, 0) / 4 }
     const side = streets.reduce<{ m: Pt; d: number } | null>((best, s) => {
-      const m = { x: (s.chord[0].x + s.chord[1].x) / 2, y: (s.chord[0].y + s.chord[1].y) / 2 }, d = Math.hypot(m.x - c.x, m.y - c.y)
+      const m = { x: (s.chord[0].x + s.chord[1].x) / 2, y: (s.chord[0].y + s.chord[1].y) / 2 }, d = trig.hypot(m.x - c.x, m.y - c.y)
       return !best || d < best.d ? { m, d } : best
     }, null)
     const e = side ? nearestEdge(box, side.m) : 'back'
@@ -140,7 +141,7 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
   /** one lot rectangle over [lo, hi] of the facade, `gap` m off it, `depth` deep (11: a single bay at the front, 16: a double row) */
   const place = (f: Facade, lo: number, hi: number, abut: 'lo' | 'hi' | undefined, gap: number, depth: number, serves: Bld[]): boolean => {
     let [t0, t1] = fit(lo, hi, abut)
-    const u = axis(f), angle = Math.atan2(u.y, u.x)
+    const u = axis(f), angle = trig.atan2(u.y, u.x)
     for (let k = 0; k < 100 && t1 - t0 >= MIN_LEN - 1e-9; k++) { // each pass cuts 2.5 m, the lot is at most a few hundred metres
       const box: FitBox = { origin: ptAt(f, t0, gap), angle, w: t1 - t0, d: depth }, h = hit(boxRing(box))
       if (h) { if ((t0 + t1) / 2 > tOf(f, h)) t0 += STEP; else t1 -= STEP; continue }
@@ -227,7 +228,7 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
     const dbl = group.find((l) => { const v = span(l, S); return v[1] - v[0] > SINGLE + 0.01 })
     if (dbl) { s0 = span(dbl, S)[0]; d = DOUBLE } // a double row where the shared lot lies (centred in the gap; single rows may sit nearer their facade)
     else if (d > SINGLE + 0.01) { s0 += (d - DOUBLE) / 2; d = DOUBLE } // a double row, centred in the gap
-    const box: FitBox = { origin: along(along(o, u, t0 + (t1 - t0 - len) / 2), n, s0), angle: Math.atan2(u.y, u.x), w: len, d }
+    const box: FitBox = { origin: along(along(o, u, t0 + (t1 - t0 - len) / 2), n, s0), angle: trig.atan2(u.y, u.x), w: len, d }
     if (hit(boxRing(box), new Set(group))) continue // a real obstacle splits the gap: the pieces stay
     const serves = [...new Set(group.flatMap((l) => l.parking!.serves))], l = parkLot(box, 'front', streetFor(box), 'none', serves, rng, d <= SINGLE + 0.01 ? 'front' : false)
     if (!l) continue
@@ -267,12 +268,12 @@ const CAP = WIDTH / 2
 const TRIES = 40                    // per drive segment
 const STREET_TOL = 1.25             // v1 P7
 const MAX_BEND = (14.9 * Math.PI) / 180
-const COS15 = Math.cos((15 * Math.PI) / 180) // sin of 75 degrees: a leg within 15 degrees of the street's normal
+const COS15 = trig.cos((15 * Math.PI) / 180) // sin of 75 degrees: a leg within 15 degrees of the street's normal
 const MIN_PIECE = 12                // m2: no drive piece under this is kept (ruling 2026-10-23: no sliver joins)
 const SQ_OUT = 6                    // a two-bend join's first leg out of the aisle mouth, m
 const SNAP = 0.05                   // mergeRings: a vertex this close to an earlier ring lies on it (the touching tolerance: cut rings lie mm to cm apart)
 
-export const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
+export const dist = (a: Pt, b: Pt): number => trig.hypot(a.x - b.x, a.y - b.y)
 const unit = (a: Pt, b: Pt): Pt => { const l = dist(a, b) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
 const along = (p: Pt, u: Pt, s: number): Pt => ({ x: p.x + u.x * s, y: p.y + u.y * s })
 const ccw = (r: Pt[]): Pt[] => (ringArea(r) < 0 ? [...r].reverse() : r)
@@ -326,7 +327,7 @@ export function driveLot(path: Pt[], clipTo: Pt[], entry = false): LotOut {
     const e = outerOf(intersection([toRing([p(0, -CAP), p(1, -CAP), p(1, CAP), p(0, CAP)])], [toRing(clipTo)]))
     entries = e.length ? [e] : []
   }
-  const u = unit(path[0], path[1]), layout: ParkingLayout = { stalls: 0, angle: Math.atan2(u.y, u.x), bays: [], aisles: [poly], lanes: [], walkways: [], islands: [], entries, servesIds: [], kind: 'driveway', path }
+  const u = unit(path[0], path[1]), layout: ParkingLayout = { stalls: 0, angle: trig.atan2(u.y, u.x), bays: [], aisles: [poly], lanes: [], walkways: [], islands: [], entries, servesIds: [], kind: 'driveway', path }
   return { poly, kind: 'plaza', buildings: [], parking: { layout, serves: [] } }
 }
 
@@ -398,7 +399,7 @@ const unspike = (r0: Pt[]): Pt[] => {
   const r = r0.slice()
   for (let i = 0, quiet = 0; r.length > 3 && quiet < r.length; i = (i + 1) % r.length) {
     const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length], ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y
-    if (Math.hypot(ux, uy) < 1e-6 || Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > Math.PI - Math.PI / 180) { r.splice(i, 1); i = Math.max(-1, i - 2); quiet = 0 } else quiet++
+    if (trig.hypot(ux, uy) < 1e-6 || Math.abs(trig.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > Math.PI - Math.PI / 180) { r.splice(i, 1); i = Math.max(-1, i - 2); quiet = 0 } else quiet++
   }
   return r
 }
@@ -561,7 +562,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     keep = new Set(o.keep ?? []), footprint = o.footprint ?? piece, out: Estate = { lots: [], drives: [], accesses: [], stubs: 0, dropped: [] }
   if (!lots.length) return out
   const streets = sides.filter((s) => s.setback >= 7), chords = streets.map((s) => s.chord), reach: Pt[][] = o.strict ? streets.map((s) => s.pts) : chords, // strict: a way ends on the side's own edge line, as 'served' (d) reads it
-    chordAng = streets.length ? Math.atan2(chords[0][1].y - chords[0][0].y, chords[0][1].x - chords[0][0].x) : 0, lotPolys = lots.map((l) => l.poly), sign = ringArea(piece) >= 0 ? 1 : -1
+    chordAng = streets.length ? trig.atan2(chords[0][1].y - chords[0][0].y, chords[0][1].x - chords[0][0].x) : 0, lotPolys = lots.map((l) => l.poly), sign = ringArea(piece) >= 0 ? 1 : -1
   const onStreetPt = (p: Pt) => streets.some((s) => distToPolyline(p, s.pts) <= STREET_TOL)
   const lay = (l: LotOut): ParkingLayout | undefined => l.parking?.layout
   const aisleLines = (l: LotOut): Pt[][] => (lay(l) ? linesOf({ layout: lay(l)! }) : [])
@@ -618,7 +619,7 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
   }
   /** straight, then the two one-bend orders in the frame `ang` */
   const shapes = (a: Pt, q: Pt, ang: number): Pt[][] => {
-    const u = { x: Math.cos(ang), y: Math.sin(ang) }, v = { x: -u.y, y: u.x }, s = (q.x - a.x) * u.x + (q.y - a.y) * u.y, t = (q.x - a.x) * v.x + (q.y - a.y) * v.y
+    const u = { x: trig.cos(ang), y: trig.sin(ang) }, v = { x: -u.y, y: u.x }, s = (q.x - a.x) * u.x + (q.y - a.y) * u.y, t = (q.x - a.x) * v.x + (q.y - a.y) * v.y
     return Math.abs(s) > 0.5 && Math.abs(t) > 0.5 ? [[a, q], [a, along(a, u, s), q], [a, along(a, v, t), q]] : [[a, q]]
   }
   /** cheap reject before any clipping: a centreline within 3 m of a building (or inside one) leaves no 6 m drive */
@@ -769,15 +770,15 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       let near = { d: Infinity, e: [c0, c1] as [Pt, Pt] }
       for (let i = 0; i + 1 < s.pts.length; i++) { const r = onSeg(s.pts[i], s.pts[i + 1], P); if (r.d < near.d) near = { d: r.d, e: [s.pts[i], s.pts[i + 1]] } }
       const eu = unit(near.e[0], near.e[1]), en = { x: sign * eu.y, y: -sign * eu.x }
-      const turn = Math.max(-MAX_BEND, Math.min(MAX_BEND, Math.atan2(base.x * en.y - base.y * en.x, base.x * en.x + base.y * en.y)))
-      const out_ = { x: base.x * Math.cos(turn) - base.y * Math.sin(turn), y: base.x * Math.sin(turn) + base.y * Math.cos(turn) }
+      const turn = Math.max(-MAX_BEND, Math.min(MAX_BEND, trig.atan2(base.x * en.y - base.y * en.x, base.x * en.x + base.y * en.y)))
+      const out_ = { x: base.x * trig.cos(turn) - base.y * trig.sin(turn), y: base.x * trig.sin(turn) + base.y * trig.cos(turn) }
       const pin = along(P, out_, -WIDTH)
       if (!pointInRings(pin, [piece])) continue
       const S = rayHit(pin, out_, footprint)
       if (!S || !lineFree([S, pin])) continue
       const l = driveLot([S, pin], footprint, true)
       if (!driveOk(l.poly, footprint, footprint, buildings, lotPolys, [S, pin], CAPH)) continue
-      const e = { l, S, pin, ang: Math.atan2(-out_.y, -out_.x) }
+      const e = { l, S, pin, ang: trig.atan2(-out_.y, -out_.x) }
       if (want(e)) return e
     }
     return null

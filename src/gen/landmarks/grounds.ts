@@ -3,12 +3,13 @@ import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 import { clipSegmentToRing } from '../streets/lots'
 import { distToPolyline } from '../terrain/rivers'
 import type { Arcology, Block, District, Road } from '../types'
+import * as trig from '../math'
 
 /** R38/R47: district and park grounds claim their blocks and clear their streets (between `toBlocks` and `markWetSpans`) */
 
 const REACH = 200, HALF = 0.5, MIN_RUN = 30, SNAP = 2
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
-const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 
 /** the point of `ring` nearest `p` */

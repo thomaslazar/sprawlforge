@@ -4,6 +4,7 @@ import { effectiveIrregularity } from '../sector/zoning'
 import { fractalNoise2D, valueNoise2D } from '../terrain/noise'
 import { nearestOnPolyline } from '../terrain/rivers'
 import type { SectorParams, Terrain } from '../types'
+import * as trig from '../math'
 
 const clamp = (lo: number, hi: number, v: number) => Math.max(lo, Math.min(hi, v))
 const PATCH_MARGIN = 500
@@ -118,8 +119,8 @@ export function shoreTangent(terrain: Terrain, p: Pt, maxDist?: number): { angle
     const aby = b.y - a.y
     const len2 = abx * abx + aby * aby || 1
     const t = clamp(0, 1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2)
-    const d = Math.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby))
-    if (d < segDist) { segDist = d; angle = Math.atan2(aby, abx) }
+    const d = trig.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby))
+    if (d < segDist) { segDist = d; angle = trig.atan2(aby, abx) }
   }
   return { angle, dist: best.dist, course: line === terrain.riverSlice?.course }
 }
@@ -139,7 +140,7 @@ function shoreTangentNear(terrain: Terrain, p: Pt, maxDist: number): { angle: nu
       const aby = g.by[k] - g.ay[k]
       const len2 = abx * abx + aby * aby || 1
       const t = clamp(0, 1, ((p.x - g.ax[k]) * abx + (p.y - g.ay[k]) * aby) / len2)
-      const d = Math.hypot(p.x - (g.ax[k] + t * abx), p.y - (g.ay[k] + t * aby))
+      const d = trig.hypot(p.x - (g.ax[k] + t * abx), p.y - (g.ay[k] + t * aby))
       if (d < bestD || (d === bestD && k < bestK)) { bestD = d; bestK = k }
     }
   }
@@ -153,14 +154,14 @@ function shoreTangentNear(terrain: Terrain, p: Pt, maxDist: number): { angle: nu
     if (bestD <= r * SHORE_CELL) break
   }
   if (bestK < 0 || bestD > maxDist) return null
-  return { angle: Math.atan2(g.by[bestK] - g.ay[bestK], g.bx[bestK] - g.ax[bestK]), dist: bestD, course: bestK >= g.courseFrom }
+  return { angle: trig.atan2(g.by[bestK] - g.ay[bestK], g.bx[bestK] - g.ax[bestK]), dist: bestD, course: bestK >= g.courseFrom }
 }
 
 function nearestOf(from: Pt, pool: Patch[]): Patch | null {
   let best: Patch | null = null
   let bestD = Infinity
   for (const patch of pool) {
-    const d = Math.hypot(from.x - patch.center.x, from.y - patch.center.y)
+    const d = trig.hypot(from.x - patch.center.x, from.y - patch.center.y)
     if (d < bestD) { bestD = d; best = patch }
   }
   return best
@@ -249,7 +250,7 @@ function nearestTwo(patches: Patch[], grid: Map<number, number[]>, p: Pt): [Patc
     if (!cell) return
     for (const k of cell) {
       const c = patches[k].center
-      const d = Math.hypot(p.x - c.x, p.y - c.y)
+      const d = trig.hypot(p.x - c.x, p.y - c.y)
       if (d < d1 || (d === d1 && k < i1)) { i2 = i1; d2 = d1; i1 = k; d1 = d }
       else if (d < d2 || (d === d2 && k < i2)) { i2 = k; d2 = d }
     }
@@ -276,9 +277,9 @@ function gridBasis(patches: Patch[]): BasisField {
       if (!first) return null
       if (!second) return first!.angle
       const w2 = clamp(0, 1, 1 - (d2 - d1) / SEAM_BAND)
-      const sx = Math.cos(2 * first.angle) + w2 * Math.cos(2 * second.angle)
-      const sy = Math.sin(2 * first.angle) + w2 * Math.sin(2 * second.angle)
-      return sx === 0 && sy === 0 ? 0 : Math.atan2(sy, sx) / 2
+      const sx = trig.cos(2 * first.angle) + w2 * trig.cos(2 * second.angle)
+      const sy = trig.sin(2 * first.angle) + w2 * trig.sin(2 * second.angle)
+      return sx === 0 && sy === 0 ? 0 : trig.atan2(sy, sx) / 2
     },
     weight: () => 1,
   }
@@ -288,9 +289,9 @@ function gridBasis(patches: Patch[]): BasisField {
 export function radialBasis(center: Pt, rInner: number, rOuter: number): BasisField {
   return {
     name: 'radial',
-    angle: (p) => Math.atan2(center.y - p.y, center.x - p.x),
+    angle: (p) => trig.atan2(center.y - p.y, center.x - p.x),
     weight(p) {
-      const d = Math.hypot(p.x - center.x, p.y - center.y)
+      const d = trig.hypot(p.x - center.x, p.y - center.y)
       return d < rInner || d >= rOuter ? 0 : 1.5 * (1 - (d - rInner) / (rOuter - rInner))
     },
   }
@@ -392,8 +393,8 @@ export function buildRoadField(
         if (a === null) continue
         const w = basis.weight(p)
         if (w === 0) continue
-        sx += w * Math.cos(2 * a)
-        sy += w * Math.sin(2 * a)
+        sx += w * trig.cos(2 * a)
+        sy += w * trig.sin(2 * a)
       }
       vx[idx] = sx
       vy[idx] = sy
@@ -417,8 +418,8 @@ export function buildRoadField(
     const x01 = vx[i01], y01 = vy[i01], x11 = vx[i11], y11 = vy[i11]
     const sx = (x00 * (1 - fx) + x10 * fx) * (1 - fy) + (x01 * (1 - fx) + x11 * fx) * fy
     const sy = (y00 * (1 - fx) + y10 * fx) * (1 - fy) + (y01 * (1 - fx) + y11 * fx) * fy
-    const theta = sx === 0 && sy === 0 ? 0 : Math.atan2(sy, sx) / 2
-    const major = { x: Math.cos(theta), y: Math.sin(theta) }
+    const theta = sx === 0 && sy === 0 ? 0 : trig.atan2(sy, sx) / 2
+    const major = { x: trig.cos(theta), y: trig.sin(theta) }
     const minor = { x: -major.y, y: major.x }
     return { major, minor }
   }

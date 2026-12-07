@@ -1,15 +1,16 @@
 import type { Pt } from '../geometry'
 import type { ArcologyDesign } from '../types'
+import * as trig from '../math'
 
 export interface DesignShape { outline: Pt[]; polys: Pt[][]; lines: Array<[Pt, Pt]> }
 
 const poly = (c: Pt, n: number, r: number, a0: number): Pt[] =>
-  Array.from({ length: n }, (_, i) => ({ x: c.x + r * Math.cos(a0 + (i * 2 * Math.PI) / n), y: c.y + r * Math.sin(a0 + (i * 2 * Math.PI) / n) }))
+  Array.from({ length: n }, (_, i) => ({ x: c.x + r * trig.cos(a0 + (i * 2 * Math.PI) / n), y: c.y + r * trig.sin(a0 + (i * 2 * Math.PI) / n) }))
 /** square of half-side h, rotated by angle */
 const square = (c: Pt, h: number, angle: number) => poly(c, 4, h * Math.SQRT2, angle + Math.PI / 4)
 const rect = (c: Pt, w: number, h: number, angle: number): Pt[] =>
   [[-w, -h], [w, -h], [w, h], [-w, h]].map(([u, v]) => ({
-    x: c.x + (u * Math.cos(angle) - v * Math.sin(angle)) / 2, y: c.y + (u * Math.sin(angle) + v * Math.cos(angle)) / 2,
+    x: c.x + (u * trig.cos(angle) - v * trig.sin(angle)) / 2, y: c.y + (u * trig.sin(angle) + v * trig.cos(angle)) / 2,
   }))
 
 /** Andrew monotone chain */
@@ -48,7 +49,7 @@ export function designShape(design: ArcologyDesign, c: Pt, r: number, rot: numbe
   if (design === 'cluster') {
     const rects = Array.from({ length: n }, (_, i) => {
       const a = angle + (i * 2 * Math.PI) / n
-      return rect({ x: c.x + 0.55 * r * Math.cos(a), y: c.y + 0.55 * r * Math.sin(a) }, 0.25 * r, 0.45 * r, a)
+      return rect({ x: c.x + 0.55 * r * trig.cos(a), y: c.y + 0.55 * r * trig.sin(a) }, 0.25 * r, 0.45 * r, a)
     })
     const core = poly(c, 8, 0.2 * r, angle)
     return { outline: convexHull([...rects.flat(), ...core]), polys: [...rects, core], lines: [] }
@@ -56,13 +57,13 @@ export function designShape(design: ArcologyDesign, c: Pt, r: number, rot: numbe
   if (design === 'satellites') {
     const sats = Array.from({ length: n }, (_, i) => {
       const a = angle + (i * 2 * Math.PI) / n
-      return { x: c.x + 0.8 * r * Math.cos(a), y: c.y + 0.8 * r * Math.sin(a) }
+      return { x: c.x + 0.8 * r * trig.cos(a), y: c.y + 0.8 * r * trig.sin(a) }
     })
     const squares = sats.map((s) => square(s, 0.18 * r, angle))
     return { outline: convexHull(squares.flat()), polys: [square(c, 0.5 * r, angle), ...squares], lines: sats.map((s) => [c, s] as [Pt, Pt]) }
   }
   if (design === 'twins') {
-    const ctr = [-1, 1].map((k) => ({ x: c.x - k * 0.35 * r * Math.sin(angle), y: c.y + k * 0.35 * r * Math.cos(angle) }))
+    const ctr = [-1, 1].map((k) => ({ x: c.x - k * 0.35 * r * trig.sin(angle), y: c.y + k * 0.35 * r * trig.cos(angle) }))
     const slabs = ctr.map((q) => rect(q, 0.9 * r, 0.3 * r, angle))
     return { outline: convexHull(slabs.flat()), polys: slabs, lines: [[ctr[0], ctr[1]]] }
   }
@@ -70,7 +71,7 @@ export function designShape(design: ArcologyDesign, c: Pt, r: number, rot: numbe
     const mid = opening + Math.PI, half = (125 * Math.PI) / 180
     const arc = (k: number) => Array.from({ length: 13 }, (_, i) => {
       const a = mid + (-half + (i * 2 * half) / 12)
-      return { x: c.x + k * r * Math.cos(a), y: c.y + k * r * Math.sin(a) }
+      return { x: c.x + k * r * trig.cos(a), y: c.y + k * r * trig.sin(a) }
     })
     const band = [...arc(1), ...arc(0.55).reverse()]
     return { outline: convexHull(band), polys: [band, poly(c, 8, 0.2 * r, angle)], lines: [] }

@@ -7,6 +7,7 @@ import { buildLot, carve, fillerOf, frontPark, layoutBase, lotKind, type BlockCt
 import { fitShape, type SheetZone } from './shapes'
 import { STRIP_PARAMS, stripLots, type StripLot, type StripParams } from './strips'
 import type { Side } from './setback'
+import * as trig from '../math'
 
 /**
  * Draw order (R8-R11), all on the block's own streams ('strip-programme' for the programme pick, 'strip-layout' for the layout draws):
@@ -64,13 +65,13 @@ const MIN_FIT: Partial<Record<StripProgramme, [number, number]>> = { kiosks: [30
 
 /** R17: the chord of the frontage side (the longest side with setback 7.5), else the longest side */
 export function frontChord(sides: Side[]): [Pt, Pt] {
-  const len = (s: Side) => Math.hypot(s.chord[1].x - s.chord[0].x, s.chord[1].y - s.chord[0].y)
+  const len = (s: Side) => trig.hypot(s.chord[1].x - s.chord[0].x, s.chord[1].y - s.chord[0].y)
   const own = sides.filter((s) => s.setback === 7.5)
   return (own.length ? own : sides).reduce((b, s) => (len(s) > len(b) ? s : b)).chord
 }
 
 const depthOf = (piece: Pt[], sides: Side[]): { d: number; fit: ReturnType<typeof fitBox> } => {
-  const chord = sides.reduce((b, s) => (Math.hypot(s.chord[1].x - s.chord[0].x, s.chord[1].y - s.chord[0].y) > Math.hypot(b.chord[1].x - b.chord[0].x, b.chord[1].y - b.chord[0].y) ? s : b)).chord
+  const chord = sides.reduce((b, s) => (trig.hypot(s.chord[1].x - s.chord[0].x, s.chord[1].y - s.chord[0].y) > trig.hypot(b.chord[1].x - b.chord[0].x, b.chord[1].y - b.chord[0].y) ? s : b)).chord
   const fit = fitBox(piece, chord)
   return { d: Math.min(fit.w, fit.d), fit }
 }

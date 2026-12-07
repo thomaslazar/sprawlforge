@@ -7,6 +7,7 @@ import { accepted, fitBox, holds } from './fitbox'
 import { buildLot, type BlockCtx, type LotOut } from './layout'
 import { sidesOf } from './setback'
 import { stripLots } from './strips'
+import * as trig from '../math'
 
 const COMPOUND_GATE = 12
 /** a compound building keeps at least this far (m) from the fence */
@@ -15,7 +16,7 @@ const COMPOUND_CLEAR = 8
 const toRing = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const fromRing = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
-const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 /** largest outer ring of a clip result, counter-clockwise */
 const largestRing = (g: clip.MultiPolygon): Pt[] | null => {
   let best: Pt[] | null = null
@@ -64,9 +65,9 @@ export function compoundLots(footprint: Pt[], gateToward: Pt, ctx: BlockCtx, rng
   const fence = insetOrLargest(footprint, 4)
   if (!fence || fence.length < 3) return null
   const edges = fence.map((p, i) => ({ a: p, b: fence[(i + 1) % fence.length] }))
-  const len = (e: { a: Pt; b: Pt }) => Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y)
+  const len = (e: { a: Pt; b: Pt }) => trig.hypot(e.b.x - e.a.x, e.b.y - e.a.y)
   const mid = (e: { a: Pt; b: Pt }) => ({ x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 })
-  const d2 = (e: { a: Pt; b: Pt }) => Math.hypot(mid(e).x - gateToward.x, mid(e).y - gateToward.y)
+  const d2 = (e: { a: Pt; b: Pt }) => trig.hypot(mid(e).x - gateToward.x, mid(e).y - gateToward.y)
   const wide = edges.filter((e) => len(e) >= COMPOUND_GATE + 2)
   const edge = (wide.length > 0 ? wide : edges).reduce((best, e) => (wide.length > 0 ? (d2(e) < d2(best) ? e : best) : len(e) > len(best) ? e : best))
   const m = mid(edge), L = len(edge), ux = (edge.b.x - edge.a.x) / L, uy = (edge.b.y - edge.a.y) / L

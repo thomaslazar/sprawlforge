@@ -1,4 +1,5 @@
 import { Clipper, Clipper64, ClipType, FillRule, type Path64, type Paths64 } from 'clipper2-ts'
+import * as trig from './math'
 
 export type Ring = [number, number][]
 export type Polygon = Ring[]
@@ -105,12 +106,12 @@ const sausage = (pts: Ring, closed: boolean, d: number): Polygon[] => {
   const out: Polygon[] = []
   const n = closed ? pts.length : pts.length - 1
   for (let i = 0; i < n; i++) {
-    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length], l = Math.hypot(bx - ax, by - ay)
+    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length], l = trig.hypot(bx - ax, by - ay)
     if (l < 1e-9) continue
     const nx = (-(by - ay) / l) * d, ny = ((bx - ax) / l) * d
     out.push([[[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]]])
   }
-  for (const [x, y] of pts) out.push([Array.from({ length: 8 }, (_, j): [number, number] => [x + d * Math.cos((Math.PI * j) / 4), y + d * Math.sin((Math.PI * j) / 4)])])
+  for (const [x, y] of pts) out.push([Array.from({ length: 8 }, (_, j): [number, number] => [x + d * trig.cos((Math.PI * j) / 4), y + d * trig.sin((Math.PI * j) / 4)])])
   return out
 }
 

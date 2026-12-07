@@ -1,4 +1,5 @@
 import { ringArea, ringCentroid, type Pt } from '../geometry'
+import * as trig from '../math'
 
 export interface FitBox { origin: Pt; angle: number; w: number; d: number }
 
@@ -20,14 +21,14 @@ export function fitBox(lot: Pt[], chord: [Pt, Pt]): FitBox {
 function fitBoxRaw(lot: Pt[], chord: [Pt, Pt]): FitBox {
   let [o, e] = chord
   const frame = (): { u: Pt; n: Pt; q: Pt[] } => {
-    const l = Math.hypot(e.x - o.x, e.y - o.y) || 1
+    const l = trig.hypot(e.x - o.x, e.y - o.y) || 1
     const u = { x: (e.x - o.x) / l, y: (e.y - o.y) / l }, n = { x: -u.y, y: u.x }
     return { u, n, q: lot.map((p) => ({ x: (p.x - o.x) * u.x + (p.y - o.y) * u.y, y: (p.x - o.x) * n.x + (p.y - o.y) * n.y })) }
   }
   let f = frame()
   if (ringCentroid(f.q).y < 0) { [o, e] = [e, o]; f = frame() } // the lot lies right of the chord: walk it the other way round
   const { u, n, q } = f
-  const angle = Math.atan2(u.y, u.x)
+  const angle = trig.atan2(u.y, u.x)
   const minX = Math.min(...q.map((p) => p.x)), maxX = Math.max(...q.map((p) => p.x))
 
   /** first interval from the front at x, or null */
@@ -84,13 +85,13 @@ function fitBoxRaw(lot: Pt[], chord: [Pt, Pt]): FitBox {
 }
 
 export function boxRing(b: FitBox): Pt[] {
-  const u = { x: Math.cos(b.angle), y: Math.sin(b.angle) }, n = { x: -u.y, y: u.x }
+  const u = { x: trig.cos(b.angle), y: trig.sin(b.angle) }, n = { x: -u.y, y: u.x }
   return [[0, 0], [b.w, 0], [b.w, b.d], [0, b.d]].map(([a, c]) => ({ x: b.origin.x + u.x * a + n.x * c, y: b.origin.y + u.y * a + n.y * c }))
 }
 
 /** the box (x along its front, y inward) inside `f` at (x, y), w x d */
 export const subBox = (f: FitBox, x: number, y: number, w: number, d: number): FitBox => {
-  const c = Math.cos(f.angle), s = Math.sin(f.angle)
+  const c = trig.cos(f.angle), s = trig.sin(f.angle)
   return { origin: { x: f.origin.x + c * x - s * y, y: f.origin.y + s * x + c * y }, angle: f.angle, w, d }
 }
 
@@ -101,7 +102,7 @@ export function widthOk(poly: Pt[], min: number): boolean {
   const sign = ringArea(poly) >= 0 ? 1 : -1, N = poly.length
   return poly.every((a, i) => {
     const b = poly[(i + 1) % N]
-    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    const l = trig.hypot(b.x - a.x, b.y - a.y) || 1
     const dir = { x: (-sign * (b.y - a.y)) / l, y: (sign * (b.x - a.x)) / l }
     const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
     let t = Infinity
@@ -118,11 +119,11 @@ export function widthOk(poly: Pt[], min: number): boolean {
 }
 
 const ARC_TURN = (15.5 * Math.PI) / 180
-const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 /** per-vertex turn of a ring is <= 15.5 degrees (an arc point) */
 function smoothAt(ring: Pt[], i: number): boolean {
   const n = ring.length, a = ring[(i + n - 1) % n], b = ring[i], c = ring[(i + 1) % n]
-  const t = Math.atan2((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x), (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y))
+  const t = trig.atan2((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x), (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y))
   return Math.abs(t) <= ARC_TURN
 }
 /** an edge under 3 m is an arc edge when both ends are arc points, or one end is and the neighbour on that side is an arc edge (it runs on from an arc) */

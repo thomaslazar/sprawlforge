@@ -10,6 +10,7 @@ import type { BoxEdge } from './parking'
 import { parkContents } from './parks'
 import { isSimple } from './strips'
 import { closeShortEdges, fitShape, placeBoxes } from './shapes'
+import * as trig from '../math'
 
 export { LANDMARK_DEFS, type LandmarkZone } from './landmark-defs'
 
@@ -32,12 +33,12 @@ export interface Contents {
 
 /** R25: a circle is 24 points */
 export const circle = (cx: number, cy: number, diameter: number): Pt[] =>
-  Array.from({ length: 24 }, (_, i) => ({ x: cx + (diameter / 2) * Math.cos((2 * Math.PI * i) / 24), y: cy + (diameter / 2) * Math.sin((2 * Math.PI * i) / 24) }))
+  Array.from({ length: 24 }, (_, i) => ({ x: cx + (diameter / 2) * trig.cos((2 * Math.PI * i) / 24), y: cy + (diameter / 2) * trig.sin((2 * Math.PI * i) / 24) }))
 /** regular octagon with axis-parallel edges: vertices at 22.5 + 45 i degrees */
-const octagon = (cx: number, cy: number, r: number): Pt[] => Array.from({ length: 8 }, (_, i) => { const a = (Math.PI / 8) * (2 * i + 1); return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) } })
+const octagon = (cx: number, cy: number, r: number): Pt[] => Array.from({ length: 8 }, (_, i) => { const a = (Math.PI / 8) * (2 * i + 1); return { x: cx + r * trig.cos(a), y: cy + r * trig.sin(a) } })
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]
 /** half disc on the flat edge's centre (cx, cy), radius r, bulging toward +y (up = 1) or -y (up = -1): 12 segments */
-const semicircle = (cx: number, cy: number, r: number, up: 1 | -1): Pt[] => Array.from({ length: 13 }, (_, i) => ({ x: cx + r * Math.cos((Math.PI * i) / 12), y: cy + up * r * Math.sin((Math.PI * i) / 12) }))
+const semicircle = (cx: number, cy: number, r: number, up: 1 | -1): Pt[] => Array.from({ length: 13 }, (_, i) => ({ x: cx + r * trig.cos((Math.PI * i) / 12), y: cy + up * r * trig.sin((Math.PI * i) / 12) }))
 /** the union of the parts as one ring (the parts overlap, so there is one outer ring) */
 const merge = (...parts: Pt[][]): Pt[] => {
   const r = solids(union([ring(parts[0])], ...parts.slice(1).map((p) => [ring(p)] as Geom)))
@@ -92,11 +93,11 @@ export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng
   arena: () => ({ buildings: [{ footprint: circle(55, 85, 90), details: [circle(55, 85, 50)] }], details: [], subs: [], filler: 'plaza', lots: [{ box: [25, 11, 85, 38], front: 'back', street: 'front' }] }),
   fairground: (_gw, _gd, rng) => ({
     buildings: placeBoxes(rect(56, 0, 100, 80), 6, () => { const s = rng.int(10, 15); return [s, s] }, 3, 4, rng).map(([x, y, w]) => ({ footprint: circle(x + w / 2, y + w / 2, w), details: [] })),
-    details: [circle(28, 40, 50), ...Array.from({ length: 8 }, (_, k) => [{ x: 28, y: 40 }, { x: 28 + 25 * Math.cos((k * Math.PI) / 4), y: 40 + 25 * Math.sin((k * Math.PI) / 4) }])],
+    details: [circle(28, 40, 50), ...Array.from({ length: 8 }, (_, k) => [{ x: 28, y: 40 }, { x: 28 + 25 * trig.cos((k * Math.PI) / 4), y: 40 + 25 * trig.sin((k * Math.PI) / 4) }])],
     subs: [], filler: 'plaza',
   }),
   prison: () => {
-    const wing = (k: number): Pt[] => { const a = (-90 + 72 * k) * (Math.PI / 180), ux = Math.cos(a), uy = Math.sin(a), at = (l: number, w: number) => ({ x: 65 + l * ux - w * uy, y: 50 + l * uy + w * ux }); return [at(0, -6), at(40, -6), at(40, 6), at(0, 6)] }
+    const wing = (k: number): Pt[] => { const a = (-90 + 72 * k) * (Math.PI / 180), ux = trig.cos(a), uy = trig.sin(a), at = (l: number, w: number) => ({ x: 65 + l * ux - w * uy, y: 50 + l * uy + w * ux }); return [at(0, -6), at(40, -6), at(40, 6), at(0, 6)] }
     return { buildings: [{ footprint: closeShortEdges(merge(rect(55, 40, 75, 60), ...[0, 1, 2, 3, 4].map(wing)), 3), details: [] }], details: [rect(5, 5, 125, 95), rect(11, 11, 119, 89)], subs: [], filler: 'yard' }
   },
   powerplant: (gw, gd) => ({ buildings: [rect(10, 30, 70, 70), circle(92, 22, 35), circle(92, 58, 35)].map((footprint) => ({ footprint, details: [] })), details: [circle(20, 15, 6), rect(0, 0, gw, gd)], subs: [], filler: 'yard' }),
@@ -110,7 +111,7 @@ export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng
   }),
   fortress: () => ({
     buildings: [{ footprint: rect(53, 53, 77, 77), details: [] }],
-    details: [Array.from({ length: 10 }, (_, i) => { const a = ((-90 + 36 * i) * Math.PI) / 180, r = i % 2 ? 40 : 60; return { x: 65 + r * Math.cos(a), y: 65 + r * Math.sin(a) } })],
+    details: [Array.from({ length: 10 }, (_, i) => { const a = ((-90 + 36 * i) * Math.PI) / 180, r = i % 2 ? 40 : 60; return { x: 65 + r * trig.cos(a), y: 65 + r * trig.sin(a) } })],
     subs: [{ poly: rect(40, 40, 90, 90), kind: 'plaza' }], filler: 'yard',
   }),
   datafort: (gw, gd) => ({

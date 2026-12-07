@@ -5,6 +5,7 @@ import { FRONTAGE_OFF, STRIP_HALF } from './highway'
 import { distToPolyline } from '../terrain/rivers'
 import type { Block, Road } from '../types'
 import type { Landmarks } from '../landmarks/place'
+import * as trig from '../math'
 
 export const SIDEWALK = 6
 const MIN_BLOCK_AREA = 500
@@ -19,7 +20,7 @@ export function longestEdgeAngle(poly: Pt[]): number {
     const a = poly[i]
     const b = poly[(i + 1) % poly.length]
     const d = (b.x - a.x) ** 2 + (b.y - a.y) ** 2
-    if (d > best) { best = d; angle = Math.atan2(b.y - a.y, b.x - a.x) }
+    if (d > best) { best = d; angle = trig.atan2(b.y - a.y, b.x - a.x) }
   }
   return angle
 }
@@ -65,7 +66,7 @@ export function insetRing(ring: Pt[], d: number): Pt[] | null {
   for (let i = 0; i < n; i++) {
     const a = ring[i]
     const b = ring[(i + 1) % n]
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    const len = trig.hypot(b.x - a.x, b.y - a.y) || 1
     const dir = { x: (b.x - a.x) / len, y: (b.y - a.y) / len }
     // inward normal: rotate the edge direction 90°, sign picks the side
     // facing the ring's interior for either winding order
@@ -110,7 +111,7 @@ export function insetByClipping(full: Pt[], d: number): Pt[][] {
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i]
     const b = ring[(i + 1) % ring.length]
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    const len = trig.hypot(b.x - a.x, b.y - a.y) || 1
     const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
     const nx = -uy * d, ny = ux * d
     const ax = a.x - ux * d, ay = a.y - uy * d
@@ -162,10 +163,10 @@ export function localOffset(c: Pt, highway: Road, frontage: Road[]): number {
   let off = FRONTAGE_OFF
   for (const f of frontage) f.points.forEach((p, i) => {
     // resampled every 10 m: the simplified road keeps few vertices on a straight run, often none within 80 m
-    const q = f.points[i + 1] ?? p, n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 10))
+    const q = f.points[i + 1] ?? p, n = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / 10))
     for (let k = 0; k <= n; k++) {
       const v = { x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n }
-      if (Math.hypot(v.x - c.x, v.y - c.y) <= 80) off = Math.max(off, distToPolyline(v, highway.points))
+      if (trig.hypot(v.x - c.x, v.y - c.y) <= 80) off = Math.max(off, distToPolyline(v, highway.points))
     }
   })
   return off
@@ -183,7 +184,7 @@ export function isStripBlock(block: Block, highway: Road | undefined, frontage: 
   let far = 0
   fp.forEach((p, i) => {
     const q = fp[(i + 1) % fp.length]
-    const n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 10))
+    const n = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / 10))
     for (let k = 0; k < n; k++) ds.push(distToPolyline({ x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n }, highway.points))
     far = Math.max(far, ds[ds.length - n])
   })

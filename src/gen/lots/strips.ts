@@ -4,6 +4,7 @@ import type { Rng } from '../rng'
 import { fitBox, holds } from './fitbox'
 import type { BlockStyle } from '../types'
 import { sidesOf, type Side } from './setback'
+import * as trig from '../math'
 
 export interface StripParams { depth: number; width: [number, number]; wide?: true; gap: [number, number] | null; sides?: (s: Side[]) => number[] }
 /** `corner` = interior angle in degrees; `filler` = gap, interior leftover or failed merge */
@@ -11,7 +12,7 @@ export interface StripLot { poly: Pt[]; chord: [Pt, Pt]; side: number; corner?: 
 
 const CORNER_MAX = 155
 const EPS = 1e-6
-const dist = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
+const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 const unit = (a: Pt, b: Pt): Pt => { const l = dist(a, b) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
 const left = (d: Pt): Pt => ({ x: -d.y, y: d.x })
 /** offset vector of length-k offset lines meeting at a vertex between edges with inward normals n1, n2 */
@@ -118,9 +119,9 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
       const da = unit(A[A.length - 2], v), db = unit(B[0], B[1])
       const cross = da.x * db.y - da.y * db.x
       if (cross <= 0) return
-      const theta = Math.PI - Math.atan2(cross, da.x * db.x + da.y * db.y)
+      const theta = Math.PI - trig.atan2(cross, da.x * db.x + da.y * db.y)
       if ((theta * 180) / Math.PI >= CORNER_MAX) return
-      const t = D / Math.tan(theta / 2)
+      const t = D / trig.tan(theta / 2)
       const p1 = atArc(A.slice().reverse(), t), p2 = atArc(B, t), m = miter(left(da), left(db), D)
       const quad = [v, p2, { x: v.x + m.x, y: v.y + m.y }, p1], qb = boxOf(quad)
       const poly = trim(quad, laid.filter((l) => overlaps(l.box, qb)).map((l) => l.poly)) // the whole quad's box: the inner point reaches past the corner's
@@ -266,7 +267,7 @@ export function stripLots(piece: Pt[], sides: Side[], p: StripParams, rng: Rng, 
 /** R13: the longest side and the longest side within 25 degrees of antiparallel to it with chord >= 40 m */
 const terraceSides = (s: Side[]): number[] => {
   const len = (x: Side) => dist(x.chord[0], x.chord[1])
-  const dir = (x: Side) => Math.atan2(x.chord[1].y - x.chord[0].y, x.chord[1].x - x.chord[0].x)
+  const dir = (x: Side) => trig.atan2(x.chord[1].y - x.chord[0].y, x.chord[1].x - x.chord[0].x)
   const i = s.reduce((b, x, k) => (len(x) > len(s[b]) ? k : b), 0)
   let j = -1
   s.forEach((x, k) => {
@@ -310,7 +311,7 @@ function dropSpikes(r0: Pt[]): Pt[] {
   for (let i = 0, quiet = 0; r.length > 3 && quiet < r.length; i = (i + 1) % r.length) {
     const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length]
     const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y
-    if (Math.hypot(ux, uy) < SNAP || (Math.abs(ux * vy - uy * vx) < 0.02 && Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > Math.PI - Math.PI / 180)) { r.splice(i, 1); i = Math.max(-1, i - 2); quiet = 0 } else quiet++
+    if (trig.hypot(ux, uy) < SNAP || (Math.abs(ux * vy - uy * vx) < 0.02 && Math.abs(trig.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > Math.PI - Math.PI / 180)) { r.splice(i, 1); i = Math.max(-1, i - 2); quiet = 0 } else quiet++
   }
   return r
 }

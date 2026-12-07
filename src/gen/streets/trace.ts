@@ -7,6 +7,7 @@ import type { Road, RoadClass, Terrain } from '../types'
 import { shoreTangent, type RoadField } from './field'
 import { crossingGuard, HOOK_MIN_WALK, joinCurve, JOIN_AHEAD } from './join'
 import { smoothBends } from './smooth'
+import * as trig from '../math'
 
 export const FRONTAGE_ID_PREFIX = 'F'
 
@@ -70,7 +71,7 @@ const ownRankFor = (axis: 'major' | 'minor'): number => CLASS_RANK[axis === 'maj
 const clamp = (lo: number, hi: number, v: number) => Math.max(lo, Math.min(hi, v))
 
 function normalize(v: Pt): Pt {
-  const len = Math.hypot(v.x, v.y) || 1
+  const len = trig.hypot(v.x, v.y) || 1
   return { x: v.x / len, y: v.y / len }
 }
 
@@ -111,7 +112,7 @@ export class RoadIndex {
         id, cls, a, b, arc, total,
         x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y),
       }
-      arc += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+      arc += trig.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
       const cx0 = Math.floor(Math.min(seg.a.x, seg.b.x) / this.cellSize)
       const cx1 = Math.floor(Math.max(seg.a.x, seg.b.x) / this.cellSize)
       const cy0 = Math.floor(Math.min(seg.a.y, seg.b.y) / this.cellSize)
@@ -143,7 +144,7 @@ export class RoadIndex {
   /** add the id of every road with a segment within `reach` m of segment a-b (sampled every 4 m, so the query radius is padded by 2 m) */
   markNear(a: Pt, b: Pt, reach: number, out: Set<string>): void {
     const visit = (seg: Seg) => { out.add(seg.id) }
-    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 4))
+    const n = Math.max(1, Math.ceil(trig.hypot(b.x - a.x, b.y - a.y) / 4))
     for (let k = 0; k <= n; k++) this.forEachInRadius({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }, reach + 2, visit)
   }
 
@@ -167,7 +168,7 @@ export class RoadIndex {
           const t = clamp(0, 1, ((p.x - seg.a.x) * abx + (p.y - seg.a.y) * aby) / len2)
           const qx = seg.a.x + t * abx
           const qy = seg.a.y + t * aby
-          const d = Math.hypot(p.x - qx, p.y - qy)
+          const d = trig.hypot(p.x - qx, p.y - qy)
           if (d <= radius) {
             const at = seg.arc + t * Math.sqrt(len2)
             visit(seg, { x: qx, y: qy }, d, Math.min(at, seg.total - at), at)
@@ -202,11 +203,11 @@ export class RoadIndex {
           const t = clamp(0, 1, ((p.x - seg.a.x) * abx + (p.y - seg.a.y) * aby) / len2)
           const qx = seg.a.x + t * abx
           const qy = seg.a.y + t * aby
-          const d = Math.hypot(p.x - qx, p.y - qy)
+          const d = trig.hypot(p.x - qx, p.y - qy)
           if (d <= radius && d < bestD) {
             const at = seg.arc + t * Math.sqrt(len2)
             bestD = d
-            best = { id: seg.id, at: { x: qx, y: qy }, dist: d, segAngle: Math.atan2(seg.b.y - seg.a.y, seg.b.x - seg.a.x), edge: Math.min(at, seg.total - at) }
+            best = { id: seg.id, at: { x: qx, y: qy }, dist: d, segAngle: trig.atan2(seg.b.y - seg.a.y, seg.b.x - seg.a.x), edge: Math.min(at, seg.total - at) }
           }
         }
       }
@@ -227,7 +228,7 @@ export class RoadIndex {
   ): MatchHit | null {
     let best: MatchHit | null = null
     this.forEachInRadius(p, radius, (seg, pt, d, edge, arcAtFoot) => {
-      const segAngle = Math.atan2(seg.b.y - seg.a.y, seg.b.x - seg.a.x)
+      const segAngle = trig.atan2(seg.b.y - seg.a.y, seg.b.x - seg.a.x)
       const hit = { id: seg.id, at: pt, dist: d, segAngle, cls: seg.cls, edge, arcAtFoot }
       if (!test(hit)) return
       if (!best || d < best.dist) best = hit
@@ -239,7 +240,7 @@ export class RoadIndex {
   segmentCrosses(a: Pt, b: Pt, test: (id: string, cls: RoadClass) => boolean): boolean {
     let hit = false
     // a segment meeting a-b has a point within half its length of the midpoint
-    this.forEachInRadius({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.hypot(b.x - a.x, b.y - a.y) / 2, (seg) => {
+    this.forEachInRadius({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, trig.hypot(b.x - a.x, b.y - a.y) / 2, (seg) => {
       if (!hit && test(seg.id, seg.cls) && segmentsIntersect(a, b, seg.a, seg.b)) hit = true
     })
     return hit
@@ -248,12 +249,12 @@ export class RoadIndex {
   /** the first indexed segment passing `test` that segment a-b crosses (nearest to a): road id, crossing point, segment angle */
   firstCrossing(a: Pt, b: Pt, test: (id: string, cls: RoadClass) => boolean): { id: string; at: Pt; segAngle: number } | null {
     let best: { id: string; at: Pt; segAngle: number } | null = null, bestT = Infinity
-    this.forEachInRadius({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.hypot(b.x - a.x, b.y - a.y) / 2, (seg) => {
+    this.forEachInRadius({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, trig.hypot(b.x - a.x, b.y - a.y) / 2, (seg) => {
       if (!test(seg.id, seg.cls)) return
       const t = segHit(a, b, seg.a, seg.b)
       if (t === null || t >= bestT) return
       bestT = t
-      best = { id: seg.id, at: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, segAngle: Math.atan2(seg.b.y - seg.a.y, seg.b.x - seg.a.x) }
+      best = { id: seg.id, at: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, segAngle: trig.atan2(seg.b.y - seg.a.y, seg.b.x - seg.a.x) }
     })
     return best
   }
@@ -284,11 +285,11 @@ function rk4Dir(field: RoadField, axis: 'major' | 'minor', p: Pt, prevDir: Pt, s
 
 /** clamp the turn from prevDir to rawDir to at most maxTurn radians */
 function clampTurn(prevDir: Pt, rawDir: Pt, maxTurn: number): Pt {
-  const prevA = Math.atan2(prevDir.y, prevDir.x)
-  const rawA = Math.atan2(rawDir.y, rawDir.x)
-  const diff = Math.atan2(Math.sin(rawA - prevA), Math.cos(rawA - prevA))
+  const prevA = trig.atan2(prevDir.y, prevDir.x)
+  const rawA = trig.atan2(rawDir.y, rawDir.x)
+  const diff = trig.atan2(trig.sin(rawA - prevA), trig.cos(rawA - prevA))
   const a = prevA + clamp(-maxTurn, maxTurn, diff)
-  return { x: Math.cos(a), y: Math.sin(a) }
+  return { x: trig.cos(a), y: trig.sin(a) }
 }
 
 /**
@@ -329,8 +330,8 @@ export function courseTangentAt(line: Pt[], p: Pt): Pt {
     const aby = b.y - a.y
     const len2 = abx * abx + aby * aby || 1
     const f = clamp(0, 1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2)
-    const d = Math.hypot(p.x - (a.x + f * abx), p.y - (a.y + f * aby))
-    if (d < best) { best = d; const l = Math.hypot(abx, aby) || 1; tangent = { x: abx / l, y: aby / l } }
+    const d = trig.hypot(p.x - (a.x + f * abx), p.y - (a.y + f * aby))
+    if (d < best) { best = d; const l = trig.hypot(abx, aby) || 1; tangent = { x: abx / l, y: aby / l } }
   }
   return tangent
 }
@@ -374,7 +375,7 @@ const CRESCENT_MAX = 3
 
 /** how steeply (sine of the angle) a walker at p heading dir closes on the hit road's line: <= 0 parallel or leaving */
 function approach(hit: MatchHit, p: Pt, dir: Pt): number {
-  let nx = -Math.sin(hit.segAngle), ny = Math.cos(hit.segAngle)
+  let nx = -trig.sin(hit.segAngle), ny = trig.cos(hit.segAngle)
   if (nx * (p.x - hit.at.x) + ny * (p.y - hit.at.y) < 0) { nx = -nx; ny = -ny }
   return -(nx * dir.x + ny * dir.y)
 }
@@ -401,12 +402,12 @@ function traceHalf(
   // an arcology ring (id K<n>) is a closed circle: a spoke leaving it is never a twin of the far side
   const isRing = (id: string) => id.startsWith(RING_ID_PREFIX)
   const isSourceAt = (id: string, at: Pt) =>
-    id === sourceId && Math.hypot(at.x - seedAt.x, at.y - seedAt.y) < 0.35 * opts.separation
+    id === sourceId && trig.hypot(at.x - seedAt.x, at.y - seedAt.y) < 0.35 * opts.separation
   for (let i = 0; i < opts.maxSteps; i++) {
     const rawDir = rk4Dir(field, axis, p, dir, opts.step)
     const ref = steering ? prevRaw : dir
     // the highway (maxTurn set) is smoothed by its clamp instead
-    if (i > 0 && (opts.stopAtSingularity ?? opts.maxTurn === undefined) && Math.acos(clamp(-1, 1, ref.x * rawDir.x + ref.y * rawDir.y)) > SINGULARITY_TURN) break
+    if (i > 0 && (opts.stopAtSingularity ?? opts.maxTurn === undefined) && trig.acos(clamp(-1, 1, ref.x * rawDir.x + ref.y * rawDir.y)) > SINGULARITY_TURN) break
     // a steered heading is up to 90° off the field: the flip is judged against the last raw direction instead
     prevRaw = rawDir
     let want = rawDir
@@ -432,20 +433,20 @@ function traceHalf(
           want = { x: sign * tg.x, y: sign * tg.y }
         } else {
           const t = shoreTangent(terrain, hw ? wet : p, opts.shoreLookahead)
-          if (t) want = towards({ x: Math.cos(t.angle), y: Math.sin(t.angle) }, dir)
+          if (t) want = towards({ x: trig.cos(t.angle), y: trig.sin(t.angle) }, dir)
         }
       } else if (hw && steering && opts.steerHold && !dock) {
         // hold the shore heading until the field's own ray is clear
         const hit = firstWet(terrain, p, rawDir, opts.steerHold, opts.step, sizeM)
         const clear = !hit || (!!river && distToPolyline(hit, river.course) <= river.width + RIVER_SIGN_SLACK && riverSpanAt(terrain, hit) <= opts.deckMax!)
         const t = clear ? null : shoreTangent(terrain, p, opts.steerHold)
-        if (t) want = towards({ x: Math.cos(t.angle), y: Math.sin(t.angle) }, dir)
+        if (t) want = towards({ x: trig.cos(t.angle), y: trig.sin(t.angle) }, dir)
       }
     }
     const newDir = clampTurn(dir, want, maxTurn)
     if (want !== rawDir) steering = true
     // net signed heading change since the first steered step (field turns count too): a coast zigzag stays bounded, a loop does not
-    if (steering) turned += Math.atan2(dir.x * newDir.y - dir.y * newDir.x, dir.x * newDir.x + dir.y * newDir.y)
+    if (steering) turned += trig.atan2(dir.x * newDir.y - dir.y * newDir.x, dir.x * newDir.x + dir.y * newDir.y)
     const next = { x: p.x + newDir.x * opts.step, y: p.y + newDir.y * opts.step }
 
     if (!inWindow(next, sizeM)) {
@@ -466,8 +467,8 @@ function traceHalf(
       // except the arterial it lands on: met by the deck's straight dry extension within DECK_LANDING, at 45° or more
       const reach = { x: land.x + dir.x * DECK_LANDING, y: land.y + dir.y * DECK_LANDING }
       let onto = index.firstCrossing(land, reach, (_id, cls) => cls === 'arterial')
-      if (onto && angleGapLines(Math.atan2(dir.y, dir.x), onto.segAngle) < DECK_LANDING_ANGLE) onto = null
-      for (let s = CROSSING_SAMPLE_STEP; onto && s < Math.hypot(onto.at.x - land.x, onto.at.y - land.y); s += CROSSING_SAMPLE_STEP) {
+      if (onto && angleGapLines(trig.atan2(dir.y, dir.x), onto.segAngle) < DECK_LANDING_ANGLE) onto = null
+      for (let s = CROSSING_SAMPLE_STEP; onto && s < trig.hypot(onto.at.x - land.x, onto.at.y - land.y); s += CROSSING_SAMPLE_STEP) {
         const q = { x: land.x + dir.x * s, y: land.y + dir.y * s }
         if (inWater(terrain, q) || inObstacle(q)) onto = null
       }
@@ -514,11 +515,11 @@ function traceHalf(
     // >= 25°) must not hide a farther but genuinely near-parallel one — with
     // plain `nearest` a doubled lane could sit safely past whatever nearer
     // road happens to win the distance comparison and never get caught.
-    const dirAngle = Math.atan2(newDir.y, newDir.x)
+    const dirAngle = trig.atan2(newDir.y, newDir.x)
     // a child that hugs its own parent from the seed on is a sliver twin (the
     // parent exclusion below would let it run on for 0.35 sep): kill this half (arterials only)
     if (opts.bridgeRivers && sourceId && pts.length < 4 && index.nearestMatching(
-      next, 25, (hit) => hit.id === sourceId && angleGapLines(Math.atan2(newDir.y, newDir.x), hit.segAngle) < PARALLEL_ANGLE,
+      next, 25, (hit) => hit.id === sourceId && angleGapLines(trig.atan2(newDir.y, newDir.x), hit.segAngle) < PARALLEL_ANGLE,
     )) return []
     const hitPar = index.nearestMatching(
       // an arterial that has crossed the highway and walks away from it is not running along it (the foot is behind)
@@ -529,21 +530,21 @@ function traceHalf(
       // a street stopped by a near-parallel road would end free and the prune would drop it (and the
       // void it blocked stays empty): end it on that road instead, if the foot lies ahead of the walker
       const foot = hitPar.at
-      const join = angleGapLines(Math.atan2(foot.y - p.y, foot.x - p.x), hitPar.segAngle)
+      const join = angleGapLines(trig.atan2(foot.y - p.y, foot.x - p.x), hitPar.segAngle)
       if (!opts.bridgeRivers && hitPar.cls !== 'highway' && hitPar.edge >= 6 && join > JOIN_MIN_ANGLE && pts.length * opts.step >= 0.5 * sep && (foot.x - p.x) * dir.x + (foot.y - p.y) * dir.y > 0 && !inObstacle(foot)) pts.push(foot)
       // join only a road we are converging on (foot ahead, not receding since last step): curving back into a road we are leaving makes a long side-by-side run
       const before = opts.bridgeRivers ? index.nearestMatching(p, 0.7 * sep, (h) => h.id === hitPar.id) : null
       // only onto an arterial: a frontage road (class street) is indexed before the arterials and must stop, not catch, a walker
       if (opts.bridgeRivers && hitPar.cls === 'arterial' && !isSourceAt(hitPar.id, next) && polylineLength([start, ...pts]) >= HOOK_MIN_WALK * opts.separation
-        && (foot.x - p.x) * dir.x + (foot.y - p.y) * dir.y >= 0 && approach(hitPar, p, dir) >= Math.sin(JOIN_CONVERGE) && (!before || hitPar.dist <= before.dist + 0.1)) {
-        const sign = Math.cos(hitPar.segAngle) * dir.x + Math.sin(hitPar.segAngle) * dir.y > 0 ? 1 : -1
+        && (foot.x - p.x) * dir.x + (foot.y - p.y) * dir.y >= 0 && approach(hitPar, p, dir) >= trig.sin(JOIN_CONVERGE) && (!before || hitPar.dist <= before.dist + 0.1)) {
+        const sign = trig.cos(hitPar.segAngle) * dir.x + trig.sin(hitPar.segAngle) * dir.y > 0 ? 1 : -1
         // arrive at JOIN_ARRIVE to the road where the curve meets it (a curving road turns between foot and target)
         const { at: target, tangent } = index.pointAlong(hitPar, sign * JOIN_AHEAD * sep)
         const crosses = crossingGuard(index, p, target, null, hitPar.id)
         // crossing a third arterial: the curve ends on it (crosses.cut)
         const curve = joinCurve(p, dir, target, tangent, (q, dirAt) =>
           inWater(terrain, q) || inObstacle(q) || !inWindow(q, sizeM)
-          || !!index.nearestMatching(q, 0.15 * sep, (h) => h.id !== hitPar.id && h.cls !== 'highway' && sameOrHigher(h.cls) && angleGapLines(Math.atan2(dirAt.y, dirAt.x), h.segAngle) < PARALLEL_ANGLE)
+          || !!index.nearestMatching(q, 0.15 * sep, (h) => h.id !== hitPar.id && h.cls !== 'highway' && sameOrHigher(h.cls) && angleGapLines(trig.atan2(dirAt.y, dirAt.x), h.segAngle) < PARALLEL_ANGLE)
           || crosses(q)) ?? crosses.cut?.pts
         if (curve) pts.push(...curve)
       }
@@ -580,7 +581,7 @@ export function traceStreamline(
   const sample = field.sample(seed.at)
   const initDir = seed.dir ? normalize(seed.dir) : (useAxis === 'major' ? sample.major : sample.minor)
   // a twin is never born: seeded along its own parent
-  if (source && angleGapLines(Math.atan2(initDir.y, initDir.x), source.segAngle) < PARALLEL_ANGLE) return null
+  if (source && angleGapLines(trig.atan2(initDir.y, initDir.x), source.segAngle) < PARALLEL_ANGLE) return null
   const forward = traceHalf(
     field, useAxis, seed.at, initDir, terrain, sizeM, index, opts, sep, rng, irregularityAt,
     crossWater, sourceId, seed.at, seed.corridorWidth, decayEnds,
@@ -617,7 +618,7 @@ export function trimStubs(roads: Road[], index: RoadIndex, maxStub = 40, weld = 
       let cutAt = -1
       let joinPt: Pt | null = null
       for (let i = 1; i < seq.length && arc <= maxStub; i++) {
-        arc += Math.hypot(seq[i].x - seq[i - 1].x, seq[i].y - seq[i - 1].y)
+        arc += trig.hypot(seq[i].x - seq[i - 1].x, seq[i].y - seq[i - 1].y)
         if (arc > maxStub) break
         const hit = index.nearestMatching(seq[i], weld, (h) => h.id !== r.id)
         if (hit) { cutAt = i; joinPt = hit.at }
@@ -843,7 +844,7 @@ export function pruneDangling(roads: Road[], index: RoadIndex, terrain: Terrain,
         if (seq.length < 2 || onWindowEdge(end, sizeM, 1) || opts.keep?.has(endKey(end)) || near(end) || opts.anchorEnd?.(end)) continue
         const dx = end.x - seq[1].x
         const dy = end.y - seq[1].y
-        const len = Math.hypot(dx, dy) || 1
+        const len = trig.hypot(dx, dy) || 1
         // an end reached FROM water is a deck landing, not a water anchor: it needs a junction like any dry end
         const landing = inWater(terrain, { x: end.x - (dx / len) * 20, y: end.y - (dy / len) * 20 })
         const wet = !landing && (nearWater(terrain, end, 15) || inWater(terrain, { x: end.x + (dx / len) * 15, y: end.y + (dy / len) * 15 }))
@@ -855,11 +856,11 @@ export function pruneDangling(roads: Road[], index: RoadIndex, terrain: Terrain,
         for (let i = 1; i < seq.length && !kept; i++) {
           const a = seq[i - 1]
           const b = seq[i]
-          const seg = Math.hypot(b.x - a.x, b.y - a.y)
+          const seg = trig.hypot(b.x - a.x, b.y - a.y)
           const n = Math.max(1, Math.ceil(seg / 5))
           for (let k = 1; k <= n; k++) {
             const q = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }
-            stub = done + Math.hypot(q.x - a.x, q.y - a.y)
+            stub = done + trig.hypot(q.x - a.x, q.y - a.y)
             // any end counts here: a trunk cut back to the foot of a side street it carries keeps that street; interiorOnly would drop the whole trunk and cascade
             const hit = near(q, true)
             // a wet end that only touches another road's end is a chain, not an anchor: both tails go

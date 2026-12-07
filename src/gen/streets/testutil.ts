@@ -2,6 +2,7 @@ import { pointAtT, polylineLength, type Pt } from '../geometry'
 import { nearestOnPolyline } from '../terrain/rivers'
 import type { Road } from '../types'
 import { RoadIndex } from './trace'
+import * as trig from '../math'
 
 /** cheap reject: bounding boxes (each padded by `pad`) don't even overlap, so no point of `a` can be within `pad` of `b` */
 export function bboxesFar(a: Pt[], b: Pt[], pad: number): boolean {
@@ -41,14 +42,14 @@ export function endMeetings(roads: Road[], extra: Road[] = []): Array<{ id: stri
       if (!prev) continue
       const hit = idx.nearestMatching(e, 6, (h) => h.id !== r.id && (h.cls === 'arterial' || h.cls === 'highway'))
       if (!hit) continue
-      let d = Math.abs(Math.atan2(e.y - prev.y, e.x - prev.x) - hit.segAngle) % Math.PI
+      let d = Math.abs(trig.atan2(e.y - prev.y, e.x - prev.x) - hit.segAngle) % Math.PI
       if (d > Math.PI / 2) d = Math.PI - d
       // through: the end lands on the TIP of another road and carries on in the same direction (two roads end to end, one bend), not a V or a side merge
       const tp = roads.concat(extra).find((x) => x.id === hit.id)?.points
       // the dot > 0 test only tells a bend from a V because callers look at deg < 25 (an end that lands nearly along the target's line)
       let through = false
       if (tp && hit.edge < 1 && tp.length > 1) {
-        const atStart = Math.hypot(tp[0].x - e.x, tp[0].y - e.y) <= Math.hypot(tp[tp.length - 1].x - e.x, tp[tp.length - 1].y - e.y)
+        const atStart = trig.hypot(tp[0].x - e.x, tp[0].y - e.y) <= trig.hypot(tp[tp.length - 1].x - e.x, tp[tp.length - 1].y - e.y)
         const [t0, t1] = atStart ? [tp[0], tp[1]] : [tp[tp.length - 1], tp[tp.length - 2]]
         through = (e.x - prev.x) * (t1.x - t0.x) + (e.y - prev.y) * (t1.y - t0.y) > 0
       }
@@ -62,8 +63,8 @@ export function endMeetings(roads: Road[], extra: Road[] = []): Array<{ id: stri
 export function maxBendDeg(pts: Pt[]): number {
   let m = 0
   for (let i = 1; i < pts.length - 1; i++) {
-    const a = Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x)
-    const b = Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x)
+    const a = trig.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x)
+    const b = trig.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x)
     let d = Math.abs(b - a)
     if (d > Math.PI) d = 2 * Math.PI - d
     m = Math.max(m, (d * 180) / Math.PI)

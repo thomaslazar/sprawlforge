@@ -4,6 +4,7 @@ import type { RoadIndex } from '../streets/trace'
 import { PIN_SLACK, smoothBends } from '../streets/smooth'
 import { distToPolyline, nearestOnPolyline } from '../terrain/rivers'
 import type { Road, Terrain } from '../types'
+import * as trig from '../math'
 
 const SAMPLE = 10
 const LANDING = 15
@@ -41,7 +42,7 @@ export const inWater = (terrain: Terrain, p: Pt): boolean => {
 /** water at p or within r m of it (16-direction probe) */
 export const nearWater = (terrain: Terrain, p: Pt, r: number): boolean => {
   if (inWater(terrain, p)) return true
-  for (let a = 0; a < 16; a++) if (inWater(terrain, { x: p.x + r * Math.cos((a * Math.PI) / 8), y: p.y + r * Math.sin((a * Math.PI) / 8) })) return true
+  for (let a = 0; a < 16; a++) if (inWater(terrain, { x: p.x + r * trig.cos((a * Math.PI) / 8), y: p.y + r * trig.sin((a * Math.PI) / 8) })) return true
   return false
 }
 
@@ -93,7 +94,7 @@ export function dryStreetPieces(roads: Road[], terrain: Terrain): Road[] {
  * 10 m short of the shore. ponytail: 10 m sampling, a pond narrower than that is missed.
  */
 export function dryRuns(terrain: Terrain, p: Pt, q: Pt, skip?: (pt: Pt) => boolean): Array<[Pt, Pt]> {
-  const n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 10))
+  const n = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / 10))
   const at = (i: number) => ({ x: p.x + ((q.x - p.x) * i) / n, y: p.y + ((q.y - p.y) * i) / n })
   const out: Array<[Pt, Pt]> = []
   let start = -1
@@ -168,7 +169,7 @@ function nearestOnSegment(p: Pt, a: Pt, b: Pt): { pt: Pt; d: number } {
   const len2 = abx * abx + aby * aby || 1
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2))
   const pt = { x: a.x + t * abx, y: a.y + t * aby }
-  return { pt, d: Math.hypot(p.x - pt.x, p.y - pt.y) }
+  return { pt, d: trig.hypot(p.x - pt.x, p.y - pt.y) }
 }
 
 /**
@@ -209,7 +210,7 @@ function nearestShorelineTangent(mid: Pt, terrain: Terrain): Pt | null {
     const b = { x: ring[(i + 1) % n][0], y: ring[(i + 1) % n][1] }
     const dx = b.x - a.x
     const dy = b.y - a.y
-    const len = Math.hypot(dx, dy) || 1
+    const len = trig.hypot(dx, dy) || 1
     sx += dx / len
     sy += dy / len
   }
@@ -219,13 +220,13 @@ function nearestShorelineTangent(mid: Pt, terrain: Terrain): Pt | null {
   // deliberately low: on a small ring the ±2 window wraps and opposite edges
   // structurally cancel down to ~1.0 while still leaving a valid dominant
   // direction — only true cancellation (≈0) is unreliable.
-  if (Math.hypot(sx, sy) < 0.5) return null
+  if (trig.hypot(sx, sy) < 0.5) return null
   return { x: sx, y: sy }
 }
 
 /** angle between two undirected lines, in [0, PI/2] (0 = parallel, PI/2 = perpendicular) */
 function lineAngle(u: Pt, v: Pt): number {
-  let diff = Math.abs(Math.atan2(u.y, u.x) - Math.atan2(v.y, v.x)) % Math.PI
+  let diff = Math.abs(trig.atan2(u.y, u.x) - trig.atan2(v.y, v.x)) % Math.PI
   if (diff > Math.PI / 2) diff = Math.PI - diff
   return diff
 }
@@ -368,7 +369,7 @@ export function markWetSpans(roads: Road[], terrain: Terrain): Road[] {
 }
 
 const JOIN_MAX_SPAN = 550
-const JOIN_MAX_TURN_COS = Math.cos(Math.PI / 4)
+const JOIN_MAX_TURN_COS = trig.cos(Math.PI / 4)
 const JOIN_CLEARANCE = 0.3 * 400 // 0.3 * MAJOR.separation
 
 /**
@@ -378,8 +379,8 @@ const JOIN_CLEARANCE = 0.3 * 400 // 0.3 * MAJOR.separation
  * A highway crossed square beside the bank does not block.
  */
 export function highwayBlocksDeck(index: RoadIndex, terrain: Terrain, a: Pt, b: Pt, reach: number): boolean {
-  const len = Math.hypot(b.x - a.x, b.y - a.y)
-  const abAngle = Math.atan2(b.y - a.y, b.x - a.x)
+  const len = trig.hypot(b.x - a.x, b.y - a.y)
+  const abAngle = trig.atan2(b.y - a.y, b.x - a.x)
   const n = Math.max(1, Math.ceil(len / 10))
   let prev: Pt | null = null
   for (let k = 0; k <= n; k++) {
@@ -412,7 +413,7 @@ export function joinRiverStubs(roads: Road[], terrain: Terrain, sizeM: number, i
     if (road.class !== 'arterial' || road.id.startsWith(RING_ID_PREFIX) || n < 2) continue
     for (const atStart of [true, false]) {
       const pt = road.points[atStart ? 0 : n - 1], q = road.points[atStart ? 1 : n - 2]
-      const len = Math.hypot(pt.x - q.x, pt.y - q.y)
+      const len = trig.hypot(pt.x - q.x, pt.y - q.y)
       if (len === 0 || onWindowEdge(pt, sizeM, 1) || inWater(terrain, pt)) continue
       const dir = { x: (pt.x - q.x) / len, y: (pt.y - q.y) / len }
       if (nearWater(terrain, pt, 15) || inWater(terrain, { x: pt.x + dir.x * 15, y: pt.y + dir.y * 15 })) ends.push({ road, atStart, pt, dir })
@@ -422,7 +423,7 @@ export function joinRiverStubs(roads: Road[], terrain: Terrain, sizeM: number, i
   for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
     const a = ends[i], b = ends[j]
     if (a.road === b.road) continue
-    const dx = b.pt.x - a.pt.x, dy = b.pt.y - a.pt.y, span = Math.hypot(dx, dy)
+    const dx = b.pt.x - a.pt.x, dy = b.pt.y - a.pt.y, span = trig.hypot(dx, dy)
     if (span === 0 || span > JOIN_MAX_SPAN) continue
     if ((a.dir.x * dx + a.dir.y * dy) / span < JOIN_MAX_TURN_COS || -(b.dir.x * dx + b.dir.y * dy) / span < JOIN_MAX_TURN_COS) continue
     if (!segmentCrossesPolyline(a.pt, b.pt, river.course)) continue
@@ -441,7 +442,7 @@ export function joinRiverStubs(roads: Road[], terrain: Terrain, sizeM: number, i
     if (ra === rb) continue
     const ids = new Set([...members.get(ra)!, ...members.get(rb)!])
     let clear = true
-    const n = Math.ceil(Math.hypot(b.pt.x - a.pt.x, b.pt.y - a.pt.y) / SAMPLE)
+    const n = Math.ceil(trig.hypot(b.pt.x - a.pt.x, b.pt.y - a.pt.y) / SAMPLE)
     for (let k = 1; k < n && clear; k++) {
       const q = { x: a.pt.x + ((b.pt.x - a.pt.x) * k) / n, y: a.pt.y + ((b.pt.y - a.pt.y) * k) / n }
       clear = !inWater(terrain, q) || !index.nearestMatching(q, JOIN_CLEARANCE, (h) => h.cls === 'arterial' && !ids.has(h.id))
