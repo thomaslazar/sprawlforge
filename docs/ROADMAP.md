@@ -448,7 +448,7 @@ are one round of their own, after the building pass:
   Pre-existing fabric weaknesses the v14 re-roll exposed; all pass on the
   pre-strip main by luck of the roll.
 
-- **NEXT — Node and Chromium roll different lots on the same seed** (found
+- **Node and Chromium roll different lots on the same seed** — *done* (fix/node-chromium-roll, 2026-12-07: engines disagree in the last bit of Math.sin / cos / atan2; the generator computes trig portably, src/gen/math.ts, version 15) (found
   2026-12-04): seed 10 gives 12580 buildings under node (tsx / vitest) and
   12831 in the built app; streets agree, the lot roll diverges. Suspects: V8
   Math.sin / cos / hypot differences between node and Chromium, the esbuild
