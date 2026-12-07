@@ -92,8 +92,9 @@ const cutter = (r0: Pt[], outline?: Pt[], g = 0.05, avoid: Pt[][] = [], inner = 
   return ring(r.map((p, i) => {
     const e = off[(i + n - 1) % n], f = off[i], den = e.ux * f.uy - e.uy * f.ux
     if (Math.abs(den) < 1e-9) return { x: p.x + f.nx, y: p.y + f.ny }
-    const t = ((f.x - e.x) * f.uy - (f.y - e.y) * f.ux) / den
-    return { x: e.x + e.ux * t, y: e.y + e.uy * t }
+    const t = ((f.x - e.x) * f.uy - (f.y - e.y) * f.ux) / den, q = { x: e.x + e.ux * t, y: e.y + e.uy * t }
+    // two near-parallel edges meet far off (REF.planned B4706: 25 km): the needle would cut a strip through the lots beside; the corner keeps its own offset
+    return dist(q, p) > 2 + 2 * Math.max(Math.hypot(e.nx, e.ny), Math.hypot(f.nx, f.ny)) ? { x: p.x + f.nx, y: p.y + f.ny } : q
   }))
 }
 const circle = (c: Pt, r: number): Pt[] => Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * Math.cos((i * Math.PI) / 12), y: c.y + r * Math.sin((i * Math.PI) / 12) }))

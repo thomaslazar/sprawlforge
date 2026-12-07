@@ -263,9 +263,10 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
     const sizes = new Map<number, number>(); paths.forEach((r, i) => sizes.set(root(i), (sizes.get(root(i)) ?? 0) + Math.abs(ringArea(r))))
     if (sizes.size > 1) { const best = [...sizes].reduce((x, y) => (y[1] > x[1] ? y : x))[0]; paths = paths.filter((_, i) => root(i) === best); pathGeom = all(paths.map(geom)); lines = lines.filter((l) => l.some((p) => paths.some((r) => pointInRings(p, [r]) || distToRing(p, r) <= 0.5))) }
   }
-  // a green ring that still touches itself along the area edge (the clipper's T-touch, simpleParts finds no simple part) loses a 5 mm band at the edge, which separates the touch
+  // a green ring that still touches itself along the area edge (the clipper's T-touch: simpleParts keeps less than the ring, or nothing) loses a 5 mm band at the edge, which separates the touch
   const edge5 = stroke(ring([...area, area[0]]), 0.005)
-  const green = solids(difference(areaG, pathGeom)).flatMap((r) => (simpleParts(r).length ? [r] : solids(difference(geom(r), edge5)))).filter(keep)
+  const whole = (r: Pt[]) => simpleParts(r).reduce((t, p) => t + Math.abs(ringArea(p)), 0) >= Math.abs(ringArea(r)) - 1
+  const green = solids(difference(areaG, pathGeom)).flatMap((r) => (whole(r) ? [r] : solids(difference(geom(r), edge5)))).filter(keep)
   const lots: LotOut[] = paths.map((poly) => ({ poly, kind: 'plaza', role: 'path', buildings: [] }))
   const pathU = all(paths.map(geom))
   const near = (p: Pt, r: Pt[]) => pointInRings(p, [r]) || distToRing(p, r) < CLEAR

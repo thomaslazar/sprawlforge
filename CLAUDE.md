@@ -53,6 +53,11 @@ See `docs/specs/` for design docs.
   `REF` maps. A test that needs another map, a seed sweep or more than ~1 s
   is `it.skipIf(!FULL)`; a universal invariant runs over `REF` maps in the
   fast tier and its pinned maps in the full tier.
+- **Lot-stage bugs: replay the block.** `replay(params, ['B0202', ...])`
+  (`src/test/sector.mjs`) re-runs only the lot stage for those blocks
+  (~1 s) on cached stage inputs that survive edits under `src/gen/lots`.
+  Pass neighbours when a bug spans blocks; ids differ from the full map.
+  Confirm a fix once on the full map.
 - Typecheck is TypeScript 7 (native): `npx tsc -b` takes seconds.
 - Full e2e testing (multi-page flows, export file contents) is a separate
   topic — see ROADMAP when it becomes real.

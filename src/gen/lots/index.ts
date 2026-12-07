@@ -89,6 +89,7 @@ export function fillLots(
   compoundsIn: Array<{ blockId: string; gateToward: Pt }> = [],
   forceStyle?: BlockStyle,
   withLandmarks = true, // unit tests of the fabrics switch the R40 pass off
+  only?: ReadonlySet<string>, // test replay (src/test/replay.ts): lay only these blocks; the site picks still see every block
 ): { buildings: Building[]; lots: Lot[]; blocks: Block[]; megablockCores: Map<string, Pt[]>; compounds: Compound[]; landmarks: Landmark[]; arcologyDetails: Map<string, Pt[][]>; rejected: number } {
   const sizeM = params.size * 1000
   const snapWindow = (q: Pt): Pt => { const f = (v: number) => (v < 0 && v > -1e-3 ? 0 : v > sizeM && v < sizeM + 1e-3 ? sizeM : v); return { x: f(q.x), y: f(q.y) } }
@@ -219,6 +220,7 @@ export function fillLots(
   const arterials = roads.filter((r) => r.class === 'arterial')
   const hwLen = highway ? polylineLength(highway.points) : 0
   for (const block of blocks) {
+    if (only && !only.has(block.id)) continue
     const district = districtById.get(block.districtId)
     if (!district) { finish.push(() => { outBlocks.push({ ...block, landValue: 0 }) }); continue }
     const cc = ringCentroid(block.footprint)

@@ -523,7 +523,7 @@ function straightWay(lot: { layout: ParkingLayout }, chords: Array<[Pt, Pt]>, va
     }
   }
   cands.sort((x, y) => x.d - y.d)
-  for (const c of cands.slice(0, TRIES)) { const path = valid(c.p, c.f); if (path) return { l: c.d, path } }
+  for (const c of cands.slice(0, TRIES)) { const path = valid(c.p, c.f); if (path) return { l: pathLen(path), path } } // l is the drive drawn: a curved side's chord can lie metres from an aisle whose ray meets the outline far beyond
   return null
 }
 

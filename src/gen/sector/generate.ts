@@ -7,7 +7,7 @@ import {
   assignHighwayLevels, buildInterchanges, cutStreetsAtGround, highwayCrossings,
 } from '../streets/highway'
 import {
-  buildPlanarGraph, clipFacesToLand, facesOf, dropSlivers, pruneDanglers, windowRing,
+  buildPlanarGraph, clipFacesToLand, snapStreets, facesOf, dropSlivers, pruneDanglers, windowRing,
 } from '../streets/graph'
 import { weldConverging } from '../streets/cleanup'
 import { FRONTAGE_ID_PREFIX, RoadIndex, endKey, pruneDangling } from '../streets/trace'
@@ -129,7 +129,6 @@ export function frontageOf(f: { footprint: Pt[] }, highway: Road): Pt[][] {
 }
 
 const MAX_BLOCK_M2 = 60000
-const INFILL_NEAR_M = 150
 const INFILL_PASSES = 3
 
 /**
@@ -149,8 +148,6 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
     if (Math.abs(ringArea(f.footprint)) <= MAX_BLOCK_M2) return false
     // a face holding an arcology / megablock centre is the landmark's ground: nothing is split there
     if (centres.some((c) => pointInRings(c, [f.footprint]))) return false
-    const c = ringCentroid(f.footprint)
-    if (Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) < INFILL_NEAR_M) return false
     // a pond's worth of water (under 5 %) does not make a face smaller than the bound the block check measures (footprint area)
     const land = landM2(f.footprint)
     return land > MAX_BLOCK_M2 || land > 0.95 * Math.abs(ringArea(f.footprint))
@@ -317,7 +314,8 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
       // footprints may contain water: sub-faces with no land are dropped (landM2 > 0), the rest keep their footprint
       const sub: Face[] = pieces.length ? dropSlivers(facesOf(pruneDanglers(buildPlanarGraph([...pieces, ...kept], [f.footprint, ...gaps])))).map((poly) => ({ poly, footprint: poly })).filter((x) => landM2(x.footprint) > 0) : []
       if (sub.length < 2) { out.push(f); continue }
-      infill.push(...pieces)
+      // the pieces as that graph welds them to the face ring (snapStreets): an end it moved 4 m would run inside its sub-face (P1 B0202)
+      infill.push(...snapStreets([...pieces, ...kept], [f.footprint, ...gaps]).slice(0, pieces.length))
       for (const id of gone) dropped.add(id)
       out.push(...sub)
       split = true
@@ -445,7 +443,8 @@ function weldAll(streets: Road[], others: Road[], infillIds: Set<string>): Road[
   return weldConverging(streets, index, { keepShort: (id) => infillIds.has(id.split('-')[0]) })
 }
 
-export function generateSector(params: SectorParams): SectorModel {
+/** everything up to the lot stage: fillLots' inputs (`lots`) and what the model needs after it */
+export function lotStageInputs(params: SectorParams) {
   const sizeM = params.size * 1000
   const pack = getPack(params.pack)
 
@@ -463,12 +462,14 @@ export function generateSector(params: SectorParams): SectorModel {
   const levelRng = mulberry32(hashSeed(params.seed, 'highway-levels'))
   const segments = highway ? assignHighwayLevels(highway, districts, terrain, levelRng) : []
   const streets = highway ? joinFrontageEnds(withTrimmedFrontage(tracedStreets, frontage, highway, segments, arterials, terrain, sizeM), sizeM) : tracedStreets
-  const minorAll = highway ? pruneCutStreets(cutStreetsAtGround(streets, highway, segments), arterials, highway, terrain, sizeM) : streets
-  const crossings = highway ? highwayCrossings(highway, [...arterials, ...minorAll], segments, levelRng) : []
+  const minorCut = highway ? pruneCutStreets(cutStreetsAtGround(streets, highway, segments), arterials, highway, terrain, sizeM) : streets
+  const crossings = highway ? highwayCrossings(highway, [...arterials, ...minorCut], segments, levelRng) : []
   const { crossings: finalCrossings, ramps } = highway
     ? buildInterchanges(highway, crossings, arterials, segments, terrain, sizeM, mulberry32(hashSeed(params.seed, 'half-interchanges')))
     : { crossings, ramps: [] as Road[] }
   const hw = highway ? [{ ...highway, segments, crossings: finalCrossings }] : []
+  // the streets as the block faces' graph welds them (snapStreets): a street end the graph moves would otherwise run inside its block
+  const minorAll = snapStreets([...hw, ...arterials, ...minorCut], boundaries).slice(hw.length + arterials.length)
 
   const { faces, infill, dropped } = infillFaces(facesFor([...hw, ...arterials, ...minorAll], boundaries, terrain), minorAll, arterials, highway, terrain, sizeM, [...arcologies.filter((a) => a.access === 'ring'), ...megablocks].map((l) => l.center), [...megablocks.map((k) => k.core), ...arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza)])
   const infillIds = new Set(infill.map((r) => r.id))
@@ -511,7 +512,20 @@ export function generateSector(params: SectorParams): SectorModel {
 
   const frontageRoads = roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
   const compoundPicks = selectCompounds(namedDistricts, rawBlocks, params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies: arcs, megablocks })
-  const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks, arcologyDetails } = fillLots(namedDistricts, rawBlocks, params, terrain, roads, { arcologies: arcs, megablocks }, hw[0], frontageRoads, compoundPicks)
+  return {
+    lots: { districts: namedDistricts, blocks: rawBlocks, terrain, roads, landmarks: { arcologies: arcs, megablocks }, highway: hw[0] as Road | undefined, frontage: frontageRoads, compounds: compoundPicks },
+    sizeM, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks,
+  }
+}
+
+/** the lot stage alone, on lotStageInputs(params).lots; `only` lays just those blocks (test replay) */
+export const lotStage = (params: SectorParams, i: ReturnType<typeof lotStageInputs>['lots'], only?: ReadonlySet<string>) =>
+  fillLots(i.districts, i.blocks, params, i.terrain, i.roads, i.landmarks, i.highway, i.frontage, i.compounds, undefined, true, only)
+
+export function generateSector(params: SectorParams): SectorModel {
+  const { lots: input, sizeM, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks } = lotStageInputs(params)
+  const { terrain } = input, namedDistricts = input.districts
+  const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks, arcologyDetails } = lotStage(params, input)
   const names = compoundNames(compounds.length)
   const compoundsOut = compounds.map((c, i) => ({ ...c, name: names[i] }))
   const landmarksOut = nameLandmarks(landmarks, pack, nameRng)

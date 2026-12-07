@@ -102,7 +102,7 @@ const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 /** R47 / R58: a park ground's contents: tree rings (no pavilion), a path lot, and paths touching every non-margin green of 400 m2 or more; returns the number of such greens (0 when the ground fell back to round) */
 function checkParkGround(m: SectorModel, a: SectorModel['arcologies'][number]): number {
   expect(a.details?.length ?? 0, a.id).toBeGreaterThan(0)
-  expect(a.details!.every((d) => d.length === 6), `${a.id} has a pavilion`).toBe(true)
+  expect(a.details!.some((d) => d.length !== 6 && Math.abs(ringArea(d)) > 1 && Math.abs(ringArea(d)) <= 60), `${a.id} has a pavilion`).toBe(false) // trees are hexagons; a pitch (programmes round) adds its outline and halfway line
   const bl = m.blocks.find((b) => b.style === 'arcology' && b.flags.arcology === a.id)
   if (!bl) return 0
   const ls = m.lots.filter((l) => l.blockId === bl.id), big = ls.filter((l) => l.kind === 'green' && Math.abs(ringArea(l.poly)) >= 400)
@@ -287,7 +287,7 @@ describe('buildings phase A', () => {
     const VISIBLE: Record<string, number> = { P1: 0.284, S42: 0.28, S782: 0.2596, S426: 0.2255, S2268: 0.2278 } // clipper2-ts swap: S426 0.2219 -> 0.2255; highway strip re-roll (v14): S782 0.2567 -> 0.2596, S426 0.1743 -> 0.2219, S2268 0.2243 -> 0.2278; gap fix: S782 0.238 -> 0.2567, S426 0.171 -> 0.1743, S2268 0.208 -> 0.2243 (F24 block rest keeps its fabric, zeilen lots); parking v2 re-roll (v12): P1 0.274 -> 0.284, S42 0.27 -> 0.28, S782 0.236 -> 0.238, S2268 0.212 -> 0.208 (retail strips park); measured (parking v2 Task 8)
     const P90_RATIO: Record<string, number> = { P1: 2.53, S42: 2.57, S782: 2.44, S426: 2.36, S2268: 2.02 } // buildings re-roll (v13): S782 2.50 -> 2.44 (Task 6: S782's arcology is now a district ground, measured 2.446); parking v2 re-roll (v12): P1 2.55 -> 2.53, S782 2.62 -> 2.50, S426 2.79 -> 2.36, S2268 2.23 -> 2.02 (zeilen lots shrink; user visual pass 2026-10-19); parking v2 re-roll (v12): P1 2.56 -> 2.55, S782 2.68 -> 2.62 (a deck form never falls back to a surface lot); measured (parking v2 Task 8b): lots, decks and truck yards; the 4 x goal is on the ROADMAP
     const IND_SHARE: Record<string, number> = { P1: 0.741, S42: 0.758, S782: 0.768, S426: 0.708, S2268: 0.7872 } // gap fix: S2268 0.79 -> 0.7872; buildings re-roll (v13): S42 0.773 -> 0.758 (district grounds, Task 5), S782 0.797 -> 0.768 (buildings re-roll (v13, Task 4 grounds): the square ground's R39 front and visitor lot); measured (parking v2 Task 8)
-    const ROWRES_SHARE: Record<string, number> = { P1: 0.072, S42: 0.125, S782: 0.0617, S426: 0, S2268: 0.0646 } // highway strip re-roll (v14): P1 0.0543 -> 0.072 (after Tasks 3-7; was 0.049 before the round),  S42 0.0958 -> 0.125, S782 0.046 -> 0.0617; gap fix: S42 0.092 -> 0.0958, S2268 0.059 -> 0.0646; measured (parking v2 Task 8)
+    const ROWRES_SHARE: Record<string, number> = { P1: 0.072, S42: 0.125, S782: 0.0617, S426: 0, S2268: 0.0708 } // street snap re-roll: S2268 0.0646 -> 0.0708; highway strip re-roll (v14): P1 0.0543 -> 0.072 (after Tasks 3-7; was 0.049 before the round),  S42 0.0958 -> 0.125, S782 0.046 -> 0.0617; gap fix: S42 0.092 -> 0.0958, S2268 0.059 -> 0.0646; measured (parking v2 Task 8)
     const CORP_SURF: Record<string, number> = { P1: 0, S42: 0, S782: 0.0107, S426: 0, S2268: 0 } // highway strip re-roll (v14): S782 0.0098 -> 0.0107; gap fix: S782 D68 0 -> 0.0098 (one lot in 103 blocks, pre-existing since Task 16); measured (parking v2 Task 8)
     const area = (r: Pt[]) => Math.abs(ringArea(r))
     const PARK_COUNT: Record<string, number> = { P1: 23, S42: 17, S782: 68, S426: 7, S2268: 31 } // generator speed round (clipper2-ts): S782 67 -> 68; highway strip re-roll (v14): P1 22 -> 23; measured (buildings B Task 13): R57 count minus districts with no eligible block
@@ -618,8 +618,8 @@ describe('buildings phase A', () => {
         }
         none('drive mouths', [...new Set(bad)])
         if (name === 'P1') {
-          // the user's blocks: a zeilen gap is one lot, the clinic lot is one lot without a walkway (highway strip re-roll (v14): the P1 blocks moved, B4804 -> B0503, B4801 -> B1905)
-          expect(m.lots.filter((l) => l.blockId === 'B0503' && l.layout?.kind === 'lot')).toHaveLength(1)
+          // the user's blocks: a zeilen gap is one lot, the clinic lot is one lot without a walkway (street snap re-roll: B0503 -> B0501, two A3 sharing one gap lot; highway strip re-roll (v14): the P1 blocks moved, B4804 -> B0503, B4801 -> B1905)
+          expect(m.lots.filter((l) => l.blockId === 'B0501' && l.layout?.kind === 'lot')).toHaveLength(1)
           const clinic = m.lots.filter((l) => l.blockId === 'B1905' && l.layout?.kind === 'lot')
           expect(clinic).toHaveLength(1); expect(clinic[0].layout!.walkways).toEqual([])
         }
@@ -637,7 +637,7 @@ describe('buildings phase A', () => {
         const dropped = r61.reduce((t, b) => t + (G.byBlock.get(b.id) ?? []).reduce((u, l) => u + (l.layout?.droppedRows?.length ?? 0), 0), 0)
         expect((stubs + dropped) / Math.max(1, lots), `${stubs} stubs and ${dropped} dropped rows of ${lots} lots`).toBeLessThanOrEqual(0.19) // highway strip (v14): 0.1 -> 0.19 (B4202, B0809, B6201; 1.3-1.8 km from the highway except B0809 at 52 m)
       })
-      const OFFICEPARKS: Record<string, number> = { P1: 3, S42: 3, S782: 7, S426: 0, S2268: 3 } // highway strip re-roll (v14): S42 4 -> 3, S782 10 -> 7; measured (Task 16 fix round): lower bounds, so the loop below cannot go vacuous
+      const OFFICEPARKS: Record<string, number> = { P1: 3, S42: 3, S782: 7, S426: 0, S2268: 2 } // street snap re-roll: S2268 3 -> 2 (block ids shift, B0207 redraws as rows); highway strip re-roll (v14): S42 4 -> 3, S782 10 -> 7; measured (Task 16 fix round): lower bounds, so the loop below cannot go vacuous
       it('officepark', () => { // T32
         expect(m.blocks.filter((x) => x.style === 'officepark').length, 'officepark blocks').toBeGreaterThanOrEqual(OFFICEPARKS[name])
         // the drive crosses the setback band: its centreline passes within 1.25 m of a street edge of the piece (sampled every 0.5 m)
@@ -742,8 +742,8 @@ describe('buildings phase A', () => {
     const open: boolean[] = []
     let holeBuilt = 0
     // buildings re-roll (v13): seeds 1..30 -> 1..60: only round grounds count now (square and district grounds are not round), 1..30 holds no open round ground, 1..60 holds 4 round non-ring arcologies, 1 open (seed 49)
-    // pinned 2026-12-04: of seeds 1..60 only 32 (half, rows) and 49 (half, open) hold a round non-ring arcology; seed 1 keeps the determinism check
-    for (const seed of [1, 32, 49]) {
+    // pinned 2026-12-04, re-pinned after the street snap re-roll: of seeds 1..200 the round non-ring arcologies are 32, 49, 159 (half, rows), 107 (boulevard, rows), 155 (half, open), 171 (embedded, perimeter); seed 1 keeps the determinism check
+    for (const seed of [1, 32, 155]) {
       const p = tagged(['inland', 'small', 'arcology'], seed, 1)
       const m = sector(p)
       // only round grounds can stay open: square, district and park grounds have their own lots
