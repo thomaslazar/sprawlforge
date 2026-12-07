@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { pointInRings, ringArea } from '../geometry'
 import { LANDMARK_KINDS, R40_KINDS, type LandmarkKind } from '../types'
-import { CONTENTS, LANDMARK_DEFS, landmarkLots, type Contents } from './landmark-table'
-import { insideOrOn, insideRing, pairOverlapMax, rectPoly } from './fixtures'
+import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots, type Contents } from './landmark-table'
+import { insideOrOn, insideRing, pairOverlapMax, rectPoly, ringGap } from './fixtures'
 import { accepted } from './fitbox'
 import { axisOf } from './entrance'
 
@@ -210,9 +210,20 @@ describe('landmark table', () => {
     expect(Math.abs(disc / 400 - 0.35 / 1.35)).toBeLessThanOrEqual(0.06)
     const k = CONTENTS.clinic!(140, 120, mulberry32(1))
     expect(k.buildings).toHaveLength(1); expect(Math.abs(ringArea(k.buildings[0].footprint))).toBeCloseTo(1620, 3); expect(accepted(ccw(k.buildings[0].footprint))).toBe(true)
-    near(bb(k.buildings[0].footprint), [20, 10, 80, 58]); expect(k.buildings[0].footprint).toHaveLength(6)
-    expect(k.subs.map((x) => x.kind)).toEqual(['plaza']); near(bb(k.subs[0].poly), [20, 0, 80, 10]); expect(k.filler).toBe('green')
-    expect(k.greens).toBeUndefined(); expect(k.park).toEqual({ compound: [20, 0, 140, 60], anchor: { x: 71, y: 60 } }); expect(k.lots![0]).toEqual({ box: [90, 0, 140, 56], front: 'start', street: 'front' })
+    near(bb(k.buildings[0].footprint), [20, 28, 80, 76]); expect(k.buildings[0].footprint).toHaveLength(6) // 18 m back for the drop-off
+    expect(k.subs.map((x) => x.kind)).toEqual(['plaza', 'plaza', 'plaza', 'plaza']); near(bb(k.subs.flatMap((x) => x.poly)), [20, 0, 80, 28]); expect(k.filler).toBe('green')
+    expect(k.greens).toBeUndefined(); expect(k.park).toEqual({ compound: [20, 0, 140, 78], anchor: { x: 71, y: 78 } }); expect(k.lots![0]).toEqual({ box: [90, 0, 140, 56], front: 'start', street: 'front' })
+  })
+  it('the clinic drop-off: a U drive from the street to the entrance round a green island, clear of the building and the lot', () => {
+    const c = CONTENTS.clinic!(140, 120, mulberry32(1)), g = { origin: { x: 0, y: 0 }, angle: 0, w: 140, d: 120 }
+    const out = landmarkLots('F25', c, g, [rectPoly(-5, -5, 150, 130)], mulberry32(1)), main = out.lots.flatMap((l) => l.buildings)[0], lot = out.lots.find((l) => l.parking)!
+    const d = dropoffLot(c, g, rectPoly(-10, -12, 160, 140))!, path = d.parking!.layout.path!
+    expect(d.parking!.layout.kind).toBe('driveway'); expect(d.parking!.layout.entries).toHaveLength(2)
+    for (const p of [path[0], path.at(-1)!]) expect(Math.abs(p.y + 12)).toBeLessThan(1e-6) // both ends on the block outline
+    expect(ringGap(d.poly, main.footprint)).toBeLessThanOrEqual(1); expect(pairOverlapMax([d.poly, main.footprint])).toBeLessThanOrEqual(0.5); expect(pairOverlapMax([d.poly, lot.poly])).toBeLessThanOrEqual(0.5)
+    const island = out.lots.filter((l) => l.kind === 'green' && pointInRings({ x: 50, y: 15 }, [l.poly]))
+    expect(island).toHaveLength(1); expect(Math.abs(ringArea(island[0].poly))).toBeGreaterThanOrEqual(250); expect(pairOverlapMax([d.poly, island[0].poly])).toBeLessThanOrEqual(0.5)
+    expect(dropoffLot(c, g, rectPoly(-10, -60, 160, 190))).toBeNull() // the street 60 m off: no drop-off
   })
   it.skipIf(!FULL)('a landmark ground lot is one lot: no walkway, rows continuous, modules with no gap between them', () => { // visual wave B ruling (P1 B4801: the clinic read as six lots)
     const piece = rectPoly(-20, -20, 200, 180)

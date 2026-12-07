@@ -318,15 +318,14 @@ export function drivePoly(path: Pt[]): Pt[] {
   return rects.length === 1 ? ccw(fromRing([...rects[0][0], rects[0][0][0]])) : rects.length ? outerOf(union(rects[0], ...rects.slice(1))) : []
 }
 
-/** a drive lot over `path` (street end first when `entry`), clipped to `clipTo`; `entries` is the 1 m mouth at `path[0]` for an entry */
-export function driveLot(path: Pt[], clipTo: Pt[], entry = false): LotOut {
+/** a drive lot over `path` (street end first when `entry`), clipped to `clipTo`; `entries` is the 1 m mouth at `path[0]` for an entry, and at the last point too for `'both'` (a loop with two street ends) */
+export function driveLot(path: Pt[], clipTo: Pt[], entry: boolean | 'both' = false): LotOut {
   const full = drivePoly(path), poly = isConvex(clipTo) && full.every((v) => leftOf(clipTo, v) >= 0) ? full : outerOf(intersection([toRing(full)], [toRing(clipTo)]))
-  let entries: Pt[][] = []
-  if (entry) {
-    const u = unit(path[0], path[1]), p = (s: number, w: number) => ({ x: path[0].x + u.x * s - u.y * w, y: path[0].y + u.y * s + u.x * w })
-    const e = outerOf(intersection([toRing([p(0, -CAP), p(1, -CAP), p(1, CAP), p(0, CAP)])], [toRing(clipTo)]))
-    entries = e.length ? [e] : []
+  const mouth = (a: Pt, b: Pt): Pt[] => {
+    const u = unit(a, b), p = (s: number, w: number) => ({ x: a.x + u.x * s - u.y * w, y: a.y + u.y * s + u.x * w })
+    return outerOf(intersection([toRing([p(0, -CAP), p(1, -CAP), p(1, CAP), p(0, CAP)])], [toRing(clipTo)]))
   }
+  const n = path.length - 1, entries = !entry ? [] : [mouth(path[0], path[1]), ...(entry === 'both' ? [mouth(path[n], path[n - 1])] : [])].filter((e) => e.length)
   const u = unit(path[0], path[1]), layout: ParkingLayout = { stalls: 0, angle: trig.atan2(u.y, u.x), bays: [], aisles: [poly], lanes: [], walkways: [], islands: [], entries, servesIds: [], kind: 'driveway', path }
   return { poly, kind: 'plaza', buildings: [], parking: { layout, serves: [] } }
 }
