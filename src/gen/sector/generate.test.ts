@@ -1361,7 +1361,7 @@ describe('waterfront arterials (P1 seed 42)', () => {
 describe('street free ends', () => {
   // seed 42: 12 before the ring-outward seeding re-rolled the streets stream (13 decay ends, 11 alive now)
   // arterials re-roll (v9): decay ends alive 11 / 11 / 19 -> 14 / 9 / 10 (a re-roll re-draws the decay rolls: 15 / 12 / 13 decay ends in all now)
-  const DECAY: Record<number, number> = { 42: 8, 426750495: 7, 2268324149: 10 } // highway strip (v14): 9 -> 8; decay ends alive after the final prune, as measured without it; buildings re-roll (v13): 42: 11 -> 9, four-type ground draw (ARC1 park ground, embedded access) re-traces the streets; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
+  const DECAY: Record<number, number> = { 42: 8, 426750495: 7, 2268324149: 9 } // coast road round (v17): 2268324149: 10 -> 9, a decay end beside a frontage road is a dangle now (T14); highway strip (v14): 9 -> 8; decay ends alive after the final prune, as measured without it; buildings re-roll (v13): 42: 11 -> 9, four-type ground draw (ARC1 park ground, embedded access) re-traces the streets; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
   const refs: [string, number, SectorParams, number, number][] = [
     // [label, seed, params, BOUND, STRAY]. BOUND = free ends measured at 3e3416d, all but STRAY decay cul-de-sacs; a re-roll re-pins it to the new decay count; a non-decay free end is a defect.
     // STRAY = the free ends that are no decay end: infill ends (S372/S375 at the window inset, S351 6.0 m off a street, shore ends), kept by the final prune because blocks were cut along them. Ratchet down, never up.

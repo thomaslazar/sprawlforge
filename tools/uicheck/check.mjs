@@ -133,6 +133,24 @@ await page.mouse.wheel(0, -240)
 await page.waitForTimeout(50)
 const afterZoom = await readTransform()
 if (afterZoom.zoom === beforeZoom.zoom) fail('wheel over the map did not change zoom')
+// trackpad pinch arrives as ctrl+wheel: it zooms the map, never the page (user 2026-12-08: a Mac pinch zoomed the whole site)
+await page.keyboard.down('Control'); await page.mouse.wheel(0, -40); await page.keyboard.up('Control')
+await page.waitForTimeout(50)
+const afterPinch = await readTransform()
+if (afterPinch.zoom <= afterZoom.zoom) fail('ctrl+wheel (pinch) did not zoom the map')
+if ((await page.evaluate(() => window.visualViewport?.scale ?? 1)) !== 1) fail('ctrl+wheel (pinch) zoomed the page')
+// a mouse pans with the right button only (user 2026-12-08); the left button picks (read once the zoom has baked: the bake moves the CTM)
+await page.waitForTimeout(400)
+const t0 = await readTransform()
+await page.mouse.down(); await page.mouse.move(zx + 50, zy + 30, { steps: 6 }); await page.mouse.up()
+await page.waitForTimeout(300)
+const t1 = await readTransform()
+if (t1.x !== t0.x || t1.y !== t0.y) fail('a left-button drag panned the map')
+await page.keyboard.press('Escape')
+await page.mouse.move(zx, zy); await page.mouse.down({ button: 'right' }); await page.mouse.move(zx + 50, zy + 30, { steps: 6 }); await page.mouse.up({ button: 'right' })
+await page.waitForTimeout(300)
+const t2 = await readTransform()
+if (Math.abs(t2.x - t1.x - 50) > 1 || Math.abs(t2.y - t1.y - 30) > 1) fail(`a right-button drag did not pan the map: ${JSON.stringify([t1, t2])}`)
 const cx = zx - mapContainerBox.x
 const cy = zy - mapContainerBox.y
 const ratio = afterZoom.zoom / beforeZoom.zoom
@@ -149,7 +167,7 @@ await page.waitForTimeout(400)
   const vp = await page.locator('.map-viewport').boundingBox()
   if (Math.abs(vp.width - 2 * mapContainerBox.width) > 2 || Math.abs(vp.height - 2 * mapContainerBox.height) > 2) fail(`viewport grew with zoom: ${JSON.stringify(vp)} vs ${JSON.stringify(mapContainerBox)}`)
   const settled = await readTransform()
-  if (Math.abs(settled.zoom / afterZoom.zoom - 1) > 0.001) fail(`bake changed the rendered zoom: ${afterZoom.zoom} -> ${settled.zoom}`)
+  if (Math.abs(settled.zoom / afterPinch.zoom - 1) > 0.001) fail(`bake changed the rendered zoom: ${afterPinch.zoom} -> ${settled.zoom}`) // the pinch is the last zoom
 }
 // reset pan/zoom (and drop to a 2 km sector: every check below is size-agnostic) for the rest of the checks below (which assume load defaults)
 await page.goto(`${BASE}/?seed=42&tags=coastal,small&pack=generic&theme=neon`)
@@ -262,10 +280,10 @@ await page.waitForTimeout(400) // settle
 // at zoom 1 the window is the whole map, so a drag must not re-render the svg string
 const svgNode = await page.locator('.map-layer svg').first().elementHandle()
 await page.mouse.move(mx, my)
-await page.mouse.down()
+await page.mouse.down({ button: 'right' })
 await page.mouse.move(mx + 60, my + 30, { steps: 30 })
 await page.mouse.move(mx, my, { steps: 30 })
-await page.mouse.up()
+await page.mouse.up({ button: 'right' })
 if (!(await svgNode.evaluate((el) => el.isConnected))) fail('drag: the svg node was replaced during a drag (innerHTML rewritten on re-render)')
 await page.waitForTimeout(400)
 if (!(await svgNode.evaluate((el) => el.isConnected))) fail('drag: the svg node was replaced after the drag settled')
@@ -273,12 +291,12 @@ if (!(await svgNode.evaluate((el) => el.isConnected))) fail('drag: the svg node 
 await page.mouse.wheel(0, -240)
 for (let round = 0; round < 8; round++) {
   await page.mouse.move(mx, my)
-  await page.mouse.down()
+  await page.mouse.down({ button: 'right' })
   await page.mouse.move(mx + 80, my + 40, { steps: 12 })
-  await page.mouse.up()
-  await page.mouse.down()
+  await page.mouse.up({ button: 'right' })
+  await page.mouse.down({ button: 'right' })
   await page.mouse.move(mx, my, { steps: 12 })
-  await page.mouse.up()
+  await page.mouse.up({ button: 'right' })
 }
 if ((await page.locator('.map-viewport').count()) !== 1) fail('map vanished after pan/zoom drags')
 if ((await page.locator('#root').textContent()).includes('hit an error')) fail('error boundary tripped during pan')
@@ -477,7 +495,7 @@ async function openMap(url) {
     for (let i = 0; i < 80 && (await readTransform()).zoom > fit.zoom * 1.001; i++) { await page.mouse.wheel(0, 240); await page.waitForTimeout(20) }
     const t = await readTransform() // zoomed out, but the scene's drags left a pan: drag it back
     if (Math.abs(t.x - fit.x) > 0.5 || Math.abs(t.y - fit.y) > 0.5) {
-      await page.mouse.down(); await page.mouse.move(c.x + c.width / 2 + fit.x - t.x, c.y + c.height / 2 + fit.y - t.y, { steps: 8 }); await page.mouse.up()
+      await page.mouse.down({ button: 'right' }); await page.mouse.move(c.x + c.width / 2 + fit.x - t.x, c.y + c.height / 2 + fit.y - t.y, { steps: 8 }); await page.mouse.up({ button: 'right' })
       await page.waitForTimeout(400)
     }
     const u = await readTransform()
@@ -499,7 +517,7 @@ async function zoomShot(url, x, y, sizeM, name) {
   await page.waitForSelector('svg [data-buildings]', { state: 'attached', timeout: 5000 }).catch(() => fail(`buildings-${name}: no detail at ${sizeM} m (over the detail budget?)`))
   await page.waitForTimeout(600)
   const view = await page.locator('.map-viewport').locator('xpath=..').boundingBox() // drag the point (still under the cursor) to the view centre
-  await page.mouse.down(); await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2, { steps: 8 }); await page.mouse.up()
+  await page.mouse.down({ button: 'right' }); await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2, { steps: 8 }); await page.mouse.up({ button: 'right' })
   await page.waitForTimeout(600)
   // these exists-asserts cannot fail (the paths always exist, whatever the view shows); the screenshots are the check
   if ((await page.locator('svg [data-lots]').count()) < 1) fail(`buildings-${name}: no lots rendered`)
@@ -534,7 +552,7 @@ await zoomShot(S42Q, 2098, 3433, 300, 'bigbox') // S42 B4308 (a bigbox block wit
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: Escape did not close the popover')
   await page.waitForTimeout(600) // past the double-tap window, or the second click zooms instead of picking
   await page.mouse.click(at.x, at.y); await page.waitForSelector('[data-popover]', { timeout: 3000 })
-  await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 60, at.y, { steps: 6 }); await page.mouse.up()
+  await page.mouse.move(at.x, at.y); await page.mouse.down({ button: 'right' }); await page.mouse.move(at.x + 60, at.y, { steps: 6 }); await page.mouse.up({ button: 'right' })
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: dragging the map did not close the popover')
 }
 await zoomShot(S42Q, 1019, 1514, 300, 'supermarket') // S42 LMK4 B0233 (supermarket landmark, hall + lot, block keeps its fabric)
@@ -587,8 +605,8 @@ async function popShot(bx, by, name, re, extra, land = true) { // land: false on
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
-await zoomShot(S42Q, 3198, 2254, 300, 'clinic-dropoff') // S42Q LMK3 B1905: the drop-off loop (LOT06910), clicked on its lane at the entrance
-await popShot(3237.8, 2245.8, 'clinic-dropoff', /^Clinic$/, /LOT06910/, false) // a landmark lot's popover is the landmark's; the lot id line names the drop-off
+await zoomShot(S42Q, 3198, 2254, 300, 'clinic-dropoff') // S42Q LMK3 B1905: the drop-off loop (LOT06954, v17; was LOT06910), clicked on its lane at the entrance
+await popShot(3237.8, 2245.8, 'clinic-dropoff', /^Clinic$/, /LOT06954/, false) // a landmark lot's popover is the landmark's; the lot id line names the drop-off
 await zoomShot(S42U, 994, 2762, 300, 'parking-industrial') // S42U B2505 (hall: employee lot + truck yard; highway strip re-roll (v14): was B2501 at 1402, 2372, whose yard is a plain remnant now)
 await popShot(977.2, 2783.7, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /) // LOT01273
 await popShot(1018.6, 2738.0, 'parking-industrial-yard', /^Truck yard$/) // LOT01274

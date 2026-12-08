@@ -690,7 +690,9 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     const cands: Array<{ len: number; S: Pt; at: Pt; path?: Pt[] }> = []
     for (const i of c) {
       if (onlyKept && !keep.has(lots[i])) continue
+      const mouths = lay(lots[i])?.entries ?? []
       if (!onlyKept) for (const e of endsOf([i])) {                // the straight aisle extension
+        if (ext && keep.has(lots[i]) && mouths.length && !mouths.some((en) => distToPolyline(e.p, [...en, en[0]]) <= 1)) continue // a kept lot (a landmark or ground lot, mouths drawn by its design) is extended at one of its mouths: from another aisle end none would touch a drive (P1 B1905, v17)
         const hp = rayHit(e.p, e.dir, piece), S = hp && streets.some((s) => distToPolyline(hp, s.pts) <= 0.05) ? rayHit(e.p, e.dir, footprint) : null
         // an extension is an access: <= 15 m and at 90 +- 15 degrees to the street side's chord (T34); a slanted one stays a stub
         const side = hp && streets.find((s) => distToPolyline(hp, s.pts) <= 0.05), cu = side ? unit(side.chord[0], side.chord[1]) : e.dir, sq = Math.abs(e.dir.x * cu.y - e.dir.y * cu.x)

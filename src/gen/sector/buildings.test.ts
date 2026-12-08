@@ -8,7 +8,7 @@ import { materializeTags, resolveTags } from '../../app/tags'
 import { FABRIC_WEIGHTS, densityClass, fabricRow, sheetZone } from '../lots/fabrics'
 import { fitBox, holds, widthOk } from '../lots/fitbox'
 import { parkCount, slotsFor, supermarketCount } from '../lots/landmark-sites'
-import { ROW_FABRICS } from '../lots/parking'
+import { GARAGE_GAP, ROW_FABRICS } from '../lots/parking'
 import { accessPaths, connectedOrStub, detourFaults, distToRing, droppedEnd, extensionFaults, insideOrOn, insideRing, interiorAngles, legAngle, minNonArcEdge, minWidth, nearFacade, obstructedAt, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
 import { axisOf, drivePoly, edgeContact, entranceFacades, shortEnds } from '../lots/entrance'
 import type { LotOut } from '../lots/layout'
@@ -235,7 +235,9 @@ describe('buildings phase A', () => {
 
   it.each(FULL ? [['S42', S42], ['S782', S782]] as Array<[string, SectorParams]> : SEEDS)('%s strip, sheds and bigbox blocks of 3000 m2 or more are never empty', (_, p) => {
     const m = gen(p), built = new Set(m.buildings.map((b) => b.blockId))
-    none('empty strip/sheds/bigbox blocks', m.blocks.filter((b) => ['strip', 'sheds', 'bigbox'].includes(b.style) && Math.abs(ringArea(b.footprint)) >= 3000 && !built.has(b.id)).map((b) => `${b.id} ${b.style}`))
+    // a block no fabric builds on is open ground (ruling 2026-10-26; S2268 B4837, a highway sliver, v17)
+    const open = (id: string) => { const ls = m.lots.filter((l) => l.blockId === id); return ls.length > 0 && ls.every((l) => l.role === 'open') }
+    none('empty strip/sheds/bigbox blocks', m.blocks.filter((b) => ['strip', 'sheds', 'bigbox'].includes(b.style) && Math.abs(ringArea(b.footprint)) >= 3000 && !built.has(b.id) && !open(b.id)).map((b) => `${b.id} ${b.style}`))
   }, 300000)
 
   it.each(FULL ? [['S42', S42], ['S782', S782]] as Array<[string, SectorParams]> : SEEDS)('%s blocks of 0.5 ha or more are built (sparse-block guard)', (_, p) => {
@@ -285,14 +287,14 @@ describe('buildings phase A', () => {
     const MIN_LOTS: Record<string, number> = { P1: 143, S42: 145, S782: 536, S426: 44, S2268: 188 } // buildings re-roll (v13): P1 144 -> 143, S42 146 -> 145 (Task 8: a landmark block replaces its fabric; the water tower parks no lot); buildings re-roll (v13): S2268 189 -> 188 (Task 7: podium block form); buildings re-roll (v13): P1 145 -> 144, S42 147 -> 146 (Task 6: the four-type ground draw, park grounds); buildings re-roll (v13): P1 173 -> 145, S42 184 -> 147 (arcology grounds and district claims replace the parking lots of the claimed blocks); parking v2 re-roll (v12): P1 186 -> 173, S42 198 -> 184, S782 666 -> 536, S426 47 -> 44, S2268 197 -> 189 (zeilen: no garage rows, smaller lots; user visual pass 2026-10-19); parking v2 re-roll (v12): P1 187 -> 186, S42 199 -> 198, S2268 198 -> 197 (a deck form never falls back to a surface lot); parking v2 re-roll (v12): P1 181 -> 187, S42 193 -> 199, S782 661 -> 666, S2268 202 -> 198 (retail strips park on their own street; deck-form strips and corp lv >= 3 retail park no surface lot); parking v2 re-roll (v12): P1 126 -> 181, S42 146 -> 193, S782 394 -> 661, S426 34 -> 47, S2268 164 -> 202 (industrial lots fixed, garage rows and decks count); parking v2 re-roll (v12): S42 151 -> 146, S782 425 -> 394, S426 38 -> 34, S2268 170 -> 164 (a garage block has no parking lot); parking (v11): lower bound on the parked lots, measured, tightens upward; nested blocks (v11): S782 426 -> 425; parking re-roll (v11): P1 84 -> 126, S42 110 -> 151, S782 311 -> 426, S426 23 -> 38, S2268 129 -> 170 (single bays, end houses: user ruling 2026-10-17); parking re-roll (v11): P1 91 -> 84, S42 118 -> 110, S782 337 -> 311, S426 24 -> 23, S2268 154 -> 129 (no wrap: one lot per hall block, user ruling 2026-10-17); parking re-roll (v11): P1 85 -> 91, S42 95 -> 118, S782 255 -> 337, S426 21 -> 24, S2268 127 -> 154 (user visual pass); parking re-roll (v11): P1 79 -> 85, S42 90 -> 95, S782 246 -> 255, S2268 118 -> 127 (final fix wave)
     const COURT_FREE: Record<string, number> = { P1: 0.63, S42: 0.633, S782: 0.616, S426: 0.612, S2268: 0.627 } // parking re-roll (v11): P1 0.633 -> 0.63 (single bays, user ruling 2026-10-17); parking re-roll (v11): P1 1 -> 0.633 (no longer vacuous: courtyard lots are told by their entry, the free part is all but the 4 m drive), S42 0.62 -> 0.633, S782 0.602 -> 0.616, S426 0.602 -> 0.612, S2268 0.608 -> 0.627 — user visual pass; measured (parking Task 7); parking re-roll (v11): S426 0.6 -> 0.602, S2268 0.6 -> 0.608 (final fix wave); 1 = no courtyard lot with a courtyard of its own beside it
     // T2 ratchets: VISIBLE, ROWRES_SHARE, CORP_SURF are upper bounds; P90_RATIO, IND_SHARE lower bounds
-    const VISIBLE: Record<string, number> = { P1: 0.284, S42: 0.28, S782: 0.2596, S426: 0.2255, S2268: 0.2278 } // clipper2-ts swap: S426 0.2219 -> 0.2255; highway strip re-roll (v14): S782 0.2567 -> 0.2596, S426 0.1743 -> 0.2219, S2268 0.2243 -> 0.2278; gap fix: S782 0.238 -> 0.2567, S426 0.171 -> 0.1743, S2268 0.208 -> 0.2243 (F24 block rest keeps its fabric, zeilen lots); parking v2 re-roll (v12): P1 0.274 -> 0.284, S42 0.27 -> 0.28, S782 0.236 -> 0.238, S2268 0.212 -> 0.208 (retail strips park); measured (parking v2 Task 8)
+    const VISIBLE: Record<string, number> = { P1: 0.284, S42: 0.28, S782: 0.2596, S426: 0.2255, S2268: 0.2487 } // coast road re-roll (v17): S2268 0.2278 -> 0.2487; clipper2-ts swap: S426 0.2219 -> 0.2255; highway strip re-roll (v14): S782 0.2567 -> 0.2596, S426 0.1743 -> 0.2219, S2268 0.2243 -> 0.2278; gap fix: S782 0.238 -> 0.2567, S426 0.171 -> 0.1743, S2268 0.208 -> 0.2243 (F24 block rest keeps its fabric, zeilen lots); parking v2 re-roll (v12): P1 0.274 -> 0.284, S42 0.27 -> 0.28, S782 0.236 -> 0.238, S2268 0.212 -> 0.208 (retail strips park); measured (parking v2 Task 8)
     const P90_RATIO: Record<string, number> = { P1: 2.53, S42: 2.57, S782: 2.44, S426: 2.36, S2268: 2.02 } // buildings re-roll (v13): S782 2.50 -> 2.44 (Task 6: S782's arcology is now a district ground, measured 2.446); parking v2 re-roll (v12): P1 2.55 -> 2.53, S782 2.62 -> 2.50, S426 2.79 -> 2.36, S2268 2.23 -> 2.02 (zeilen lots shrink; user visual pass 2026-10-19); parking v2 re-roll (v12): P1 2.56 -> 2.55, S782 2.68 -> 2.62 (a deck form never falls back to a surface lot); measured (parking v2 Task 8b): lots, decks and truck yards; the 4 x goal is on the ROADMAP
     const IND_SHARE: Record<string, number> = { P1: 0.741, S42: 0.758, S782: 0.768, S426: 0.708, S2268: 0.7872 } // gap fix: S2268 0.79 -> 0.7872; buildings re-roll (v13): S42 0.773 -> 0.758 (district grounds, Task 5), S782 0.797 -> 0.768 (buildings re-roll (v13, Task 4 grounds): the square ground's R39 front and visitor lot); measured (parking v2 Task 8)
     const ROWRES_SHARE: Record<string, number> = { P1: 0.072, S42: 0.125, S782: 0.0617, S426: 0, S2268: 0.0708 } // street snap re-roll: S2268 0.0646 -> 0.0708; highway strip re-roll (v14): P1 0.0543 -> 0.072 (after Tasks 3-7; was 0.049 before the round),  S42 0.0958 -> 0.125, S782 0.046 -> 0.0617; gap fix: S42 0.092 -> 0.0958, S2268 0.059 -> 0.0646; measured (parking v2 Task 8)
     const CORP_SURF: Record<string, number> = { P1: 0, S42: 0, S782: 0.0107, S426: 0, S2268: 0 } // highway strip re-roll (v14): S782 0.0098 -> 0.0107; gap fix: S782 D68 0 -> 0.0098 (one lot in 103 blocks, pre-existing since Task 16); measured (parking v2 Task 8)
     const area = (r: Pt[]) => Math.abs(ringArea(r))
-    const PARK_COUNT: Record<string, number> = { P1: 23, S42: 17, S782: 68, S426: 9, S2268: 31 } // portable trig re-roll (v15): S426 7 -> 9; generator speed round (clipper2-ts): S782 67 -> 68; highway strip re-roll (v14): P1 22 -> 23; measured (buildings B Task 13): R57 count minus districts with no eligible block
-    const F24_COUNT: Record<string, number> = { P1: 15, S42: 10, S782: 46, S426: 6, S2268: 20 } // generator speed round (clipper2-ts): S782 47 -> 46; highway strip re-roll (v14): P1 14 -> 15, S782 46 -> 47, S2268 21 -> 20; buildings re-roll (v13): P1 15 -> 14, S782 44 -> 46 (Task 15c: F24 grounds, 70 x 70 fits more blocks and moves the 400 m picks); measured (buildings B Task 12): R55 count minus districts with no eligible block
+    const PARK_COUNT: Record<string, number> = { P1: 23, S42: 17, S782: 68, S426: 9, S2268: 30 } // coast road re-roll (v17): S2268 31 -> 30; portable trig re-roll (v15): S426 7 -> 9; generator speed round (clipper2-ts): S782 67 -> 68; highway strip re-roll (v14): P1 22 -> 23; measured (buildings B Task 13): R57 count minus districts with no eligible block
+    const F24_COUNT: Record<string, number> = { P1: 15, S42: 10, S782: 46, S426: 6, S2268: 22 } // coast road re-roll (v17): S2268 20 -> 22; generator speed round (clipper2-ts): S782 47 -> 46; highway strip re-roll (v14): P1 14 -> 15, S782 46 -> 47, S2268 21 -> 20; buildings re-roll (v13): P1 15 -> 14, S782 44 -> 46 (Task 15c: F24 grounds, 70 x 70 fits more blocks and moves the 400 m picks); measured (buildings B Task 12): R55 count minus districts with no eligible block
     const segDist = (p: Pt, a: Pt, b: Pt) => {
       const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy
       const t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0
@@ -394,7 +396,7 @@ describe('buildings phase A', () => {
       let m: SectorModel
       beforeAll(() => { m = gen(params) }, 300000)
       describe('pooled garages', () => {
-        it('garage blocks: F14 60 x 40 within 150 m of an arterial, <= 3 per district', () => {
+        it('garage blocks: F14 60 x 40 within 150 m of an arterial, one garage block per district', () => {
           const gs = m.buildings.filter((b) => b.parking === 'garage'), art = m.roads.filter((r) => r.class === 'arterial')
           for (const g of gs) {
             const bl = m.blocks.find((b) => b.id === g.blockId)!, es = g.footprint.map((p, i) => Math.hypot(g.footprint[(i + 1) % 4].x - p.x, g.footprint[(i + 1) % 4].y - p.y)).sort((a, b) => a - b)
@@ -403,7 +405,9 @@ describe('buildings phase A', () => {
             expect(g.shape).toBe('F14'); expect(es[0]).toBeCloseTo(40, 2); expect(es[3]).toBeCloseTo(60, 2)
             expect(Math.min(...art.map((r) => distToPolyline(ringCentroid(bl.footprint), r.points)))).toBeLessThanOrEqual(150)
           }
-          for (const d of m.districts) expect(gs.filter((g) => g.districtId === d.id).length).toBeLessThanOrEqual(3)
+          for (const d of m.districts) expect(m.blocks.filter((b) => b.districtId === d.id && b.style === 'garage').length, d.id).toBeLessThanOrEqual(1) // pooled and fabric garages alike (user 2026-12-08: three in a row read odd)
+          const gc = m.blocks.filter((b) => b.style === 'garage').map((b) => ringCentroid(b.footprint)) // GARAGE_GAP apart, across districts (user 2026-12-08: Black Strip and Upper Row side by side)
+          for (let i = 0; i < gc.length; i++) for (let j = i + 1; j < gc.length; j++) expect(Math.hypot(gc[i].x - gc[j].x, gc[i].y - gc[j].y)).toBeGreaterThanOrEqual(GARAGE_GAP)
         })
       })
       const geo = () => geoOf(m, params)
@@ -472,7 +476,7 @@ describe('buildings phase A', () => {
         for (const d of m.districts.filter((x) => x.zone === 'corp')) {
           const bs = m.blocks.filter((b) => b.districtId === d.id && (b.landValue ?? 0) >= 3 && !(['plaza', 'arcology'].includes(b.style) && b.flags.arcology) && b.style !== 'officepark') // an arcology ground's visitor lot is its R48 lot, not block parking; R60: an office park's lot is its look, drawn at every land value
           if (!bs.length) continue
-          expect(m.buildings.filter((b) => b.districtId === d.id && b.parking === 'garage').length).toBeLessThanOrEqual(3)
+          expect(m.buildings.filter((b) => b.districtId === d.id && b.parking === 'garage').length).toBeLessThanOrEqual(1)
           expect(bs.filter((b) => (G.byBlock.get(b.id) ?? []).some((l) => l.layout?.kind === 'lot')).length / bs.length, d.id).toBeLessThanOrEqual(Math.min(0.1, CORP_SURF[name]))
         }
       })
@@ -519,7 +523,7 @@ describe('buildings phase A', () => {
           for (const b of G.bldBy.get(l.blockId) ?? []) expect(insideRing(b.footprint, l.ground, 0.05)).toBe(true)
           // the drop-off (v16): one driveway with a street mouth at both ends, on no building
           const drop = ls.filter((x) => x.layout?.kind === 'driveway' && !x.layout.paths && x.layout.entries.length === 2)
-          expect(drop.length, `${l.blockId} drop-off`).toBe(name === 'S2268' ? 0 : 1) // S2268 B5907: the ground's front faces no street, so no drop-off
+          expect(drop.length, `${l.blockId} drop-off`).toBe(1) // coast road re-roll (v17): the S2268 clinic moved to B5202, whose front faces a street (B5907's did not)
           for (const d of drop) for (const b of G.bldBy.get(l.blockId) ?? []) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5)
         }
       })
@@ -642,7 +646,7 @@ describe('buildings phase A', () => {
         const dropped = r61.reduce((t, b) => t + (G.byBlock.get(b.id) ?? []).reduce((u, l) => u + (l.layout?.droppedRows?.length ?? 0), 0), 0)
         expect((stubs + dropped) / Math.max(1, lots), `${stubs} stubs and ${dropped} dropped rows of ${lots} lots`).toBeLessThanOrEqual(0.19) // highway strip (v14): 0.1 -> 0.19 (B4202, B0809, B6201; 1.3-1.8 km from the highway except B0809 at 52 m)
       })
-      const OFFICEPARKS: Record<string, number> = { P1: 3, S42: 3, S782: 7, S426: 0, S2268: 2 } // street snap re-roll: S2268 3 -> 2 (block ids shift, B0207 redraws as rows); highway strip re-roll (v14): S42 4 -> 3, S782 10 -> 7; measured (Task 16 fix round): lower bounds, so the loop below cannot go vacuous
+      const OFFICEPARKS: Record<string, number> = { P1: 2, S42: 3, S782: 7, S426: 0, S2268: 2 } // coast road re-roll (v17): P1 3 -> 2; street snap re-roll: S2268 3 -> 2 (block ids shift, B0207 redraws as rows); highway strip re-roll (v14): S42 4 -> 3, S782 10 -> 7; measured (Task 16 fix round): lower bounds, so the loop below cannot go vacuous
       it('officepark', () => { // T32
         expect(m.blocks.filter((x) => x.style === 'officepark').length, 'officepark blocks').toBeGreaterThanOrEqual(OFFICEPARKS[name])
         // the drive crosses the setback band: its centreline passes within 1.25 m of a street edge of the piece (sampled every 0.5 m)

@@ -329,15 +329,25 @@ export function ringGap(a: Pt[], b: Pt[]): number {
   return Math.min(d(a, b), d(b, a))
 }
 
-export interface PoolBlock { id: string; districtId: string; zone: ZoneType; landValue: number; hidden: boolean; demand: number; arterialDist: number; fits: boolean }
+export interface PoolBlock { id: string; districtId: string; zone: ZoneType; landValue: number; hidden: boolean; demand: number; arterialDist: number; fits: boolean; at?: Pt }
+
+/** two garage blocks stand at least this far apart (m, block centroids), across districts too (user 2026-12-08) */
+export const GARAGE_GAP = 400
+export const farFromGarages = (p: Pt | undefined, garages: Pt[]): boolean => !p || garages.every((g) => trig.hypot(g.x - p.x, g.y - p.y) >= GARAGE_GAP)
 
 /** V5: per corp or entertainment district, the hidden demand of blocks with land value >= 3 buys one garage per 600 stalls (<= 3): the fitting blocks within 150 m of an arterial, nearest first (array order on ties); only hidden land value >= 3 blocks are candidates, so a non-hidden block nearer the arterial never becomes the garage */
-export function poolGarages(blocks: PoolBlock[]): Set<string> {
-  const out = new Set<string>(), by = new Map<string, PoolBlock[]>()
+export function poolGarages(blocks: PoolBlock[], placed: Pt[] = []): Set<string> {
+  const out = new Set<string>(), by = new Map<string, PoolBlock[]>(), at = [...placed]
   for (const b of blocks) if ((b.zone === 'corp' || b.zone === 'entertainment') && b.landValue >= 3 && b.hidden) by.set(b.districtId, [...(by.get(b.districtId) ?? []), b])
   for (const bs of by.values()) {
-    const n = Math.min(3, Math.floor(bs.reduce((t, b) => t + b.demand, 0) / 600))
-    bs.filter((b) => b.fits && b.arterialDist <= 150).sort((a, b) => a.arterialDist - b.arterialDist).slice(0, n).forEach((b) => out.add(b.id))
+    const n = Math.min(1, Math.floor(bs.reduce((t, b) => t + b.demand, 0) / 600)) // one garage block per district (user 2026-12-08; was 3)
+    // GARAGE_GAP: a candidate too near a garage already placed gives way to the next one
+    let k = 0
+    for (const b of bs.filter((b) => b.fits && b.arterialDist <= 150).sort((a, b) => a.arterialDist - b.arterialDist)) {
+      if (k >= n) break
+      if (!farFromGarages(b.at, at)) continue
+      out.add(b.id); k++; if (b.at) at.push(b.at)
+    }
   }
   return out
 }
