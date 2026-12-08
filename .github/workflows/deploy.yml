@@ -1,8 +1,9 @@
 name: deploy
 
 on:
+  # every branch push runs the full test tier on GitHub's runners (the devcontainer's ~3 GB cannot); only main deploys
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
@@ -37,7 +38,7 @@ jobs:
           path: dist
   deploy:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
