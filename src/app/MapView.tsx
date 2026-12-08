@@ -207,6 +207,38 @@ export function MapView({
     setBoth(nv)
     settle()
   }
+  // wheel and trackpad pinch on a native non-passive listener: React's onWheel is passive, so a pinch (ctrl+wheel; Safari: gesture events) zoomed the whole page
+  const wheelZoom = useRef((_zoom: number, _e: { clientX: number; clientY: number }) => {})
+  wheelZoom.current = (zoom, e) => applyZoom(zoom, local(e), 'wheel')
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    let scale = 0 // Safari's gesture scale at the last event, 0 outside a gesture
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      if (scale && e.ctrlKey) return // the gesture events carry this pinch
+      const z = viewRef.current.zoom
+      wheelZoom.current(e.ctrlKey ? z * Math.exp(-e.deltaY * 0.01) : z * (e.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP), e)
+    }
+    const start = (e: Event) => { e.preventDefault(); scale = 1 }
+    const change = (e: Event) => {
+      e.preventDefault()
+      const g = e as Event & { scale: number; clientX: number; clientY: number }
+      wheelZoom.current((viewRef.current.zoom * g.scale) / (scale || 1), g)
+      scale = g.scale
+    }
+    const end = (e: Event) => { e.preventDefault(); scale = 0 }
+    el.addEventListener('wheel', wheel, { passive: false })
+    el.addEventListener('gesturestart', start)
+    el.addEventListener('gesturechange', change)
+    el.addEventListener('gestureend', end)
+    return () => {
+      el.removeEventListener('wheel', wheel)
+      el.removeEventListener('gesturestart', start)
+      el.removeEventListener('gesturechange', change)
+      el.removeEventListener('gestureend', end)
+    }
+  }, [])
   const local = (e: { clientX: number; clientY: number }): Pt => {
     const r = containerRef.current!.getBoundingClientRect()
     return { x: e.clientX - r.left, y: e.clientY - r.top }
@@ -251,16 +283,17 @@ export function MapView({
         cursor: dragging ? 'grabbing' : 'default',
         touchAction: 'none',
       }}
-      onWheel={(e) => applyZoom(viewRef.current.zoom * (e.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP), local(e), 'wheel')}
+      onContextMenu={(e) => e.preventDefault()} // the right button pans
       onPointerDown={(e) => {
         const p = local(e)
         pointers.current.set(e.pointerId, p)
         e.currentTarget.setPointerCapture(e.pointerId)
         if (pointers.current.size === 1) {
           down.current = { x: e.clientX, y: e.clientY }
-          drag.current = dragOffset(viewRef.current, p)
+          const pan = e.pointerType !== 'mouse' || e.button === 2 // a mouse pans with the right button, its left button picks (user 2026-12-08); touch and pen drag
+          drag.current = pan ? dragOffset(viewRef.current, p) : null
           panFrom.current = viewRef.current
-          setDragging(true)
+          setDragging(pan)
         } else {
           if (pointers.current.size === 2) {
             pinching.current = true

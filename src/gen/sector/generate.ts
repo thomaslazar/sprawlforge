@@ -472,7 +472,9 @@ export function lotStageInputs(params: SectorParams) {
   // the streets as the block faces' graph welds them (snapStreets): a street end the graph moves would otherwise run inside its block
   const minorAll = snapStreets([...hw, ...arterials, ...minorCut], boundaries).slice(hw.length + arterials.length)
 
-  const { faces, infill, dropped } = infillFaces(facesFor([...hw, ...arterials, ...minorAll], boundaries, terrain), minorAll, arterials, highway, terrain, sizeM, [...arcologies.filter((a) => a.access === 'ring'), ...megablocks].map((l) => l.center), [...megablocks.map((k) => k.core), ...arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza)])
+  // a K road's band (its ring or half ring closed over the plaza) takes no infill cut: a cut there runs inside the ring without leaving it (seed 42 S342, v17)
+  const ringBands = arcologies.filter((a) => a.access === 'ring' || a.access === 'half').flatMap((a) => arterials.filter((r) => r.id === a.ringRoadId).map((r) => r.points))
+  const { faces, infill, dropped } = infillFaces(facesFor([...hw, ...arterials, ...minorAll], boundaries, terrain), minorAll, arterials, highway, terrain, sizeM, [...arcologies.filter((a) => a.access === 'ring'), ...megablocks].map((l) => l.center), [...megablocks.map((k) => k.core), ...arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza), ...ringBands])
   const infillIds = new Set(infill.map((r) => r.id))
   const welded = weldAll([...minorAll.filter((r) => !dropped.has(r.id)), ...infill], [...hw, ...arterials, ...ramps], infillIds)
   // the prune trims a dangling end back to its last crossing: a shallow crossing then leaves the trimmed street running beside the other one (seed 42 S243~S327), so weld once more

@@ -96,6 +96,11 @@ export function snapStreets(roads: Road[], boundaries: Pt[][], snapTol = 5): Roa
   })
 }
 
+const turnDeg = (a: Pt, b: Pt, c: Pt): number => {
+  const t = trig.atan2(c.y - b.y, c.x - b.x) - trig.atan2(b.y - a.y, b.x - a.x)
+  return (Math.abs(trig.atan2(trig.sin(t), trig.cos(t))) * 180) / Math.PI
+}
+
 function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
   const vertices: Pt[] = []
   const vGrid = new Map<number, number[]>()
@@ -230,7 +235,18 @@ function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
     const n = points.length
     const steps = closed ? n : n - 1
     const seq: number[] = []
-    for (let i = 0; i < steps; i++) { const a = weld(points[i]), b = weld(points[(i + 1) % n]); addEdge(a, b, roadId); if (!i) seq.push(a); seq.push(b) }
+    if (closed) {
+      for (let i = 0; i < steps; i++) { const a = weld(points[i]), b = weld(points[(i + 1) % n]); addEdge(a, b, roadId); if (!i) seq.push(a); seq.push(b) }
+      return seq
+    }
+    seq.push(weld(points[0]))
+    for (let i = 1; i < n; i++) {
+      const a = seq[seq.length - 1], b = weld(points[i])
+      // an interior point welded (moved) onto a vertex the road would double back through (> 90 deg against its next point) stays on the previous vertex (seq keeps
+      // its index per point): the next point carries the road on (S2268 S439 snapped 5 m back onto S323's last bend, v17)
+      if (i < n - 1 && b !== a && trig.hypot(vertices[b].x - points[i].x, vertices[b].y - points[i].y) > 1 && turnDeg(vertices[a], vertices[b], points[i + 1]) > 90) { seq.push(a); continue }
+      addEdge(a, b, roadId); seq.push(b)
+    }
     return seq
   }
 

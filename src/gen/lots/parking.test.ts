@@ -228,14 +228,19 @@ describe('parking strategy', () => {
 
 describe('pooled garages', () => {
   const pb = (id: string, o: Partial<PoolBlock> = {}): PoolBlock => ({ id, districtId: 'D1', zone: 'corp', landValue: 3, hidden: true, demand: 300, arterialDist: 50, fits: true, ...o })
+  it('garages stand GARAGE_GAP apart, across districts and from placed ones (user 2026-12-08)', () => {
+    const big = { demand: 600 }
+    expect(poolGarages([pb('a', { ...big, at: { x: 0, y: 0 } }), pb('b', { ...big, districtId: 'D2', at: { x: 300, y: 0 }, arterialDist: 10 }), pb('c', { ...big, districtId: 'D2', at: { x: 500, y: 0 }, arterialDist: 20 })])).toEqual(new Set(['a', 'c']))
+    expect(poolGarages([pb('a', { ...big, at: { x: 0, y: 0 } })], [{ x: 100, y: 0 }]).size).toBe(0)
+  })
   it('one garage per 600 hidden stalls, at most 3, nearest the arterial first', () => {
     expect(poolGarages([pb('a'), pb('b', { arterialDist: 20 })])).toEqual(new Set(['b']))
-    expect(poolGarages(Array.from({ length: 12 }, (_, i) => pb(`k${i}`, { arterialDist: i })))).toEqual(new Set(['k0', 'k1', 'k2']))
+    expect(poolGarages(Array.from({ length: 12 }, (_, i) => pb(`k${i}`, { arterialDist: i })))).toEqual(new Set(['k0'])) // one per district (user 2026-12-08; was 3)
     expect(poolGarages([pb('a', { demand: 599 })]).size).toBe(0)
   })
   it('districts pool independently; a distance tie goes to array order', () => {
     expect(poolGarages([pb('a'), pb('b', { districtId: 'D2' })]).size).toBe(0)
-    expect(poolGarages([pb('a', { demand: 600, arterialDist: 10 }), pb('b', { demand: 600, arterialDist: 10 })])).toEqual(new Set(['a', 'b']))
+    expect(poolGarages([pb('a', { demand: 600, arterialDist: 10 }), pb('b', { demand: 600, arterialDist: 10 })])).toEqual(new Set(['a']))
     expect(poolGarages([pb('x', { demand: 300, arterialDist: 10 }), pb('y', { demand: 300, arterialDist: 10 })])).toEqual(new Set(['x']))
   })
   it('no candidate, no garage', () => {

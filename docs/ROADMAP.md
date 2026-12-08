@@ -334,6 +334,13 @@ are one round of their own, after the building pass:
   cloverleafs; a tag to force one highway level; ground-level noise walls
   as geometry (render-only today).
 - **Tributaries and confluences** — see Deferred.
+- **Coast roads carried on** — *done* (fix/garages-coast-pan, 2026-12-08, v17, user):
+  a coast road that bent into a junction runs on along the shore to the next
+  coast road within 700 m (`shorePromenade`, streets/promenade.ts); roads to
+  the coast keep ending short of the water and cross it. A first cut (one
+  promenade 100 m inland, every arterial ending on it) was rejected: no roads
+  reached the coast. Same branch: one garage block per district, 400 m apart
+  map-wide; right-drag pans, a trackpad pinch zooms the map only.
 
 ## Cross-cutting
 

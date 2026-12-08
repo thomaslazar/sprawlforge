@@ -17,7 +17,7 @@ import { pickClinic, pickLandmarks, pickParks, pickSupermarkets, type LocalOpts 
 import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots } from './landmark-table'
 import { parkContents } from './parks'
 import { buildLot, fillerOf, garageFits, layoutPiece, officeParkOk, solids, type BlockCtx, type Bld, type LotOut } from './layout'
-import { demandOf, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
+import { demandOf, farFromGarages, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { drawProgramme, frontChord, programmeFits } from './strip-programmes'
 import { nearestT, stretchOf } from '../streets/highway'
@@ -218,7 +218,7 @@ export function fillLots(
   const landmarksOut: Landmark[] = []
 
   // every block collects (pass 0 and the sparse guard), then V5 pools garages, then the closures finish and emit in block order
-  const finish: Array<() => void> = [], pool: PoolBlock[] = [], landmarkOwn = new Set<Lot>()
+  const finish: Array<() => void> = [], pool: PoolBlock[] = [], landmarkOwn = new Set<Lot>(), garageDistricts = new Set<string>(), garageAt: Pt[] = []
   const arterials = roads.filter((r) => r.class === 'arterial')
   const hwLen = highway ? polylineLength(highway.points) : 0
   for (const block of blocks) {
@@ -425,7 +425,7 @@ export function fillLots(
           const box = fitBox(p.poly, longest)
           depths[k] = Math.round(Math.min(box.w, box.d) * 10) / 10 // every piece, a plaza piece too; only a strip block's are flagged
           if (!rim && p.holes.length) { st = 'plaza'; grounds = true; return ['plaza', [{ poly: p.poly, kind: 'plaza', buildings: [] }]] }
-          const fits = (f: BlockStyle) => { const m = MIN_FIT[f]; return !m || (box.w >= m[0] && box.d >= m[1]) || (box.w >= m[1] && box.d >= m[0]) }
+          const fits = (f: BlockStyle) => { if (f === 'garage' && (garageDistricts.has(district.id) || !farFromGarages(cc, garageAt))) return false; const m = MIN_FIT[f]; return !m || (box.w >= m[0] && box.d >= m[1]) || (box.w >= m[1] && box.d >= m[0]) } // one garage block per district, GARAGE_GAP apart (user 2026-12-08)
           let fabric: BlockStyle = fb ?? (strip ? 'strip' : forceStyle ?? chooseFabric(ctx.zone, dc, fabricCell(params.seed, cc), fabricRng, fits))
           // R39: a piece with an edge on a ground gets a built front; a piece around a plaza hole needs a fabric that builds every side (terrace keeps two)
           // T25: a zeilen block (its first piece) has no terrace or rows house without an entrance and balconies: its other pieces are slabs too, or open ground where no slab fits
@@ -477,6 +477,7 @@ export function fillLots(
         // every fabric, the perimeter step included, builds nothing (S42 B5201, a 10 m sliver): open ground, one green lot over each piece (ruling 2026-10-26)
         if (!home && !laid.res.some(([, out]) => out.some((l) => l.buildings.length))) laid = { ...laid, res: laid.res.map(([f], k): [BlockStyle, LotOut[]] => [f, [{ poly: pieces[k].poly, kind: 'green', role: 'open', buildings: [] }]]) }
       }
+      if (laid.res.some(([f]) => f === 'garage')) { garageDistricts.add(district.id); garageAt.push(cc) }
       // parking: the form on its own stream (v2), pass 1 re-lays the main piece with the plan (P2)
       let form: ParkForm = { kind: 'none' }, demand = 0, maxFp = 0
       const rngP = stream('parking-v2', block)
@@ -492,7 +493,7 @@ export function fillLots(
         demand = demandOf(laid.area, laid.res.reduce((n, [, o]) => n + keptN(o), 0), f, district.zone)
         maxFp = Math.max(0, ...laid.res.flatMap(([, o]) => o.flatMap((l) => l.buildings.map((b) => Math.abs(ringArea(b.footprint))))))
         const arterialDist = arterials.reduce((m, r) => Math.min(m, distToPolyline(cc, r.points)), Infinity)
-        if (!rest) pool.push({ id: block.id, districtId: district.id, zone: district.zone, landValue: lv, hidden: form.kind === 'hidden', demand, arterialDist, fits: garageFits(mp.poly, sidesOf(mp.poly, mp.setbacks)) })
+        if (!rest) pool.push({ id: block.id, districtId: district.id, zone: district.zone, landValue: lv, hidden: form.kind === 'hidden', demand, arterialDist, fits: garageFits(mp.poly, sidesOf(mp.poly, mp.setbacks)), at: cc })
       }
       finish.push(() => {
       if (main >= 0 && garages.has(block.id)) {
@@ -552,7 +553,7 @@ export function fillLots(
       })
     }
   }
-  const garages = poolGarages(pool)
+  const garages = poolGarages(pool.filter((b) => !garageDistricts.has(b.districtId)), garageAt) // a district with a garage fabric block pools none
   for (const f of finish) f()
 
   return { buildings, lots, blocks: outBlocks, megablockCores, compounds, landmarks: landmarksOut.sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), arcologyDetails, rejected }

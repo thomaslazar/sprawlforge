@@ -9,6 +9,7 @@ import {
 import type { Arcology, Megablock, Road, SectorParams, Terrain } from '../types'
 import { dryStreetPieces, inWater, isLakeShore, joinRiverStubs, truncateUnlandableRoads } from './bridges'
 import { joinFreeEnds } from '../streets/join'
+import { shorePromenade } from '../streets/promenade'
 import { dropStreetHairpins } from '../streets/cleanup'
 import { distToPolyline } from '../terrain/rivers'
 import { effectiveIrregularity } from './zoning'
@@ -137,6 +138,10 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
     accept: (c) => c === 'arterial', minLength: 300,
     anchorEnd: (p) => !!highway && distToPolyline(p, highway.points) <= 1,
   })
+  // coast roads carried on (user 2026-12-08): a coast road bending into a junction runs on along the shore to the next one; after the prune so the
+  // roads it joins are final, and a short pass after it for an end that sat on a cut-away bend
+  const promenaded = shorePromenade(arterials, terrain, sizeM, [...(highway ? [highway.points] : []), ...frontage.map((r) => r.points)])
+  if (promenaded !== arterials) arterials = pruneDangling(promenaded, indexOf(promenaded), terrain, sizeM, { accept: (c) => c === 'arterial', minLength: 0, anchorEnd: (p) => !!highway && distToPolyline(p, highway.points) <= 1 })
   const pruned = beforePrune.length - arterials.length + arterials.filter((r) => { const b = beforePrune.find((x) => x.id === r.id); return b && b.points !== r.points }).length
   index = indexOf(arterials)
   const decayEnds: Pt[] = []
@@ -160,7 +165,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
   const streets = dryStreetPieces(finalize(raw, terrain, index), terrain)
   // streets may keep genuine decay cul-de-sacs; every other dangling end is pruned (the highway never anchors a street)
   const all = indexOf([...arterials, ...streets])
-  const prunedStreets = pruneDangling(streets, all, terrain, sizeM, { accept: (c) => c !== 'highway', interiorOnly: true, minLength: 60, keep: new Set(decayEnds.map(endKey)),
+  const prunedStreets = pruneDangling(streets, all, terrain, sizeM, { accept: (c) => c !== 'highway', interiorOnly: true, minLength: 60, keep: new Set(decayEnds.filter((p) => !frontage.some((f) => distToPolyline(p, f.points) < 60)).map(endKey)), // a decay end beside a frontage road is a dangle (T14)
     waterAnchor: streetWaterAnchor(terrain, sizeM),
   })
   const keptStreets = dropStreetHairpins(prunedStreets, all)
