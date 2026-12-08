@@ -17,6 +17,7 @@ import { fillLots } from '../lots'
 import { sampleTerrain } from '../terrain'
 import { HIGHWAY_WIDTH, joinFrontageEnds, trimFrontage } from '../streets/highway'
 import { GENERATOR_VERSION, type Block, type District, type HighwaySegment, type Road, type SectorModel, type SectorParams, type Terrain } from '../types'
+import { cropToWindow, OVERSCAN } from './overscan'
 import { placePiers } from './piers'
 import { placePois } from './pois'
 import { selectCompounds } from '../landmarks/compounds'
@@ -312,8 +313,8 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
         }
       }
       const kept = inside.filter((r) => !gone.has(r.id))
-      // footprints may contain water: sub-faces with no land are dropped (landM2 > 0), the rest keep their footprint
-      const sub: Face[] = pieces.length ? dropSlivers(facesOf(pruneDanglers(buildPlanarGraph([...pieces, ...kept], [f.footprint, ...gaps])))).map((poly) => ({ poly, footprint: poly })).filter((x) => landM2(x.footprint) > 0) : []
+      // the face's footprint is its outer ring, so a lake inside it is no hole: each sub-face's footprint is its land (a sub-face out on the lake went as a block on the water, v18)
+      const sub: Face[] = pieces.length ? clipFacesToLand(dropSlivers(facesOf(pruneDanglers(buildPlanarGraph([...pieces, ...kept], [f.footprint, ...gaps])))), terrain) : []
       if (sub.length < 2) { out.push(f); continue }
       // the pieces as that graph welds them to the face ring (snapStreets): an end it moved 4 m would run inside its sub-face (P1 B0202)
       infill.push(...snapStreets([...pieces, ...kept], [f.footprint, ...gaps]).slice(0, pieces.length))
@@ -446,10 +447,11 @@ function weldAll(streets: Road[], others: Road[], infillIds: Set<string>): Road[
 
 /** everything up to the lot stage: fillLots' inputs (`lots`) and what the model needs after it */
 export function lotStageInputs(params: SectorParams) {
-  const sizeM = params.size * 1000
+  // the whole stage runs on the window grown by OVERSCAN, in that frame (generateSector crops)
+  const sizeM = params.size * 1000 + 2 * OVERSCAN
   const pack = getPack(params.pack)
 
-  const terrain = sampleTerrain(params, sizeM)
+  const terrain = sampleTerrain(params, params.size * 1000, OVERSCAN)
   const { highway, arterials, streets: tracedStreets, frontage, arcologies, megablocks, decayEnds } = traceRoads(params, terrain, sizeM)
   const boundaries = [windowRing(sizeM), ...terrain.land.map((poly) => poly[0].map(([x, y]) => ({ x, y })))]
 
@@ -514,7 +516,7 @@ export function lotStageInputs(params: SectorParams) {
   const compoundNames = (n: number) => Array.from({ length: n }, () => generateName(nameRng.pick(pack.compoundPatterns), pack.tables, nameRng))
 
   const frontageRoads = roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
-  const compoundPicks = selectCompounds(namedDistricts, rawBlocks, params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies: arcs, megablocks })
+  const compoundPicks = selectCompounds(namedDistricts, rawBlocks.filter((b) => { const c = ringCentroid(b.footprint); return Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) >= OVERSCAN }), params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies: arcs, megablocks })
   return {
     lots: { districts: namedDistricts, blocks: rawBlocks, terrain, roads, landmarks: { arcologies: arcs, megablocks }, highway: hw[0] as Road | undefined, frontage: frontageRoads, compounds: compoundPicks },
     sizeM, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks,
@@ -523,10 +525,10 @@ export function lotStageInputs(params: SectorParams) {
 
 /** the lot stage alone, on lotStageInputs(params).lots; `only` lays just those blocks (test replay) */
 export const lotStage = (params: SectorParams, i: ReturnType<typeof lotStageInputs>['lots'], only?: ReadonlySet<string>) =>
-  fillLots(i.districts, i.blocks, params, i.terrain, i.roads, i.landmarks, i.highway, i.frontage, i.compounds, undefined, true, only)
+  fillLots(i.districts, i.blocks, params, i.terrain, i.roads, i.landmarks, i.highway, i.frontage, i.compounds, undefined, true, only, OVERSCAN)
 
 export function generateSector(params: SectorParams): SectorModel {
-  const { lots: input, sizeM, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks } = lotStageInputs(params)
+  const { lots: input, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks } = lotStageInputs(params)
   const { terrain } = input, namedDistricts = input.districts
   const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks, arcologyDetails } = lotStage(params, input)
   const names = compoundNames(compounds.length)
@@ -537,12 +539,12 @@ export function generateSector(params: SectorParams): SectorModel {
   const pois = placePois(finalDistricts, buildings, pack, params, { arcologies: namedArcologies, megablocks: megablocksOut }, compoundsOut, landmarksOut)
   const piers = placePiers(finalDistricts, terrain, params)
 
-  return {
+  return cropToWindow({
     meta: {
       seed: params.seed,
       generatorVersion: GENERATOR_VERSION,
       params,
-      sizeM,
+      sizeM: params.size * 1000,
       metroSeed: terrain.metroSeed,
     },
     terrain,
@@ -557,5 +559,5 @@ export function generateSector(params: SectorParams): SectorModel {
     megablocks: megablocksOut,
     compounds: compoundsOut,
     landmarks: landmarksOut,
-  }
+  }, params.size * 1000, OVERSCAN)
 }

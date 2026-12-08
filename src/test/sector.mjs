@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { deserialize, serialize } from 'node:v8'
 import { expect } from 'vitest'
 import { generateSector, lotStage, lotStageInputs } from '../gen/sector/generate'
+import { OVERSCAN, shiftBy } from '../gen/sector/overscan'
 
 /** the full tier (CI, pre-merge): `npm run test:all` sets VITEST_ALL; sweeps and pinned maps run only there */
 export const FULL = !!process.env.VITEST_ALL
@@ -121,5 +122,5 @@ export function replay(params, blockIds) {
   const key = keyOf(params)
   if (!FULL && !REF_KEYS.has(key)) throw new Error(`fast tier: not a REF map ${JSON.stringify(params)} — replay REF.* or skip the test unless FULL`)
   const input = cached(STAGE_DIR, key, () => lotStageInputs(params).lots)
-  return lotStage(params, input, new Set(blockIds))
+  return shiftBy(lotStage(params, input, new Set(blockIds)), OVERSCAN) // into window coordinates, like the map
 }

@@ -1,6 +1,6 @@
 import type { Pt, Rect } from './geometry'
 
-export const GENERATOR_VERSION = 17
+export const GENERATOR_VERSION = 18
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -148,6 +148,8 @@ export interface District {
    * label anchors; unlike bounds' center, never falls in open water. */
   labelAt: Pt
   flags: LandmarkFlags
+  /** too little of it lies in the window to carry a label (overscan) */
+  offMap?: true
 }
 
 export type BlockStyle = 'arcology' | 'perimeter' | 'terrace' | 'shophouse' | 'rows' | 'zeilen' | 'detached' | 'villas'

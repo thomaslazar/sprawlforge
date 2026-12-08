@@ -57,7 +57,7 @@ describe('renderSector', () => {
   it('escapes xml in names', () => {
     const hacked = {
       ...model,
-      districts: [{ ...model.districts[0], name: 'A & B <X>' }, ...model.districts.slice(1)],
+      districts: model.districts.map((d) => (d === model.districts.find((x) => !x.offMap && !x.flags.arcology && !x.flags.megablock) ? { ...d, name: 'A & B <X>' } : d)),
     }
     const svg = renderSector(hacked, getTheme('neon'))
     expect(svg).toContain('A &amp; B &lt;X&gt;')
@@ -623,6 +623,6 @@ describe('level of detail', () => {
       return h.toString(16)
     }
     const out = renderSector(small, getTheme('print'))
-    expect(fnv(out)).toBe('389d0a81') // coast road round (v17): 495fc22f -> 389d0a81; portable trig re-roll (v15): b34643a1 -> 495fc22f; generator bugs round (streets drawn as welded): efd7ea12 -> b34643a1; generator speed round (clipper2-ts): 2ce34ba1 -> efd7ea12; highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
+    expect(fnv(out)).toBe('104f52e5') // overscan re-roll (v18): 389d0a81 -> 104f52e5; coast road round (v17): 495fc22f -> 389d0a81; portable trig re-roll (v15): b34643a1 -> 495fc22f; generator bugs round (streets drawn as welded): efd7ea12 -> b34643a1; generator speed round (clipper2-ts): 2ce34ba1 -> efd7ea12; highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
   })
 })

@@ -4,7 +4,7 @@ import type { Theme } from './theme'
 import { hiveBuildingIds, stripBuildingIds, isTower } from './landmarks'
 
 /** the ring's bounding box meets the box (same rule as inWindow in svg.ts) */
-function meets(r: Pt[], b: Rect): boolean {
+export function meets(r: Pt[], b: Rect): boolean {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (const p of r) {
     if (p.x < x0) x0 = p.x
@@ -30,6 +30,11 @@ export function drawDetail(ctx: CanvasRenderingContext2D, model: SectorModel, th
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, w, h)
   ctx.setTransform(k, 0, 0, k, -box.x * k, -box.y * k)
+  ctx.save()
+  // edge lots and buildings reach into the overscan margin; the frame cuts them like the svg's frame clip
+  ctx.beginPath()
+  ctx.rect(0, 0, model.meta.sizeM, model.meta.sizeM)
+  ctx.clip()
   let lots = 0
   for (const kind of ['yard', 'plaza', 'green', 'pool', 'parking'] as const) {
     const ls = model.lots.filter((l) => l.kind === kind && meets(l.poly, box))
@@ -70,5 +75,6 @@ export function drawDetail(ctx: CanvasRenderingContext2D, model: SectorModel, th
       ctx.stroke()
     }
   }
+  ctx.restore()
   return { lots, buildings: bs.length, details }
 }

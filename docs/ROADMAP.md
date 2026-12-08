@@ -242,6 +242,27 @@ the reader sees the end of the city.
   edge.
 - Needs a brainstorm run together with the metroplex generator design.
 
+## Neighbouring sectors fit together (user, 2026-12-08)
+
+A sector now generates 200 m past its window and crops (v18, `OVERSCAN` in
+`src/gen/sector/overscan.ts`): the edge cuts blocks and buildings instead of
+closing them off. That only hides the edge; two sectors side by side still
+do not match. For the metroplex drill-down they have to:
+
+- **World-anchored fields**: terrain already samples a metro-wide field; the
+  street orientation field, the arterial seeds and the noise behind density
+  and irregularity move to metro coordinates from the metroplex seed, so a
+  river or a grid carries on across a seam.
+- **The metroplex owns the primary network**: highway and arterials are laid
+  once at metro level; a sector takes the pieces inside its bounds (plus the
+  overscan) as fixed input instead of tracing its own.
+- **District bounds follow arterials and water**, not a square: the seam
+  between two sectors is a shared road, the only thing both must agree on.
+- **The margin shows the neighbour**: the overscan generates from the
+  neighbour's seed (or draws faded) so the frame shows what lies beyond.
+- Brainstorm together with the metroplex generator and the outskirts entry
+  above.
+
 ## Parks and greenery (user, 2026-10-13)
 
 A map today gives no way to tell whether a district has any green at all:
@@ -341,6 +362,22 @@ are one round of their own, after the building pass:
   promenade 100 m inland, every arterial ending on it) was rejected: no roads
   reached the coast. Same branch: one garage block per district, 400 m apart
   map-wide; right-drag pans, a trackpad pinch zooms the map only.
+- **Window edge is no boundary** — *done* (feat/edge-overscan, 2026-12-08, v18, user):
+  the sector generates on the window grown by 200 m and crops; edge blocks are
+  whole blocks cut by the frame. Landmarks, the clinic, markets, garages and
+  compounds stay off the margin; a district label sits over its blocks in the
+  window (none under 4 ha). Found on the way: an infill sub-face out on a lake
+  kept its water as a block (now clipped to land). Fitting sectors together:
+  see "Neighbouring sectors fit together".
+- **Unexplained short zeilen front** (found 2026-12-08, overscan re-roll v18) —
+  P1 (REF.arcology) B6112: the middle slab's lot stops 10.2 m short of the
+  facade end (R61.9 floor 10 m) and no building, lot, drive or piece edge the
+  T26 check sees explains it; exempted by name in buildings.test.ts.
+- **Other cases the overscan re-roll turned up** (2026-12-08, v18), each
+  exempted by name in its test: S782 LOT26377 (B7310 rows) has no entry on a
+  street edge or its drive; S782 park LMK146 has no path lot; the seed 18
+  (arcology, 4 km) park ground has no plaza lot reaching a road (no road comes
+  near its plaza); seed 20 2 km coastal frontage has a gap at 1946,1317.
 
 ## Cross-cutting
 

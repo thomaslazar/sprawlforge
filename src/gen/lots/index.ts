@@ -91,8 +91,10 @@ export function fillLots(
   forceStyle?: BlockStyle,
   withLandmarks = true, // unit tests of the fabrics switch the R40 pass off
   only?: ReadonlySet<string>, // test replay (src/test/replay.ts): lay only these blocks; the site picks still see every block
+  pad = 0, // the sector's overscan: the blocks lie on the window grown by `pad` on every side
 ): { buildings: Building[]; lots: Lot[]; blocks: Block[]; megablockCores: Map<string, Pt[]>; compounds: Compound[]; landmarks: Landmark[]; arcologyDetails: Map<string, Pt[][]>; rejected: number } {
-  const sizeM = params.size * 1000
+  const sizeM = params.size * 1000 + 2 * pad
+  const margin = (b: Block) => { const c = ringCentroid(b.footprint); return Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) < pad } // no landmark, clinic or market off the map
   const snapWindow = (q: Pt): Pt => { const f = (v: number) => (v < 0 && v > -1e-3 ? 0 : v > sizeM && v < sizeM + 1e-3 ? sizeM : v); return { x: f(q.x), y: f(q.y) } }
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))
@@ -193,7 +195,7 @@ export function fillLots(
 
   // R40: the landmark sites, picked before any block is laid; their blocks are forced after the arcology branches
   const stripMemo = new Map<string, boolean>(), isStrip = (b: Block) => { if (!stripMemo.has(b.id)) stripMemo.set(b.id, isStripBlock(b, highway, frontage)); return stripMemo.get(b.id)! }
-  const excluded = (b: Block) => !!(ringArcologyOf(b, landmarks) || megablockOf(b, landmarks) || compoundsIn.some((k) => k.blockId === b.id) || isStrip(b) || b.flags.arcology
+  const excluded = (b: Block) => !!(ringArcologyOf(b, landmarks) || megablockOf(b, landmarks) || compoundsIn.some((k) => k.blockId === b.id) || isStrip(b) || b.flags.arcology || margin(b)
     || landmarks?.arcologies.some((a) => a.access !== 'ring' && pointInRings(a.center, [b.footprint])))
   const fit = (b: Block) => {
     const ps = piecesOf(b).filter((p) => !p.holes.length).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
@@ -228,7 +230,7 @@ export function fillLots(
     const cc = ringCentroid(block.footprint)
     const d = clamp01(0.6 * params.density + 0.6 * neighbourhood(cc.x / 500, cc.y / 500) - 0.1)
     const dc = densityClass(d)
-    const lv = landValue(district.zone, cc, sizeM, dc)
+    const lv = landValue(district.zone, { x: cc.x - pad, y: cc.y - pad }, sizeM - 2 * pad, dc) // the window's centre and edge, not the overscan's
     const ctx: BlockCtx = {
       zone: sheetZone(district.zone, dc), density: dc, footprint: block.footprint,
       rng: { lots: stream('lots', block), shapes: stream('shapes', block), composites: stream('composites', block),
@@ -425,7 +427,7 @@ export function fillLots(
           const box = fitBox(p.poly, longest)
           depths[k] = Math.round(Math.min(box.w, box.d) * 10) / 10 // every piece, a plaza piece too; only a strip block's are flagged
           if (!rim && p.holes.length) { st = 'plaza'; grounds = true; return ['plaza', [{ poly: p.poly, kind: 'plaza', buildings: [] }]] }
-          const fits = (f: BlockStyle) => { if (f === 'garage' && (garageDistricts.has(district.id) || !farFromGarages(cc, garageAt))) return false; const m = MIN_FIT[f]; return !m || (box.w >= m[0] && box.d >= m[1]) || (box.w >= m[1] && box.d >= m[0]) } // one garage block per district, GARAGE_GAP apart (user 2026-12-08)
+          const fits = (f: BlockStyle) => { if (f === 'garage' && (garageDistricts.has(district.id) || margin(block) || !farFromGarages(cc, garageAt))) return false; const m = MIN_FIT[f]; return !m || (box.w >= m[0] && box.d >= m[1]) || (box.w >= m[1] && box.d >= m[0]) } // one garage block per district, GARAGE_GAP apart (user 2026-12-08)
           let fabric: BlockStyle = fb ?? (strip ? 'strip' : forceStyle ?? chooseFabric(ctx.zone, dc, fabricCell(params.seed, cc), fabricRng, fits))
           // R39: a piece with an edge on a ground gets a built front; a piece around a plaza hole needs a fabric that builds every side (terrace keeps two)
           // T25: a zeilen block (its first piece) has no terrace or rows house without an entrance and balconies: its other pieces are slabs too, or open ground where no slab fits
@@ -553,7 +555,7 @@ export function fillLots(
       })
     }
   }
-  const garages = poolGarages(pool.filter((b) => !garageDistricts.has(b.districtId)), garageAt) // a district with a garage fabric block pools none
+  const garages = poolGarages(pool.filter((b) => !garageDistricts.has(b.districtId) && !(b.at && Math.min(b.at.x, b.at.y, sizeM - b.at.x, sizeM - b.at.y) < pad)), garageAt) // a district with a garage fabric block pools none
   for (const f of finish) f()
 
   return { buildings, lots, blocks: outBlocks, megablockCores, compounds, landmarks: landmarksOut.sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), arcologyDetails, rejected }
