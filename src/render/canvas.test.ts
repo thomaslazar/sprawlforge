@@ -1,7 +1,8 @@
 import { FULL, REF, sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { SectorParams } from '../gen/types'
-import { drawDetail } from './canvas'
+import type { Pt } from '../gen/geometry'
+import { drawDetail, meets } from './canvas'
 import { hiveBuildingIds, stripBuildingIds } from './landmarks'
 import { getTheme } from './theme'
 
@@ -33,8 +34,10 @@ describe('raster detail', () => {
     const skip = new Set([...hiveBuildingIds(model), ...stripBuildingIds(model)])
     const full = { x: 0, y: 0, w: S, h: S }
     const a = draw(full, S * 0.4)
-    expect(a.lots).toBe(model.lots.filter((l) => ['yard', 'plaza', 'green', 'pool', 'parking'].includes(l.kind)).length)
-    expect(a.buildings).toBe(model.buildings.filter((b) => !skip.has(b.id)).length)
+    // the model holds the overscan: what reaches into the window is drawn
+    const shows = (r: Pt[]) => meets(r, full)
+    expect(a.lots).toBe(model.lots.filter((l) => ['yard', 'plaza', 'green', 'pool', 'parking'].includes(l.kind) && shows(l.poly)).length)
+    expect(a.buildings).toBe(model.buildings.filter((b) => !skip.has(b.id) && shows(b.footprint)).length)
     expect(a.ctx.fills).toContain(theme.lot.yard)
     expect(a.ctx.fills).toContain(theme.building.fill)
     expect(a.ctx.strokes).toBe(0)

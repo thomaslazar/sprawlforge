@@ -4,7 +4,7 @@ import type { Theme } from './theme'
 import { hiveBuildingIds, stripBuildingIds, isTower } from './landmarks'
 
 /** the ring's bounding box meets the box (same rule as inWindow in svg.ts) */
-function meets(r: Pt[], b: Rect): boolean {
+export function meets(r: Pt[], b: Rect): boolean {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (const p of r) {
     if (p.x < x0) x0 = p.x

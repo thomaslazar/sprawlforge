@@ -78,7 +78,7 @@ const MEGABLOCKS: Cell[][] = [[R(0, 0), R(0, 0), P(0.2)], [P(0.3), R(0, 1), R(1,
 
 /** exactly one rng draw per count, whatever the cell kind */
 function drawCount(rng: ReturnType<typeof mulberry32>, table: Cell[][], c: number, sizeM: number): number {
-  const cell = table[c >= 0.7 ? 0 : c >= 0.3 ? 1 : 2][sizeM <= 2000 ? 0 : sizeM <= 4000 ? 1 : 2]
+  const cell = table[c >= 0.7 ? 0 : c >= 0.3 ? 1 : 2][sizeM <= 3000 ? 0 : sizeM <= 5000 ? 1 : 2] // 2, 4, 6 km plus the overscan
   return 'p' in cell ? (rng.next() < cell.p ? 1 : 0) : rng.int(cell.lo, cell.hi)
 }
 
@@ -102,11 +102,12 @@ export function placeLandmarks(
   // candidate lattice
   const jr = mulberry32(hashSeed(params.seed, 'landmarks', 'lattice'))
   const cands: Pt[] = []
-  for (let x = EDGE_MARGIN; x <= sizeM - EDGE_MARGIN; x += LATTICE)
-    for (let y = EDGE_MARGIN; y <= sizeM - EDGE_MARGIN; y += LATTICE) {
+  const edge = EDGE_MARGIN + Math.max(0, (sizeM - params.size * 1000) / 2) // the overscan margin is no place for a landmark
+  for (let x = edge; x <= sizeM - edge; x += LATTICE)
+    for (let y = edge; y <= sizeM - edge; y += LATTICE) {
       const p = {
-        x: Math.min(sizeM - EDGE_MARGIN, Math.max(EDGE_MARGIN, x + (jr.next() * 2 - 1) * JITTER)),
-        y: Math.min(sizeM - EDGE_MARGIN, Math.max(EDGE_MARGIN, y + (jr.next() * 2 - 1) * JITTER)),
+        x: Math.min(sizeM - edge, Math.max(edge, x + (jr.next() * 2 - 1) * JITTER)),
+        y: Math.min(sizeM - edge, Math.max(edge, y + (jr.next() * 2 - 1) * JITTER)),
       }
       if (!inWater(terrain, p)) cands.push(p)
     }

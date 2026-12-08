@@ -11,7 +11,8 @@ import { LANDMARK_DEFS, type LandmarkZone } from './landmark-table'
 import * as trig from '../math'
 
 /** R40: landmarks per sector by size */
-export const slotsFor = (sizeM: number): number => (sizeM <= 2000 ? 1 : sizeM <= 4000 ? 2 : 3)
+// sizes are 2, 4 and 6 km plus the overscan, so the cut sits between them
+export const slotsFor = (sizeM: number): number => (sizeM <= 3000 ? 1 : sizeM <= 5000 ? 2 : 3)
 
 const ZONES: Record<Exclude<LandmarkZone, 'centre' | 'any'>, ZoneType[]> = {
   residential: ['residential'], mixed: ['slum', 'entertainment'], commerce: ['entertainment'], corp: ['corp'], industrial: ['industrial', 'docks'], fringe: ['slum', 'residential'],

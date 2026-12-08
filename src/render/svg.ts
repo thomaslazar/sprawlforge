@@ -436,7 +436,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
 
   for (const d of model.districts) {
     // a landmark district's label is replaced by the landmark name below
-    if (d.flags.arcology || d.flags.megablock) continue
+    if (d.flags.arcology || d.flags.megablock || d.offMap) continue
     const cx = d.labelAt.x
     const cy = d.labelAt.y
     // district labels always render — they anchor the map — but still
