@@ -30,6 +30,11 @@ export function drawDetail(ctx: CanvasRenderingContext2D, model: SectorModel, th
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, w, h)
   ctx.setTransform(k, 0, 0, k, -box.x * k, -box.y * k)
+  ctx.save()
+  // edge lots and buildings reach into the overscan margin; the frame cuts them like the svg's frame clip
+  ctx.beginPath()
+  ctx.rect(0, 0, model.meta.sizeM, model.meta.sizeM)
+  ctx.clip()
   let lots = 0
   for (const kind of ['yard', 'plaza', 'green', 'pool', 'parking'] as const) {
     const ls = model.lots.filter((l) => l.kind === kind && meets(l.poly, box))
@@ -70,5 +75,6 @@ export function drawDetail(ctx: CanvasRenderingContext2D, model: SectorModel, th
       ctx.stroke()
     }
   }
+  ctx.restore()
   return { lots, buildings: bs.length, details }
 }

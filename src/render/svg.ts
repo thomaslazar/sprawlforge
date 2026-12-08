@@ -151,6 +151,9 @@ export function overBudget(model: SectorModel, win: { x: number; y: number; w: n
 /** interactive svg only: where the detail groups start; splitDetail cuts the svg here so a bitmap can sit between the halves */
 export const DETAIL_MARK = '<!--detail-->'
 
+/** everything drawn sits in the frame clip: edge roads, lots and buildings reach into the overscan margin, which a zoomed-out view would otherwise show */
+const FRAME_OPEN = '<g clip-path="url(#frame-clip)">'
+
 /** base = everything before the mark (closed); top = the same open tag and defs plus everything after it */
 export function splitDetail(svg: string): { base: string; top: string } {
   const i = svg.indexOf(DETAIL_MARK)
@@ -158,7 +161,7 @@ export function splitDetail(svg: string): { base: string; top: string } {
   const head = svg.slice(0, i)
   const rest = svg.slice(i + DETAIL_MARK.length)
   const defsEnd = head.indexOf('</defs>') + '</defs>'.length
-  return { base: head + '</svg>', top: head.slice(0, defsEnd) + rest }
+  return { base: head + '</g></svg>', top: head.slice(0, defsEnd) + FRAME_OPEN + rest }
 }
 
 export interface RenderOpts {
@@ -261,6 +264,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   // (dense label text blooms into an indistinct mass under a blur filter)
   const glowAttr = theme.glow && !interactive ? ' filter="url(#glow)"' : ''
 
+  out.push(FRAME_OPEN)
   out.push(`<rect x="0" y="0" width="${S}" height="${S}" fill="${theme.bg}"/>`)
 
   // Water fill — reuses the water-shape path already built for the clips
@@ -510,6 +514,6 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     )
   }
 
-  out.push('</svg>')
+  out.push('</g></svg>')
   return out.join('')
 }

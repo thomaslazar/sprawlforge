@@ -15,7 +15,7 @@ function fakeCtx() {
   const c = { fills: [] as string[], strokes: 0, fillStyle: '' as string, strokeStyle: '' as string, lineWidth: 0 }
   const noop = () => {}
   return Object.assign(c, {
-    setTransform: noop, clearRect: noop, beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
+    setTransform: noop, clearRect: noop, save: noop, restore: noop, rect: noop, clip: noop, beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop,
     fill() { c.fills.push(c.fillStyle) },
     stroke() { c.strokes++ },
   })
