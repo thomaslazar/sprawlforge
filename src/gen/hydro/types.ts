@@ -51,6 +51,8 @@ export interface Lake {
   programme: LakeProgramme      // section 9.3
   ring: Pt[]                    // coarse outline, refined on demand
   islandIds: string[]
+  ampM: number                  // refine amplitude at level 1, m; 0 = drawn as is (quarry)
+  straight?: number[]           // ring segments left unrefined (a reservoir's dam edge)
   inlets: string[]; outlet: string | null   // reach ids
 }
 
