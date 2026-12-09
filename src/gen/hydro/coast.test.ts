@@ -3,6 +3,7 @@ import { FULL } from '../../test/sector.mjs'
 import * as clip from '../clip'
 import { bboxOf, pointInRings, polylineLength, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import * as trig from '../math'
+import { hashSeed, mulberry32 } from '../rng'
 import { buildCoast, estuaryWidths, refineStretch } from './coast'
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
@@ -47,6 +48,14 @@ function selfCrosses(l: Pt[], closed = false): boolean {
     }
   }
   return false
+}
+
+/** the sea as a polygon: the longest coast run closed along the metro edge on the sea side */
+function seaRing(s: number): Pt[] {
+  const { e } = get(s), main = runs(s).sort((a, b) => polylineLength(b) - polylineLength(a))[0].filter((_, i) => i % 25 === 0)
+  const dir = e.seaDir!, S = METRO_SIZE, corners = [{ x: 0, y: 0 }, { x: S, y: 0 }, { x: S, y: S }, { x: 0, y: S }].filter(c => (c.x - S / 2) * dir.x + (c.y - S / 2) * dir.y > 0)
+  const probe = { x: S / 2 + dir.x * (S / 2 - 300), y: S / 2 + dir.y * (S / 2 - 300) }
+  return [corners, [...corners].reverse()].map(c => [...main, ...c]).find(r => pointInRings(probe, [r]))!
 }
 
 describe('coast', () => {
@@ -152,7 +161,7 @@ describe('coast', () => {
         expect(e.L).toBeGreaterThanOrEqual(1000); expect(e.L).toBeLessThanOrEqual(3000)
         expect(e.ratio).toBeGreaterThanOrEqual(3); expect(e.ratio).toBeLessThanOrEqual(8)
         let x = 0
-        for (let i = e.from; i < w.length; i++) { if (i > e.from) x += hyp(r.centre[i], r.centre[i - 1]); expect(w[i]).toBeGreaterThanOrEqual(r.widthM[e.from] * Math.exp(x / e.L) * 0.999) }
+        for (let i = e.from; i < w.length; i++) { if (i > e.from) x += hyp(r.centre[i], r.centre[i - 1]); expect(w[i]).toBeGreaterThanOrEqual(r.widthM[e.from] * Math.E ** (x / e.L) * 0.999) }
         expect(w.slice(0, e.from)).toEqual(r.widthM.slice(0, e.from))
         expect(w.at(-1)!).toBeLessThanOrEqual(Math.max(r.widthM.at(-1)!, r.widthM[e.from] * e.ratio * 1.05)) // the funnel ends at the first station past L ln(ratio)
         n++
@@ -172,6 +181,18 @@ describe('coast', () => {
       }
     }
     expect(n).toBeGreaterThan(0)
+  })
+
+  it('rias: flooded valleys put land cells (filled >= 0) on the sea side of the coast', () => {
+    let dry = 0, flooded = 0
+    for (const s of seeds) {
+      const { d } = get(s), ring = seaRing(s)
+      let n = 0
+      for (let c = 0; c < d.filled.length; c++) if (d.filled[c] >= 0 && pointInRings({ x: (c % 128 + 0.5) * 250, y: (Math.floor(c / 128) + 0.5) * 250 }, [ring])) n++
+      if (mulberry32(hashSeed(s, 'coast-ria')).next() > 0.005) flooded += n; else dry += n
+    }
+    expect(dry).toBe(0) // no raise: the contour keeps every dry cell centre on its side
+    expect(flooded).toBeGreaterThan(0)
   })
 
   it('islands: unique ids, simple, disjoint from each other, the coast and the lakes; more with islandBias', () => {

@@ -13,6 +13,7 @@ const RELIEF = 120          // m of elevation across the metro: the unit of the 
 const RIA_REACH = 12        // cells (3 km) inland that a ria can flood
 const MIN_ISLAND_M2 = 20000
 const CHECK_M = 50         // crossing checks run at this detail; below it H < 1 displacement outgrows the segment and tiny loops (invisible to rulers >= 50 m) are left to the polygon union
+const LN3 = 1.0986122886681098, LN8 = 2.0794415416798357 // funnel ratio 3-8 drawn in log space: no Math.log/exp (portable)
 const DX = [1, -1, 0, 0, 1, -1, 1, -1], DY = [0, 0, 1, -1, 1, 1, -1, -1]
 
 /** refine roughness exponent per shore type (spec 4: cliff and rock rough, beach smooth arcs, marsh fine) */
@@ -35,7 +36,7 @@ export function estuaryWidths(r: Reach, e: Estuary): number[] {
   let x = 0
   for (let i = e.from; i < r.centre.length; i++) {
     if (i > e.from) x += hyp(r.centre[i], r.centre[i - 1])
-    out[i] = Math.max(out[i], w0 * Math.exp(x / e.L))
+    out[i] = Math.max(out[i], w0 * Math.E ** (x / e.L))
   }
   return out
 }
@@ -145,7 +146,7 @@ function segGrid(lines: Pt[][], cs = 500) {
   }
 }
 
-/** owners (indices into lines) of segments that cross or touch a segment of another line or a non-adjacent one of their own; lines are open, those in `joined` pairs share an end point */
+/** owners (indices into lines) of segments that cross or touch a segment of another line or a non-adjacent one of their own; segments that share an end point with a neighbouring line's are not counted */
 function crossOwners(lines: Pt[][]): Set<number> {
   const cs = 100, grid = new Map<number, [number, number][]>(), bad = new Set<number>()
   lines.forEach((l, li) => {
@@ -168,7 +169,7 @@ function crossOwners(lines: Pt[][]): Set<number> {
   return bad
 }
 
-/** halve the amplitude of stretches whose 10 m outline crosses itself or a neighbour, then draw those straight if it still does */
+/** halve the amplitude of stretches whose CHECK_M outline crosses itself or a neighbour, then draw those straight if it still does */
 function settle(coast: CoastStretch[], seed: number): void {
   const drawn = coast.map(s => refineStretch(s, seed, CHECK_M))
   for (let round = 0; round < 5; round++) {
@@ -295,7 +296,7 @@ export function buildCoast(seed: number, p: MetroWaterParams, _elev: ReturnType<
   const mouth = new Set(d.nodes.filter(n => n.kind === 'mouth').map(n => n.id)), estuaries: Estuary[] = []
   for (const r of reaches) {
     if (r.order < 3 || !mouth.has(r.to)) continue
-    const er = mulberry32(hashSeed(seed, 'estuary', r.id)), L = 1000 + 2000 * er.next(), ratio = 3 + 5 * er.next(), len = L * Math.log(ratio)
+    const er = mulberry32(hashSeed(seed, 'estuary', r.id)), L = 1000 + 2000 * er.next(), lnRatio = LN3 + (LN8 - LN3) * er.next(), ratio = Math.E ** lnRatio, len = L * lnRatio
     let from = r.centre.length - 1, run = 0
     while (from > 0 && run < len) { run += hyp(r.centre[from], r.centre[from - 1]); from-- }
     if (from < r.centre.length - 1) estuaries.push({ reachId: r.id, from, L, ratio })
