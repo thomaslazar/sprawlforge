@@ -46,9 +46,9 @@ describe('reachPolygon', () => {
     expect(Math.abs(ringArea(p[0].map(([x, y]) => ({ x, y }))))).toBeGreaterThan(0)
     expect(reachPolygon(widest, 10)).toEqual(p)
   })
-  it('every seed-1 reach is exactly one polygon at 10 m (nothing dropped)', () => {
+  it('every seed-1 reach is one polygon with a closed outer ring at 10 m (never throws)', () => {
     if (!FULL) return
-    for (const r of rs) expect(reachPolygon(r, 10).length, r.id).toBeGreaterThan(0)
+    for (const r of rs) expect(reachPolygon(r, 10)[0].length, r.id).toBeGreaterThanOrEqual(4)
   })
   it('a station range builds only that window', () => {
     const r = widest, n = r.centre.length, part = reachPolygon(r, 10, { from: 5, to: 15 })
@@ -56,6 +56,16 @@ describe('reachPolygon', () => {
     expect(Math.min(...part[0].map(p => p[0]))).toBeGreaterThan(Math.min(...r.centre.map(p => p.x)) - 1)
     expect(reachPolygon(r, 10, { from: 3, to: 3 })).toEqual([])
     expect(n).toBeGreaterThan(15)
+  })
+  it('a 2-station window and a straight reach keep every station', () => {
+    const line = (n: number, step: number) => ({ id: 'Rs', centre: Array.from({ length: n }, (_, i) => ({ x: 100 + i * step, y: 50 })), widthM: Array(n).fill(20) }) as unknown as Reach
+    const two = line(5, 20), poly = reachPolygon(two, 10, { from: 1, to: 2 }), xs = poly[0].map(p => p[0])
+    expect(Math.min(...xs)).toBeCloseTo(120 - 10, 0); expect(Math.max(...xs)).toBeCloseTo(140 + 10, 0)
+    expect(across(poly, { ...two, centre: [two.centre[1], { x: 130, y: 50 }, two.centre[2]] } as Reach, 1)).toBeCloseTo(20, 0)
+    for (const d of [10, 1]) {
+      const st = line(6, 25), p = reachPolygon(st, d), x = p[0].map(q => q[0])
+      expect(Math.max(...x)).toBeCloseTo(100 + 125 + 10, 0)
+    }
   })
   it('point bars: holes inside the outer ring, on the inner side of the bend, same at 10 m and 1 m', () => {
     const R = 400, cx = 1000, cy = 1000, n = 60

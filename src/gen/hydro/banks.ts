@@ -15,7 +15,7 @@ function densify(c: Pt[], w: number[], detailM: number): { c: Pt[]; w: number[] 
     const L = trig.hypot(p2.x - p1.x, p2.y - p1.y)
     let turn = 0
     for (const j of [i - 1, i + 1]) if (j >= 0 && j + 1 < c.length) { let d = Math.abs(head(j) - head(i)); if (d > Math.PI) d = 2 * Math.PI - d; turn = Math.max(turn, d) }
-    const m = Math.min(Math.ceil(L / detailM), Math.ceil(Math.sqrt((L * turn / 4) / (detailM / 4))))
+    const m = L > 0 ? Math.max(1, Math.min(Math.ceil(L / detailM), Math.ceil(Math.sqrt((L * turn / 4) / (detailM / 4))))) : 0 // at least p2 itself
     for (let j = 1; j <= m; j++) {
       const t = j / m, t2 = t * t, t3 = t2 * t
       const f = (a: number, b: number, c2: number, d: number) => 0.5 * (2 * b + (c2 - a) * t + (2 * a - 5 * b + 4 * c2 - d) * t2 + (3 * b - a - 3 * c2 + d) * t3)
