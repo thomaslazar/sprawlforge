@@ -1,17 +1,21 @@
-import { difference, stroke, union, type Polygon, type Ring } from '../clip'
+import { difference, union, type Polygon, type Ring } from '../clip'
 import type { Pt } from '../geometry'
 import * as trig from '../math'
 import type { Reach } from './types'
 
-const RUN_TOL = 0.04   // a run of one stroke: widths within 4 % of the run's first
 const BAR_MIN_W = 60   // point bars from this width up
+const DISC = 12        // vertices per round join
 
-/** Catmull-Rom densify to at most detailM spacing, width interpolated linearly. Centres are already smooth meanders, so no displacement. */
+/** Catmull-Rom densify, only where the chord sagitta (about L * turn / 4) exceeds detailM / 4: meanders are already smooth, so usually not at all. Widths linear. */
 function densify(c: Pt[], w: number[], detailM: number): { c: Pt[]; w: number[] } {
   const oc: Pt[] = [c[0]], ow = [w[0]]
+  const head = (i: number) => trig.atan2(c[i + 1].y - c[i].y, c[i + 1].x - c[i].x)
   for (let i = 0; i + 1 < c.length; i++) {
     const p0 = c[Math.max(0, i - 1)], p1 = c[i], p2 = c[i + 1], p3 = c[Math.min(c.length - 1, i + 2)]
-    const m = Math.ceil(trig.hypot(p2.x - p1.x, p2.y - p1.y) / detailM)
+    const L = trig.hypot(p2.x - p1.x, p2.y - p1.y)
+    let turn = 0
+    for (const j of [i - 1, i + 1]) if (j >= 0 && j + 1 < c.length) { let d = Math.abs(head(j) - head(i)); if (d > Math.PI) d = 2 * Math.PI - d; turn = Math.max(turn, d) }
+    const m = Math.min(Math.ceil(L / detailM), Math.ceil(Math.sqrt((L * turn / 4) / (detailM / 4))))
     for (let j = 1; j <= m; j++) {
       const t = j / m, t2 = t * t, t3 = t2 * t
       const f = (a: number, b: number, c2: number, d: number) => 0.5 * (2 * b + (c2 - a) * t + (2 * a - 5 * b + 4 * c2 - d) * t2 + (3 * b - a - 3 * c2 + d) * t3)
@@ -22,9 +26,9 @@ function densify(c: Pt[], w: number[], detailM: number): { c: Pt[]; w: number[] 
   return { c: oc, w: ow }
 }
 
-/** inner-bank land holes: one lens per bend (run of constant turning sign) where the river is wide */
-function pointBars(c: Pt[], w: number[]): Ring[] {
-  const bars: Ring[] = []
+/** inner-bank land holes on the coarse stations: one lens per bend (run of constant turning sign) where the river is wide; `mid` is the coarse station index */
+function pointBars(c: Pt[], w: number[]): { mid: number; ring: Ring }[] {
+  const bars: { mid: number; ring: Ring }[] = []
   const turn = (i: number) => (c[i].x - c[i - 1].x) * (c[i + 1].y - c[i].y) - (c[i].y - c[i - 1].y) * (c[i + 1].x - c[i].x)
   let start = 1, sign = Math.sign(turn(1))
   for (let i = 2; i <= c.length - 1; i++) {
@@ -32,45 +36,59 @@ function pointBars(c: Pt[], w: number[]): Ring[] {
     if (sg === sign && sg !== 0) continue
     const mid = (start + i - 1) >> 1, W = w[mid]
     if (sign !== 0 && W >= BAR_MIN_W && i - start >= 3) {
-      const a = c[Math.max(0, mid - 1)], b = c[Math.min(c.length - 1, mid + 1)], len = trig.hypot(b.x - a.x, b.y - a.y) || 1
+      const a = c[mid - 1], b = c[mid + 1], len = trig.hypot(b.x - a.x, b.y - a.y) || 1
       const tx = (b.x - a.x) / len, ty = (b.y - a.y) / len
-      // left turn (cross > 0, y-down: clockwise on screen) has its inner bank on the +normal side of the heading
+      // the inner bank is on the side the river turns towards: +normal (-ty, tx) for cross > 0
       const nx = -ty * sign, ny = tx * sign
       const arcs = Math.min(1.2 * W, 0.6 * trig.hypot(c[i - 1].x - c[start].x, c[i - 1].y - c[start].y))
-      const off = 0.5 * W * 0.76, hw = 0.5 * W * 0.14 // spans 0.62..0.9 of the half-width, clear of the bank
+      // narrowest width under the lens, so a narrowing reach cannot push it through the bank
+      let Wm = W
+      for (const dir of [-1, 1]) for (let j = mid, run = 0; j + dir >= 0 && j + dir < c.length && run < arcs / 2; j += dir) { run += trig.hypot(c[j + dir].x - c[j].x, c[j + dir].y - c[j].y); Wm = Math.min(Wm, w[j + dir]) }
+      const off = 0.5 * Wm * 0.7, hw = 0.5 * Wm * 0.14 // spans 0.56..0.84 of the half-width, clear of the bank
       const ring: Ring = []
       for (let j = 0; j < 8; j++) {
         const ang = (2 * Math.PI * j) / 8, ca = trig.cos(ang) * arcs / 2, sa = off + trig.sin(ang) * hw
         ring.push([c[mid].x + tx * ca + nx * sa, c[mid].y + ty * ca + ny * sa])
       }
       ring.push([...ring[0]])
-      bars.push(ring)
+      bars.push({ mid, ring })
     }
     start = i; sign = sg
   }
   return bars
 }
 
+const disc = (p: Pt, r: number): Polygon => [Array.from({ length: DISC + 1 }, (_, j): [number, number] => {
+  const a = (2 * Math.PI * (j % DISC)) / DISC
+  return [p.x + r * trig.cos(a), p.y + r * trig.sin(a)]
+})]
+
 /**
- * Water polygon of a reach at detailM: strokes (round joins) over runs of near-equal width, unioned,
- * point bars cut out as holes. Widths already carry the bend/crossover factors. Largest polygon if the union splits.
+ * Water polygon of a reach at detailM: one flat union of a trapezoid per segment and a disc per vertex
+ * (round joins, exact radius at every station), point bars cut out as holes. Widths already carry the
+ * bend/crossover factors. `range` is a station index range (inclusive) for callers that need a window only;
+ * bars follow their coarse station, so the polygon does not depend on detailM for them.
+ * Throws if the union is not a single polygon (WaterBody.poly cannot hold several).
  */
-export function reachPolygon(r: Reach, detailM: number): Polygon {
-  const { c, w } = densify(r.centre, r.widthM, detailM)
-  const parts = []
-  for (let a = 0; a < c.length - 1;) {
-    let b = a + 1
-    while (b < c.length - 1 && Math.abs(w[b + 1] - w[a]) <= RUN_TOL * w[a]) b++
-    let sum = 0
-    for (let k = a; k <= b; k++) sum += w[k]
-    parts.push(stroke(c.slice(a, b + 1).map((p): [number, number] => [p.x, p.y]), sum / (b - a + 1) / 2))
-    a = b
+export function reachPolygon(r: Reach, detailM: number, range?: { from: number; to: number }): Polygon {
+  const from = Math.max(0, range?.from ?? 0), to = Math.min(r.centre.length - 1, range?.to ?? r.centre.length - 1)
+  if (to - from < 1) return []
+  const cc = r.centre.slice(from, to + 1), cw = r.widthM.slice(from, to + 1)
+  const { c, w } = densify(cc, cw, detailM)
+  const parts: Polygon[] = []
+  for (let i = 0; i < c.length; i++) {
+    parts.push(disc(c[i], w[i] / 2))
+    if (i + 1 === c.length) break
+    const a = c[i], b = c[i + 1], len = trig.hypot(b.x - a.x, b.y - a.y)
+    if (len < 1e-9) continue
+    const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len, ra = w[i] / 2, rb = w[i + 1] / 2
+    parts.push([[[a.x + nx * ra, a.y + ny * ra], [b.x + nx * rb, b.y + ny * rb], [b.x - nx * rb, b.y - ny * rb], [a.x - nx * ra, a.y - ny * ra], [a.x + nx * ra, a.y + ny * ra]]])
   }
   let water = union(parts[0], ...parts.slice(1))
   if (r.widthM.some(x => x >= BAR_MIN_W)) {
-    const bars = pointBars(c, w)
-    if (bars.length) water = difference(water, ...bars.map(b => [b]))
+    const bars = pointBars(r.centre, r.widthM).filter(b => b.mid >= from && b.mid <= to)
+    if (bars.length) water = difference(water, ...bars.map(b => [b.ring]))
   }
-  const area = (p: Polygon) => { let s = 0; const q = p[0]; for (let i = 0; i + 1 < q.length; i++) s += q[i][0] * q[i + 1][1] - q[i + 1][0] * q[i][1]; return Math.abs(s) }
-  return water.reduce((m, p) => (area(p) > area(m) ? p : m), water[0] ?? [])
+  if (water.length > 1) throw new Error(`reach ${r.id}: water union has ${water.length} pieces`)
+  return water[0] ?? []
 }

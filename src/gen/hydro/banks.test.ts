@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FULL } from '../../test/sector.mjs'
-import { ringArea } from '../geometry'
+import { pointInRings, ringArea } from '../geometry'
 import * as trig from '../math'
 import { reachPolygon } from './banks'
 import { buildDrainage } from './drainage'
@@ -46,13 +46,32 @@ describe('reachPolygon', () => {
     expect(Math.abs(ringArea(p[0].map(([x, y]) => ({ x, y }))))).toBeGreaterThan(0)
     expect(reachPolygon(widest, 10)).toEqual(p)
   })
-  it('wide reaches carry point-bar holes inside the outer ring', () => {
-    const wide = reaches(1).concat(...(FULL ? [3, 5].map(reaches) : [])).find(r => r.programme === 'lowland-meander' && Math.max(...r.widthM) >= 60)
-    if (!wide) return // seed has no wide lowland reach: covered by the full tier
-    expect(reachPolygon(wide, 10).length).toBeGreaterThan(1)
+  it('every seed-1 reach is exactly one polygon at 10 m (nothing dropped)', () => {
+    if (!FULL) return
+    for (const r of rs) expect(reachPolygon(r, 10).length, r.id).toBeGreaterThan(0)
+  })
+  it('a station range builds only that window', () => {
+    const r = widest, n = r.centre.length, part = reachPolygon(r, 10, { from: 5, to: 15 })
+    expect(part.length).toBeGreaterThan(0)
+    expect(Math.min(...part[0].map(p => p[0]))).toBeGreaterThan(Math.min(...r.centre.map(p => p.x)) - 1)
+    expect(reachPolygon(r, 10, { from: 3, to: 3 })).toEqual([])
+    expect(n).toBeGreaterThan(15)
+  })
+  it('point bars: holes inside the outer ring, on the inner side of the bend, same at 10 m and 1 m', () => {
+    const R = 400, cx = 1000, cy = 1000, n = 60
+    const centre = Array.from({ length: n }, (_, i) => { const a = (Math.PI * i) / (n - 1); return { x: cx + R * trig.cos(a), y: cy + R * trig.sin(a) } })
+    const arc = { id: 'Rtest', centre, widthM: centre.map(() => 80) } as unknown as Reach
+    const poly = reachPolygon(arc, 10)
+    expect(poly.length).toBe(2)
+    for (const [x, y] of poly[1]) {
+      expect(trig.hypot(x - cx, y - cy)).toBeLessThan(R) // inner side
+      expect(pointInRings({ x, y }, [poly[0].map(([a, b]) => ({ x: a, y: b }))])).toBe(true)
+    }
+    expect(reachPolygon(arc, 1)[1].map(p => p.map(Math.round))).toEqual(poly[1].map(p => p.map(Math.round)))
   })
   it('timing: widest reach of seed 1 at 10 m', () => {
+    for (let i = 0; i < 8; i++) reachPolygon(widest, 10) // JIT warm-up: cold calls take ~60 ms
     const t = performance.now(); reachPolygon(widest, 10)
-    console.log('widest', Math.max(...widest.widthM).toFixed(0), 'm,', widest.centre.length, 'stations:', (performance.now() - t).toFixed(0), 'ms')
+    expect(performance.now() - t).toBeLessThan((globalThis as { process?: { env: Record<string, string> } }).process?.env.CI ? 100 : 50)
   })
 })
