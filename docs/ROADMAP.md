@@ -67,6 +67,19 @@ core (clipping, insetting, filling non-rectangular shapes).
 
 ## Water rework from the ground up (user, 2026-10-15)
 
+**In progress** on `feat/water-rebuild`: `docs/specs/2026-12-09-water-rebuild-design.md`
+(metroplex hydrography, sectors clip their water). Kept out of that v1, do
+not forget:
+- **Metroplex link for sectors**: URL parameters (`metro`, position) that
+  open a sector at its place in a real metroplex, skipping the window
+  search. Lands with the metroplex generator.
+- **Battlemap water**: the battlemap generator calling `waterIn` at 1 m.
+- **Deltas** with distributaries, **tidal states**, **flow animation**,
+  **elevation shading** on the map.
+- **Wetlands as a zone type** (marsh exists only as a shore type in v1).
+- Maritime content on shore blocks, ships, buildable islets: the entries
+  under Deferred below, now able to read shore types.
+
 The current water (terrain v2 coast + river + lakes) is boring and looks the
 same every time: one curved coast, one meandering band, round lakes. Redo
 it as its own round with a brainstorm first — estuaries and deltas, bays
@@ -86,14 +99,14 @@ lots on the waterline) reattaches to the new waterline model.
 - **Structural editing** — moving walls/roads/buildings by hand. v1 is
   generate + knobs + light annotation only.
 - **Elevation / terrain height** on sector maps.
-- **Tributaries and confluences** — branch networks and river merges.
-- **Shallow-water bands option** — rendering distinct shallow zones on water.
+- **Tributaries and confluences** — branch networks and river merges. *In scope of the water rebuild (2026-12-09).*
+- **Shallow-water bands option** — rendering distinct shallow zones on water. *In scope of the water rebuild (depth bands at fixed distances).*
 - **Buildable islets + causeways** — v1 `islands` water modifier islets get
   no dedicated settlement logic (an occasional small district landing on
   one via the generic BSP/clipping pipeline is tolerated, not designed
   for). Deliberately settling an islet, connected back to the mainland by a
   causeway/bridge, is a follow-up.
-- **Coastal & water character v2** — one follow-up spec, all in
+- **Coastal & water character v2** — *superseded by the water rebuild spec (2026-12-09).* One follow-up spec, all in
   `src/gen/terrain/` (same-seed water shifts → `GENERATOR_VERSION` bump).
   Reference case: seed 2908896298 large/bay/river/lakes/islands.
   - *Coastal detail band*: bare coastlines are one smooth low-frequency
