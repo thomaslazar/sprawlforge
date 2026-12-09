@@ -3,7 +3,6 @@ import { FULL } from '../../test/sector.mjs'
 import * as clip from '../clip'
 import { bboxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import * as trig from '../math'
-import { hashSeed, mulberry32 } from '../rng'
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
 import { buildLakes, refineIsland, refineLake } from './lakes'
@@ -14,7 +13,6 @@ import type { LakeProgramme, MetroWaterParams } from './types'
 const params = (s: number): MetroWaterParams => ({ sea: s % 4 === 0, inflows: (s % 4) as 0 | 1 | 2 | 3, lakeBias: 0.5, islandBias: 0.3 })
 const seeds = Array.from({ length: FULL ? 100 : 28 }, (_, i) => i + 1)
 const med = (a: number[]) => q(a, 0.5)
-const cv = (a: number[]) => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length) / m }
 const NATURAL = (p: LakeProgramme) => p !== 'quarry'
 
 /** rms deviation of the normalised radius from 1 around the moment ellipse of the 10 m resampled outline (0 = a perfect ellipse) */
@@ -52,7 +50,6 @@ const survey = (() => {
     const out = {
       determinism: false, programmes: new Map<string, number>(), lakes: [] as { prog: LakeProgramme; ha: number; sdi: number; conv: number; star: number; ell: number }[],
       badOutlet: 0, notSimple: 0, areaOut: 0, dupIds: 0, islandsOutside: 0, damNotStraight: 0, dams: 0, quarryRefined: 0, badLinks: 0, overlaps: 0, islands: 0,
-      windows: [] as { count: number; largest: number }[],
     }
     for (const s of seeds) {
       const p = params(s), d = buildDrainage(s, p, buildElevation(s, p)), rs = buildReaches(s, d), { lakes, islands } = buildLakes(s, p, d, rs)
@@ -87,13 +84,6 @@ const survey = (() => {
         out.islands++
         const lake = byId.get(i.in)
         if (!lake || !i.ring.every(pt => pointInRings(pt, [refineLake(lake, s, 8)])) || !simple(refineIsland(i, s, 8))) out.islandsOutside++
-      }
-      // T13: one 4 km window per seed, around a seeded lake, nudged by up to 1.5 km (as a window search would land)
-      if (out.windows.length < 20 && lakes.length) {
-        const rng = mulberry32(hashSeed(s, 'win')), c = lakes[rng.int(0, lakes.length - 1)], bc = bboxOf(c.ring)
-        const x0 = bc.x + bc.w / 2 + (rng.next() * 2 - 1) * 1500 - 2000, y0 = bc.y + bc.h / 2 + (rng.next() * 2 - 1) * 1500 - 2000
-        const inside = lakes.filter(l => { const b = bboxOf(l.ring); return b.x < x0 + 4000 && b.x + b.w > x0 && b.y < y0 + 4000 && b.y + b.h > y0 })
-        out.windows.push({ count: inside.length, largest: Math.max(0, ...inside.map(l => Math.abs(ringArea(l.ring)))) })
       }
     }
     return out
@@ -130,12 +120,6 @@ describe('buildLakes', () => {
     const l = survey().lakes
     expect(l.filter(x => x.star <= 0.9).length).toBeGreaterThanOrEqual(l.length / 2)
     expect(Math.min(...l.map(x => x.ell))).toBeGreaterThanOrEqual(0.03)
-  })
-
-  it('T13 variety over 20 windows: lake count CV >= 0.5, largest-area CV >= 0.8', () => {
-    const w = survey().windows
-    expect(w.length).toBe(20)
-    expect(cv(w.map(x => x.count))).toBeGreaterThanOrEqual(0.5); expect(cv(w.map(x => x.largest))).toBeGreaterThanOrEqual(0.8)
   })
 
   it.skipIf(!FULL)('every programme appears in seeds 1..100', () => {

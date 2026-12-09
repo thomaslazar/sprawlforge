@@ -245,6 +245,25 @@ function oxbowsOf(seed: number, r: Reach): { id: string; ring: Pt[]; ampM: numbe
   return out
 }
 
+/** 1-4 ponds of 0.5-4 ha strung along the stream upstream of the vertex of `r` nearest `near` */
+function pondChain(cx: Ctx, id: string, r: Reach, near: Pt, rng: Rng, base: { inlets: string[]; outlet: string | null; islandIds: string[] }, n: number): Lake[] {
+  let vi = 0, best = Infinity
+  r.centre.forEach((q, i) => { const e = hyp(q, near); if (e < best) { best = e; vi = i } })
+  const line = spineUp(cx, r, vi, 4000), ls = sub(line.pts, 15), made: Lake[] = []
+  let s = 0
+  for (let k = 0; k < n; k++) {
+    const pa = logU(rng, 0.5, 4) * HA, R = Math.sqrt(pa / Math.PI)
+    s += R * 1.5 + 30
+    let acc = 0, j = 1
+    while (j < ls.length - 1 && acc < s) acc += hyp(ls[j], ls[j - 1]), j++
+    if (acc < s) break
+    const at = ls[j], ang = trig.atan2(ls[j].y - ls[j - 1].y, ls[j].x - ls[j - 1].x), ring = blob(at, ang, pa, rng, 'pond')
+    made.push({ ...base, id: `${id}p${k}`, programme: 'pond-chain', ring, ampM: ampFor(ring, radiusOf(ring)) })
+    s += R * 1.5
+  }
+  return made
+}
+
 /** Lakes on the drainage: depressions whose spill sits on a stream, kept with p.lakeBias, each with one of six programmes, plus synthesised oxbows. */
 export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reaches: Reach[]): { lakes: Lake[]; islands: Island[] } {
   const cx: Ctx = { seed, into: new Map() }
@@ -267,22 +286,7 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
       const s = streamLake(cx, id, outlet, spill, A, rng, prog === 'reservoir')
       if (s) made = [{ ...base, id, programme: prog, ring: s.ring, ampM: s.ampM, straight: s.straight, inlets: s.inlets }]
     }
-    if (!made.length && (prog === 'pond-chain')) {
-      let vi = 0, best = Infinity
-      outlet.centre.forEach((q, i) => { const e = hyp(q, spill); if (e < best) { best = e; vi = i } })
-      const n = rng.int(2, 4), line = spineUp(cx, outlet, vi, 4000), ls = sub(line.pts, 15)
-      let s = 0
-      for (let k = 0; k < n; k++) {
-        const pa = logU(rng, 0.5, 4) * HA, R = Math.sqrt(pa / Math.PI)
-        s += R * 1.5 + 30
-        let acc = 0, j = 1
-        while (j < ls.length - 1 && acc < s) acc += hyp(ls[j], ls[j - 1]), j++
-        if (acc < s) break
-        const at = ls[j], ang = trig.atan2(ls[j].y - ls[j - 1].y, ls[j].x - ls[j - 1].x), ring = blob(at, ang, pa, rng, 'pond')
-        made.push({ ...base, id: `${id}p${k}`, programme: 'pond-chain', ring, ampM: ampFor(ring, radiusOf(ring)) })
-        s += R * 1.5
-      }
-    }
+    if (!made.length && (prog === 'pond-chain')) made = pondChain(cx, id, outlet, spill, rng, base, rng.int(2, 4))
     if (!made.length) {
       const q = prog === 'quarry', ring = blob(q ? mid : spill, rng.next() * 6.28, A, rng, q ? 'quarry' : 'lake')
       made = [{ ...base, id, programme: q ? 'quarry' : prog === 'valley' || prog === 'reservoir' || prog === 'pond-chain' ? prog : 'island-lake', outlet: q ? null : outlet.id, ring, ampM: q ? 0 : ampFor(ring, radiusOf(ring)) }]
@@ -293,6 +297,13 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
       const ir = mulberry32(hashSeed(seed, 'lake-island', id))
       for (let k = 0, n = ir.int(1, 3); k < n; k++) { const iid = `I${dep.spillCell}_${k}`, b = islandIn(l, iid, seed, ir); if (b) { islands.push({ id: iid, ring: b, in: id }); l.islandIds.push(iid) } }
     }
+  }
+  // a lakes-tag metro (lakeBias >= 0.5) also strings ponds along streams, so a window holds a handful rather than one lake
+  if (p.lakeBias >= 0.5) for (const r of reaches) {
+    const rng = mulberry32(hashSeed(seed, 'lake-ponds', r.id))
+    if (r.centre.length < 8 || !rng.chance(0.1 + 0.5 * (p.lakeBias - 0.5))) continue
+    const at = r.centre[rng.int(2, r.centre.length - 1)]
+    for (const l of pondChain(cx, `${r.id}x`, r, at, rng, { inlets: [], outlet: r.id, islandIds: [] }, rng.int(1, 4))) lakes.push(settle(l, x => refineLake(x, seed, 8)))
   }
   for (const r of reaches) for (const o of oxbowsOf(seed, r)) lakes.push(settle({ id: o.id, programme: 'oxbow', ring: o.ring, islandIds: [], inlets: [], outlet: null, ampM: o.ampM }, x => refineLake(x, seed, 8)))
   // disjoint: a later lake (ponds, oxbows come last) that overlaps an earlier one is dropped, with its islands
