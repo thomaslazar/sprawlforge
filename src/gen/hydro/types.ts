@@ -28,6 +28,7 @@ export interface Hydrography {
   estuaries: Estuary[]          // funnels of the reaches in coast.estuaryReachIds
   basins: Basin[]               // dock cuts of the 'basin' coast stretches (id: stretch id + 'b')
   coveAt?: Pt                   // the bay tag's inlet, metro metres (the window search aims at it)
+  coveHead?: Pt                 // just beyond its head, where a river enters
   character: CharacterField     // section 8.3
 }
 

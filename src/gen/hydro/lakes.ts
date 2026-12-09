@@ -333,12 +333,16 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
     const mouths = new Set(d.nodes.filter(n => n.kind === 'mouth').map(n => n.id))
     for (const r of reaches) {
       const rng = mulberry32(hashSeed(seed, 'lake-coastal', r.id))
-      if (!mouths.has(r.to) || r.centre.length < 8 || !rng.chance(0.85)) continue
+      if (!mouths.has(r.to) || r.centre.length < 8 || !rng.chance(0.95)) continue
       let k = r.centre.length - 1, run = 0
       const want = 1200 + 1800 * rng.next()
       while (k > 2 && run < want) { run += hyp(r.centre[k], r.centre[k - 1]); k-- }
       if (run < 1000) continue
-      for (const l of pondChain(cx, `${r.id}c`, r, r.centre[k], rng, { inlets: [], outlet: r.id, islandIds: [] }, rng.int(2, 4))) add(l)
+      if (rng.chance(0.6)) { // one lake of at least a few ha on the stream; the chain's small ponds string on beside it (disjoint pass)
+        const ring = blob(r.centre[k], rng.next() * 6.28, logU(rng, 3, 9) * HA, rng, 'lake')
+        add({ id: `${r.id}k`, programme: 'valley', ring, islandIds: [], inlets: [], outlet: r.id, ampM: ampFor(ring, radiusOf(ring)) })
+      }
+      for (const l of pondChain(cx, `${r.id}c`, r, r.centre[Math.max(2, k - 6)], rng, { inlets: [], outlet: r.id, islandIds: [] }, rng.int(2, 4))) add(l)
     }
   }
   for (const r of reaches) for (const o of oxbowsOf(seed, r)) add({ id: o.id, programme: 'oxbow', ring: o.ring, islandIds: [], inlets: [], outlet: null, ampM: o.ampM })

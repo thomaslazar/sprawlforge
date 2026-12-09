@@ -149,15 +149,15 @@ export const namesFor = (r: ReturnType<typeof resolveTerrain>): string[] => [
 ]
 
 /** window origins on a half-window grid inside the metro, in the seeded visiting order */
-export function candidates(seed: number, k: number, size: number, aim?: Pt): Rect[] {
+export function candidates(seed: number, k: number, size: number, aims: Pt[] = []): Rect[] {
   const step = size / GRID_DIV, n = Math.floor((METRO_SIZE - size) / step) + 1, out: Rect[] = []
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) out.push({ x: i * step, y: j * step, w: size, h: size })
   const rng = mulberry32(hashSeed(seed, 'window', k))
   for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [out[i], out[j]] = [out[j], out[i]] }
-  if (!aim) return out
+  if (!aims.length) return out
   // a bay's inlet is known: its neighbourhood is visited first, then the grid
   const near: Rect[] = []
-  for (const dy of [-0.3, -0.15, 0, 0.15, 0.3]) for (const dx of [-0.3, -0.15, 0, 0.15, 0.3])
+  for (const aim of aims) for (const dy of [-0.3, -0.15, 0, 0.15, 0.3]) for (const dx of [-0.3, -0.15, 0, 0.15, 0.3])
     near.push({ x: Math.min(METRO_SIZE - size, Math.max(0, Math.round((aim.x + dx * size - size / 2) / G) * G)), y: Math.min(METRO_SIZE - size, Math.max(0, Math.round((aim.y + dy * size - size / 2) / G) * G)), w: size, h: size })
   for (let i = near.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [near[i], near[j]] = [near[j], near[i]] }
   return [...near, ...out]
@@ -179,7 +179,7 @@ export function hydrographyFor(params: SectorParams): { h: Hydrography; rect: Re
   const all = namesFor(r), size = params.size * 1000
   const search = (k: number, names: string[]) => {
     const h = buildHydrography(hashSeed(params.seed, 'metro-ctx', k), wp)
-    const cs = candidates(params.seed, k, size, h.coveAt)
+    const cs = candidates(params.seed, k, size, h.coveAt ? [h.coveAt, h.coveHead!] : [])
     let best = { h, rect: cs[0], met: [] as string[], miss: true }
     for (const rect of cs) {
       const met: string[] = []
@@ -195,5 +195,6 @@ export function hydrographyFor(params: SectorParams): { h: Hydrography; rect: Re
   const { h, rect, met } = out!
   const result = { h, rect, met }
   windowMemo.set(key, result)
+  if (windowMemo.size > 4) windowMemo.delete(windowMemo.keys().next().value!) // each entry keeps a whole metro alive
   return result
 }

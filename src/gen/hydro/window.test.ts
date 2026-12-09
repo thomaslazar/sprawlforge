@@ -26,14 +26,15 @@ describe('hydrographyFor', () => {
   })
 
   it('every tag combination returns a window', () => {
-    for (const [lf, r, l, i] of COMBOS) for (let s = 1; s <= (FULL ? 10 : 3); s++) {
+    // fast tier: the plainest and the fullest combination of each landform, one seed each
+    for (const [lf, r, l, i] of FULL ? COMBOS : [0, 7, 8, 15, 16, 23].map(n => COMBOS[n])) for (let s = 1; s <= (FULL ? 10 : 1); s++) {
       const w = hydrographyFor(P(s, lf, r, l, i))
       expect(w.rect.w, `${lf} ${r} ${l} ${i} seed ${s}`).toBe(4000)
     }
   })
 
   it('review focus 3: bay, river, lakes, islands at 2 km terminates', () => {
-    for (let s = 1; s <= (FULL ? 20 : 3); s++) expect(hydrographyFor(P(s, 'bay', true, true, true, 2)).rect.w).toBe(2000)
+    for (let s = 1; s <= (FULL ? 20 : 1); s++) expect(hydrographyFor(P(s, 'bay', true, true, true, 2)).rect.w).toBe(2000)
   })
 
   it('review focus 5: the extreme seeds with auto return a window', () => {
@@ -42,7 +43,7 @@ describe('hydrographyFor', () => {
 
   it('T15, T16: a bay window holds a cove that is no circle, mouth / extent 0.25..0.8, open to the sea', () => {
     let seen = 0
-    for (let s = 1; s <= 40 && seen < (FULL ? 6 : 2); s++) {
+    for (let s = 1; s <= 40 && seen < (FULL ? 6 : 1); s++) {
       const w = hydrographyFor(P(s, 'bay'))
       if (!w.met.includes('bayShape')) continue
       seen++
