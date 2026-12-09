@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FULL } from '../../test/sector.mjs'
+import * as clip from '../clip'
 import { bboxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
@@ -50,7 +51,7 @@ const survey = (() => {
   function run() {
     const out = {
       determinism: false, programmes: new Map<string, number>(), lakes: [] as { prog: LakeProgramme; ha: number; sdi: number; conv: number; star: number; ell: number }[],
-      badOutlet: 0, notSimple: 0, areaOut: 0, dupIds: 0, islandsOutside: 0, damNotStraight: 0, dams: 0, quarryRefined: 0, badLinks: 0, oxbowOff: 0, islands: 0,
+      badOutlet: 0, notSimple: 0, areaOut: 0, dupIds: 0, islandsOutside: 0, damNotStraight: 0, dams: 0, quarryRefined: 0, badLinks: 0, overlaps: 0, islands: 0,
       windows: [] as { count: number; largest: number }[],
     }
     for (const s of seeds) {
@@ -74,6 +75,12 @@ const survey = (() => {
           if (!l.straight.every(i => ring.some(p => p.x === l.ring[i].x && p.y === l.ring[i].y) && ring.some(p => p.x === l.ring[(i + 1) % n].x && p.y === l.ring[(i + 1) % n].y) && ring[ring.findIndex(p => p.x === l.ring[i].x && p.y === l.ring[i].y) + 1].x === l.ring[(i + 1) % n].x)) out.damNotStraight++
         }
         out.lakes.push({ prog: l.programme, ha: m.areaM2 / 1e4, sdi: m.sdi, conv: m.convexity, star: m.star, ell: ellipseResidual(ring) })
+      }
+      const draws = lakes.map(l => refineLake(l, s, 8))
+      for (let i = 0; i < lakes.length; i++) for (let j = i + 1; j < lakes.length; j++) {
+        const a = bboxOf(draws[i]), b = bboxOf(draws[j])
+        if (a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+          && clip.intersection([draws[i].map(p => [p.x, p.y] as [number, number])], [draws[j].map(p => [p.x, p.y] as [number, number])]).some(poly => Math.abs(ringArea(poly[0].map(([x, y]) => ({ x, y })))) > 1)) out.overlaps++
       }
       const byId = new Map(lakes.map(l => [l.id, l]))
       for (const i of islands) {
@@ -105,6 +112,8 @@ describe('buildLakes', () => {
     const v = survey()
     expect(v.notSimple).toBe(0); expect(v.areaOut).toBe(0); expect(v.quarryRefined).toBe(0); expect(v.damNotStraight).toBe(0)
   })
+
+  it('no two lakes overlap by more than 1 m2 (8 m outlines)', () => { expect(survey().overlaps).toBe(0) })
 
   it('islands lie inside their lake, simple', () => { expect(survey().islands).toBeGreaterThan(0); expect(survey().islandsOutside).toBe(0) })
 

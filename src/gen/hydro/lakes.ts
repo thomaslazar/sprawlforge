@@ -1,5 +1,5 @@
 import * as clip from '../clip'
-import { pointInRings, ringArea, ringCentroid, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
+import { bboxOf, pointInRings, ringArea, ringCentroid, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32, type Rng } from '../rng'
 import { refine } from './detail'
@@ -70,8 +70,7 @@ function chain(c: Pt, ang: number, n: number, rng: Rng, o: { wid: [number, numbe
     a += (rng.chance(0.5) ? 1 : -1) * (o.turn[0] + (o.turn[1] - o.turn[0]) * rng.next())
     p = { x: p.x + trig.cos(a) * step, y: p.y + trig.sin(a) * step }
   }
-  const r = largest(clip.union(pieces[0], ...pieces.slice(1)))
-  return r
+  return largest(clip.union(pieces[0], ...pieces.slice(1)))
 }
 
 /** scale a ring about its centroid to an exact area */
@@ -99,7 +98,6 @@ const radiusOf = (r: Pt[]) => Math.sqrt(area(r) / Math.PI)
 
 interface Ctx {
   seed: number
-  byId: Map<string, Reach>
   into: Map<string, Reach[]>    // node id -> reaches ending there
 }
 
@@ -159,7 +157,7 @@ function streamLake(cx: Ctx, id: string, outlet: Reach, spill: Pt, areaM2: numbe
     let ring = largest(shape)
     if (!ring) return null
     const A = area(ring)
-    if (Math.abs(Math.log(A / areaM2)) > 0.18 && it < 3) { hw = Math.min(hwMax, hw * Math.sqrt(areaM2 / A)); continue }
+    if ((A > areaM2 * 1.2 || A < areaM2 / 1.2) && it < 3) { hw = Math.min(hwMax, hw * Math.sqrt(areaM2 / A)); continue }
     let straight: number[] | undefined
     if (anchor && u) {
       const on = (p: Pt) => Math.abs((p.x - anchor!.x) * u!.x + (p.y - anchor!.y) * u!.y) < 0.01
@@ -249,7 +247,7 @@ function oxbowsOf(seed: number, r: Reach): { id: string; ring: Pt[]; ampM: numbe
 
 /** Lakes on the drainage: depressions whose spill sits on a stream, kept with p.lakeBias, each with one of six programmes, plus synthesised oxbows. */
 export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reaches: Reach[]): { lakes: Lake[]; islands: Island[] } {
-  const cx: Ctx = { seed, byId: new Map(reaches.map(r => [r.id, r])), into: new Map() }
+  const cx: Ctx = { seed, into: new Map() }
   for (const r of reaches) (cx.into.get(r.to) ?? cx.into.set(r.to, []).get(r.to)!).push(r)
   const edgeOf = new Map<number, number>()
   d.edges.forEach((e, i) => { for (let k = 0; k < e.cells.length - 1; k++) edgeOf.set(e.cells[k], i) })
@@ -287,17 +285,26 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
     }
     if (!made.length) {
       const q = prog === 'quarry', ring = blob(q ? mid : spill, rng.next() * 6.28, A, rng, q ? 'quarry' : 'lake')
-      made = [{ ...base, id, programme: q ? 'quarry' : 'island-lake', ring, ampM: q ? 0 : ampFor(ring, radiusOf(ring)) }]
+      made = [{ ...base, id, programme: q ? 'quarry' : prog === 'valley' || prog === 'reservoir' || prog === 'pond-chain' ? prog : 'island-lake', outlet: q ? null : outlet.id, ring, ampM: q ? 0 : ampFor(ring, radiusOf(ring)) }]
     }
     for (const l of made) {
       lakes.push(settle(l, x => refineLake(x, seed, 8)))
-      if (l.programme !== 'island-lake') continue
+      if (l.programme !== 'island-lake' || prog !== 'island-lake') continue
       const ir = mulberry32(hashSeed(seed, 'lake-island', id))
       for (let k = 0, n = ir.int(1, 3); k < n; k++) { const iid = `I${dep.spillCell}_${k}`, b = islandIn(l, iid, seed, ir); if (b) { islands.push({ id: iid, ring: b, in: id }); l.islandIds.push(iid) } }
     }
   }
   for (const r of reaches) for (const o of oxbowsOf(seed, r)) lakes.push(settle({ id: o.id, programme: 'oxbow', ring: o.ring, islandIds: [], inlets: [], outlet: null, ampM: o.ampM }, x => refineLake(x, seed, 8)))
-  return { lakes, islands }
+  // disjoint: a later lake (ponds, oxbows come last) that overlaps an earlier one is dropped, with its islands
+  const kept: { l: Lake; draw: Pt[]; box: ReturnType<typeof bboxOf> }[] = []
+  for (const l of lakes) {
+    const draw = refineLake(l, seed, 8), box = bboxOf(draw)
+    const hit = kept.some(k => k.box.x < box.x + box.w && k.box.x + k.box.w > box.x && k.box.y < box.y + box.h && k.box.y + k.box.h > box.y
+      && clip.intersection([toRing(draw)], [toRing(k.draw)]).some(poly => area(poly[0].map(([x, y]) => ({ x, y }))) > 0.5))
+    if (!hit) kept.push({ l, draw, box })
+  }
+  const ids = new Set(kept.map(k => k.l.id))
+  return { lakes: kept.map(k => k.l), islands: islands.filter(i => ids.has(i.in)) }
 }
 
 /** true when no two non-adjacent edges of the closed ring cross (grid-bucketed) */
