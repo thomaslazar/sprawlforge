@@ -101,8 +101,8 @@ describe('streets/graph', () => {
     const terrain = sampleTerrain(coastalParams)
     const boundaries: Pt[][] = terrain.land.flatMap((poly) => poly.map((ring) => ring.map(([x, y]) => ({ x, y }))))
     const landArea = boundaries.reduce((s, ring) => s + ringArea(ring), 0)
-    // water rebuild (v19): the road y sizeM / 2 -> 0.3 x sizeM. The v19 coast has a bay at y 0.5-0.6 (a road across it closes a face over the water, +1.3 %) and a road at 0.4-0.45 loses 80+ % of the land (a graph.ts fault, not chased here)
-    const roads = [road('r1', [{ x: 0, y: sizeM * 0.3 }, { x: sizeM, y: sizeM * 0.3 }])]
+    // regression (v19 coast): a road at y 0.4 x sizeM welded onto a coast jag; the cut point moved off the line and the edge still crossed a ring edge, so facesOf kept 13 % of the land. Needs the re-cut after the vertex snap
+    const roads = [road('r1', [{ x: 0, y: sizeM * 0.4 }, { x: sizeM, y: sizeM * 0.4 }])]
     const g = pruneDanglers(buildPlanarGraph(roads, boundaries))
     const faces = facesOf(g)
     expect(faces.length).toBeGreaterThanOrEqual(2)
