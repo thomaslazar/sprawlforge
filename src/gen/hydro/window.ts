@@ -12,7 +12,7 @@ import { METRO_SIZE, type Hydrography } from './types'
 /** Spec 3.5: where a standalone sector's frame sits inside its virtual metro, and which tag constraints it meets. */
 
 const hyp = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
-/** window origins per window edge: a grid of half the window (spec 3.5) */
+/** window origins per window edge: a grid of an eighth of the window (spec 3.5 says half; finer meets more features in one frame) */
 const GRID_DIV = 8
 const AIM_OFFSETS = [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4] // of the window edge, round a cove
 const G = 125, NG = METRO_SIZE / G, LAKE_M2 = 2e4, ISLAND_M2 = 5e3, DROP = [['islands'], ['islands', 'lakes', 'noLakes'], ['islands', 'lakes', 'noLakes', 'bayShape']]
@@ -149,7 +149,7 @@ export const namesFor = (r: ReturnType<typeof resolveTerrain>): string[] => [
   ...(r.islands ? ['islands'] : []),
 ]
 
-/** window origins on a half-window grid inside the metro, in the seeded visiting order */
+/** window origins on an eighth-window grid inside the metro, in the seeded visiting order */
 export function candidates(seed: number, k: number, size: number, aims: Pt[] = []): Rect[] {
   const step = size / GRID_DIV, n = Math.floor((METRO_SIZE - size) / step) + 1, out: Rect[] = []
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) out.push({ x: i * step, y: j * step, w: size, h: size })

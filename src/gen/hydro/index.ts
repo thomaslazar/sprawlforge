@@ -21,17 +21,18 @@ export function buildHydrography(metroSeed: number, p: MetroWaterParams): Hydrog
   const hit = memo.findIndex(m => m.key === key)
   if (hit >= 0) { const [m] = memo.splice(hit, 1); memo.unshift(m); return m.h }
   let t = performance.now()
-  const lap = (name: string) => { const n = performance.now(); lastBuildMs[name] = n - t; t = n }
-  let elev = buildElevation(metroSeed, p.cove && p.inflows ? { ...p, cove: undefined } : p), d = buildDrainage(metroSeed, p, elev)
-  if (p.cove && p.inflows) { // the bay tag with a river: the inlet sits at the mouth of the biggest river, found on the cove-free metro
+  for (const k of Object.keys(lastBuildMs)) delete lastBuildMs[k]
+  const lap = (name: string) => { const n = performance.now(); lastBuildMs[name] = (lastBuildMs[name] ?? 0) + n - t; t = n } // adds up: a bay with a river builds both stages twice
+  const cover = p.cove && p.inflows
+  let elev = buildElevation(metroSeed, cover ? { ...p, cove: undefined } : p); lap('elevation')
+  let d = buildDrainage(metroSeed, p, elev); lap('drainage')
+  if (cover) { // the bay tag with a river: the inlet sits at the mouth of the biggest river, found on the cove-free metro
     const mouths = new Set(d.nodes.filter(n => n.kind === 'mouth').map(n => n.id)), at = new Map(d.nodes.map(n => [n.id, n.at]))
     const main = d.edges.filter(e => mouths.has(e.to)).sort((a, b) => b.catchmentKm2 - a.catchmentKm2)[0], dir = elev.seaDir
-    if (main && dir) {
-      const m = at.get(main.to)!, px = m.x / METRO_SIZE, py = m.y / METRO_SIZE
-      elev = buildElevation(metroSeed, p, 0.5 + (py - 0.5) * dir.x - (px - 0.5) * dir.y); d = buildDrainage(metroSeed, p, elev)
-    } else { elev = buildElevation(metroSeed, p); d = buildDrainage(metroSeed, p, elev) }
+    const m = main && dir ? at.get(main.to)! : null
+    elev = m && dir ? buildElevation(metroSeed, p, 0.5 + (m.y / METRO_SIZE - 0.5) * dir.x - (m.x / METRO_SIZE - 0.5) * dir.y) : buildElevation(metroSeed, p); lap('elevation')
+    d = buildDrainage(metroSeed, p, elev); lap('drainage')
   }
-  lap('elevation'); lap('drainage')
   const rs = buildReaches(metroSeed, d); lap('reaches')
   const { lakes, islands: lakeIslands } = buildLakes(metroSeed, p, d, rs, elev.coveHead); lap('lakes')
   const c = buildCoast(metroSeed, p, elev, d, rs, lakes); lap('coast')

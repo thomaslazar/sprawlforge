@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FULL } from '../../test/sector.mjs'
 import type { Landform, SectorParams } from '../types'
-import { bodiesIn } from './index'
+import { bodiesIn, buildHydrography } from './index'
 import { bayShape, hydrographyFor, namesFor, windowMemo } from './window'
 import { resolveTerrain } from './tags'
 
@@ -12,11 +12,17 @@ const COMBOS: [Landform, boolean, boolean, boolean][] = []
 for (const lf of ['inland', 'coastal', 'bay'] as const) for (const r of [false, true]) for (const l of [false, true]) for (const i of [false, true]) COMBOS.push([lf, r, l, i])
 const met = (p: SectorParams) => { const w = hydrographyFor(p), want = namesFor(resolveTerrain(p)); return want.every(n => w.met.includes(n)) }
 
+const SEEDS = FULL ? 10 : 1 // 10 seeds per combination take ~50 s: the fast tier keeps 1 seed on all 24 combinations
+const strip = ({ character: _c, ...h }: ReturnType<typeof buildHydrography>) => h
+
 describe('hydrographyFor', () => {
   it('is deterministic and keeps the window inside the metro', () => {
     const p = P(7, 'coastal', true, false, false), a = hydrographyFor(p)
     windowMemo.clear()
+    for (let s = 11; s < 15; s++) buildHydrography(s, { sea: false, inflows: 0, lakeBias: 0.5, islandBias: 0.3 }) // push the metro out of the build memo
     const b = hydrographyFor(p)
+    expect(b.h).not.toBe(a.h)
+    expect(strip(b.h)).toEqual(strip(a.h))
     expect(b.rect).toEqual(a.rect)
     expect(b.met).toEqual(a.met)
     expect(b.h.metroSeed).toBe(a.h.metroSeed)
@@ -26,10 +32,10 @@ describe('hydrographyFor', () => {
   })
 
   it('every tag combination returns a window', () => {
-    // fast tier: the plainest and the fullest combination of each landform, one seed each
-    for (const [lf, r, l, i] of FULL ? COMBOS : [0, 7, 8, 15, 16, 23].map(n => COMBOS[n])) for (let s = 1; s <= (FULL ? 10 : 1); s++) {
-      const w = hydrographyFor(P(s, lf, r, l, i))
-      expect(w.rect.w, `${lf} ${r} ${l} ${i} seed ${s}`).toBe(4000)
+    for (const [lf, r, l, i] of COMBOS) for (let s = 1; s <= SEEDS; s++) {
+      const p = P(s, lf, r, l, i), w = hydrographyFor(p), tag = `${lf} ${r} ${l} ${i} seed ${s}`
+      expect(w.rect.w, tag).toBe(4000)
+      expect(namesFor(resolveTerrain(p)).filter(n => !w.met.includes(n)), tag).toEqual([])
     }
   })
 

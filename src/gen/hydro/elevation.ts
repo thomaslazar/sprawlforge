@@ -106,7 +106,7 @@ interface CoveBox { u0: number; u1: number; c: number; hw: number; r: number }
 interface Cove { v: number; boxes: CoveBox[] }
 
 /**
- * The bay tag's inlet (spec 9.4): a union of rounded boxes pointing inland from a seeded point on the coast, mouth 0.25-0.6 of the window edge, mouth / depth 0.3-0.7, at most 0.85 of it deep.
+ * The bay tag's inlet (spec 9.4): a union of rounded boxes pointing inland from a seeded point on the coast, mouth 0.22-0.35 of the window edge for a ria and 0.3-0.5 for the other programmes, designed mouth / depth 0.25-0.45, at most 0.9 of the edge deep.
  * With a river tag the caller passes the lateral position of the main river's mouth.
  * Programmes: ria (narrow and deep, with a side arm), round bay, harbour (sharp rectilinear corners, a narrower throat behind a breakwater gap).
  */
