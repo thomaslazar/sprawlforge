@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest'
+import { FULL } from '../../test/sector.mjs'
+import type { Landform, SectorParams } from '../types'
+import { bodiesIn } from './index'
+import { bayShape, hydrographyFor, namesFor, windowMemo } from './window'
+import { resolveTerrain } from './tags'
+
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}
+const P = (seed: number, landform: Landform | 'auto', river = false, lakes = false, islands = false, size = 4): SectorParams =>
+  ({ seed, size, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, landform, river, lakes, islands, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'default' })
+const COMBOS: [Landform, boolean, boolean, boolean][] = []
+for (const lf of ['inland', 'coastal', 'bay'] as const) for (const r of [false, true]) for (const l of [false, true]) for (const i of [false, true]) COMBOS.push([lf, r, l, i])
+const met = (p: SectorParams) => { const w = hydrographyFor(p), want = namesFor(resolveTerrain(p)); return want.every(n => w.met.includes(n)) }
+
+describe('hydrographyFor', () => {
+  it('is deterministic and keeps the window inside the metro', () => {
+    const p = P(7, 'coastal', true, false, false), a = hydrographyFor(p)
+    windowMemo.clear()
+    const b = hydrographyFor(p)
+    expect(b.rect).toEqual(a.rect)
+    expect(b.met).toEqual(a.met)
+    expect(b.h.metroSeed).toBe(a.h.metroSeed)
+    expect(a.rect).toMatchObject({ w: 4000, h: 4000 })
+    expect(a.rect.x).toBeGreaterThanOrEqual(0); expect(a.rect.x + 4000).toBeLessThanOrEqual(32000)
+    expect(a.rect.y).toBeGreaterThanOrEqual(0); expect(a.rect.y + 4000).toBeLessThanOrEqual(32000)
+  })
+
+  it('every tag combination returns a window', () => {
+    for (const [lf, r, l, i] of COMBOS) for (let s = 1; s <= (FULL ? 10 : 3); s++) {
+      const w = hydrographyFor(P(s, lf, r, l, i))
+      expect(w.rect.w, `${lf} ${r} ${l} ${i} seed ${s}`).toBe(4000)
+    }
+  })
+
+  it('review focus 3: bay, river, lakes, islands at 2 km terminates', () => {
+    for (let s = 1; s <= (FULL ? 20 : 3); s++) expect(hydrographyFor(P(s, 'bay', true, true, true, 2)).rect.w).toBe(2000)
+  })
+
+  it('review focus 5: the extreme seeds with auto return a window', () => {
+    for (const s of [0, 4294967295]) expect(hydrographyFor(P(s, 'auto')).rect.w).toBe(4000)
+  })
+
+  it('T15, T16: a bay window holds a cove that is no circle, mouth / extent 0.25..0.8, open to the sea', () => {
+    let seen = 0
+    for (let s = 1; s <= 40 && seen < (FULL ? 6 : 2); s++) {
+      const w = hydrographyFor(P(s, 'bay'))
+      if (!w.met.includes('bayShape')) continue
+      seen++
+      const c = bayShape(w.h, w.rect)!
+      expect(c.rmsRel).toBeGreaterThanOrEqual(0.08)
+      expect(c.mouth / c.extent).toBeGreaterThanOrEqual(0.25)
+      expect(c.mouth / c.extent).toBeLessThanOrEqual(0.8)
+      expect(bodiesIn(w.h, w.rect, 100).some(b => b.kind === 'sea' || b.kind === 'estuary')).toBe(true)
+    }
+    expect(seen).toBeGreaterThan(0)
+  })
+
+  it.skipIf(!FULL)('T23: all tag constraints are met for >= 99 % of seeds per tag combination', () => {
+    const n = +(env.T23_SEEDS ?? 500), rates: string[] = []
+    for (const [lf, r, l, i] of COMBOS) {
+      let ok = 0
+      for (let s = 1; s <= n; s++) if (met(P(s, lf, r, l, i))) ok++
+      rates.push(`${lf} river=${r} lakes=${l} islands=${i}: ${((100 * ok) / n).toFixed(1)} %`)
+      expect(ok / n, rates.at(-1)).toBeGreaterThanOrEqual(0.99)
+    }
+  })
+})
