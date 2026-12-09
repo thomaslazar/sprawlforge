@@ -1,5 +1,7 @@
 import type { Polygon } from '../clip'
 import type { Pt } from '../geometry'
+import type { Estuary } from './coast'
+import type { Basin } from './waterfront'
 
 /** Hydrography lives in metro metres, origin at the metro's top-left corner. */
 export const METRO_SIZE = 32000
@@ -22,6 +24,8 @@ export interface Hydrography {
   lakes: Lake[]
   coast: CoastStretch[]
   islands: Island[]
+  estuaries: Estuary[]          // funnels of the reaches in coast.estuaryReachIds
+  basins: Basin[]               // dock cuts of the 'basin' coast stretches (id: stretch id + 'b')
   character: CharacterField     // section 8.3
 }
 
