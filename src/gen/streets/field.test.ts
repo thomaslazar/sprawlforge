@@ -195,9 +195,22 @@ describe('shore profile', () => {
   it('boundary weight is 0 where the band is off', () => {
     expect(boundaryBasis(coast, { setback: () => 80, off: () => true }).weight(at(1000 - 80))).toBe(0)
   })
-  it('mid-river weight is unchanged', () => {
-    const river = { water: [[[[-10, 900], [4010, 900], [4010, 1100], [-10, 1100], [-10, 900]]]], riverSlice: { course: [{ x: -10, y: 1000 }, { x: 4010, y: 1000 }], width: 60 } } as unknown as Terrain
-    const w = boundaryBasis(river, { setback: () => 150, off: () => true })
-    expect(w.weight({ x: 2000, y: 1010 })).toBeCloseTo(1 - 10 / 250, 6)
+  const reachTerrain = (width: number) => ({
+    water: [[[[-10, 900], [4010, 900], [4010, 1100], [-10, 1100], [-10, 900]]]],
+    shores: [], reaches: [{ id: 'R1', kind: 'river', order: 1, centre: [{ x: -10, y: 1000 }, { x: 4010, y: 1000 }], widthM: [width, width], bank: 'marsh' }],
+  }) as unknown as Terrain
+  it('mid-river weight falls off over clamp(3 W, 60, 300) m from the reach centre', () => {
+    for (const [width, reach] of [[60, 180], [5, 60], [200, 300]]) {
+      const w = boundaryBasis(reachTerrain(width), { setback: () => 150, off: () => true })
+      expect(w.weight({ x: 2000, y: 1010 })).toBeCloseTo(1 - 10 / reach, 6)
+      expect(w.weight({ x: 2000, y: 1000 + reach + 1 })).toBe(0)
+    }
+  })
+  it('a reach with a station that widens steers farther there', () => {
+    const t = reachTerrain(20)
+    t.reaches![0].centre = [-10, 1000, 2000, 3000, 4010].map((x) => ({ x, y: 1000 }))
+    t.reaches![0].widthM = [20, 20, 20, 100, 100]
+    const w = boundaryBasis(t, { setback: () => 150, off: () => true })
+    expect(w.weight({ x: 3900, y: 1100 })).toBeGreaterThan(w.weight({ x: 100, y: 1100 }))
   })
 })

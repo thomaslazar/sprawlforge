@@ -1,4 +1,4 @@
-import { inWindow, onWindowEdge, pointAtT, pointInRings, polylineLength, segHit, segmentCrossesPolyline, simplifyPolyline, type Pt } from '../geometry'
+import { inWindow, onWindowEdge, pointAtT, pointInRings, polylineLength, segHit, simplifyPolyline, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
 import { effectiveIrregularity } from '../sector/zoning'
 import { inWater } from '../sector/bridges'
@@ -8,7 +8,7 @@ import type {
 } from '../types'
 import { TEE_SNAP_M } from './join'
 import { buildRoadField, type BasisField, type RoadField } from './field'
-import { FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
+import { DECK_LIMIT_M, FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, crossesReach, nearestReach, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
 import * as trig from '../math'
 
 export const HIGHWAY_WIDTH = 32
@@ -83,7 +83,7 @@ const EDGES: EdgeSpec[] = [
  * river-following behavior); when the trace stops dry at the river's edge,
  * bridge straight across — the course normal, oriented toward the recent
  * approach heading and clamped to at most 45° off it (R12) — to the first
- * dry point measured the way riverCrossingSeeds does, then resume from there
+ * dry point measured the way crossingSeeds does, then resume from there
  * with dir = the bridge direction (so the splice OUT of the bridge stays
  * turn-continuous with the resumed trace; the splice INTO the bridge is a
  * one-off engineered transition, not subject to the tracer's own curvature
@@ -117,15 +117,15 @@ function traceFromEdge(
     const onSide = last[edge.perpCoord] > 1e-6 && last[edge.perpCoord] < sizeM - 1e-6
     if (!onSide || bridged) return points // exited a side edge, or already used our one bridge (R12)
 
-    const river = terrain.riverSlice
-    if (!river) return points // no river: the stop was the sea or a lake
+    const reach = nearestReach(terrain, last)
+    if (!reach) return points // no river: the stop was the sea or a lake
 
     // R12: the recent approach heading is the last ~50 m (a single step jitters on a bend)
     let back = points.length - 1
     for (let run = 0; back > 0 && run < APPROACH_M; back--) run += trig.hypot(points[back].x - points[back - 1].x, points[back].y - points[back - 1].y)
     const prev = back < points.length - 1 ? points[back] : last
     const heading = normalize({ x: last.x - prev.x, y: last.y - prev.y })
-    const tangent = courseTangentAt(river.course, last)
+    const tangent = reach.tangent
     let normal = { x: -tangent.y, y: tangent.x }
     if (normal.x * heading.x + normal.y * heading.y < 0) normal = { x: -normal.x, y: -normal.y }
     normal = clampAngleTo(heading, normal, BRIDGE_MAX_TURN_FROM_HEADING) // R12
@@ -137,7 +137,7 @@ function traceFromEdge(
     // offset can still land fractionally outside — clamp before pushing.
     const farBank = clampToWindow({ x: last.x + normal.x * width, y: last.y + normal.y * width }, sizeM)
     // the chord must cross the river course itself (not a sea inlet or a lake beside it), as an arterial deck must
-    if (!segmentCrossesPolyline(last, farBank, river.course)) return points
+    if (!crossesReach(terrain, last, farBank)) return points
     points.push(farBank)
     at = farBank
     dir = normal
@@ -146,7 +146,7 @@ function traceFromEdge(
 }
 
 /** longest river span (m) the highway deck bridges; a wider one is steered along until it narrows */
-export const HIGHWAY_DECK_MAX = 350
+export const HIGHWAY_DECK_MAX = DECK_LIMIT_M
 /** once steering along a shore the highway holds it until the field's ray is dry this far (m) */
 export const HIGHWAY_STEER_HOLD = 600
 

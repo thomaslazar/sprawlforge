@@ -79,6 +79,8 @@ export interface RiverSlice {
 export interface ReachSlice {
   id: string
   kind: 'river' | 'canal' | 'stream'
+  /** Strahler order of the hydrography reach */
+  order: number
   /** window-local centre line clipped to the window, with the width at each vertex */
   centre: Pt[]
   widthM: number[]

@@ -4,7 +4,7 @@ import { placeLandmarks, ringRoad } from '../landmarks/place'
 import { buildRoadField, radialBasis, type RoadField } from '../streets/field'
 import { frontageRoads, traceHighway } from '../streets/highway'
 import {
-  MAJOR, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, riverCrossingSeeds, seedsAlong, traceLayer, trimStubs, type Seed,
+  MAJOR, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, trimStubs, type Seed,
 } from '../streets/trace'
 import type { Arcology, Megablock, Road, SectorParams, Terrain } from '../types'
 import { dryStreetPieces, inWater, isLakeShore, joinRiverStubs, truncateUnlandableRoads } from './bridges'
@@ -108,7 +108,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
     [
       ...spokeSeeds,
       ...(highway ? crossing(field, seedsAlong(highway.points, 400, false)) : []),
-      ...riverCrossingSeeds(terrain, arterialRng),
+      ...crossingSeeds(terrain, arterialRng, sizeM),
       ...poissonSeeds(sizeM, 400, arterialRng, (p: Pt) => !inWater(terrain, p) && !pointInRings(p, plazas)),
     ],
     terrain, sizeM, index, MAJOR_OPTS, arterialRng, irregularityAt, 'A', 'arterial',

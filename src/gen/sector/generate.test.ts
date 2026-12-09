@@ -4,7 +4,7 @@ import { inWindow, onWindowEdge, pointAtT, pointInRings, polylineLength, ringAre
 import { GENERATOR_VERSION, type SectorModel, type Block, type District, type Road, type SectorParams, type Terrain } from '../types'
 import { hashSeed, mulberry32 } from '../rng'
 import { distToPolyline } from '../geometry'
-import { RoadIndex, courseTangentAt, riverCrossingSeeds } from '../streets/trace'
+import { RoadIndex, courseTangentAt, crossingSeeds } from '../streets/trace'
 import { TEE_SNAP_M } from '../streets/join'
 import { traceRoads } from './streets'
 import { OVERSCAN } from './overscan'
@@ -394,7 +394,7 @@ describe('arterial bridges', () => {
       landform: 'coastal', river: true, lakes: true, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon',
     } : REF.arcology
     const m = sector(p)
-    const seeds = riverCrossingSeeds(m.terrain, mulberry32(hashSeed(p.seed, 'arterials'))).length
+    const seeds = crossingSeeds(m.terrain, mulberry32(hashSeed(p.seed, 'arterials')), p.size * 1000).length
     const bridges = m.roads.filter((r) => r.class === 'arterial' && r.bridge)
     console.log('arterial bridges', bridges.length, 'crossing seeds', seeds)
     // was 1.5 x seeds (6): highway seeds now cross the highway instead of running

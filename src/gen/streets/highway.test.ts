@@ -5,12 +5,11 @@ import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
 import { resolveTags } from '../../app/tags'
 import { sampleTerrain } from '../hydro/sample'
-import { distToPolyline } from '../geometry'
 import type { District, HighwaySegment, Road, SectorParams, Terrain, ZoneType } from '../types'
 import {
   FRONTAGE_ID_PREFIX, HIGHWAY_OPTS, HIGHWAY_WIDTH, FRONTAGE_OFF, HIGHWAY_DECK_MAX, assignHighwayLevels, buildInterchanges, HALF_CHANCE, cutStreetsAtGround, highwayCrossings, levelAt, traceHighway, frontageRoads, trimFrontage, joinFrontageEnds, frontageStretches, stretchOf, offsetAt, FRONTAGE_EXTRAS, type Stretch,
 } from './highway'
-import { MAJOR } from './trace'
+import { DECK_LIMIT_M, MAJOR, nearestReach } from './trace'
 
 const params = (over: Partial<SectorParams> = {}): SectorParams => ({
   seed: 42, size: 4, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5,
@@ -126,7 +125,7 @@ describe('streets/highway', () => {
       const p = params({ seed, landform: 'coastal', river: true })
       const sizeM = p.size * 1000
       const terrain = sampleTerrain(p, sizeM)
-      expect(terrain.riverSlice).not.toBeNull()
+      expect(terrain.reaches?.length).toBeGreaterThan(0)
       const { road } = traceHighway(p, terrain, sizeM)
       // R11 (search all 4 entry edges): none of these coastal+river seeds
       // is degenerate any more — every one must find a real, spanning entry
@@ -176,13 +175,12 @@ describe('streets/highway', () => {
     const sizeM = p.size * 1000
     const terrain = sampleTerrain(p, sizeM)
     const { road } = traceHighway(p, terrain, sizeM)
-    expect(terrain.riverSlice).not.toBeNull()
-    const river = terrain.riverSlice!
+    expect(terrain.reaches?.length).toBeGreaterThan(0)
     for (const pt of road.points) {
-      // riverSlice.width is a metro-wide scalar average; the actual carved
-      // channel can run much wider at any one point (6× is the precedent
-      // from the earlier road tests) — this only needs to rule out sea/lake
-      if (inWater(terrain, pt)) expect(distToPolyline(pt, river.course)).toBeLessThanOrEqual(river.width * 6)
+      // the carved channel runs wider than the station width at any one point
+      // (6x is the precedent from the earlier road tests); this only needs to
+      // rule out sea/lake
+      if (inWater(terrain, pt)) expect(nearestReach(terrain, pt)!.dist).toBeLessThanOrEqual(nearestReach(terrain, pt)!.widthM * 6)
     }
   })
 
@@ -459,6 +457,13 @@ describe('highway coast and mouth', () => {
     expect(Math.hypot(pts[b! + 1].x - pts[b!].x, pts[b! + 1].y - pts[b!].y)).toBeLessThanOrEqual(HIGHWAY_DECK_MAX + 10)
     expect(edgeOf(pts[0], s)).not.toBeNull(); expect(edgeOf(pts.at(-1)!, s)).not.toBeNull()
     expect(edgeOf(pts.at(-1)!, s)).not.toBe(edgeOf(pts[0], s))
+  })
+  it('a highway deck is no longer than the deck limit and sits at a station within it', () => {
+    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p, s)
+    const pts = traceHighway(p, t, s).road.points
+    const b = findBridgeSegment(pts)!
+    expect(Math.hypot(pts[b + 1].x - pts[b].x, pts[b + 1].y - pts[b].y)).toBeLessThanOrEqual(DECK_LIMIT_M + 1e-6)
+    expect(nearestReach(t, pts[b])!.widthM).toBeLessThanOrEqual(DECK_LIMIT_M)
   })
   // ratchet, down only: highways with an end inside the window or back on the entry edge (of the pinned cases)
   it.skipIf(!FULL)('highway sweep: few highways stop inside the window', { timeout: 300000 }, () => {

@@ -93,7 +93,7 @@ function reachesIn(h: Hydrography, rect: Rect): { reaches: ReachSlice[]; streams
     const e = est.get(r.id), widthM = e ? estuaryWidths(r, e) : r.widthM
     if (!meets(box(r.centre, Math.max(...widthM) / 2 + 2), rect)) continue
     const kind = r.asLine ? 'stream' : r.programme === 'canalised' ? 'canal' : 'river'
-    for (const p of clipLine(r.centre, widthM, rect)) (r.asLine ? streams : reaches).push({ id: r.id, kind, centre: p.pts, widthM: p.w, bank: r.bank })
+    for (const p of clipLine(r.centre, widthM, rect)) (r.asLine ? streams : reaches).push({ id: r.id, kind, order: r.order, centre: p.pts, widthM: p.w, bank: r.bank })
   }
   return { reaches, streams }
 }

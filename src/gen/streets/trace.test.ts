@@ -1,16 +1,16 @@
-import { FULL } from '../../test/sector.mjs'
+import { FULL, REF, sector } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { onWindowEdge, pointInRings, polylineLength, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
 import { dryStreetPieces, inWater, isLakeShore, waterIntervals } from '../sector/bridges'
 import { effectiveIrregularity } from '../sector/zoning'
 import { sampleTerrain } from '../hydro/sample'
-import { nearestOnPolyline } from '../geometry'
+import { distToPolyline, nearestOnPolyline } from '../geometry'
 import type { Road, SectorParams, Terrain } from '../types'
 import { buildRoadField, type RoadField } from './field'
 import { bboxesFar, maxBendDeg, maxCloseRun } from './testutil'
 import {
-  DOCK_CHANCE, MAJOR, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, riverCrossingSeeds, seedsAlong, traceLayer, traceStreamline,
+  DECK_LIMIT_M, DOCK_CHANCE, MAJOR, crossingStations, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, traceStreamline,
   type Seed, type TraceOpts,
 } from './trace'
 
@@ -18,6 +18,9 @@ const params = (over: Partial<SectorParams> = {}): SectorParams => ({
   seed: 42, size: 4, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5,
   landform: 'coastal', river: true, lakes: false, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon', ...over,
 })
+
+/** a one-slice river reach along `course`, `width` m wide at every vertex (hand-built terrains) */
+const reachOf = (course: Pt[], width: number) => [{ id: 'R1', kind: 'river' as const, order: 1, centre: course, widthM: course.map(() => width), bank: 'marsh' as const }]
 
 function setup(over: Partial<SectorParams> = {}) {
   const p = params(over)
@@ -241,15 +244,14 @@ describe('streets/trace', () => {
 
   it('crossing seed crosses the river', () => {
     const { sizeM, terrain, field, irregularityAt } = setup()
-    expect(terrain.riverSlice).not.toBeNull()
+    expect(terrain.reaches?.length).toBeGreaterThan(0)
     const rng = mulberry32(hashSeed(42, 'crossings'))
-    const seeds = riverCrossingSeeds(terrain, rng)
+    const seeds = crossingSeeds(terrain, rng, sizeM)
     expect(seeds.length).toBeGreaterThanOrEqual(1)
     // R7: every seed carries axis:'minor' (the actual crossing direction —
     // near a river `major` aligns WITH the river's own tangent, field.ts's
-    // boundary basis) and a measured corridorWidth (riverSlice.width is a
-    // single scalar average; the real carve varies well past it at any one
-    // point), so traceStreamline should honor both straight from the seed —
+    // boundary basis) and a measured corridorWidth (the real carve
+    // varies past the station width at any one point), so traceStreamline should honor both straight from the seed —
     // no per-test axis override or manual course re-scan needed here.
     expect(seeds.every((s) => s.axis === 'minor' && typeof s.corridorWidth === 'number')).toBe(true)
 
@@ -529,7 +531,7 @@ describe('pruneDangling', () => {
     const sopts = { accept: (c: Road['class']) => c !== 'highway', interiorOnly: true, minLength: 60 }
     // lake: closed rect off the window edge; river: band across the window with a riverSlice
     const lake = { water: [rect(400, 420, 600, 600)] } as unknown as Terrain
-    const river = { water: [rect(-10, 400, 1010, 600)], riverSlice: { course: [{ x: -10, y: 500 }, { x: 1010, y: 500 }], width: 200 } } as unknown as Terrain
+    const river = { water: [rect(-10, 400, 1010, 600)], riverSlice: { course: [{ x: -10, y: 500 }, { x: 1010, y: 500 }], width: 200 }, reaches: reachOf([{ x: -10, y: 500 }, { x: 1010, y: 500 }], 200) } as unknown as Terrain
     const anchor = (t: Terrain) => ({ ...sopts, waterAnchor: (p: Pt, stub: number) => stub >= 150 && !isLakeShore(t, p, 1000) })
     it('a street end inside water is cut back to the bank', () => {
       const S = st('S', [{ x: 500, y: 100 }, { x: 500, y: 390 }, { x: 500, y: 450 }, { x: 500, y: 500 }])
@@ -784,7 +786,7 @@ describe('shore steer', () => {
     expect(r.at(-1)!.y).toBeGreaterThan(1000 - 60)                 // and ended at the tip, not up the strip
   })
   it('a river the walker may bridge is not steered around', () => {
-    const river = { water: [[[[-10, 1000], [4010, 1000], [4010, 1080], [-10, 1080], [-10, 1000]]]], riverSlice: { course: [{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], width: 60 } } as unknown as Terrain
+    const river = { water: [[[[-10, 1000], [4010, 1000], [4010, 1080], [-10, 1080], [-10, 1000]]]], riverSlice: { course: [{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], width: 60 }, reaches: reachOf([{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], 60) } as unknown as Terrain
     let rolls = 0
     const r = runShore(river, { ...noDock, chance: () => { rolls++; return false } })[0].points
     expect(Math.max(...r.map((q) => q.y))).toBeGreaterThan(1080)
@@ -792,7 +794,7 @@ describe('shore steer', () => {
     expect(rolls).toBe(0)                                                      // no dock roll drawn
   })
   it('deckMax 0 steers along a river instead of stopping at it', () => {
-    const river = { water: [[[[-10, 1000], [4010, 1000], [4010, 1080], [-10, 1080], [-10, 1000]]]], riverSlice: { course: [{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], width: 60 } } as unknown as Terrain
+    const river = { water: [[[[-10, 1000], [4010, 1000], [4010, 1080], [-10, 1080], [-10, 1000]]]], riverSlice: { course: [{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], width: 60 }, reaches: reachOf([{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], 60) } as unknown as Terrain
     const d = { x: 0, y: 1 }
     const f: RoadField = { sizeM: 4000, patches: [], sample: () => ({ major: d, minor: { x: -d.y, y: d.x } }) }
     const go = (deckMax: number | undefined) => traceLayer(f, 'major', [{ at: { x: 2000, y: 400 }, dir: d, oneWay: true }], river, 4000, new RoadIndex(200), { ...MAJOR, bridgeRivers: false, deckMax }, noDock, () => 0.2, 'A', 'arterial')[0].points
@@ -806,7 +808,7 @@ describe('shore steer', () => {
 describe('river deck beside the highway (7b)', () => {
   const river = {
     water: [[[[500, -10], [600, -10], [600, 2010], [500, 2010], [500, -10]]]],
-    riverSlice: { course: [{ x: 550, y: -10 }, { x: 550, y: 2010 }], width: 60 },
+    riverSlice: { course: [{ x: 550, y: -10 }, { x: 550, y: 2010 }], width: 60 }, reaches: reachOf([{ x: 550, y: -10 }, { x: 550, y: 2010 }], 60),
   } as unknown as Terrain
   const f: RoadField = { sizeM: 2000, patches: [], sample: () => ({ major: { x: 1, y: 0 }, minor: { x: 0, y: 1 } }) }
   const hw = (pts: Array<[number, number]>) => {
@@ -828,5 +830,41 @@ describe('river deck beside the highway (7b)', () => {
   })
   it('a deck that would cross a highway over the water is refused', () => {
     expect(Math.max(...run(hw([[550, 0], [550, 2000]])).map((q) => q.x))).toBeLessThan(500)
+  })
+})
+
+describe('crossingSeeds (reach stations, spec 8.2)', () => {
+  const t = sector(REF.river).terrain
+  const sizeM = REF.river.size * 1000
+  const st = crossingStations(t, mulberry32(1), sizeM)
+  const med = (w: number[]) => [...w].sort((a, b) => a - b)[w.length >> 1]
+  const ends = (t.reaches ?? []).flatMap((r) => [r.centre[0], r.centre.at(-1)!].map((p) => ({ p, id: r.id })))
+    .filter((e) => (t.reaches ?? []).some((o) => o.id !== e.id && distToPolyline(e.p, o.centre) <= 1))
+
+  it('the REF river has stations', () => { expect(st.length).toBeGreaterThan(0) })
+  it('every station is at or under its reach median width, within the deck limit', () => {
+    for (const q of st) { expect(q.widthM).toBeLessThanOrEqual(med(q.slice.widthM) + 1e-9); expect(q.widthM).toBeLessThanOrEqual(DECK_LIMIT_M) }
+  })
+  it('no station is within 2 widths of a confluence', () => {
+    for (const q of st) for (const e of ends) expect(Math.hypot(e.p.x - q.at.x, e.p.y - q.at.y)).toBeGreaterThanOrEqual(2 * q.widthM)
+  })
+  it('stations on a slice are spaced by order: trunk 600 m, tributary 200 m at least', () => {
+    const top = Math.max(...(t.reaches ?? []).map((r) => r.order))
+    for (const slice of new Set(st.map((q) => q.slice))) {
+      const ss = st.filter((q) => q.slice === slice).map((q) => q.s)
+      for (let i = 1; i < ss.length; i++) expect(ss[i] - ss[i - 1]).toBeGreaterThanOrEqual(slice.order === top ? 600 : 200)
+    }
+  })
+  it('streams get no crossings', () => {
+    const ids = new Set((t.streams ?? []).map((s) => s.id))
+    for (const q of st) expect(ids.has(q.slice.id)).toBe(false)
+  })
+  it('seeds are crossWater minor-axis seeds across the flow', () => {
+    const seeds = crossingSeeds(t, mulberry32(1), sizeM)
+    expect(seeds).toHaveLength(st.length)
+    for (const [i, s] of seeds.entries()) {
+      expect(s.crossWater && s.axis === 'minor').toBe(true)
+      expect(Math.abs(s.dir!.x * st[i].tangent.x + s.dir!.y * st[i].tangent.y)).toBeLessThan(1e-9)
+    }
   })
 })
