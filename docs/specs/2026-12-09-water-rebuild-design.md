@@ -196,7 +196,11 @@ interface Terrain {
 - Ids come from coarse-grid cell indices of the drainage (downstream node
   for a reach: the last cell before it, so reaches joining at a confluence
   differ; spill cell for a lake, index along the coast for a stretch).
-  They never depend on which rectangle asks.
+  They never depend on which rectangle asks. Body ids derive from them: an
+  estuary reach's funnel is the body `R<x>e` (its upstream part keeps `R<x>`),
+  a harbour basin is `<stretch id>b` (e.g. `C12b`), the sea is `sea`. A body
+  that a higher-priority body cuts into pieces is returned as several entries
+  with the same id.
 - **Detail is a function of arc length, never of the window.** A curve is a
   coarse metro polyline plus a deterministic displacement keyed on
   `(feature id, segment index, level)`. Level k halves the segment length,

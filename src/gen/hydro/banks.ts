@@ -29,6 +29,7 @@ function densify(c: Pt[], w: number[], detailM: number): { c: Pt[]; w: number[] 
 /** inner-bank land holes on the coarse stations: one lens per bend (run of constant turning sign) where the river is wide; `mid` is the coarse station index */
 function pointBars(c: Pt[], w: number[]): { mid: number; ring: Ring }[] {
   const bars: { mid: number; ring: Ring }[] = []
+  if (c.length < 3) return bars // a two-station reach has no bend
   const turn = (i: number) => (c[i].x - c[i - 1].x) * (c[i + 1].y - c[i].y) - (c[i].y - c[i - 1].y) * (c[i + 1].x - c[i].x)
   let start = 1, sign = Math.sign(turn(1))
   for (let i = 2; i <= c.length - 1; i++) {

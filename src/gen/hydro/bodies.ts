@@ -130,6 +130,7 @@ const nameOf = (h: Hydrography, id: string, kind: Kind) => {
  * The water bodies that meet `rect` (metro metres) at detailM, disjoint by priority sea > estuary > basin > lake > canal > river
  * (ties: higher Strahler order, then id; a body is differenced by every earlier one). A body cut in pieces by a higher one comes
  * back as several entries with the same id. Reaches are built in whole chunks of stations, so polygons never depend on the rect.
+ * Bodies are NOT clipped to `rect` (whole feature, or the chunk span a reach needs), and split bodies repeat their id, so consumers group by id.
  * Stream-width reaches (asLine) are lines, not bodies. Memoised per (id, detailM).
  */
 export function bodiesIn(h: Hydrography, rect: Rect, detailM: number): WaterBody[] {
