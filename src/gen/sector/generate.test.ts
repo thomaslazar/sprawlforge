@@ -430,12 +430,13 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
   /** the dry piece of the deck's own road that starts at deck end e, if any */
   const landing = (d: Road, e: Pt) => m.roads.find((r) => r.class === 'arterial' && !r.bridge && family(r.id) === family(d.id)
     && [r.points[0], r.points.at(-1)!].some((q) => Math.hypot(q.x - e.x, q.y - e.y) < 1))
-  it('the three north-west arterials ending on the river are bridged', () => {
+  it('the three arterials ending on the river are bridged', () => {
     // the NW-bank ends (investigation item 6): their decks were blocked by the arcology spoke along the far bank, 50–70 m past it
     // arterials re-roll (v9): ends 1086,2727 / 791,2954 / 527,3193 -> 1466,2324 / 841,2902 / 578,3119 (decks A006-b1, A004-b1, B010-b1)
     // buildings re-roll (v13): ends 1466,2324 / 841,2902 / 578,3119 -> 1463,2320 / 842,2903 / 480,3220 (ground draw: ARC1 is an embedded district ground, no K ring; decks A003-b1, A001-b1, A010-b1)
     // overscan re-roll (v18): 1463,2320 / 842,2903 / 480,3220 -> 1506,2259 / 875,2878 / 652,3051 (decks B006-b1, A002-b1, A001-b1)
-    for (const e of [{ x: 1506, y: 2259 }, { x: 875, y: 2878 }, { x: 652, y: 3051 }])
+    // water rebuild (v19): the river moved; the NW-bank ends 1506,2259 / 875,2878 / 652,3051 -> 1673,172 / 1711,534 / 2497,2363 (decks A004-b1, A013-b1, A006-b1; B009-b1 is the fourth, at the arcology)
+    for (const e of [{ x: 1673, y: 172 }, { x: 1711, y: 534 }, { x: 2497, y: 2363 }])
       expect(decks.filter((d) => distToPolyline(e, d.points) < 30).length, `${e.x},${e.y}`).toBeGreaterThanOrEqual(1)
   })
   it('every deck covers only the water plus its landing; the road goes on over land to an end anchored within 1 m', () => {
@@ -450,13 +451,14 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
       expect(anchoredAt(far, family(d.id)), `${d.id} end ${far.x.toFixed(0)},${far.y.toFixed(0)}`).toBe(true)
     }
   })
-  it('the two southern north-west decks land on the far-bank arterial (by a dry piece of road, or straight onto it)', () => {
+  it('two decks land on the far-bank arterial (by a dry piece of road, or straight onto it)', () => {
     // arterials re-roll (v9): 791,2954 / 527,3193 -> 841,2902 / 578,3119
     // buildings re-roll (v13): 841,2902 / 578,3119 -> 842,2903 / 480,3220
     // overscan re-roll (v18): 842,2903 / 480,3220 -> 652,3051 / 258,3435 (A001-b1 runs on to the map edge, A011-b1 lands on an arterial)
-    for (const at of [{ x: 652, y: 3051 }, { x: 258, y: 3435 }]) {
+    // water rebuild (v19): 652,3051 / 258,3435 -> 1673,172 / 1950,1847 (A004-b1, B009-b1)
+    for (const at of [{ x: 1673, y: 172 }, { x: 1950, y: 1847 }]) {
       const d = decks.find((x) => distToPolyline(at, x.points) < 30)!
-      const ends = [d.points[0], d.points.at(-1)!].filter((e) => Math.hypot(e.x - at.x, e.y - at.y) > 100)
+      const ends = [d.points[0], d.points.at(-1)!].filter((e) => Math.hypot(e.x - at.x, e.y - at.y) > 30) // water rebuild (v19): was 100 m, the v19 decks are as short as 60 m
       expect(ends.length).toBe(1)
       const piece = landing(d, ends[0])
       // arterials re-roll (v9): A004-b1 lands on A002 4 m past the water, so no dry piece is left; the deck's own end is then the far end

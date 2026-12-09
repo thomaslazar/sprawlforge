@@ -65,7 +65,8 @@ export function cropToWindow(m: SectorModel, sizeM: number, pad: number): Sector
   return {
     ...s, terrain, blocks, buildings, districts, roads,
     lots: s.lots.filter((l) => blockIds.has(l.blockId)),
-    pois: s.pois.filter((p) => buildingIds.has(p.buildingId) || (!allIds.has(p.buildingId) && hits([p.at], sizeM))), // a landmark's POI names no building
+    // a landmark's POI names no building: it stays with a kept landmark even where the centre lies just off the window (S2268 LMK27, v19), else it stays by position
+    pois: s.pois.filter((p) => buildingIds.has(p.buildingId) || (!allIds.has(p.buildingId) && (hits([p.at], sizeM) || s.landmarks.some((l) => blockIds.has(l.blockId) && l.kind === p.type && l.name === p.name)))),
     piers: s.piers.filter((p) => hits(p.points, sizeM)),
     compounds: s.compounds.filter((c) => blockIds.has(c.blockId)),
     landmarks: s.landmarks.filter((l) => blockIds.has(l.blockId)),
