@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { METRO_SIZE, makeFieldBase, sectorWindow } from './field'
-import { fractalNoise2D } from './noise'
+import { fractalNoise2D } from '../noise'
 import { makeTerrainField, traceRiver, widthMultiplier } from './rivers'
 
 const sizeM = 4000

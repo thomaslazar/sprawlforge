@@ -1,7 +1,7 @@
 import type { Pt, Rect } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import type { Landform } from '../types'
-import { domainWarp2D, fractalNoise2D } from './noise'
+import { domainWarp2D, fractalNoise2D } from '../noise'
 import * as trig from '../math'
 
 export const METRO_SIZE = 32000

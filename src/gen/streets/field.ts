@@ -1,7 +1,7 @@
 import type { Pt } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import { effectiveIrregularity } from '../sector/zoning'
-import { fractalNoise2D, valueNoise2D } from '../terrain/noise'
+import { fractalNoise2D, valueNoise2D } from '../noise'
 import { nearestOnPolyline } from '../terrain/rivers'
 import type { SectorParams, Terrain } from '../types'
 import * as trig from '../math'

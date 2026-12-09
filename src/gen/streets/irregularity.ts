@@ -1,6 +1,6 @@
 import type { Pt } from '../geometry'
 import { hashSeed } from '../rng'
-import { fractalNoise2D } from '../terrain/noise'
+import { fractalNoise2D } from '../noise'
 
 // fractalNoise2D (3 octaves, gain 0.5) sums independent bilinear lattices, so
 // like any sum of several near-uniform variables it clusters toward the

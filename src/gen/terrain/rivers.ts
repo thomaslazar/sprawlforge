@@ -2,7 +2,7 @@ import type { Pt } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import type { Landform } from '../types'
 import { METRO_SIZE, applyIslands, makeFieldBase, sectorWindow, type TerrainFieldBase } from './field'
-import { fractalNoise2D } from './noise'
+import { fractalNoise2D } from '../noise'
 import * as trig from '../math'
 
 export interface River {

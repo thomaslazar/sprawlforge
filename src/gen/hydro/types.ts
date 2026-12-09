@@ -1,0 +1,79 @@
+import type { Polygon } from '../clip'
+import type { Pt } from '../geometry'
+
+/** Hydrography lives in metro metres, origin at the metro's top-left corner. */
+export const METRO_SIZE = 32000
+export const N = 128
+export const CELL = METRO_SIZE / N // 250 m
+
+export interface MetroWaterParams {
+  sea: boolean                  // the metro has open sea along one side
+  inflows: 0 | 1 | 2 | 3        // through-rivers entering from the metro edge
+  lakeBias: number              // 0..1, share of depressions kept as lakes
+  islandBias: number            // 0..1, offshore island density
+}
+
+export interface Hydrography {
+  metroSeed: number
+  params: MetroWaterParams
+  coastClass: CoastClass        // 'none' when !sea
+  nodes: HydroNode[]
+  reaches: Reach[]
+  lakes: Lake[]
+  coast: CoastStretch[]
+  islands: Island[]
+  character: CharacterField     // section 8.3
+}
+
+export type CoastClass = 'none' | 'shelf' | 'bight' | 'headland' | 'estuary' | 'sound'
+
+export interface HydroNode {
+  id: string                    // 'N' + coarse cell index
+  at: Pt
+  kind: 'source' | 'confluence' | 'lakeIn' | 'lakeOut' | 'mouth' | 'metroEdge'
+}
+
+export interface Reach {
+  id: string                    // 'R' + cell index of its downstream node
+  from: string; to: string      // node ids
+  order: number                 // Strahler
+  catchmentKm2: number
+  programme: ReachProgramme     // section 9.2
+  centre: Pt[]                  // meandered, ~ W/4 spacing, capped at 10 m
+  widthM: number[]              // per centre vertex
+  bank: ShoreType               // section 8.3
+  asLine: boolean               // true when max width < 8 m: drawn as a stroke
+}
+
+export interface Lake {
+  id: string                    // 'L' + cell index of its spill point
+  programme: LakeProgramme      // section 9.3
+  ring: Pt[]                    // coarse outline, refined on demand
+  islandIds: string[]
+  inlets: string[]; outlet: string | null   // reach ids
+}
+
+export interface CoastStretch {
+  id: string                    // 'C' + index along the coast
+  line: Pt[]                    // coarse polyline, refined on demand
+  type: ShoreType
+}
+
+export interface Island { id: string; ring: Pt[]; in: string }    // in: body id
+
+export type ShoreType = 'beach' | 'rock' | 'cliff' | 'marsh' | 'quay' | 'basin'
+
+export interface WaterBody {
+  id: string                    // reach, lake or coast-derived id
+  kind: 'sea' | 'estuary' | 'river' | 'lake' | 'canal' | 'basin'
+  poly: Polygon                 // at the requested detail
+  name: string                  // hash(metroSeed, id) via src/gen/names/
+}
+
+/** Spec 9.2; the programme lists land with the reach generator (Task 4). */
+export type ReachProgramme = string
+/** Spec 9.3; the programme lists land with the lake generator (Task 5). */
+export type LakeProgramme = string
+
+/** Built-waterfront character at a metro point, 0..1 (spec 8.3). */
+export type CharacterField = (p: Pt) => number
