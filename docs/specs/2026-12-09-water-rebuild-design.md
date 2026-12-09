@@ -134,7 +134,7 @@ interface HydroNode {
 }
 
 interface Reach {
-  id: string                    // 'R' + cell index of its downstream node
+  id: string                    // 'R' + the last cell before its downstream node (unique: dir is single-valued)
   from: string; to: string      // node ids
   order: number                 // Strahler
   catchmentKm2: number
@@ -194,7 +194,8 @@ interface Terrain {
   and per feature `hashSeed(metroSeed, 'reach', id)`,
   `hashSeed(metroSeed, 'lake', id)`, `hashSeed(metroSeed, 'coast', id)`.
 - Ids come from coarse-grid cell indices of the drainage (downstream node
-  for a reach, spill cell for a lake, index along the coast for a stretch).
+  for a reach: the last cell before it, so reaches joining at a confluence
+  differ; spill cell for a lake, index along the coast for a stretch).
   They never depend on which rectangle asks.
 - **Detail is a function of arc length, never of the window.** A curve is a
   coarse metro polyline plus a deterministic displacement keyed on

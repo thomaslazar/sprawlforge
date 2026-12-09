@@ -51,6 +51,13 @@ describe('buildDrainage', () => {
     }
   })
 
+  it('every requested inflow is a distinct metroEdge start', () => {
+    for (const s of seeds) {
+      const { p, d } = build(s)
+      expect(d.edges.filter(e => d.nodes.find(n => n.id === e.from)?.kind === 'metroEdge').length).toBe(p.inflows)
+    }
+  })
+
   it('T9 count: trunk path has >= 1 confluence per 10 km (median)', () => {
     const ratios: number[] = []
     for (const s of seeds) {

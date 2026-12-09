@@ -34,7 +34,7 @@ export interface HydroNode {
 }
 
 export interface Reach {
-  id: string                    // 'R' + cell index of its downstream node
+  id: string                    // 'R' + the last cell before its downstream node (unique: dir is single-valued)
   from: string; to: string      // node ids
   order: number                 // Strahler
   catchmentKm2: number

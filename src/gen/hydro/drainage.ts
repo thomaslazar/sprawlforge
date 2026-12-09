@@ -28,13 +28,13 @@ function inflowCells(seed: number, p: MetroWaterParams, seaDir: { x: number; y: 
   for (let k = 0; k < p.inflows; k++) {
     let t = rng.int(8, N - 9)
     for (let tries = 0; tries < 20 && used.some(u => Math.abs(u - t) < 12); tries++) t = rng.int(8, N - 9)
+    while (used.some(u => Math.abs(u - t) < 12)) t = t >= N - 9 ? 8 : t + 1 // random retries failed: scan on, so inflows stay distinct
     used.push(t)
     const i = d.x > 0 ? N - 1 : d.x < 0 ? 0 : t, j = d.y > 0 ? N - 1 : d.y < 0 ? 0 : t
     out.set(j * N + i, 200 + 1800 * rng.next())
   }
   return out
 }
-
 
 export function buildDrainage(seed: number, p: MetroWaterParams, elev: ReturnType<typeof buildElevation>): Drainage {
   const { h } = elev
