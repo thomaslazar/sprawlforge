@@ -13,7 +13,8 @@ import { METRO_SIZE, type Hydrography } from './types'
 
 const hyp = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 /** window origins per window edge: a grid of half the window (spec 3.5) */
-const GRID_DIV = 4
+const GRID_DIV = 8
+const AIM_OFFSETS = [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4] // of the window edge, round a cove
 const G = 125, NG = METRO_SIZE / G, LAKE_M2 = 2e4, ISLAND_M2 = 5e3, DROP = [['islands'], ['islands', 'lakes', 'noLakes'], ['islands', 'lakes', 'noLakes', 'bayShape']]
 
 const inRing = (p: Pt, r: Pt[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i].y > p.y) !== (r[j].y > p.y) && p.x < ((r[j].x - r[i].x) * (p.y - r[i].y)) / (r[j].y - r[i].y) + r[i].x) c = !c; return c }
@@ -157,7 +158,7 @@ export function candidates(seed: number, k: number, size: number, aims: Pt[] = [
   if (!aims.length) return out
   // a bay's inlet is known: its neighbourhood is visited first, then the grid
   const near: Rect[] = []
-  for (const aim of aims) for (const dy of [-0.3, -0.15, 0, 0.15, 0.3]) for (const dx of [-0.3, -0.15, 0, 0.15, 0.3])
+  for (const aim of aims) for (const dy of AIM_OFFSETS) for (const dx of AIM_OFFSETS)
     near.push({ x: Math.min(METRO_SIZE - size, Math.max(0, Math.round((aim.x + dx * size - size / 2) / G) * G)), y: Math.min(METRO_SIZE - size, Math.max(0, Math.round((aim.y + dy * size - size / 2) / G) * G)), w: size, h: size })
   for (let i = near.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [near[i], near[j]] = [near[j], near[i]] }
   return [...near, ...out]

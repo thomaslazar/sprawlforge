@@ -57,12 +57,15 @@ describe('hydrographyFor', () => {
   })
 
   it.skipIf(!FULL)('T23: all tag constraints are met for >= 99 % of seeds per tag combination', () => {
-    const n = +(env.T23_SEEDS ?? 500), rates: string[] = []
-    for (const [lf, r, l, i] of COMBOS) {
+    const n = +(env.T23_SEEDS ?? 500), low: string[] = [], all: string[] = []
+    for (const [lf, r, l, i] of COMBOS.filter(c => !env.T23_ONLY || c[0] === env.T23_ONLY)) {
       let ok = 0
       for (let s = 1; s <= n; s++) if (met(P(s, lf, r, l, i))) ok++
-      rates.push(`${lf} river=${r} lakes=${l} islands=${i}: ${((100 * ok) / n).toFixed(1)} %`)
-      expect(ok / n, rates.at(-1)).toBeGreaterThanOrEqual(0.99)
+      const line = `${lf} river=${r} lakes=${l} islands=${i}: ${((100 * ok) / n).toFixed(1)} %`
+      all.push(line)
+      if (ok / n < 0.99) low.push(line)
     }
+    console.log(all.join('\n'))
+    expect(low, 'combinations under 99 %').toEqual([])
   })
 })
