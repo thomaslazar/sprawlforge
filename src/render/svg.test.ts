@@ -603,7 +603,7 @@ describe('level of detail', () => {
       return h.toString(16)
     }
     const out = renderSector(small, getTheme('print'))
-    expect(fnv(out)).toBe('ce3f3822') // overscan re-roll (v18): 389d0a81 -> 104f52e5; coast road round (v17): 495fc22f -> 389d0a81; portable trig re-roll (v15): b34643a1 -> 495fc22f; generator bugs round (streets drawn as welded): efd7ea12 -> b34643a1; generator speed round (clipper2-ts): 2ce34ba1 -> efd7ea12; highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
+    expect(fnv(out)).toBe('29faac0d') // water rebuild (v19): ce3f3822 -> 29faac0d (per-kind fills, bands, banks, names; the water and the map moved); overscan re-roll (v18): 389d0a81 -> 104f52e5; coast road round (v17): 495fc22f -> 389d0a81; portable trig re-roll (v15): b34643a1 -> 495fc22f; generator bugs round (streets drawn as welded): efd7ea12 -> b34643a1; generator speed round (clipper2-ts): 2ce34ba1 -> efd7ea12; highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
   })
 })
 
