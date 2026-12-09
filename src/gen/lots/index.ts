@@ -1,4 +1,4 @@
-import { difference, intersection, type Geom } from '../clip'
+import { difference, intersection, union, type Geom } from '../clip'
 import { type Box, boxOf, convexApart, insideConvex, pointInRings, polylineLength, type Pt, ringArea, ringCentroid, segmentsIntersect } from '../geometry'
 import { distToPolyline } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
@@ -126,14 +126,32 @@ export function fillLots(
     // a mended ring came from a degenerate clipper result and may claim a neighbour's ground: an empty one gives it back
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i]
-      if (!p.dirty || p.buildings.length) continue
+      // an empty plain lot that still overlaps a neighbour is a sliver of the same kind (S42 B8015 LOT16, a 3-corner yard 0.3 m wide, v19): it gives the ground back too
+      if (p.buildings.length || p.parking || p.apron || (!p.dirty && !(p.kind === 'yard' || p.kind === 'green'))) continue
       const pb = boxOf(p.poly)
-      const hit = parts.filter((q, j) => j !== i && (!q.dirty || j < i || q.buildings.length > 0) && boxesMeet(boxOf(q.poly), pb)).map((q) => [toRing(q.poly)] as Geom)
+      const hit = parts.filter((q, j) => j !== i && (!q.dirty || j < i || q.buildings.length > 0) && boxesMeet(boxOf(q.poly), pb) && (p.dirty || intersection([toRing(ccw(p.poly))], [toRing(ccw(q.poly))]).length)).map((q) => [toRing(q.poly)] as Geom)
       if (!hit.length) continue
       const rest = difference([toRing(p.poly)], ...hit)
       const fixed = rest.some((pg) => pg.length > 1) ? [] : rest.flatMap((pg) => simpleParts(ccw(fromRing(pg[0]))))
       parts.splice(i, 1, ...fixed.map((poly) => ({ ...p, poly, dirty: false })))
       i += fixed.length - 1
+    }
+    // a mended ring splits at a pinch (T11) and a slab can lie across it (S2268 B2106 half in each lobe, S42 B4207 a corner 0.2 m out, v19): the lot takes the footprint and the
+    // mended lobes it lies in (their buildings come along); the empty parts beside it give the ground back
+    for (const p of parts) {
+      if (!p.dirty) continue
+      const out = p.buildings.filter((b) => !b.footprint.every((v) => pointInRings(v, [p.poly]) || distToPolyline(v, [...p.poly, p.poly[0]]) <= 0.05))
+      if (!out.length) continue
+      const mates = parts.filter((q) => q !== p && q.dirty && out.some((b) => intersection([toRing(ccw(b.footprint))], [toRing(ccw(q.poly))]).length))
+      const u = union([toRing(ccw(p.poly))], ...out.map((b) => [toRing(ccw(b.footprint))] as Geom), ...mates.map((q) => [toRing(ccw(q.poly))] as Geom))
+      if (u.length !== 1 || u[0].length !== 1) continue
+      p.poly = ccw(fromRing(u[0][0]))
+      for (const q of mates) { p.buildings = [...p.buildings, ...q.buildings]; q.buildings = []; q.poly = [] }
+      for (const q of parts) {
+        if (q === p || q.buildings.length || q.poly.length < 3 || !boxesMeet(boxOf(q.poly), boxOf(p.poly))) continue
+        const rest = difference([toRing(q.poly)], [toRing(p.poly)])
+        if (!rest.some((pg) => pg.length > 1)) q.poly = rest.flatMap((pg) => simpleParts(ccw(fromRing(pg[0]))))[0] ?? []
+      }
     }
     const idOf = new Map<Bld, string>(), bldOf = new Map<string, Building>(), parked: Array<[Lot, LotOut]> = []
     for (const l of parts) {

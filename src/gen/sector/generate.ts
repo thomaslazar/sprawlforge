@@ -355,7 +355,7 @@ export function toBlocks(faces: Face[], districts: District[]): Block[] {
  * a block lying inside another (shared area >= 95 % of the smaller) is cut out of the bigger one, any other overlap over
  * 50 m2 is cut out of the earlier block. A cut keeps the largest ring and drops holes (as `buildable` does); a block whose rest
  * is a sliver (`dropSlivers`) or nothing goes.
- * ponytail: a block wholly inside another without touching its edge leaves the outer block uncut (`difference` returns the outer ring with a hole, and the hole is not applied), so that pair still overlaps; none seen
+ * A block wholly inside another without touching its edge would leave the outer one with a hole: the inner one goes.
  */
 export function cutNestedBlocks(blocks: Block[]): Block[] {
   const R = (p: Pt[]) => [[...p.map((q) => [q.x, q.y] as [number, number]), [p[0].x, p[0].y] as [number, number]]]
@@ -374,7 +374,12 @@ export function cutNestedBlocks(blocks: Block[]): Block[] {
     const fi = out[i]!.footprint, fj = out[j]!.footprint
     const lap = intersection([R(fi)], [R(fj)]).reduce((t, pg) => t + area(pg[0].slice(0, -1).map(([x, y]) => ({ x, y }))), 0)
     if (lap <= 50) continue
-    if (lap >= 0.95 * Math.min(area(fi), area(fj))) { if (area(fi) >= area(fj)) cut(i, fj); else cut(j, fi) } else cut(i, fj)
+    if (lap >= 0.95 * Math.min(area(fi), area(fj))) {
+      const [big, small, bi, si] = area(fi) >= area(fj) ? [fi, fj, i, j] : [fj, fi, j, i]
+      // a block wholly inside another leaves a hole a footprint cannot hold: the inner one goes, the outer fills the ground once (S42 B7128 / B7141, v19)
+      if (difference([R(big)], [R(small)]).some((pg) => pg.length > 1)) out[si] = null
+      else cut(bi, small)
+    } else cut(i, fj)
   }
   return out.filter((b): b is Block => b !== null)
 }
