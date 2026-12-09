@@ -1,6 +1,7 @@
 import { FULL, REF, sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { Pt, Rect } from '../gen/geometry'
+import type { Polygon } from '../gen/clip'
 import { GENERATOR_VERSION, type SectorModel, type SectorParams } from '../gen/types'
 import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
@@ -8,6 +9,8 @@ import { breakOf, detailCount, DETAIL_BUDGET, DETAIL_MARK, renderSector, splitDe
 import { getTheme, themes } from './theme'
 import { layoutBox } from '../gen/lots/parking'
 import { mulberry32 } from '../gen/rng'
+import { hydrographyFor } from '../gen/hydro/window'
+import { waterIn } from '../gen/hydro/clip'
 
 const rectPoly = (r: Rect): Pt[] => [
   { x: r.x, y: r.y }, { x: r.x + r.w, y: r.y },
@@ -174,12 +177,10 @@ describe('renderSector', () => {
     expect(svg).toContain('<pattern id="hachure-sunken"')
   })
 
-  it('renders shallow band and shore glow via clip paths', () => {
+  it('keeps water and land clip paths and the merged water fill', () => {
     const svg = renderSector(wetModel, getTheme('neon'))
     expect(svg).toContain('id="water-clip"')
     expect(svg).toContain('id="land-clip"')
-    expect(svg).toContain(getTheme('neon').waterShallow)
-    expect(svg).toContain('feGaussianBlur')
     expect(svg).toContain('data-water=""')
   })
 
@@ -280,24 +281,6 @@ describe('renderSector', () => {
     expect(zoomed).toContain(`font-size="${(model.meta.sizeM * 0.011) / 4}"`)
   })
 
-  it('shore band skips water-ring segments on the window border', () => {
-    // water square touching the right border: the ring's border-lying edge
-    // must not appear in the shallow-band stroke path
-    const wet = handModel([])
-    wet.terrain = {
-      landform: 'coastal', metroSeed: 1, river: false, lakes: false, islands: false,
-      water: [[[[600, 200], [1000, 200], [1000, 800], [600, 800]]]],
-      land: [[[[0, 0], [1000, 0], [1000, 200], [600, 200], [600, 800], [1000, 800], [1000, 1000], [0, 1000]]]],
-    }
-    const svg = renderSector(wet, getTheme('neon'))
-    const band = svg.match(new RegExp(`<path d="([^"]*)" fill="none" stroke="${getTheme('neon').waterShallow}"`))
-    expect(band).not.toBeNull()
-    // the border segment x=1000 from y=200..800 must be absent: no move/line
-    // pair connecting 1000,200 -> 1000,800 in the band path
-    expect(band![1]).not.toMatch(/1000,200L1000,800|1000,800L1000,200/)
-    // but the real shoreline (x=600) is present
-    expect(band![1]).toContain('600,')
-  })
 
   it.skipIf(!FULL)('export keeps per-element detail; interactive batches and drops filters', { timeout: 90000 }, () => {
     const m = sector(FULL ? { ...base, landform: 'inland', irregularity: 0.15 } : REF.planned)
@@ -316,9 +299,6 @@ describe('renderSector', () => {
     expect(ia).not.toContain('url(#glow)')
     expect(ia).not.toContain('<filter id="glow"')
     expect(ia).not.toContain('filter=')
-    expect(ia).not.toContain('id="shoreblur"')
-    expect(ia).toContain('data-shore-halo')
-    expect(svg).toContain('filter="url(#shoreblur)"')
     expect(ia).not.toContain('<polygon data-id="BLD')
     const sum = (re: RegExp) => [...ia.matchAll(re)].reduce((a, x) => a + Number(x[1]), 0)
     expect(sum(/<path data-buildings="1" data-count="(\d+)"/g) + frontageCount(ia) + podiumCount(ia) + (ia.match(/<polygon points=[^>]*stroke-width="0.5"/g) ?? []).length).toBe(m.buildings.length)
@@ -622,5 +602,47 @@ describe('level of detail', () => {
     }
     const out = renderSector(small, getTheme('print'))
     expect(fnv(out)).toBe('ce3f3822') // overscan re-roll (v18): 389d0a81 -> 104f52e5; coast road round (v17): 495fc22f -> 389d0a81; portable trig re-roll (v15): b34643a1 -> 495fc22f; generator bugs round (streets drawn as welded): efd7ea12 -> b34643a1; generator speed round (clipper2-ts): 2ce34ba1 -> efd7ea12; highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
+  })
+})
+
+describe('water by kind', () => {
+  const m = sector(REF.river), theme = getTheme('print')
+  const svg = renderSector(m, theme)
+  const fillOf = (k: string) => k === 'sea' || k === 'estuary' ? theme.water : k === 'lake' ? theme.waterLake : theme.waterRiver
+  it('each body kind present renders with its own fill token', () => {
+    const kinds = [...new Set((m.terrain.bodies ?? []).map((b) => b.kind))]
+    expect(kinds.length).toBeGreaterThan(0)
+    for (const k of kinds) expect(svg).toMatch(new RegExp(`data-water-kind="${k}"[^>]*fill="${fillOf(k)}"`))
+    expect(theme.waterRiver).not.toBe(theme.water)
+    expect(theme.waterLake).not.toBe(theme.waterRiver)
+  })
+  it('depth bands: at most 3 per body, and none where the body is narrower than the inset', () => {
+    const rect = (x0: number, y0: number, x1: number, y1: number): Polygon => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
+    const ring = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }, { x: x0, y: y0 }]
+    const thin = rect(100, 100, 900, 140), wide = rect(100, 300, 900, 900) // 40 m and 600 m across
+    const terrain = {
+      ...m.terrain, bodies: [{ id: 'R1', kind: 'river' as const, poly: thin, name: 'x' }, { id: 'L1', kind: 'lake' as const, poly: wide, name: 'y' }],
+      shores: [{ id: 'a', bodyId: 'R1', type: 'quay' as const, line: ring(100, 100, 900, 140) }, { id: 'b', bodyId: 'L1', type: 'marsh' as const, line: ring(100, 300, 900, 900) }],
+      reaches: [], streams: [],
+    }
+    const out = renderSector({ ...m, meta: { ...m.meta, sizeM: 1000 }, terrain }, theme)
+    const bands = (id: string) => [...out.matchAll(new RegExp(`data-band="${id}" data-inset="(\\d+)"`, 'g'))].map((x) => Number(x[1]))
+    expect(bands('R1')).toEqual([])
+    expect(bands('L1')).toEqual([25, 80, 250])
+    const real = [...svg.matchAll(/data-band="([^"]+)" data-inset/g)].map((x) => x[1])
+    for (const id of new Set(real)) expect(real.filter((x) => x === id).length).toBeLessThanOrEqual(3)
+  })
+  it('banks carry their shore type', () => {
+    for (const t of new Set((m.terrain.shores ?? []).map((s) => s.type))) expect(svg).toContain(`data-shore="${t}"`)
+  })
+  it('one river keeps its label across two overlapping sectors of the same metro', () => {
+    const { h, rect } = hydrographyFor(REF.river)
+    const names = (r: Rect) => {
+      const t = waterIn(h, r, 10), mm = { ...m, districts: [], pois: [], arcologies: [], megablocks: [], terrain: { ...t, metroSeed: h.metroSeed }, meta: { ...m.meta, sizeM: r.w } }
+      return new Set([...renderSector(mm, theme).matchAll(/data-water-label="(?:river|canal)"[^>]*>(?:<textPath[^>]*>)?([^<]+)</g)].map((x) => x[1]))
+    }
+    const a = names(rect), b = names({ ...rect, x: rect.x + rect.w / 2 })
+    expect(a.size).toBeGreaterThan(0)
+    expect([...a].filter((x) => b.has(x)).length).toBeGreaterThan(0)
   })
 })

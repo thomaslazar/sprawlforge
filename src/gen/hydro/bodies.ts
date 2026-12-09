@@ -1,8 +1,6 @@
 import { difference, intersection, union, unionPositive, type Polygon, type Ring } from '../clip'
 import { bboxOf, ringArea, type Pt, type Rect } from '../geometry'
-import { getPack } from '../names/packs'
-import { generateName } from '../names/names'
-import { hashSeed, mulberry32 } from '../rng'
+import { waterName } from '../names/water'
 import { reachWater } from './banks'
 import { estuaryWidths, refineStretch } from './coast'
 import { refineIsland, refineLake } from './lakes'
@@ -124,10 +122,7 @@ function features(h: Hydrography): Feature[] {
   return out.sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.order - a.order || (a.id < b.id ? -1 : 1))
 }
 
-const nameOf = (h: Hydrography, id: string, kind: Kind) => {
-  const pack = getPack('generic'), rng = mulberry32(hashSeed(h.metroSeed, id))
-  return generateName({ sea: '{adj} Sea', estuary: '{street} Estuary', river: '{street} River', lake: 'Lake {street}', canal: '{adj} Canal', basin: '{adj} Basin' }[kind], pack.tables, rng)
-}
+const nameOf = (h: Hydrography, id: string, kind: Kind) => waterName(kind, h.metroSeed, id)
 
 /**
  * The water bodies that meet `rect` (metro metres) at detailM, disjoint by priority sea > estuary > basin > lake > canal > river
