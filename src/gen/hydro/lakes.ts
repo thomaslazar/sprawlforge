@@ -270,7 +270,8 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
   for (const r of reaches) (cx.into.get(r.to) ?? cx.into.set(r.to, []).get(r.to)!).push(r)
   const edgeOf = new Map<number, number>()
   d.edges.forEach((e, i) => { for (let k = 0; k < e.cells.length - 1; k++) edgeOf.set(e.cells[k], i) })
-  const lakes: Lake[] = [], islands: Island[] = []
+  const lakes: Lake[] = [], islands: Island[] = [], rings = new Map<Lake, Pt[]>() // rings: the settled 8 m outline of each lake
+  const add = (l: Lake) => { rings.set(l, settle(l, x => refineLake(x, seed, 8))); lakes.push(l) }
   for (const dep of d.depressions) {
     const ei = edgeOf.get(dep.spillCell)
     if (ei === undefined || !mulberry32(hashSeed(seed, 'lake-keep', dep.spillCell)).chance(p.lakeBias)) continue
@@ -292,7 +293,7 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
       made = [{ ...base, id, programme: q ? 'quarry' : prog === 'valley' || prog === 'reservoir' || prog === 'pond-chain' ? prog : 'island-lake', outlet: q ? null : outlet.id, ring, ampM: q ? 0 : ampFor(ring, radiusOf(ring)) }]
     }
     for (const l of made) {
-      lakes.push(settle(l, x => refineLake(x, seed, 8)))
+      add(l)
       if (l.programme !== 'island-lake' || prog !== 'island-lake') continue
       const ir = mulberry32(hashSeed(seed, 'lake-island', id))
       for (let k = 0, n = ir.int(1, 3); k < n; k++) { const iid = `I${dep.spillCell}_${k}`, b = islandIn(l, iid, seed, ir); if (b) { islands.push({ id: iid, ring: b, in: id }); l.islandIds.push(iid) } }
@@ -303,13 +304,13 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
     const rng = mulberry32(hashSeed(seed, 'lake-ponds', r.id))
     if (r.centre.length < 8 || !rng.chance(0.1 + 0.5 * (p.lakeBias - 0.5))) continue
     const at = r.centre[rng.int(2, r.centre.length - 1)]
-    for (const l of pondChain(cx, `${r.id}x`, r, at, rng, { inlets: [], outlet: r.id, islandIds: [] }, rng.int(1, 4))) lakes.push(settle(l, x => refineLake(x, seed, 8)))
+    for (const l of pondChain(cx, `${r.id}x`, r, at, rng, { inlets: [], outlet: r.id, islandIds: [] }, rng.int(1, 4))) add(l)
   }
-  for (const r of reaches) for (const o of oxbowsOf(seed, r)) lakes.push(settle({ id: o.id, programme: 'oxbow', ring: o.ring, islandIds: [], inlets: [], outlet: null, ampM: o.ampM }, x => refineLake(x, seed, 8)))
+  for (const r of reaches) for (const o of oxbowsOf(seed, r)) add({ id: o.id, programme: 'oxbow', ring: o.ring, islandIds: [], inlets: [], outlet: null, ampM: o.ampM })
   // disjoint: a later lake (ponds, oxbows come last) that overlaps an earlier one is dropped, with its islands
   const kept: { l: Lake; draw: Pt[]; box: ReturnType<typeof bboxOf> }[] = []
   for (const l of lakes) {
-    const draw = refineLake(l, seed, 8), box = bboxOf(draw)
+    const draw = rings.get(l)!, box = bboxOf(draw)
     const hit = kept.some(k => k.box.x < box.x + box.w && k.box.x + k.box.w > box.x && k.box.y < box.y + box.h && k.box.y + k.box.h > box.y
       && clip.intersection([toRing(draw)], [toRing(k.draw)]).some(poly => area(poly[0].map(([x, y]) => ({ x, y }))) > 0.5))
     if (!hit) kept.push({ l, draw, box })
@@ -341,11 +342,12 @@ function isSimple(r: Pt[]): boolean {
   return true
 }
 
-/** halve the refine amplitude until the outline at 8 m does not cross itself (narrow necks of a chain) */
-function settle<T extends { ampM: number }>(l: T, draw: (l: T) => Pt[]): T {
-  for (let k = 0; k < 4 && l.ampM > 0 && !isSimple(draw(l)); k++) l.ampM /= 2
-  if (l.ampM > 0 && !isSimple(draw(l))) l.ampM = 0 // a neck too thin to roughen
-  return l
+/** halve the refine amplitude until the outline at 8 m does not cross itself (narrow necks of a chain); returns that outline */
+function settle<T extends { ampM: number }>(l: T, draw: (l: T) => Pt[]): Pt[] {
+  let ring = draw(l)
+  for (let k = 0; k < 4 && l.ampM > 0 && !isSimple(ring); k++) { l.ampM /= 2; ring = draw(l) }
+  if (l.ampM > 0 && !isSimple(ring)) { l.ampM = 0; ring = draw(l) } // a neck too thin to roughen
+  return ring
 }
 
 /** The lake outline refined to downToM (H 0.8, amplitude from the lake); a straight (dam) segment is kept as is. */

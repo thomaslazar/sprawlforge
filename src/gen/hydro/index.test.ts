@@ -30,6 +30,15 @@ describe('buildHydrography', () => {
     const breakdown = JSON.stringify(Object.fromEntries(Object.keys(stages[0]).map(k => [k, +q(stages.map(s => s[k]), 0.5).toFixed(1)])))
     if (FULL) expect(q(times, 0.5), `median build ms, stages: ${breakdown}`).toBeLessThan((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.CI ? 300 : 150)
   })
+  it.skipIf(!FULL)('T25: lakes-tag params with sea stay within budget', () => {
+    const lp = (s: number) => waterParamsFor({ landform: 'coastal', river: true, lakes: true, islands: false }, s), times: number[] = [], stages: Record<string, number>[] = []
+    for (let k = 0; k < 5; k++) {
+      for (let s = 31; s < 35; s++) buildHydrography(s, lp(s))
+      const t = performance.now(); buildHydrography(30, lp(30)); times.push(performance.now() - t); stages.push({ ...lastBuildMs })
+    }
+    const breakdown = JSON.stringify(Object.fromEntries(Object.keys(stages[0]).map(k => [k, +q(stages.map(s => s[k]), 0.5).toFixed(1)])))
+    expect(q(times, 0.5), `median build ms, stages: ${breakdown}`).toBeLessThan((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.CI ? 300 : 150)
+  })
   it('is memoised', () => { expect(buildHydrography(4, params(4))).toBe(buildHydrography(4, params(4))) })
 })
 
