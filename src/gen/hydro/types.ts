@@ -40,6 +40,7 @@ export interface Reach {
   catchmentKm2: number
   programme: ReachProgramme     // section 9.2
   centre: Pt[]                  // meandered, ~ W/4 spacing, capped at 10 m
+  oxbows: Pt[][]                // abandoned loops cut from the centre line (section 5)
   widthM: number[]              // per centre vertex
   bank: ShoreType               // section 8.3
   asLine: boolean               // true when max width < 8 m: drawn as a stroke
