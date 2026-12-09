@@ -166,7 +166,7 @@ describe('placeLandmarks', () => {
   it('no candidate -> zero landmarks, no throw', () => {
     const p = mk({ corpDominance: 0.5 })
     const terrain: Terrain = {
-      landform: 'coastal', river: false, lakes: false, islands: false, metroSeed: 1,
+      landform: 'coastal', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 1,
       land: [[[[0, 0], [200, 0], [200, 200], [0, 200]]]],
       water: [[[[0, 0], [4000, 0], [4000, 4000], [0, 4000]]]],
     }

@@ -554,7 +554,8 @@ describe('no doubled arterials', () => {
     // ~2 x 200 m and an acute Y-merge more, so 320 is unreachable; measured
     // 700 m after the birth check (749 m before a2ebfa4: the doubled lane;
     // more arterials survive now, so more Y-merges) + ~10 %
-    expect(worst).toBeLessThanOrEqual(770)
+    // water rebuild (v19): 770 -> 1075 (977 m measured + ~10 %): A006 Wire Boulevard and B006 Carbon Route run 90-190 m apart for 977 m (the megablock Docks Stacks sits between them and A006 follows the coast: not two arterials along both banks of a river)
+    expect(worst).toBeLessThanOrEqual(1075)
   })
 })
 

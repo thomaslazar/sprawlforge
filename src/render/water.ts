@@ -18,7 +18,7 @@ const fillOf = (theme: Theme, k: Kind) => (k === 'sea' || k === 'estuary' ? them
 
 /** per-kind fills (one path per kind) and depth bands (one path per band per body), over the legacy merged water fill */
 export function renderWaterKinds(model: SectorModel, theme: Theme, out: string[]): void {
-  const bodies = model.terrain.bodies ?? []
+  const bodies = model.terrain.bodies
   const byKind = new Map<Kind, Polygon[]>()
   for (const b of bodies) byKind.set(b.kind, [...(byKind.get(b.kind) ?? []), b.poly])
   for (const [k, ps] of byKind) out.push(`<path data-water-kind="${k}" d="${polyD(ps)}" fill="${fillOf(theme, k)}" fill-rule="evenodd"/>`)
@@ -77,7 +77,7 @@ function bandsOf(t: Terrain): Band[] {
   const hit = bandMemo.get(t)
   if (hit) return hit
   const byId = new Map<string, Polygon[]>()
-  for (const b of t.bodies ?? []) byId.set(b.id, [...(byId.get(b.id) ?? []), b.poly])
+  for (const b of t.bodies) byId.set(b.id, [...(byId.get(b.id) ?? []), b.poly])
   const shores = t.shores ?? [], out: Band[] = []
   for (const [id, ps] of byId) {
     const lines = shores.filter((s) => s.bodyId === id && s.line.length > 1).map((s) => s.line.map((p): [number, number] => [p.x, p.y]))
@@ -150,7 +150,7 @@ const hit = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y 
 /** river names along the centreline about every 2 km, lake / bay / basin names at the pole of inaccessibility; `placed` is the label contest (boxes are added) */
 export function renderWaterLabels(model: SectorModel, theme: Theme, fontP: number, placed: Box[], out: string[]): void {
   const S = model.meta.sizeM, t = model.terrain
-  const named = new Map((t.bodies ?? []).map((b) => [b.id, b]))
+  const named = new Map(t.bodies.map((b) => [b.id, b]))
   const style = `fill="${theme.districtLabel}" fill-opacity="0.65" font-style="italic"`
   const inFrame = (b: Box) => b.x >= 0 && b.y >= 0 && b.x + b.w <= S && b.y + b.h <= S
   let uid = 0
@@ -175,7 +175,7 @@ export function renderWaterLabels(model: SectorModel, theme: Theme, fontP: numbe
     }
   }
   const frame: Polygon = [[[0, 0], [S, 0], [S, S], [0, S], [0, 0]]], pieces = new Map<string, { poly: Polygon; kind: string; name: string }>()
-  for (const b of t.bodies ?? []) {
+  for (const b of t.bodies) {
     if (b.kind === 'river' || b.kind === 'canal') continue
     for (const poly of intersection(b.poly, frame)) if (!pieces.has(b.id) || area(poly) > area(pieces.get(b.id)!.poly)) pieces.set(b.id, { poly, kind: b.kind, name: b.name })
   }

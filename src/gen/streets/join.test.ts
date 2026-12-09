@@ -54,7 +54,7 @@ describe('joinCurve', () => {
   })
 })
 
-const dry = { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [] } as Terrain
+const dry = { landform: 'inland', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 1, water: [], land: [] } as Terrain
 const lake = { ...dry, water: [[[[600, -100], [700, -100], [700, 600], [600, 600]]]] } as Terrain
 const road = (id: string, pts: Pt[]): Road => ({ id, class: 'arterial', points: pts, width: 18, name: null })
 const idx = (rs: Road[]) => { const i = new RoadIndex(200); rs.forEach((r) => i.add(r.id, r.points, 'arterial')); return i }

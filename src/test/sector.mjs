@@ -27,15 +27,15 @@ const g = { density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5
  * re-roll (14 so far), so the invariant, not the seed, carries the information.
  */
 export const REF = {
-  inland: { ...g, seed: 42, size: 4 },
-  corp: { ...g, seed: 42, size: 4, corpDominance: 0.85 },
-  arcology: { ...g, seed: 42, size: 4, landform: 'coastal', river: true, density: 0.6, corpDominance: 0.15, poiDensity: 0.7, arcology: true, theme: 'print' },
-  bay: { ...g, seed: 7, size: 4, landform: 'bay', corpDominance: 0.15 },
-  planned: { ...g, seed: 2268324149, size: 4, landform: 'coastal', density: 0.9, poiDensity: 0.25, irregularity: 0.15, theme: 'print' },
-  sprawl: { ...g, seed: 2982258224, size: 2, landform: 'bay', density: 0.25, corpDominance: 0.15, irregularity: 0.85 },
-  river: { ...g, seed: 426750495, size: 2, river: true, density: 0.6, poiDensity: 0.25, irregularity: 0.85, theme: 'print' },
-  small: { ...g, seed: 42, size: 2 },
-  water: { ...g, seed: 782008753, size: 2, density: 0.6, river: true, lakes: true, islands: true, piers: true, arcology: true, megablock: true, theme: 'print' },
+  inland: { ...g, seed: 42, size: 4 }, // v19 water: none in the window
+  corp: { ...g, seed: 42, size: 4, corpDominance: 0.85 }, // v19 water: none in the window
+  arcology: { ...g, seed: 42, size: 4, landform: 'coastal', river: true, density: 0.6, corpDominance: 0.15, poiDensity: 0.7, arcology: true, theme: 'print' }, // v19 water: sea + 2 estuary + 2 river bodies, 2 river reaches, quay/marsh/beach/rock shores, 5 bridges (decks)
+  bay: { ...g, seed: 7, size: 4, landform: 'bay', corpDominance: 0.15 }, // v19 water: 2 sea + 1 basin, quay/basin/cliff shores, no river, no bridges
+  planned: { ...g, seed: 2268324149, size: 4, landform: 'coastal', density: 0.9, poiDensity: 0.25, irregularity: 0.15, theme: 'print' }, // v19 water: one sea, quay shore all along, no river
+  sprawl: { ...g, seed: 2982258224, size: 2, landform: 'bay', density: 0.25, corpDominance: 0.15, irregularity: 0.85 }, // v19 water: 2 sea bodies, rock and quay shores, no river
+  river: { ...g, seed: 426750495, size: 2, river: true, density: 0.6, poiDensity: 0.25, irregularity: 0.85, theme: 'print' }, // v19 water: one canal (7 ha) crossed by 6 bridges, quay banks
+  small: { ...g, seed: 42, size: 2 }, // v19 water: 2 canal bodies (4 ha), quay banks, 7 bridges
+  water: { ...g, seed: 782008753, size: 2, density: 0.6, river: true, lakes: true, islands: true, piers: true, arcology: true, megablock: true, theme: 'print' }, // v19 water: 2 lakes + 8 canals + 6 river bodies, marsh/rock/quay shores, 11 bridges
 }
 
 const ROOT = new URL('../..', import.meta.url).pathname

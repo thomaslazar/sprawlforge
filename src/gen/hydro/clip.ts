@@ -173,7 +173,7 @@ export const SHORE_BANK_M = SHORE_CUT_M + 2
 /** the body whose polygon holds p; a point on a shore (within `bank` m outside, 2 by default) takes the nearest body. Linear scan: a window holds few bodies. */
 export function bodyAt(terrain: Terrain, p: Pt, bank = 2): WaterBody | null {
   let near: WaterBody | null = null, best = bank
-  for (const b of terrain.bodies ?? []) {
+  for (const b of terrain.bodies) {
     if (pointInRings(p, b.poly.map(toPts))) return b
     for (const ring of b.poly) {
       const d = nearestOnPolyline(p, toPts(ring)).dist
@@ -191,6 +191,6 @@ export function shoreNear(terrain: Terrain, p: Pt, maxM: number): { shore: Shore
     if (d <= maxM && (!best || d < best.dist)) best = { shore: s, dist: d }
   }
   if (!best) return null
-  const kind = terrain.bodies?.find(b => b.id === best!.shore.bodyId)?.kind ?? (best.shore.type === 'basin' ? 'basin' : bodyAt(terrain, p, maxM)?.kind)
+  const kind = terrain.bodies.find(b => b.id === best!.shore.bodyId)?.kind ?? (best.shore.type === 'basin' ? 'basin' : bodyAt(terrain, p, maxM)?.kind)
   return kind ? { ...best, kind } : null
 }

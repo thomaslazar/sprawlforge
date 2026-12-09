@@ -77,7 +77,7 @@ describe('renderSector', () => {
   const handModel = (pois: SectorModel['pois']): SectorModel => ({
     meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: base, sizeM: 1000, metroSeed: 1 },
     terrain: {
-      landform: 'inland', river: false, lakes: false, islands: false,
+      landform: 'inland', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [],
       metroSeed: 1,
       water: [],
       land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]],
@@ -97,7 +97,7 @@ describe('renderSector', () => {
   const wetModel: SectorModel = {
     meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: base, sizeM: 1000, metroSeed: 1 },
     terrain: {
-      landform: 'coastal', river: true, lakes: false, islands: false,
+      landform: 'coastal', river: true, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [],
       metroSeed: 1,
       water: [[[[250, 250], [750, 250], [750, 750], [250, 750]]]],
       // land is the window MINUS the water square (outer ring + hole) —
@@ -134,7 +134,7 @@ describe('renderSector', () => {
     const glowModel: SectorModel = {
       meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: base, sizeM: 1000, metroSeed: 1 },
       terrain: {
-        landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1,
+        landform: 'inland', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 1,
         water: [], land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]],
       },
       roads: [
@@ -165,7 +165,7 @@ describe('renderSector', () => {
     const seg = (from: number, to: number, level: 'elevated' | 'sunken' | 'ground') => ({ from, to, level, districtId: 'D01', transition: false })
     const m: SectorModel = {
       meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: base, sizeM: 1000, metroSeed: 1 },
-      terrain: { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]] },
+      terrain: { landform: 'inland', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 1, water: [], land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]] },
       roads: [{ id: 'RH', class: 'highway', points: [{ x: 0, y: 500 }, { x: 900, y: 500 }], width: 20, name: 'Highway', bridge: false, segments: [seg(0, 0.34, 'ground'), seg(0.34, 0.67, 'elevated'), seg(0.67, 1, 'sunken')] }],
       districts: [], blocks: [], buildings: [], lots: [], pois: [], piers: [], arcologies: [], megablocks: [], compounds: [], landmarks: [],
     }

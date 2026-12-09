@@ -20,14 +20,14 @@ const rects: Rect[] = Array.from({ length: 12 }, (_, i) => ({
 const polys = rects.map(rectPoly)
 
 const dryTerrain: Terrain = {
-  landform: 'inland', river: false, lakes: false, islands: false,
+  landform: 'inland', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [],
   metroSeed: 1,
   water: [],
   land: [[[[0, 0], [4000, 0], [4000, 4000], [0, 4000]]]],
 }
 const eastRing = [[[3000, 0], [4000, 0], [4000, 4000], [3000, 4000], [3000, 0]]] as [number, number][][]
 const eastOf = (kind: 'sea' | 'lake', type: ShoreType): Terrain => ({
-  landform: kind === 'sea' ? 'coastal' : 'inland', river: false, lakes: kind === 'lake', islands: false,
+  landform: kind === 'sea' ? 'coastal' : 'inland', river: false, lakes: kind === 'lake', islands: false, reaches: [], streams: [],
   metroSeed: 1,
   water: [[[[3000, 0], [4000, 0], [4000, 4000], [3000, 4000]]]],
   land: [[[[0, 0], [3000, 0], [3000, 4000], [0, 4000]]]],

@@ -215,7 +215,7 @@ const district = (id: string, zone: ZoneType, y0: number, y1: number): District 
 const hw: Road = { id: 'H1', class: 'highway', width: 32, name: null, points: [{ x: 2000, y: 0 }, { x: 2000, y: 4000 }] }
 const line = (id: string, cls: 'arterial' | 'street', a: Pt, b: Pt): Road => ({ id, class: cls, width: 10, name: null, points: [a, b] })
 const dry: Terrain = {
-  landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 0, water: [],
+  landform: 'inland', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 0, water: [],
   land: [[[[0, 0], [4000, 0], [4000, 4000], [0, 4000]]]],
 }
 const wet = (y0: number, y1: number): Terrain => ({

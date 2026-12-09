@@ -16,6 +16,7 @@ const banded: Terrain = {
   ],
   bodies: [{ id: 'R1', kind: 'river', name: 'R', poly: [[[450, 0], [550, 0], [550, 1000], [450, 1000], [450, 0]]] }],
   reaches: [{ id: 'R1', kind: 'river', order: 1, centre: [{ x: 500, y: -100 }, { x: 500, y: 1100 }], widthM: [100, 100], bank: 'marsh' }],
+  shores: [], streams: [],
 }
 const road = (id: string, cls: Road['class'], y: number): Road => ({
   id, class: cls, points: [{ x: 0, y }, { x: 1000, y }], width: cls === 'street' ? 9 : 18, name: null,
@@ -69,7 +70,7 @@ describe('markWetSpans', () => {
 // so any "landing" beyond the water's start is still in open water (the
 // coastal/diagonal-corner case from the bug report, simplified to a band).
 const edgeWater: Terrain = {
-  landform: 'coastal', river: false, lakes: false, islands: false,
+  landform: 'coastal', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [],
   metroSeed: 1,
   water: [[[[805, 0], [1500, 0], [1500, 1000], [805, 1000]]]],
   land: [[[[0, 0], [805, 0], [805, 1000], [0, 1000]]]],
@@ -90,7 +91,7 @@ const fingerCorner = (alongSign: number, acrossSign: number): [number, number] =
   fingerCenter.y + shoreDir.y * fingerHalfLen * alongSign + shoreNormal.y * fingerHalfWidth * acrossSign,
 ]
 const diagonalFinger: Terrain = {
-  landform: 'coastal', river: false, lakes: false, islands: false, metroSeed: 1,
+  landform: 'coastal', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 1,
   water: [[[fingerCorner(1, 1), fingerCorner(1, -1), fingerCorner(-1, -1), fingerCorner(-1, 1)]]],
   land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]], // placeholder — bridges.ts never reads terrain.land
 }
@@ -240,6 +241,6 @@ describe('bodyAt', () => {
     expect(bodyAt(t, { x: 799, y: 500 })?.kind).toBe('lake')
   })
   it('no bodies means no body', () => {
-    expect(bodyAt({ ...banded, bodies: undefined }, { x: 500, y: 500 })).toBeNull()
+    expect(bodyAt({ ...banded, bodies: [] }, { x: 500, y: 500 })).toBeNull()
   })
 })

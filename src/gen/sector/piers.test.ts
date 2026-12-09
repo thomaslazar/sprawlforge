@@ -15,7 +15,7 @@ const base: SectorParams = {
   landform: 'coastal', river: false, lakes: false, islands: false, piers: true, arcology: false, megablock: false, pack: 'generic', theme: 'neon',
 }
 const eastOf = (type: ShoreType, kind: 'sea' | 'estuary' | 'lake' = 'sea'): Terrain => ({
-  landform: 'coastal', river: false, lakes: false, islands: false, metroSeed: 1,
+  landform: 'coastal', river: false, lakes: false, islands: false, reaches: [], streams: [], metroSeed: 1,
   water: [[[[3000, 0], [4000, 0], [4000, 4000], [3000, 4000]]]],
   land: [[[[0, 0], [3000, 0], [3000, 4000], [0, 4000]]]],
   bodies: [{ id: 'B1', kind, name: 'W', poly: [[[3000, 0], [4000, 0], [4000, 4000], [3000, 4000], [3000, 0]]] }],
