@@ -93,8 +93,9 @@ describe('buildReaches', () => {
   })
 
   it('T4 wavelength / width: median 9-15, each 6-20', () => {
-    // Gate: chord >= 10 W (one nominal wavelength). Measured on seeds 1-15: shorter reaches hold a single partial wave, so
-    // meanderWavelength is NaN (< 2 bends) or at most the chord itself (2 bends -> 2*chord/2 = 4.8-6.5 W at chord 0.6-0.9 nominal wavelengths): not a wavelength.
+    // Gate: chord >= 10 W. Measured on seeds 1-15 (126 lowland reaches; nominal wavelength is 13-16 W): up to chord 6.6 W
+    // meanderWavelength is NaN (< 2 bends); at 7.2-9.5 W it is chord-limited (4.8-6.3 W, never above the chord, one partial wave);
+    // from 10.2 W up it is a real wavelength (6.8-14 W).
     const v = survey().lowland.filter(x => x.chordW >= 10).map(x => x.lam).filter(Number.isFinite)
     expect(v.length).toBeGreaterThan(5)
     expect(med(v)).toBeGreaterThan(9); expect(med(v)).toBeLessThan(15); expect(Math.min(...v)).toBeGreaterThan(6); expect(Math.max(...v)).toBeLessThan(20)
