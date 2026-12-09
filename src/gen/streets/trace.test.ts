@@ -1,6 +1,6 @@
 import { FULL, REF, sector } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
-import { onWindowEdge, pointInRings, polylineLength, type Pt } from '../geometry'
+import { onWindowEdge, segmentCrossesPolyline, pointInRings, polylineLength, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
 import { streetWaterAnchor } from '../sector/streets'
 import { dryStreetPieces, inWater, waterIntervals } from '../sector/bridges'
@@ -900,5 +900,17 @@ describe('crossingSeeds (reach stations, spec 8.2)', () => {
       expect(s.crossWater && s.axis === 'minor').toBe(true)
       expect(Math.abs(s.dir!.x * st[i].tangent.x + s.dir!.y * st[i].tangent.y)).toBeLessThan(1e-9)
     }
+  })
+})
+
+describe('streams are culverted lines (Task 15)', () => {
+  it('streets cross a stream unbroken: no bridge, the stream stays a line', () => {
+    const m = sector(REF.bay)
+    const streams = m.terrain.streams ?? []
+    expect(streams.length).toBeGreaterThan(0)
+    expect(m.terrain.reaches?.some((r) => streams.some((s) => s.id === r.id))).toBe(false)
+    const crossing = m.roads.filter((r) => r.points.some((p, i) => i > 0 && streams.some((s) => segmentCrossesPolyline(r.points[i - 1], p, s.centre))))
+    expect(crossing.length).toBeGreaterThan(0)
+    for (const r of crossing) expect(r.bridge).toBeFalsy()
   })
 })
