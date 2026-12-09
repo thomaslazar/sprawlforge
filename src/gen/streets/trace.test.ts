@@ -9,6 +9,7 @@ import { sampleTerrain } from '../hydro/sample'
 import { hydrographyFor } from '../hydro/window'
 import { nearestOnPolyline } from '../geometry'
 import type { Road, SectorParams, Terrain } from '../types'
+import { crossesReach } from '../hydro/reaches'
 import { buildRoadField, type RoadField } from './field'
 import { bboxesFar, maxBendDeg, maxCloseRun } from './testutil'
 import {
@@ -912,5 +913,9 @@ describe('streams are culverted lines (Task 15)', () => {
     const crossing = m.roads.filter((r) => r.points.some((p, i) => i > 0 && streams.some((s) => segmentCrossesPolyline(r.points[i - 1], p, s.centre))))
     expect(crossing.length).toBeGreaterThan(0)
     for (const r of crossing) expect(r.bridge).toBeFalsy()
+    // no crossing station sits on a stream, and no street is judged against one
+    const ids = new Set(streams.map((s) => s.id))
+    expect(crossingStations(m.terrain, mulberry32(1), REF.bay.size * 1000).some((q) => ids.has(q.slice.id))).toBe(false)
+    for (const r of crossing) r.points.forEach((p, i) => { if (i) expect(crossesReach(m.terrain, r.points[i - 1], p)).toBe(false) })
   })
 })
