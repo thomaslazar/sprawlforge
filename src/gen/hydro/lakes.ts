@@ -349,7 +349,7 @@ export function refineLake(l: Lake, seed: number, downToM: number): Pt[] {
 }
 
 export function refineIsland(i: Island, seed: number, downToM: number): Pt[] {
-  const R = radiusOf(i.ring), n = i.ring.length, out: Pt[] = []
-  for (let k = 0; k < n; k++) out.push(...refine([i.ring[k], i.ring[(k + 1) % n]], i.id, seed, { downToM, H, ampM: ampFor(i.ring, R), firstSeg: k }).slice(0, -1))
+  const n = i.ring.length, amp = ampFor(i.ring, radiusOf(i.ring)), out: Pt[] = []
+  for (let k = 0; k < n; k++) out.push(...refine([i.ring[k], i.ring[(k + 1) % n]], i.id, seed, { downToM, H, ampM: amp, firstSeg: k }).slice(0, -1))
   return out
 }

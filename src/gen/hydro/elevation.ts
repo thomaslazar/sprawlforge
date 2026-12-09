@@ -46,6 +46,8 @@ export function buildElevation(seed: number, p: MetroWaterParams): { h: Float64A
   const ridges = Array.from({ length: rng.int(1, 2) }, () => ({ v0: 0.15 + 0.7 * rng.next(), w: 0.04 + 0.04 * rng.next(), a: 18 + 14 * rng.next() }))
   const u0 = 0.3 + 0.08 * rng.next() // coast line: fraction of the metro from the sea border
   const lat0 = 0.25 + 0.5 * rng.next() // lateral centre of the class feature (trunk mouth, headland, bight)
+  // sound: the offshore chain hides the mainland shore, which would otherwise stay a straight line (T20): bow it to one side
+  const bow = coastClass === 'sound' ? (mulberry32(hashSeed(seed, 'hydro-sound-bow')).chance(0.5) ? 1 : -1) * 0.1 : 0
   const bightR = (8000 + 7000 * rng.next()) / METRO_SIZE / 2 // 8-15 km across
   const h = new Float64Array(N * N)
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -57,7 +59,7 @@ export function buildElevation(seed: number, p: MetroWaterParams): { h: Float64A
     if (!p.sea) {
       e = 40 + 30 * n + 12 * (u - 0.5)
     } else {
-      const coast = u0 + 0.06 * (warp!(i, j) - 0.5)
+      const coast = u0 + 0.06 * (warp!(i, j) - 0.5) + bow * (1 - 4 * (v - 0.5) ** 2)
       e = (u - coast) * 120 + 16 * n
       // ridges ride the inland side only (u-faded, so the sea border stays below 0)
       for (const r of ridges) e += u * r.a * bump((v - r.v0 - 0.15 * (ridgeNoise!(i, j) - 0.5)) / r.w)
