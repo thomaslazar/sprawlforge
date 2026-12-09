@@ -416,6 +416,12 @@ for (const { tags, shot, wet, bridge, seed = 42 } of TERRAIN_SWEEP) {
 if ((await page.locator('.map-viewport svg > g[clip-path="url(#frame-clip)"]').count()) < 1)
   fail('frame clip: map content is not wrapped in the frame clip')
 
+// link preview: chat apps read the Open Graph tags; the card image ships with the build
+const ogImage = await page.locator('meta[property="og:image"]').getAttribute('content')
+if (!ogImage?.endsWith('/icons/og.png')) fail(`link preview: og:image is ${ogImage}`)
+const ogRes = await page.request.get(`${BASE}/icons/og.png`)
+if (!ogRes.ok() || !(ogRes.headers()['content-type'] ?? '').includes('png')) fail(`link preview: icons/og.png not served (${ogRes.status()})`)
+
 // street-style tags: planned vs sprawl must both render dense fabric and differ
 // 4 km kept: ramps >= 1 and crossroads >= 20 need the larger area (fail at 2 km)
 await page.goto(`${BASE}/?seed=42&tags=coastal,planned`)
