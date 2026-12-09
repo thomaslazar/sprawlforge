@@ -529,7 +529,7 @@ describe('buildings phase A', () => {
           const drop = ls.filter((x) => x.layout?.kind === 'driveway' && !x.layout.paths && x.layout.entries.length === 2)
           // overscan re-roll (v18): the S42 clinic (B4501) is the skip case, its ground's front reaches no street within 40 m
           expect(drop.length, `${l.blockId} drop-off`).toBe(name === 'S42' || name === 'S426' ? 0 : 1) // water rebuild (v19): the S426 clinic (B3502) is a skip case too: its front ends lie 72 m and 53 m off the block outline (dropoffLot: over 40 m = no loop)
-           // coast road re-roll (v17): the S2268 clinic moved to B5202, whose front faces a street (B5907's did not)
+          // coast road re-roll (v17): the S2268 clinic moved to B5202, whose front faces a street (B5907's did not)
           for (const d of drop) for (const b of G.bldBy.get(l.blockId) ?? []) expect(pairOverlapMax([d.poly, b.footprint])).toBeLessThanOrEqual(0.5)
         }
       })
@@ -927,7 +927,7 @@ describe('highway strip acceptance', () => {
   const H42 = P1
   const H3 = mk(3, 'coastal,medium,dense,balanced,normal,mixed,river')
   const H23 = mk(23, 'coastal,medium,dense,balanced,normal,mixed,river')
-  const STRIP_MIN: Record<number, number> = { 42: 16, 3: 15, 23: 10 } // water rebuild (v19): 42 20 -> 16; baseline 21 / 15 / 10 flagged blocks on 643d64f; spec §1 (the prototype's 18 / 20 / 11 is not an acceptance level); counts pieces
+  const STRIP_MIN: Record<number, number> = { 42: 16, 3: 15, 23: 10 } // water rebuild (v19): 42 20 -> 16 (measured on REF.arcology: 16 pieces on 10 blocks; v18 main gave 23 on 20 with a 4.75 km highway against 4.63 km now, so the v19 coast-shaped highway has fewer blocks flanking it: 51 within 40 m, 5 of style strip; the graph fix did not move it); baseline 21 / 15 / 10 flagged blocks on 643d64f; spec §1 (the prototype's 18 / 20 / 11 is not an acceptance level); counts pieces
   const DEEP_MIN: Record<number, number> = { 42: 3, 3: 2, 23: 3 } // pieces >= 45 m deep per seed; overscan re-roll (v18): seed 3 3 -> 2
   const three: Array<[string, SectorParams]> = FULL ? [['H42', H42], ['H3', H3], ['H23', H23]] : [['H42', H42]] // H42 = REF.arcology
   it.each(three)('%s strip pieces are not below the baseline and 3 or more are 45 m deep', (_, p) => {
