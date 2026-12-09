@@ -147,6 +147,15 @@ describe('generateSector', () => {
     }
   }, 60000) // highway strip (v14): 20000 -> 60000, 5 x 5-10 s on the devcontainer (generator ~25 % slower); 5 sector generations at islands:true — the moat's extra per-sample
   // work (fix: islets carve a moat) pushed this right up against the 5s default
+  it('every in-window river-slice course point lies in the water (within 1 m)', () => {
+    for (const p of [REF.river, REF.water]) {
+      const m = sector(p), sizeM = p.size * 1000, rings = m.terrain.water.flatMap((poly) => poly.map((r) => r.map(([x, y]) => ({ x, y }))))
+      const pts = (m.terrain.riverSlice?.course ?? []).filter((q) => q.x >= 0 && q.x <= sizeM && q.y >= 0 && q.y <= sizeM)
+      expect(pts.length, `river crosses ${p.seed}`).toBeGreaterThan(0)
+      const dry = pts.filter((q) => !m.terrain.water.some((poly) => pointInRings(q, poly.map((r) => r.map(([x, y]) => ({ x, y }))))) && rings.every((r) => distToPolyline(q, [...r, r[0]]) > 1))
+      expect(dry).toEqual([])
+    }
+  })
 })
 
 const block = (id: string, districtId: string, rect: { x: number; y: number; w: number; h: number }): Block => {

@@ -125,14 +125,31 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
   return out
 }
 
-/** shim for bridges and the renderer: the widest reach in the window as one course (ponytail: wide reaches only, no tributary joins) */
-function riverSliceOf(reaches: ReachSlice[], river: boolean): Terrain['riverSlice'] {
-  const rs = reaches.filter(r => r.kind === 'river' && r.centre.length >= 2)
-  if (!river || !rs.length) return null
-  const peak = (r: ReachSlice) => Math.max(...r.widthM)
-  const w = rs.reduce((a, b) => peak(b) > peak(a) ? b : a)
-  const ws = [...w.widthM].sort((a, b) => a - b)
-  return { course: w.centre, width: ws[ws.length >> 1] }
+/** shim for bridges and the renderer: the main stem through the window as one course (ponytail: tributaries are not in riverSlice; the shim goes in Task 16) */
+function riverSliceOf(h: Hydrography, reaches: ReachSlice[], river: boolean): Terrain['riverSlice'] {
+  const pl = (c: Pt[]) => len(c)
+  const best = new Map<string, ReachSlice>() // the longest in-window piece of each river reach
+  for (const r of reaches) if (r.kind !== 'stream' && r.centre.length >= 2 && pl(r.centre) > pl(best.get(r.id)?.centre ?? [])) best.set(r.id, r)
+  if (!river || !best.size) return null
+  const med = (w: number[]) => [...w].sort((a, b) => a - b)[w.length >> 1]
+  const info = new Map(h.reaches.map(r => [r.id, r]))
+  const score = (r: ReachSlice) => pl(r.centre) * med(r.widthM)
+  let main = [...best.values()][0]
+  for (const r of best.values()) if (score(r) > score(main)) main = r
+  const down: ReachSlice[] = [], up: ReachSlice[] = []
+  const seen = new Set([main.id])
+  for (let r = info.get(main.id); r;) { // downstream: the reach starting at this one's end node
+    const n = h.reaches.find(q => q.from === r!.to && !seen.has(q.id) && best.has(q.id))
+    if (!n) break
+    seen.add(n.id); down.push(best.get(n.id)!); r = n
+  }
+  for (let r = info.get(main.id); r;) { // upstream: the inflow with the largest catchment
+    const n = h.reaches.filter(q => q.to === r!.from && !seen.has(q.id) && best.has(q.id)).sort((a, b) => b.catchmentKm2 - a.catchmentKm2)[0]
+    if (!n) break
+    seen.add(n.id); up.unshift(best.get(n.id)!); r = n
+  }
+  const chain = [...up, main, ...down]
+  return { course: chain.flatMap(r => r.centre), width: med(chain.flatMap(r => r.widthM)) }
 }
 
 /** the hydrography clipped into a Terrain over `rect` (metro metres, the window already grown by any pad); local frame, origin at rect's corner */
@@ -156,7 +173,7 @@ function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTer
   const shores = keepWaterLand(shoresIn(h, rect, detailM, wet).map(s => ({ ...s, line: s.line.map(sh) })), water)
   return {
     landform: r.landform, river: r.river, lakes: r.lakes, islands: r.islands, metroSeed: h.metroSeed,
-    water, land, riverSlice: riverSliceOf(reaches.map(loc), r.river), bodies, reaches: reaches.map(loc), shores, streams: streams.map(loc),
+    water, land, riverSlice: riverSliceOf(h, reaches.map(loc), r.river), bodies, reaches: reaches.map(loc), shores, streams: streams.map(loc),
   }
 }
 
