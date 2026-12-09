@@ -154,7 +154,7 @@ export function buildReaches(seed: number, d: Drainage): Reach[] {
     const cut = programme === 'lowland-meander' || programme === 'anabranch' ? cutOffs(centre, widthM) : { centre, width: widthM, oxbows: [] }
     return {
       id: e.id, from: e.from, to: e.to, order: e.order, catchmentKm2: e.catchmentKm2, programme,
-      centre: cut.centre, widthM: cut.width, oxbows: cut.oxbows, bank: 'marsh', asLine: Math.max(...cut.width) < 8,
+      centre: cut.centre, widthM: cut.width, oxbows: cut.oxbows, bank: 'marsh', asLine: Math.max(...wArr) < 8, // by the base width: the apex and crossover factors do not turn a brook into a river
     }
   })
 }

@@ -44,7 +44,7 @@ const survey = (() => {
       const byFrom = new Map<string, Reach[]>()
       rs.forEach((r, i) => {
         if (r.id !== d.edges[i].id || r.widthM.length !== r.centre.length || JSON.stringify(r.centre[0]) !== JSON.stringify(at.get(r.from)) || JSON.stringify(r.centre.at(-1)) !== JSON.stringify(at.get(r.to))) out.idsAndEnds++
-        if (r.asLine !== Math.max(...r.widthM) < 8) out.asLineWrong++
+        if (r.asLine ? Math.max(...r.widthM) >= 8 * 1.36 : Math.max(...r.widthM) < 8 * 0.79) out.asLineWrong++ // asLine is by the base width; the apex factor is at most 1.35, the crossover at least 0.8
         for (let k = 1; k < r.centre.length; k++) if (hyp(r.centre[k - 1], r.centre[k]) > Math.max(26, 1.6 * r.widthM[k])) out.longSteps++ // a cut-off joins stations up to 1.5 W apart, hence 1.6 W
         out.programmes.add(r.programme)
         ;(byFrom.get(r.from) ?? byFrom.set(r.from, []).get(r.from)!).push(r)

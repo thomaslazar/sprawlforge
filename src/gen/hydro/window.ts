@@ -132,7 +132,7 @@ const CHECKS: Record<string, Check> = {
   bayShape: (h, w) => bayShape(h, w) !== null,
   inland: (h, w) => indexOf(h).sea.count(w) === 0 && indexOf(h).estuary.count(w) === 0,
   river: (h, w) => indexOf(h).reach2.count(mid(w)) > 0,
-  noRiver: (h, w) => indexOf(h).reach2.count(w) === 0,
+  noRiver: (h, w) => indexOf(h).reach.count(w) === 0,
   lakes: (h, w) => anyRingOver(h.lakes.map(l => l.ring), w, LAKE_M2),
   noLakes: (h, w) => !anyRingOver(h.lakes.map(l => l.ring), w, LAKE_M2),
   islands: (h, w) => anyRingOver(h.islands.map(i => i.ring), w, ISLAND_M2),
