@@ -206,6 +206,10 @@ and both name pools repeating quickly.
   bounds; needs a real placement rule (largest inscribed area, away from
   arterials and other labels, consistent size per zoom level). Supersedes
   "Better label placement" above for districts.
+- **District labels too small, blend in** ([#9](https://github.com/thomaslazar/sprawlforge/issues/9),
+  liorabel, 2026-12-09) — labels read a size too small at every zoom and
+  sink into darker map elements; try a size bump plus a halo or backing.
+  Close #9 when this ships.
 - **More names, less repetition** — POI and district name pools are too small
   and the patterns repeat; see "Massively extend flavor-pack name tables"
   and "Name uniqueness check" above, which this rework should absorb.
