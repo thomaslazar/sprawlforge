@@ -306,6 +306,19 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
     const at = r.centre[rng.int(2, r.centre.length - 1)]
     for (const l of pondChain(cx, `${r.id}x`, r, at, rng, { inlets: [], outlet: r.id, islandIds: [] }, rng.int(1, 4))) add(l)
   }
+  // a lakes-tag metro with sea also strings ponds along the last stretch of the streams that end at the sea: lakes 1.2-3 km from the coast
+  if (p.sea && p.lakeBias >= 0.5) {
+    const mouths = new Set(d.nodes.filter(n => n.kind === 'mouth').map(n => n.id))
+    for (const r of reaches) {
+      const rng = mulberry32(hashSeed(seed, 'lake-coastal', r.id))
+      if (!mouths.has(r.to) || r.centre.length < 8 || !rng.chance(0.85)) continue
+      let k = r.centre.length - 1, run = 0
+      const want = 1200 + 1800 * rng.next()
+      while (k > 2 && run < want) { run += hyp(r.centre[k], r.centre[k - 1]); k-- }
+      if (run < 1000) continue
+      for (const l of pondChain(cx, `${r.id}c`, r, r.centre[k], rng, { inlets: [], outlet: r.id, islandIds: [] }, rng.int(2, 4))) add(l)
+    }
+  }
   for (const r of reaches) for (const o of oxbowsOf(seed, r)) add({ id: o.id, programme: 'oxbow', ring: o.ring, islandIds: [], inlets: [], outlet: null, ampM: o.ampM })
   // disjoint: a later lake (ponds, oxbows come last) that overlaps an earlier one is dropped, with its islands
   const kept: { l: Lake; draw: Pt[]; box: ReturnType<typeof bboxOf> }[] = []
