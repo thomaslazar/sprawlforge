@@ -3,7 +3,7 @@ import { boxOf, pointInRings, ringArea, ringCentroid, segHit, segmentsIntersect,
 import { distToPolyline } from '../geometry'
 import type { Rng } from '../rng'
 import type { ParkingLayout } from '../types'
-import { boxRing, type FitBox } from './fitbox'
+import { boxRing, fitBox, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import { cleanRing } from './shapes'
 import { PARK, nearestEdge, ringGap, type BoxEdge } from './parking'
@@ -393,6 +393,8 @@ function mergeRings(rs0: Pt[][]): Pt[] | null {
   }))
   return one(tied)
 }
+/** the ring's longest edge as a chord */
+const longestEdge = (r: Pt[]): [Pt, Pt] => r.reduce<[Pt, Pt]>((b, a, i) => { const c = r[(i + 1) % r.length]; return dist(a, c) > dist(b[0], b[1]) ? [a, c] : b }, [r[0], r[1]])
 /** a ring without its spikes: a vertex where the ring turns back on itself (within 1 degree) goes, until none is left */
 const unspike = (r0: Pt[]): Pt[] => {
   const r = r0.slice()
@@ -669,6 +671,9 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     if (Math.abs(ringArea(poly)) < MIN_PIECE && !out.drives.some((d) => ringGap(poly, d.poly) <= 0.05)) {
       const i = lotAt, ring = i >= 0 ? mergeRings([lots[i].poly, poly]) : null
       if (!ring) return false
+      // the merged ring must still hold what the lot held: a notch where the piece meets the lot's edge cuts the fit box (P1 B5402 LOT00732 held 11 x 10, the merge only 11 x 9.7, v19)
+      const fitArea = (r: Pt[]) => { const b = fitBox(r, longestEdge(r)); return b.w * b.d }
+      if (fitArea(ring) < fitArea(lots[i].poly) - 0.5) return false
       // the lot (the one whose aisle end the join leaves) is replaced by a copy holding the piece; the join's centreline is kept where it runs inside that ring
       const old = lots[i], L = lay(old)!, path = l.parking!.layout.path!, inside = path.slice(1).flatMap((q, k) => clipSegmentToRing(path[k], q, ring)).map(([a, b]) => [a, b])
       const copy: LotOut = { ...old, poly: ring, parking: { ...old.parking!, layout: { ...L, paths: [...(L.paths ?? []), ...inside] } } }
