@@ -2,7 +2,7 @@ import type { Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed } from '../rng'
 import { fractalNoise2D } from '../noise'
-import { METRO_SIZE, type CharacterField, type CoastStretch, type Reach } from './types'
+import { METRO_SIZE, type CharacterField, type Reach } from './types'
 
 const NOISE_M = 9000       // lattice size of the base noise, m: districts are a few km across
 const CORE_M = 16000       // the rise toward the metro centre fades out at this distance
@@ -10,9 +10,9 @@ const MOUTH_M = 3000       // and toward an estuary mouth at this one
 
 /**
  * Spec 8.3: low-frequency noise in [0, 1] (0 green, 0.5 residential, 1 corp or industrial) plus a rise toward the metro core and the
- * estuary mouths (ends of `estuaryReachIds`). `coast` is accepted for the spec's signature: the field itself is metro-wide.
+ * estuary mouths (the last centre point of each of `estuaryReachIds`: reaches run seaward, so the end is the mouth).
  */
-export function characterField(seed: number, _coast: CoastStretch[], reaches: Reach[], estuaryReachIds: string[] = []): CharacterField {
+export function characterField(seed: number, reaches: Reach[], estuaryReachIds: string[] = []): CharacterField {
   const noise = fractalNoise2D(hashSeed(seed, 'character'), 3)
   const mouths: Pt[] = reaches.filter(r => estuaryReachIds.includes(r.id)).map(r => r.centre[r.centre.length - 1])
   const c0 = METRO_SIZE / 2

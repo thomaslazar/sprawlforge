@@ -29,6 +29,7 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
   const obstacles = [...(ctx.lakes ?? []).map(l => refineLake(l, seed, 40)), ...(ctx.islands ?? []).map(i => refineIsland(i, seed, 40))].map(ring => ({ ring, box: bboxOf(ring) }))
   const centres = reaches.map(r => ({ r, box: bboxOf(r.centre) }))
   const basins: Basin[] = []
+  const boxes = new Map(coast.map(s => [s, bboxOf(s.line)]))
   const out = coast.map((s): CoastStretch => {
     const rng = mulberry32(hashSeed(seed, 'waterfront', s.id))
     const built = builtAt(character(pointAtT(s.line, 0.5)), rng.next()), wantBasin = rng.next() < 0.5, depth = 80 + 320 * rng.next(), lenRoll = rng.next(), posRoll = rng.next()
@@ -59,28 +60,39 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
   function blocked(ring: Pt[], own: CoastStretch): boolean {
     const box = bboxOf(ring), pad = CLEAR_M, near = (o: { x: number; y: number; w: number; h: number }) => o.x < box.x + box.w + pad && o.x + o.w > box.x - pad && o.y < box.y + box.h + pad && o.y + o.h > box.y - pad
     for (const o of obstacles) if (near(o.box) && (ringsMeet(ring, o.ring) || tooClose(ring, o.ring))) return true
-    for (const bs of basins) if (ringsMeet(ring, bs.ring) || tooClose(ring, bs.ring)) return true
+    for (const bs of basins) if (near(bboxOf(bs.ring)) && (ringsMeet(ring, bs.ring) || tooClose(ring, bs.ring))) return true
     for (const c of centres) {
       if (!near(c.box)) continue
-      for (let i = 0; i < c.r.centre.length; i++) if (inside(ring, c.r.centre[i], c.r.widthM[i] / 2 + CLEAR_M)) return true
+      for (let i = 0; i < c.r.centre.length; i++) {
+        const p = c.r.centre[i], pd = c.r.widthM[i] / 2 + CLEAR_M
+        if (p.x >= box.x - pd && p.x <= box.x + box.w + pd && p.y >= box.y - pd && p.y <= box.y + box.h + pd && inside(ring, p, pd)) return true
+      }
     }
     for (const s of coast) { // another stretch of the coast crossing or inside the rectangle (a peninsula, the far shore of an inlet)
-      if (s === own) continue
+      if (s === own || !near(boxes.get(s)!)) continue
       if (s.line.some(p => inside(ring, p, 0))) return true
       for (let i = 0; i < ring.length; i++) for (let j = 1; j < s.line.length; j++) if (segmentsIntersect(ring[i], ring[(i + 1) % 4], s.line[j - 1], s.line[j])) return true
     }
     return false
   }
   const noCanal = new Set(ctx.estuaryReachIds ?? [])
-  const rs = reaches.map((r): Reach => {
+  const rsOut: Reach[] = []
+  const rs = reaches.map((r, i): Reach => rsOut[i] = ((): Reach => {
     if (r.asLine || noCanal.has(r.id) || r.centre.length < 2) return r
     const rng = mulberry32(hashSeed(seed, 'waterfront', r.id))
     if (!builtAt(character(pointAtT(r.centre, 0.5)), rng.next())) return r
     const centre = simplifyPolyline(r.centre, CHORD_M)
     if (centre.length < 2 || polylineLength(centre) < 1) return r
+    const cb = bboxOf(centre) // chords cut corners: not where one would cross a reach that does not share a node with this one
+    for (let j = 0; j < reaches.length; j++) {
+      const o = rsOut[j] ?? reaches[j], ob = centres[j].box
+      if (j === i || o.from === r.from || o.from === r.to || o.to === r.from || o.to === r.to) continue
+      if (cb.x > ob.x + ob.w || ob.x > cb.x + cb.w || cb.y > ob.y + ob.h || ob.y > cb.y + cb.h) continue
+      for (let a = 1; a < centre.length; a++) for (let b = 1; b < o.centre.length; b++) if (segmentsIntersect(centre[a - 1], centre[a], o.centre[b - 1], o.centre[b])) return r
+    }
     const w = Math.max(CANAL_MIN_W, r.widthM.reduce((x, y) => x + y, 0) / r.widthM.length)
     return { ...r, programme: 'canalised', bank: 'quay', centre, widthM: centre.map(() => w), oxbows: [] }
-  })
+  })())
   return { coast: out, reaches: rs, basins }
 }
 
