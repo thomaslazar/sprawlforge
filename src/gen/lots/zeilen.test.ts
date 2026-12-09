@@ -12,7 +12,7 @@ import { offsetSlab, lSlab } from './shapes'
 import { entranceFacades, frontLots } from './entrance'
 import { layoutPiece } from './layout'
 import { sidesOf } from './setback'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Rng } from '../rng'
 import { ZEILEN_VARIANTS, drawZeilen, layZeilen, serveFacing, slabDetails, zeilenFronts, type Zeilen, type ZeilenVariant } from './zeilen'
 

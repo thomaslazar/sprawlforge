@@ -1,7 +1,7 @@
 import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { Pt } from '../geometry'
-import { sampleTerrain } from '../terrain'
+import { sampleTerrain } from '../hydro/sample'
 import { effectiveIrregularity } from '../sector/zoning'
 import type { SectorParams, Terrain } from '../types'
 import { PLAN_CELL, buildPatches, buildRoadField, boundaryBasis, radialBasis, shoreProfile, shoreTangent } from './field'

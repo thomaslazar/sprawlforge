@@ -9,7 +9,7 @@
  * One sector generation takes ~17 s. All points are map metres (x, y), rounded to 0.1 m.
  */
 import { ringCentroid, type Pt } from '../../src/gen/geometry'
-import { distToPolyline } from '../../src/gen/terrain/rivers'
+import { distToPolyline } from '../../src/gen/geometry'
 import { generateSector } from '../../src/gen/sector/generate'
 import { useName } from '../../src/gen/lots/uses'
 import { stateFromSearch } from '../../src/app/params'

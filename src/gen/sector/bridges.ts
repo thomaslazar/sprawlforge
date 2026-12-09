@@ -2,7 +2,7 @@ import { angleGapLines, bboxOf, onWindowEdge, pointAtT, pointInRings, polylineLe
 import { RING_ID_PREFIX } from '../landmarks/place'
 import type { RoadIndex } from '../streets/trace'
 import { PIN_SLACK, smoothBends } from '../streets/smooth'
-import { distToPolyline, nearestOnPolyline } from '../terrain/rivers'
+import { distToPolyline, nearestOnPolyline } from '../geometry'
 import type { Road, Terrain } from '../types'
 import * as trig from '../math'
 

@@ -1,7 +1,7 @@
 import { difference, inflate, intersection, stroke, union, type Geom } from '../clip'
 import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 import type { Rng } from '../rng'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { fitBox, subBox } from './fitbox'
 import { solids, type LotOut } from './layout'
 import { simpleParts } from './strips'

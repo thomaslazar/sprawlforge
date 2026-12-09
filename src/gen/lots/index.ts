@@ -1,6 +1,6 @@
 import { difference, intersection, type Geom } from '../clip'
 import { type Box, boxOf, convexApart, insideConvex, pointInRings, polylineLength, type Pt, ringArea, ringCentroid, segmentsIntersect } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
 import { simplifyFace } from '../streets/graph'

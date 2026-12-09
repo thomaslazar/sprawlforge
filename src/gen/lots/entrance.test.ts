@@ -7,7 +7,7 @@ import { intersection } from '../clip'
 import type { Bld, LotOut } from './layout'
 import { connected, detourFaults, distToRing, extensionFaults, insideRing, legAngle, pairOverlapMax, rectPoly, ringGap } from './fixtures'
 import { onStreet } from './parking'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { sidesOf } from './setback'
 import { parkLot } from './layout'
 

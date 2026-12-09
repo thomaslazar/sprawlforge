@@ -33,7 +33,14 @@ const hits = (pts: Pt[], s: number): boolean => { const b = box(pts, 0); return 
 export function cropToWindow(m: SectorModel, sizeM: number, pad: number): SectorModel {
   const s = shiftBy(m, pad)
   const ring = (r: Array<[number, number]>) => r.map(([x, y]) => [x - pad, y - pad] as [number, number])
-  const terrain = { ...s.terrain, water: m.terrain.water.map((p) => p.map(ring)), land: m.terrain.land.map((p) => p.map(ring)) }
+  const t = m.terrain, pts = (l: Pt[]) => l.map((p) => ({ x: p.x - pad, y: p.y - pad }))
+  const terrain = {
+    ...s.terrain, water: t.water.map((p) => p.map(ring)), land: t.land.map((p) => p.map(ring)),
+    bodies: t.bodies?.map((b) => ({ ...b, poly: b.poly.map(ring) })),
+    reaches: t.reaches?.map((r) => ({ ...r, centre: pts(r.centre) })),
+    streams: t.streams?.map((r) => ({ ...r, centre: pts(r.centre) })),
+    shores: t.shores?.map((r) => ({ ...r, line: pts(r.line) })),
+  }
   const blocks = s.blocks.filter((b) => hits(b.footprint, sizeM))
   const blockIds = new Set(blocks.map((b) => b.id))
   const buildings = s.buildings.filter((b) => blockIds.has(b.blockId))

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ringArea, type Pt } from '../geometry'
-import { sampleTerrain } from '../terrain'
+import { sampleTerrain } from '../hydro/sample'
 import type { Road, SectorParams } from '../types'
 import {
   buildPlanarGraph, clipFacesToLand, degree4Vertices, snapStreets, facesOf, dropSlivers, pruneDanglers, simplifyFace, repeatSpans, isPalindromeSpan, windowRing,

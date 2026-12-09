@@ -125,6 +125,16 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
   return out
 }
 
+/** shim for bridges and the renderer: the widest reach in the window as one course (ponytail: wide reaches only, no tributary joins) */
+function riverSliceOf(reaches: ReachSlice[], river: boolean): Terrain['riverSlice'] {
+  const rs = reaches.filter(r => r.kind === 'river' && r.centre.length >= 2)
+  if (!river || !rs.length) return null
+  const peak = (r: ReachSlice) => Math.max(...r.widthM)
+  const w = rs.reduce((a, b) => peak(b) > peak(a) ? b : a)
+  const ws = [...w.widthM].sort((a, b) => a - b)
+  return { course: w.centre, width: ws[ws.length >> 1] }
+}
+
 /** the hydrography clipped into a Terrain over `rect` (metro metres, the window already grown by any pad); local frame, origin at rect's corner */
 function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTerrain): Terrain {
   // land past the metro edge counts as land: water is clipped to the metro
@@ -146,7 +156,7 @@ function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTer
   const shores = keepWaterLand(shoresIn(h, rect, detailM, wet).map(s => ({ ...s, line: s.line.map(sh) })), water)
   return {
     landform: r.landform, river: r.river, lakes: r.lakes, islands: r.islands, metroSeed: h.metroSeed,
-    water, land, riverSlice: null, bodies, reaches: reaches.map(loc), shores, streams: streams.map(loc),
+    water, land, riverSlice: riverSliceOf(reaches.map(loc), r.river), bodies, reaches: reaches.map(loc), shores, streams: streams.map(loc),
   }
 }
 

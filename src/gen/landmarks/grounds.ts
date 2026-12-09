@@ -1,7 +1,7 @@
 import { union } from '../clip'
 import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 import { clipSegmentToRing } from '../streets/lots'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Arcology, Block, District, Road } from '../types'
 import * as trig from '../math'
 

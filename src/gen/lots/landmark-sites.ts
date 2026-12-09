@@ -1,5 +1,5 @@
 import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Rng } from '../rng'
 import type { Block, District, LandmarkKind, ZoneType } from '../types'
 import type { DensityClass } from './shapes'

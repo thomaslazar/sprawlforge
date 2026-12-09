@@ -4,7 +4,7 @@ import { inWater } from '../sector/bridges'
 import { simplifyFace } from '../streets/graph'
 import { STRIP_HALF, levelAt, nearestT } from '../streets/highway'
 import type { RoadIndex } from '../streets/trace'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Road, RoadClass, Terrain } from '../types'
 import * as trig from '../math'
 

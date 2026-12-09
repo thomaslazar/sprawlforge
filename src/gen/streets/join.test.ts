@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Pt } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { crossingGuard, joinCurve, joinFreeEnds } from './join'
 import { maxBendDeg } from './testutil'
 import { MAJOR, RoadIndex } from './trace'

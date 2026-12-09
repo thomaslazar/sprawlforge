@@ -2,7 +2,7 @@ import type { Pt } from '../../src/gen/geometry'
 import { hashSeed, mulberry32 } from '../../src/gen/rng'
 import { inWater } from '../../src/gen/sector/bridges'
 import { effectiveIrregularity } from '../../src/gen/sector/zoning'
-import { sampleTerrain } from '../../src/gen/terrain'
+import { sampleTerrain } from '../../src/gen/hydro/sample'
 import { buildRoadField, type RoadField } from '../../src/gen/streets/field'
 import {
   MAJOR, MINOR, RoadIndex, poissonSeeds, riverCrossingSeeds, seedsAlong, traceLayer,

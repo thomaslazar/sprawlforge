@@ -1,6 +1,6 @@
 import { ringArea, ringCentroid, type Pt } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { isLandmarkBlock } from '../streets/lots'
 import type { Landmarks } from './place'
 import { landM2 } from '../sector/bridges'

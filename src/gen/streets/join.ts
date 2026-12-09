@@ -2,7 +2,7 @@ import { angleGapLines, inWindow, onWindowEdge, PARALLEL_ANGLE, pointAtT, pointI
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { inWater, nearWater } from '../sector/bridges'
 import type { Road, Terrain } from '../types'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { PIN_SLACK, smoothBends } from './smooth'
 import type { RoadIndex } from './trace'
 import * as trig from '../math'

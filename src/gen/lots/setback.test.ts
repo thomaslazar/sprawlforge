@@ -4,7 +4,7 @@ import type { Road, Terrain } from '../types'
 import { RoadIndex } from '../streets/trace'
 import { difference } from '../clip'
 import { boxOf } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { SIMPLIFY_SLACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, type SetbackCtx } from './setback'
 import { circleRing, distToRing, dryTerrain, expectBox, rectPoly } from './fixtures'
 

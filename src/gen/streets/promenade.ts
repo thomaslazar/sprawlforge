@@ -1,7 +1,7 @@
 import { inWindow, polylineLength, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { inWater } from '../sector/bridges'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Road, Terrain } from '../types'
 import { smoothBends } from './smooth'
 import * as trig from '../math'

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { polylineLength, type Pt } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Road, RoadClass } from '../types'
 import { dropStreetHairpins, weldConverging } from './cleanup'
 import { RoadIndex } from './trace'

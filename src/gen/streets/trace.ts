@@ -2,7 +2,7 @@ import { angleGapLines, bboxOf, inWindow, onWindowEdge, PARALLEL_ANGLE, pointAtT
 import type { Rng } from '../rng'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { highwayBlocksDeck, inWater, nearWater } from '../sector/bridges'
-import { distToPolyline, nearestOnPolyline } from '../terrain/rivers'
+import { distToPolyline, nearestOnPolyline } from '../geometry'
 import type { Road, RoadClass, Terrain } from '../types'
 import { shoreTangent, type RoadField } from './field'
 import { crossingGuard, HOOK_MIN_WALK, joinCurve, JOIN_AHEAD } from './join'

@@ -11,10 +11,10 @@ import {
 } from '../streets/graph'
 import { weldConverging } from '../streets/cleanup'
 import { FRONTAGE_ID_PREFIX, RoadIndex, endKey, pruneDangling } from '../streets/trace'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { SIDEWALK, clipSegmentToRing, insetRing, isStripBlock, longestEdgeAngle } from '../streets/lots'
 import { fillLots } from '../lots'
-import { sampleTerrain } from '../terrain'
+import { sampleTerrain } from '../hydro/sample'
 import { HIGHWAY_WIDTH, joinFrontageEnds, trimFrontage } from '../streets/highway'
 import { GENERATOR_VERSION, type Block, type District, type HighwaySegment, type Road, type SectorModel, type SectorParams, type Terrain } from '../types'
 import { cropToWindow, OVERSCAN } from './overscan'
@@ -451,7 +451,7 @@ export function lotStageInputs(params: SectorParams) {
   const sizeM = params.size * 1000 + 2 * OVERSCAN
   const pack = getPack(params.pack)
 
-  const terrain = sampleTerrain(params, params.size * 1000, OVERSCAN)
+  const terrain = sampleTerrain(params, undefined, OVERSCAN)
   const { highway, arterials, streets: tracedStreets, frontage, arcologies, megablocks, decayEnds } = traceRoads(params, terrain, sizeM)
   const boundaries = [windowRing(sizeM), ...terrain.land.map((poly) => poly[0].map(([x, y]) => ({ x, y })))]
 

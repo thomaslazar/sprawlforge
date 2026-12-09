@@ -1,7 +1,7 @@
 import type { Pt } from '../geometry'
 import { bboxOf, pointInRings, ringCentroid } from '../geometry'
 import { irregularityField } from '../streets/irregularity'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import type { District, LandmarkFlags, SectorParams, Terrain, ZoneType } from '../types'
 

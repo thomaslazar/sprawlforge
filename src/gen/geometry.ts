@@ -348,3 +348,27 @@ export function insideConvex(a: Pt[], b: Pt[], eps = 1e-6): boolean {
   }
   return true
 }
+
+export function distToPolyline(p: Pt, line: Pt[]): number {
+  return nearestOnPolyline(p, line).dist
+}
+
+/** distance to the polyline plus normalized progress (0 source → 1 mouth) */
+export function nearestOnPolyline(p: Pt, line: Pt[]): { dist: number; t01: number } {
+  let best = Infinity
+  let bestT = 0
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i]
+    const b = line[i + 1]
+    const abx = b.x - a.x
+    const aby = b.y - a.y
+    const len2 = abx * abx + aby * aby || 1
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2))
+    const d = trig.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby))
+    if (d < best) {
+      best = d
+      bestT = (i + t) / (line.length - 1)
+    }
+  }
+  return { dist: best, t01: bestT }
+}

@@ -4,8 +4,8 @@ import { pointAtT, polylineLength, type Pt } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
 import { resolveTags } from '../../app/tags'
-import { sampleTerrain } from '../terrain'
-import { distToPolyline } from '../terrain/rivers'
+import { sampleTerrain } from '../hydro/sample'
+import { distToPolyline } from '../geometry'
 import type { District, HighwaySegment, Road, SectorParams, Terrain, ZoneType } from '../types'
 import {
   FRONTAGE_ID_PREFIX, HIGHWAY_OPTS, HIGHWAY_WIDTH, FRONTAGE_OFF, HIGHWAY_DECK_MAX, assignHighwayLevels, buildInterchanges, HALF_CHANCE, cutStreetsAtGround, highwayCrossings, levelAt, traceHighway, frontageRoads, trimFrontage, joinFrontageEnds, frontageStretches, stretchOf, offsetAt, FRONTAGE_EXTRAS, type Stretch,

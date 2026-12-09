@@ -13,7 +13,7 @@ export { ringGap }
 import { boxOf, pointInRings, ringArea, segHit, segmentsIntersect, type Pt } from '../geometry'
 import { difference, intersection } from '../clip'
 import type { Terrain } from '../types'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 
 export const rectPoly = (x: number, y: number, w: number, h: number): Pt[] => [
   { x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h },
@@ -23,7 +23,7 @@ export const dryTerrain: Terrain = {
   landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 0,
   water: [],
   land: [[[[0, 0], [4000, 0], [4000, 4000], [0, 4000]]]],
-  riverSlice: null,
+  riverSlice: null, bodies: [], reaches: [], shores: [], streams: [],
 }
 
 export const circleRing = (c: Pt, r: number, n: number): Pt[] =>

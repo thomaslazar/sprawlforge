@@ -1,6 +1,6 @@
 import type { Pt } from '../gen/geometry'
 import { pointAtT, polylineLength, slicePolyline } from '../gen/geometry'
-import { nearestOnPolyline } from '../gen/terrain/rivers'
+import { nearestOnPolyline } from '../gen/geometry'
 import { buildPlanarGraph, degree4Vertices } from '../gen/streets/graph'
 import { HIGHWAY_WIDTH } from '../gen/streets/highway'
 import type { HighwaySegment, Road, SectorModel } from '../gen/types'

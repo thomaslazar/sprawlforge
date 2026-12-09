@@ -1,6 +1,6 @@
 import { difference, intersection, union, type MultiPolygon } from '../clip'
 import { boxOf, pointInRings, ringArea, ringCentroid, segHit, segmentsIntersect, type Box, type Pt } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Rng } from '../rng'
 import type { ParkingLayout } from '../types'
 import { boxRing, type FitBox } from './fitbox'

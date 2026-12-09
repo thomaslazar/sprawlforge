@@ -11,7 +11,7 @@ import { dryStreetPieces, inWater, isLakeShore, joinRiverStubs, truncateUnlandab
 import { joinFreeEnds } from '../streets/join'
 import { shorePromenade } from '../streets/promenade'
 import { dropStreetHairpins } from '../streets/cleanup'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { effectiveIrregularity } from './zoning'
 import * as trig from '../math'
 
