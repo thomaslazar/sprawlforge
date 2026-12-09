@@ -87,6 +87,13 @@ describe('generateSector', () => {
       for (const p of m.pois) expect(inWater(m.terrain, p.at)).toBe(false)
     }
   })
+  it('no landmark centre lies in water: a park piece wrapped round a bay is no site (lots fit)', () => {
+    const inWater = (t: Terrain, p: { x: number; y: number }) => t.water.some((poly) => pointInRings(p, poly.map((ring) => ring.map(([x, y]) => ({ x, y })))))
+    for (const p of [REF.arcology, REF.planned, REF.bay]) {
+      const m = sector(p)
+      for (const l of m.landmarks) expect(inWater(m.terrain, l.center), `${l.id} ${l.kind}`).toBe(false)
+    }
+  })
   it('roads include one highway with segments and crossings', () => {
     const m = sector(base)
     const hw = m.roads.filter((r) => r.class === 'highway')

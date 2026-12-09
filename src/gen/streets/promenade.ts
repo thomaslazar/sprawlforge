@@ -22,13 +22,32 @@ const WALKABLE = new Set(['quay', 'beach'])
 /** a promenade keeps this far from the water (m) */
 const OFF_MIN = 15, OFF_MAX = 40
 
-/** the walkable shore edges of every body (sea, lake, river); `ring` is the shore line, `i` the edge index along it */
+/** slices of one shore that touch within this (m) are one stretch: the hydrography splits it at every type change */
+const JOIN_M = 6
+/** the offset eases from the road end's own distance to the 15-40 m band over this run from each end (m) */
+const TAPER = 100
+
+/**
+ * the walkable shore edges of every body (sea, lake, river). Contiguous quay and beach slices chain into one stretch (a promenade bridges a
+ * quay-beach change); a marsh, cliff or rock slice breaks the chain. `ring` is the chain, `i` the edge index along it.
+ */
 function shoreEdges(terrain: Terrain): Seg[] {
-  const out: Seg[] = []
-  ;(terrain.shores ?? []).forEach((s, ring) => {
-    if (!WALKABLE.has(s.type)) return
-    for (let i = 0; i + 1 < s.line.length; i++) out.push({ a: s.line[i], b: s.line[i + 1], ring, i })
-  })
+  const pool = (terrain.shores ?? []).filter((s) => WALKABLE.has(s.type) && s.line.length >= 2).map((s) => s.line), out: Seg[] = []
+  const near = (p: Pt, q: Pt) => dist(p, q) <= JOIN_M
+  for (let ring = 0; pool.length; ring++) {
+    const c = [...pool.pop()!]
+    for (let grown = true; grown;) {
+      grown = false
+      for (let k = 0; k < pool.length && !grown; k++) {
+        const l = pool[k], end = c[c.length - 1], start = c[0]
+        const next = near(end, l[0]) ? l.slice(1) : near(end, l[l.length - 1]) ? [...l].reverse().slice(1) : null
+        const prev = near(start, l[l.length - 1]) ? l.slice(0, -1) : near(start, l[0]) ? [...l].reverse().slice(0, -1) : null
+        if (next) c.push(...next); else if (prev) c.unshift(...prev); else continue
+        pool.splice(k, 1); grown = true
+      }
+    }
+    for (let i = 0; i + 1 < c.length; i++) out.push({ a: c[i], b: c[i + 1], ring, i })
+  }
   return out
 }
 
@@ -85,7 +104,10 @@ function pathBetween(a: End, b: End, sea: Seg[], terrain: Terrain, sizeM: number
   const chord = dist(a.p, b.p)
   if (chord < MIN_GAP || chord > MAX_GAP) return null
   const n = Math.ceil(chord / STEP), pts = [a.p]
-  for (let i = 1; i < n; i++) pts.push(atOffset(lerp(a.p, b.p, i / n), sea, Math.min(OFF_MAX, Math.max(OFF_MIN, a.d + ((b.d - a.d) * i) / n))))
+  for (let i = 1; i < n; i++) {
+    const raw = a.d + ((b.d - a.d) * i) / n, banded = Math.min(OFF_MAX, Math.max(OFF_MIN, raw)), w = Math.min(1, (Math.min(i, n - i) * chord) / n / TAPER)
+    pts.push(atOffset(lerp(a.p, b.p, i / n), sea, raw + (banded - raw) * w)) // an end keeps its own distance, the run settles into the band
+  }
   pts.push(b.p)
   for (let i = 1; i < pts.length; i++) if (dist(pts[i - 1], pts[i]) > 4 * STEP) return null // the offset jumped (a headland or an inlet)
   if (polylineLength(pts) > DETOUR * chord) return null
