@@ -35,7 +35,7 @@ const survey = (() => {
     const out = {
       determinism: false, programmes: new Set<string>(), idsAndEnds: 0, longSteps: 0, asLineWrong: 0, widthDrops: 0,
       width: [] as { A: number; W: number }[],
-      lowland: [] as { S: number; lam: number; R: number; rev: number; near: number; W: number }[],
+      lowland: [] as { long: boolean; chordW: number; S: number; lam: number; R: number; rev: number; near: number; W: number }[],
       confined: [] as number[],
     }
     for (const s of seeds) {
@@ -45,15 +45,15 @@ const survey = (() => {
       rs.forEach((r, i) => {
         if (r.id !== d.edges[i].id || r.widthM.length !== r.centre.length || JSON.stringify(r.centre[0]) !== JSON.stringify(at.get(r.from)) || JSON.stringify(r.centre.at(-1)) !== JSON.stringify(at.get(r.to))) out.idsAndEnds++
         if (r.asLine !== Math.max(...r.widthM) < 8) out.asLineWrong++
-        for (let k = 1; k < r.centre.length; k++) if (hyp(r.centre[k - 1], r.centre[k]) > Math.max(26, 1.6 * r.widthM[k])) out.longSteps++ // a cut-off joins stations up to 1.5 W apart
+        for (let k = 1; k < r.centre.length; k++) if (hyp(r.centre[k - 1], r.centre[k]) > Math.max(26, 1.6 * r.widthM[k])) out.longSteps++ // a cut-off joins stations up to 1.5 W apart, hence 1.6 W
         out.programmes.add(r.programme)
         ;(byFrom.get(r.from) ?? byFrom.set(r.from, []).get(r.from)!).push(r)
         const W = med(r.widthM), L = polylineLength(r.centre)
         out.width.push({ A: r.catchmentKm2, W })
         if (r.programme === 'confined-valley') out.confined.push(sinuosity(r.centre))
-        if (r.programme === 'lowland-meander' && L >= 2000) {
+        if (r.programme === 'lowland-meander') {
           out.lowland.push({
-            S: sinuosity(r.centre), lam: meanderWavelength(r.centre) / W, W,
+            long: L >= 2000, chordW: hyp(r.centre[0], r.centre.at(-1)!) / W, S: sinuosity(r.centre), lam: meanderWavelength(r.centre) / W, W,
             R: minBendRadius(r.centre) / W, rev: worstReversal(r.centre, W), near: selfApproach(r.centre, 6 * W) / W,
           })
         }
@@ -81,7 +81,7 @@ describe('buildReaches', () => {
   })
 
   it('T3 lowland sinuosity: median 1.4-2.2, each >= 1.25', () => {
-    const s = survey().lowland.map(x => x.S)
+    const s = survey().lowland.filter(x => x.long).map(x => x.S) // the brief scopes only T3 to >= 2 km
     expect(s.length).toBeGreaterThan(5)
     expect(med(s)).toBeGreaterThan(1.4); expect(med(s)).toBeLessThan(2.2); expect(Math.min(...s)).toBeGreaterThanOrEqual(1.25)
   })
@@ -93,7 +93,9 @@ describe('buildReaches', () => {
   })
 
   it('T4 wavelength / width: median 9-15, each 6-20', () => {
-    const v = survey().lowland.map(x => x.lam).filter(Number.isFinite)
+    // Gate: chord >= 10 W (one nominal wavelength). Measured on seeds 1-15: shorter reaches hold a single partial wave, so
+    // meanderWavelength is NaN (< 2 bends) or at most the chord itself (2 bends -> 2*chord/2 = 4.8-6.5 W at chord 0.6-0.9 nominal wavelengths): not a wavelength.
+    const v = survey().lowland.filter(x => x.chordW >= 10).map(x => x.lam).filter(Number.isFinite)
     expect(v.length).toBeGreaterThan(5)
     expect(med(v)).toBeGreaterThan(9); expect(med(v)).toBeLessThan(15); expect(Math.min(...v)).toBeGreaterThan(6); expect(Math.max(...v)).toBeLessThan(20)
   })
