@@ -6,7 +6,7 @@ import type { Reach } from './types'
 const BAR_MIN_W = 60   // point bars from this width up
 const DISC = 12        // vertices per round join
 
-/** Catmull-Rom densify, only where the chord sagitta (about L * turn / 4) exceeds detailM / 8: meanders are already smooth, so usually not at all. Widths linear. */
+/** Catmull-Rom densify, only where the chord sagitta (about L * turn / 4) exceeds detailM / 8 (detailM / 4 left a 10 m sector bank up to 4.4 m off the 1 m one at a pond neck, T2b: the battlemap must stay within 3 m of the sector's shoreline): meanders are already smooth, so usually not at all. Widths linear. */
 function densify(c: Pt[], w: number[], detailM: number): { c: Pt[]; w: number[] } {
   const oc: Pt[] = [c[0]], ow = [w[0]]
   const head = (i: number) => trig.atan2(c[i + 1].y - c[i].y, c[i + 1].x - c[i].x)

@@ -2,9 +2,9 @@ import type { Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
 
-/** the sector's detail: levels finer than this never reach a sector, so their displacement is capped (see refine) to keep the battlemap shoreline within SECTOR_DETAIL_M * FINE_CAP * 2 = 3 m of the sector's (T2b) */
+/** the sector's detail: levels finer than this never reach a sector, so their displacement is capped (see refine) to keep the battlemap shoreline within about 20 m x FINE_CAP = 1.6 m of the sector's (T2b) */
 const SECTOR_DETAIL_M = 10
-const FINE_CAP = 0.15
+const FINE_CAP = 0.08
 
 export interface RefineOpts {
   downToM: number

@@ -1,4 +1,5 @@
-import { intersection, difference, type MultiPolygon, type Polygon, type Ring } from '../clip'
+import * as trig from '../math'
+import { intersection, difference, union, type MultiPolygon, type Polygon, type Ring } from '../clip'
 import { ringArea, type Pt, type Rect } from '../geometry'
 import type { ResolvedTerrain } from './tags'
 import type { ReachSlice, ShoreSlice, Terrain } from '../types'
@@ -8,6 +9,9 @@ import { bodiesIn } from './bodies'
 import { METRO_SIZE, type Hydrography, type ShoreType, type WaterBody } from './types'
 
 const MIN_M2 = 1
+const SEAM_M = 0.5
+const MIN_SHORE_M = 4
+const len = (l: Pt[]) => l.slice(1).reduce((t, p, i) => t + trig.hypot(p.x - l[i].x, p.y - l[i].y), 0)
 const SECTOR_DETAIL_M = 10
 const meets = (a: Rect, b: Rect) => a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
 const box = (pts: Pt[], g: number): Rect => {
@@ -94,24 +98,52 @@ function reachesIn(h: Hydrography, rect: Rect): { reaches: ReachSlice[]; streams
   return { reaches, streams }
 }
 
+/** keeps the stretches of the shore lines that lie on the boundary of the unioned water (within SEAM_M), dropping water-water seams and split cuts */
+function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] {
+  const CELL_M = 32, grid = new Map<string, [number, number, number, number][]>(), key = (i: number, j: number) => `${i},${j}`
+  for (const poly of water) for (const ring of poly) for (let i = 0; i + 1 < ring.length; i++) {
+    const [a, b] = [ring[i], ring[i + 1]]
+    for (let ci = Math.floor((Math.min(a[0], b[0]) - SEAM_M) / CELL_M); ci <= Math.floor((Math.max(a[0], b[0]) + SEAM_M) / CELL_M); ci++)
+      for (let cj = Math.floor((Math.min(a[1], b[1]) - SEAM_M) / CELL_M); cj <= Math.floor((Math.max(a[1], b[1]) + SEAM_M) / CELL_M); cj++) {
+        const k = key(ci, cj); if (!grid.has(k)) grid.set(k, []); grid.get(k)!.push([a[0], a[1], b[0], b[1]])
+      }
+  }
+  const onBoundary = (x: number, y: number) => (grid.get(key(Math.floor(x / CELL_M), Math.floor(y / CELL_M))) ?? []).some(([ax, ay, bx, by]) => {
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0
+    return (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2 <= SEAM_M * SEAM_M
+  })
+  const out: ShoreSlice[] = []
+  for (const s of shores) {
+    let run: Pt[] = []
+    const flush = () => { if (run.length >= 2 && len(run) >= MIN_SHORE_M) out.push({ ...s, line: run }); run = [] } // shorter runs outline slivers of land that were dropped (< 1 m2)
+    for (let i = 0; i + 1 < s.line.length; i++) {
+      const a = s.line[i], b = s.line[i + 1]
+      if (onBoundary((a.x + b.x) / 2, (a.y + b.y) / 2)) { if (!run.length) run.push(a); run.push(b) } else flush()
+    }
+    flush()
+  }
+  return out
+}
+
 /** the hydrography clipped into a Terrain over `rect` (metro metres, the window already grown by any pad); local frame, origin at rect's corner */
 function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTerrain): Terrain {
   // land past the metro edge counts as land: water is clipped to the metro
   const wet = bodiesIn(h, rect, detailM), inRect = { x: Math.max(rect.x, 0), y: Math.max(rect.y, 0), w: 0, h: 0 }
-  inRect.w = Math.min(rect.x + rect.w, METRO_SIZE) - inRect.x; inRect.h = Math.min(rect.y + rect.h, METRO_SIZE) - inRect.y
+  inRect.w = Math.max(0, Math.min(rect.x + rect.w, METRO_SIZE) - inRect.x); inRect.h = Math.max(0, Math.min(rect.y + rect.h, METRO_SIZE) - inRect.y)
+  const outside = inRect.w === 0 || inRect.h === 0
   const sh = (p: Pt): Pt => ({ x: p.x - rect.x, y: p.y - rect.y })
   const shRing = (g: Ring): Ring => g.map(([x, y]) => [x - rect.x, y - rect.y])
   const bodies: WaterBody[] = []
-  for (const b of wet)
+  for (const b of outside ? [] : wet)
     for (const poly of clipPoly(b.poly, inRect))
       if (polyArea(poly) >= MIN_M2) bodies.push({ ...b, poly: poly.map(shRing) })
   const local = rectPoly({ x: 0, y: 0, w: rect.w, h: rect.h })
-  // the bodies are disjoint by priority (they may touch), so the water is their pieces as they are: a union would cost as much as the clipping
-  const water: MultiPolygon = bodies.map(b => b.poly)
+  // legacy contract: every ring of water is a shoreline, so touching bodies are merged (bodies keeps the typed pieces)
+  const water: MultiPolygon = bodies.length < 2 ? bodies.map(b => b.poly) : union(bodies[0].poly, ...bodies.slice(1).map(b => b.poly)).filter(p => polyArea(p) >= MIN_M2).map(p => [p[0], ...p.slice(1).filter(r => Math.abs(ringArea(toPts(r))) >= MIN_M2)]) // holes under 1 m2 are land slivers, dropped like land pieces
   const land = water.length ? difference(local, ...water).filter(p => polyArea(p) >= MIN_M2) : [local]
   const { reaches, streams } = reachesIn(h, rect)
   const loc = (s: ReachSlice): ReachSlice => ({ ...s, centre: s.centre.map(sh) })
-  const shores = shoresIn(h, rect, detailM, wet).map(s => ({ ...s, line: s.line.map(sh) }))
+  const shores = keepWaterLand(shoresIn(h, rect, detailM, wet).map(s => ({ ...s, line: s.line.map(sh) })), water)
   return {
     landform: r.landform, river: r.river, lakes: r.lakes, islands: r.islands, metroSeed: h.metroSeed,
     water, land, riverSlice: null, bodies, reaches: reaches.map(loc), shores, streams: streams.map(loc),
@@ -124,6 +156,7 @@ export function sectorWater(h: Hydrography, rect: Rect, pad: number, resolved: R
 }
 
 /** Battlemap terrain: `rect` (metro metres) at detailM, local frame with origin at rect's corner. */
+/** (landform, river, lakes and islands are only approximated from the metro's water parameters: the tags that rolled them are not known here) */
 export function waterIn(h: Hydrography, rect: Rect, detailM = 1): Terrain {
   const p = h.params
   return clipTerrain(h, rect, detailM, { landform: p.sea ? 'coastal' : 'inland', river: p.inflows > 0, lakes: p.lakeBias > 0.5, islands: p.islandBias > 0.5 })
