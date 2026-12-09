@@ -11,7 +11,7 @@ export interface AppState {
 export const DEFAULT_STATE: Omit<AppState, 'seed'> = {
   tags: [],
   pack: 'generic',
-  theme: 'neon',
+  theme: 'print',
 }
 
 export function stateFromSearch(search: string, fallbackSeed: number): AppState {

@@ -281,6 +281,12 @@ statement).
   label rework: a park is a POI type).
 - **Tags**: a `green` axis (barren / some / leafy) so the user can ask for it,
   the way density and corp dominance are asked for today.
+- **Every green gets furnished** (user, 2026-12-09): green showing on the
+  map should carry what a park has — trees, ponds, fountains, walkways —
+  not only park blocks. Seen bare: the wide green round an arcology, and
+  the open green between zeilen slabs. Rule of thumb: if it renders
+  green, it may hold trees, water features and paths (with the usual
+  variety, not one recipe per green).
 
 ## Transit round (user, 2026-10-15) — next pass after the building pass
 

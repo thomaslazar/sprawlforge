@@ -62,12 +62,12 @@ describe('renderSector', () => {
     const svg = renderSector(hacked, getTheme('neon'))
     expect(svg).toContain('A &amp; B &lt;X&gt;')
   })
-  it('ships neon, print and blueprint themes; getTheme falls back to neon', () => {
+  it('ships neon, print and blueprint themes; getTheme falls back to print', () => {
     expect(Object.keys(themes).sort()).toEqual(['blueprint', 'neon', 'print', 'synthwave', 'tokyo-night'])
-    expect(getTheme('nope').id).toBe('neon')
+    expect(getTheme('nope').id).toBe('print')
   })
-  it('getTheme falls back to neon for prototype-polluting ids', () => {
-    expect(getTheme('constructor').id).toBe('neon')
+  it('getTheme falls back to print for prototype-polluting ids', () => {
+    expect(getTheme('constructor').id).toBe('print')
   })
   const handModel = (pois: SectorModel['pois']): SectorModel => ({
     meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: base, sizeM: 1000, metroSeed: 1 },
