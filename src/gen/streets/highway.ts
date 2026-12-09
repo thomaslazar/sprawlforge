@@ -1,4 +1,4 @@
-import { inWindow, onWindowEdge, pointAtT, pointInRings, polylineLength, segHit, simplifyPolyline, type Pt } from '../geometry'
+import { inWindow, onWindowEdge, pointAtT, pointInRings, polylineLength, segHit, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
 import { effectiveIrregularity } from '../sector/zoning'
 import { inWater } from '../sector/bridges'
@@ -148,7 +148,12 @@ function traceFromEdge(
         const k = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / opts.step))
         for (let i = 1; i <= k; i++) walk.push({ x: p.x + ((q.x - p.x) * i) / k, y: p.y + ((q.y - p.y) * i) / k })
       }
-      if (!walk.some((q) => !inWindow(q, sizeM) || inWater(terrain, q))) options.push({ from, tangent: narrow.tangent, walk })
+      // gentle: every heading change along heading -> leg 1 -> leg 2 -> deck is at most NARROW_MAX_TURN, and the walk never crosses the highway's own earlier path
+      const legs = [[last, corner], [corner, from]].map(([p, q]) => normalize({ x: q.x - p.x, y: q.y - p.y }))
+      const turn = (u: Pt, v: Pt) => trig.acos(clamp(-1, 1, u.x * v.x + u.y * v.y))
+      const gentle = [heading, ...legs, n].every((u, i, a) => i === 0 || turn(a[i - 1], u) <= NARROW_MAX_TURN)
+      const clear = [last, ...walk].every((q, i, a) => i === 0 || (points ?? []).every((c, j) => j < 1 || j > (points?.length ?? 0) - 1 - SELF_SKIP || !segmentsIntersect(a[i - 1], q, points![j - 1], c)))
+      if (gentle && clear && !walk.some((q) => !inWindow(q, sizeM) || inWater(terrain, q))) options.push({ from, tangent: narrow.tangent, walk })
     }
     options.push({ from: last, tangent: reach.tangent, walk: [] })
     let deck: { from: Pt; normal: Pt; width: number; walk: Pt[] } | null = null
@@ -179,6 +184,10 @@ function traceFromEdge(
 const NARROW_SEARCH_M = 250
 /** the dry run (m) along the deck direction before a shifted crossing */
 const NARROW_RUN_M = 60
+/** no heading change along the shifted crossing's approach may exceed this (rad) */
+const NARROW_MAX_TURN = (30 * Math.PI) / 180
+/** the last this many highway points are the walker's own tail: the approach starts on them */
+const SELF_SKIP = 5
 /** longest river span (m) the highway deck bridges; a wider one is steered along until it narrows */
 export const HIGHWAY_DECK_MAX = DECK_LIMIT_M
 /** once steering along a shore the highway holds it until the field's ray is dry this far (m) */

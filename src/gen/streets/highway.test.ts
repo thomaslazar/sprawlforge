@@ -466,18 +466,31 @@ describe('highway coast and mouth', () => {
     expect(nearestReach(t, pts[b])!.widthM).toBeLessThanOrEqual(DECK_LIMIT_M)
   })
   it('the highway crosses at a narrow: a local width minimum at or under the reach median', () => {
-    for (const [seed, tags] of [[3, 'coastal,medium,dense,balanced,normal,mixed,river'], [1584279735, 'coastal,small,sparse,corp-run,normal,mixed,river']] as const) {
+    // seed 43 is a map where the dog-leg is gentle enough to be taken (most maps fall back to the stop-point crossing)
+    for (const [seed, tags] of [[43, 'inland,small,sparse,corp-run,normal,mixed,river']] as const) {
       const p = tagged(seed, tags), s = p.size * 1000, t = sampleTerrain(p, s)
       const pts = traceHighway(p, t, s).road.points
       const b = findBridgeSegment(pts)
-      if (b === null) continue
-      const mid = { x: (pts[b].x + pts[b + 1].x) / 2, y: (pts[b].y + pts[b + 1].y) / 2 }
+      expect(b).not.toBeNull()
+      const mid = { x: (pts[b!].x + pts[b! + 1].x) / 2, y: (pts[b!].y + pts[b! + 1].y) / 2 }
       const hit = nearestReach(t, mid)!
       const med = [...hit.slice.widthM].sort((x, y) => x - y)[hit.slice.widthM.length >> 1]
       expect(hit.widthM).toBeLessThanOrEqual(med + 1e-6)
       const c = hit.slice.centre
       c.forEach((q, i) => { if (Math.hypot(q.x - hit.at.x, q.y - hit.at.y) <= hit.widthM) expect(hit.slice.widthM[i]).toBeGreaterThanOrEqual(hit.widthM - 0.5) })
     }
+  })
+  it('a shifted crossing keeps gentle bends: no heading change over 30 deg around the deck (seed 3)', () => {
+    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p, s)
+    const pts = traceHighway(p, t, s).road.points
+    const b = findBridgeSegment(pts)!
+    expect(b).not.toBeNull()
+    let worst = 0
+    for (let i = Math.max(1, b - 12); i <= b + 1; i++) {
+      const a = Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x), c = Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x)
+      worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(c - a), Math.cos(c - a))))
+    }
+    expect(worst).toBeLessThanOrEqual((30 * Math.PI) / 180 + 1e-9)
   })
   // ratchet, down only: highways with an end inside the window or back on the entry edge (of the pinned cases)
   it.skipIf(!FULL)('highway sweep: few highways stop inside the window', { timeout: 300000 }, () => {
