@@ -37,6 +37,7 @@ export function groundIn(box: FitBox, gw: number, gd: number): FitBox | null {
 }
 
 const MIN_APART = 300
+const REST_MIN_M2 = 4400
 /** R55: F24 centroids at least this far apart; a street side has setback >= STREET_MIN */
 const F24_APART = 400, STREET_MIN = 7
 const centroid = (b: Block) => ringCentroid(b.footprint)
@@ -142,6 +143,8 @@ export function pickSupermarkets(blocks: Block[], districts: District[], o: Loca
     const cands = mine.filter((b) => !o.claimed.has(b.id) && !o.excluded(b)).sort((p, q) => gap(centroid(p), c) - gap(centroid(q), c)).flatMap((b) => {
       const f = o.fit(b)
       if (!f || !holds(f.box, gw, gd)) return []
+      // the block rest keeps its fabric (Task 15c): under ~4400 m2 it holds no building (P1 B6211: 4109 m2 left nothing, 4589 m2 left one; v19)
+      if (Math.abs(ringArea(b.footprint)) - gw * gd < REST_MIN_M2) return []
       const sides = [...f.sides].filter((s) => s.setback >= STREET_MIN).sort((p, q) => gap(...q.chord) - gap(...p.chord))
       return sides.flatMap((s) => { const g = frontGround(f.pieces[0], s, gw, gd); return g ? [{ b, f, arterial: s.setback === SETBACK.arterial, g }] : [] })
     })
