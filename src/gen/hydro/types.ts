@@ -70,10 +70,10 @@ export interface WaterBody {
   name: string                  // hash(metroSeed, id) via src/gen/names/
 }
 
-/** Spec 9.2; the programme lists land with the reach generator (Task 4). */
-export type ReachProgramme = string
-/** Spec 9.3; the programme lists land with the lake generator (Task 5). */
-export type LakeProgramme = string
+/** Spec 9.2 */
+export type ReachProgramme = 'lowland-meander' | 'confined-valley' | 'braided' | 'anabranch' | 'canalised'
+/** Spec 9.3 */
+export type LakeProgramme = 'valley' | 'reservoir' | 'quarry' | 'oxbow' | 'pond-chain' | 'island-lake'
 
 /** Built-waterfront character at a metro point, 0..1 (spec 8.3). */
 export type CharacterField = (p: Pt) => number

@@ -33,7 +33,7 @@ const border = (h: Float64Array, side: 'x0' | 'x1' | 'y0' | 'y1') =>
 describe('buildElevation', () => {
   it('is deterministic', () => expect(buildElevation(1, SEA)).toEqual(buildElevation(1, SEA)))
   it('sea side below 0, opposite side above 0', () => {
-    for (const seed of FULL ? Array.from({ length: 30 }, (_, i) => i + 1) : [1, 2, 3, 4, 5, 6]) {
+    for (const seed of FULL ? Array.from({ length: 30 }, (_, i) => i + 1) : Array.from({ length: 20 }, (_, i) => i + 1)) {
       const { h, seaDir } = buildElevation(seed, SEA)
       const [d, o] = seaDir!.x ? (seaDir!.x > 0 ? ['x1', 'x0'] : ['x0', 'x1']) : seaDir!.y > 0 ? ['y1', 'y0'] : ['y0', 'y1']
       expect(Math.max(...border(h, d as 'x0'))).toBeLessThan(0)
