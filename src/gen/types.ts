@@ -70,12 +70,6 @@ export interface SectorParams {
   theme: string
 }
 
-export interface RiverSlice {
-  /** window-local course polyline (clipped to the window, margin included) */
-  course: Pt[]
-  width: number
-}
-
 export interface ReachSlice {
   id: string
   kind: 'river' | 'canal' | 'stream'
@@ -105,9 +99,6 @@ export interface Terrain {
   /** window-local multipolygons, meters, origin top-left */
   water: Array<Array<Array<[number, number]>>>
   land: Array<Array<Array<[number, number]>>>
-  /** river course geometry actually in-window; null even when `river` is true
-   * if the traced course never crosses this sector's window */
-  riverSlice: RiverSlice | null
   /** optional until the sector pipeline fills them (Task 12); typed water bodies clipped to the window (a body cut in pieces repeats its id) */
   bodies?: WaterBody[]
   /** clipped centre and width per station of the river and canal reaches */
@@ -116,6 +107,8 @@ export interface Terrain {
   shores?: ShoreSlice[]
   /** reaches narrower than 8 m, drawn as a stroke, not bodies */
   streams?: ReachSlice[]
+  /** metro character at a window-local point, 0 green .. 1 corp (spec 8.3); a non-enumerable closure, so it is absent from copies, caches and the worker wire */
+  characterAt?: (p: Pt) => number
 }
 
 export interface Road {

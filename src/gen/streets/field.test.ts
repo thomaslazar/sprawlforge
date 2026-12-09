@@ -20,7 +20,7 @@ describe('streets/field', () => {
   it.skipIf(!FULL)('is deterministic', () => {
     const p = params()
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const f1 = buildRoadField(p, terrain, sizeM)
     const f2 = buildRoadField(p, terrain, sizeM)
     expect(f2.patches).toEqual(f1.patches)
@@ -38,7 +38,7 @@ describe('streets/field', () => {
     const byCell = (p: SectorParams) => {
       const cells = new Map<string, Array<{ angle: number; irr: number }>>()
       const irr = effectiveIrregularity(p)
-      for (const c of buildPatches(p, sampleTerrain(p, p.size * 1000), p.size * 1000)) {
+      for (const c of buildPatches(p, sampleTerrain(p), p.size * 1000)) {
         const k = `${Math.floor(c.center.x / PLAN_CELL)},${Math.floor(c.center.y / PLAN_CELL)}`
         cells.set(k, [...(cells.get(k) ?? []), { angle: c.angle, irr: irr(c.center) }])
       }
@@ -59,8 +59,8 @@ describe('streets/field', () => {
     const lo = params({ irregularity: 0.15 })
     const hi = params({ irregularity: 0.85 })
     const sizeM = lo.size * 1000
-    const loPatches = buildPatches(lo, sampleTerrain(lo, sizeM), sizeM)
-    const hiPatches = buildPatches(hi, sampleTerrain(hi, sizeM), sizeM)
+    const loPatches = buildPatches(lo, sampleTerrain(lo), sizeM)
+    const hiPatches = buildPatches(hi, sampleTerrain(hi), sizeM)
     for (const patch of [...loPatches, ...hiPatches]) {
       expect(patch.size).toBeGreaterThanOrEqual(400)
       expect(patch.size).toBeLessThanOrEqual(900)
@@ -72,7 +72,7 @@ describe('streets/field', () => {
   it('shore patches take the shore tangent', () => {
     const p = params()
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const patches = buildPatches(p, terrain, sizeM)
     const shorePatches = patches.filter((patch) => patch.shore)
     expect(shorePatches.length).toBeGreaterThan(0)
@@ -86,7 +86,7 @@ describe('streets/field', () => {
   it('inland sector has no NaN angles', () => {
     const p = params({ landform: 'inland', river: false })
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const field = buildRoadField(p, terrain, sizeM)
     for (let y = 0; y <= sizeM; y += 100) {
       for (let x = 0; x <= sizeM; x += 100) {
@@ -101,7 +101,7 @@ describe('streets/field', () => {
   it.skipIf(!FULL)('seams are continuous away from water', () => {
     const p = params()
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const field = buildRoadField(p, terrain, sizeM)
     const step = 20
     const cols = sizeM / step + 1
@@ -142,7 +142,7 @@ describe('streets/field', () => {
   it('minor is perpendicular to major', () => {
     const p = params()
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const field = buildRoadField(p, terrain, sizeM)
     for (let y = 0; y <= sizeM; y += 300) {
       for (let x = 0; x <= sizeM; x += 300) {
@@ -182,7 +182,7 @@ describe('shore profile', () => {
     expect(off / n).toBeGreaterThan(0.2); expect(off / n).toBeLessThan(0.4); expect(differs).toBe(true)
   })
   // straight coast: water x >= 1000, no river
-  const coast = { water: [[[[1000, -10], [5000, -10], [5000, 5000], [1000, 5000], [1000, -10]]]], riverSlice: null } as unknown as Terrain
+  const coast = { water: [[[[1000, -10], [5000, -10], [5000, 5000], [1000, 5000], [1000, -10]]]] } as unknown as Terrain
   const at = (x: number) => ({ x, y: 2000 })
   it('boundary weight peaks at the setback, is 0 at the water line and 150 m past the setback', () => {
     const w = boundaryBasis(coast, { setback: () => 80, off: () => false })

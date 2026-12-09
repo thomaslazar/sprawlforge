@@ -76,7 +76,6 @@ describe('renderSector', () => {
       metroSeed: 1,
       water: [],
       land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]],
-      riverSlice: null,
     },
     roads: [],
     districts: [],
@@ -104,7 +103,6 @@ describe('renderSector', () => {
         [[0, 0], [1000, 0], [1000, 1000], [0, 1000]],
         [[250, 250], [750, 250], [750, 750], [250, 750]],
       ]],
-      riverSlice: { course: [{ x: 0, y: 500 }, { x: 1000, y: 500 }], width: 20 },
     },
     roads: [
       {
@@ -132,7 +130,7 @@ describe('renderSector', () => {
       meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: base, sizeM: 1000, metroSeed: 1 },
       terrain: {
         landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1,
-        water: [], land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]], riverSlice: null,
+        water: [], land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]],
       },
       roads: [
         { id: 'RH', class: 'highway', points: [{ x: 0, y: 100 }, { x: 1000, y: 100 }], width: 20, name: 'Highway', bridge: false },
@@ -162,7 +160,7 @@ describe('renderSector', () => {
     const seg = (from: number, to: number, level: 'elevated' | 'sunken' | 'ground') => ({ from, to, level, districtId: 'D01', transition: false })
     const m: SectorModel = {
       meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: base, sizeM: 1000, metroSeed: 1 },
-      terrain: { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]], riverSlice: null },
+      terrain: { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]] },
       roads: [{ id: 'RH', class: 'highway', points: [{ x: 0, y: 500 }, { x: 900, y: 500 }], width: 20, name: 'Highway', bridge: false, segments: [seg(0, 0.34, 'ground'), seg(0.34, 0.67, 'elevated'), seg(0.67, 1, 'sunken')] }],
       districts: [], blocks: [], buildings: [], lots: [], pois: [], piers: [], arcologies: [], megablocks: [], compounds: [], landmarks: [],
     }
@@ -190,8 +188,8 @@ describe('renderSector', () => {
     // wetModel's only road (R01) is bridge:true — the road loop must skip it
     // entirely, so its class color (arterial) never appears as a polyline stroke
     expect(svg).not.toContain(`stroke="${getTheme('neon').road.arterial}"`)
-    // wetModel's only other polyline is the river course; bridge adds shadow + deck
-    expect(svg.match(/<polyline/g)!.length).toBe(3)
+    // wetModel's polylines are the bridge's shadow and deck
+    expect(svg.match(/<polyline/g)!.length).toBe(2)
   })
 
   it('renders bridge deck and shadow', () => {
@@ -287,7 +285,7 @@ describe('renderSector', () => {
     // must not appear in the shallow-band stroke path
     const wet = handModel([])
     wet.terrain = {
-      landform: 'coastal', metroSeed: 1, river: false, lakes: false, islands: false, riverSlice: null,
+      landform: 'coastal', metroSeed: 1, river: false, lakes: false, islands: false,
       water: [[[[600, 200], [1000, 200], [1000, 800], [600, 800]]]],
       land: [[[[0, 0], [1000, 0], [1000, 200], [600, 200], [600, 800], [1000, 800], [1000, 1000], [0, 1000]]]],
     }

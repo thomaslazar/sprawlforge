@@ -125,33 +125,6 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
   return out
 }
 
-/** shim for bridges and the renderer: the main stem through the window as one course (ponytail: tributaries are not in riverSlice; the shim goes in Task 16) */
-function riverSliceOf(h: Hydrography, reaches: ReachSlice[], river: boolean): Terrain['riverSlice'] {
-  const pl = (c: Pt[]) => len(c)
-  const best = new Map<string, ReachSlice>() // the longest in-window piece of each river reach
-  for (const r of reaches) if (r.kind !== 'stream' && r.centre.length >= 2 && pl(r.centre) > pl(best.get(r.id)?.centre ?? [])) best.set(r.id, r)
-  if (!river || !best.size) return null
-  const med = (w: number[]) => [...w].sort((a, b) => a - b)[w.length >> 1]
-  const info = new Map(h.reaches.map(r => [r.id, r]))
-  const score = (r: ReachSlice) => pl(r.centre) * med(r.widthM)
-  let main = [...best.values()][0]
-  for (const r of best.values()) if (score(r) > score(main)) main = r
-  const down: ReachSlice[] = [], up: ReachSlice[] = []
-  const seen = new Set([main.id])
-  for (let r = info.get(main.id); r;) { // downstream: the reach starting at this one's end node
-    const n = h.reaches.find(q => q.from === r!.to && !seen.has(q.id) && best.has(q.id))
-    if (!n) break
-    seen.add(n.id); down.push(best.get(n.id)!); r = n
-  }
-  for (let r = info.get(main.id); r;) { // upstream: the inflow with the largest catchment
-    const n = h.reaches.filter(q => q.to === r!.from && !seen.has(q.id) && best.has(q.id)).sort((a, b) => b.catchmentKm2 - a.catchmentKm2)[0]
-    if (!n) break
-    seen.add(n.id); up.unshift(best.get(n.id)!); r = n
-  }
-  const chain = [...up, main, ...down]
-  return { course: chain.flatMap(r => r.centre), width: med(chain.flatMap(r => r.widthM)) }
-}
-
 /** the hydrography clipped into a Terrain over `rect` (metro metres, the window already grown by any pad); local frame, origin at rect's corner */
 function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTerrain): Terrain {
   // land past the metro edge counts as land: water is clipped to the metro
@@ -171,10 +144,13 @@ function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTer
   const { reaches, streams } = reachesIn(h, rect)
   const loc = (s: ReachSlice): ReachSlice => ({ ...s, centre: s.centre.map(sh) })
   const shores = keepWaterLand(shoresIn(h, rect, detailM, wet).map(s => ({ ...s, line: s.line.map(sh) })), water)
-  return {
+  const t: Terrain = {
     landform: r.landform, river: r.river, lakes: r.lakes, islands: r.islands, metroSeed: h.metroSeed,
-    water, land, riverSlice: riverSliceOf(h, reaches.map(loc), r.river), bodies, reaches: reaches.map(loc), shores, streams: streams.map(loc),
+    water, land, bodies, reaches: reaches.map(loc), shores, streams: streams.map(loc),
   }
+  // the metro character field at a window-local point: a closure, so it stays off the wire and out of the cache (structuredClone and v8 serialise own enumerable data only)
+  Object.defineProperty(t, 'characterAt', { value: (p: Pt) => h.character({ x: p.x + rect.x, y: p.y + rect.y }) })
+  return t
 }
 
 /** Sector terrain: the window `rect` (metro metres) grown by `pad`, at 10 m detail; local frame with origin at the grown window's corner (as `sampleTerrain`). */
@@ -205,4 +181,16 @@ export function bodyAt(terrain: Terrain, p: Pt, bank = 2): WaterBody | null {
     }
   }
   return near
+}
+
+/** the typed shore line nearest p within `maxM` (window-local), with its body's kind; null when none. Linear scan: a window holds a few hundred shore points. */
+export function shoreNear(terrain: Terrain, p: Pt, maxM: number): { shore: ShoreSlice; kind: WaterBody['kind']; dist: number } | null {
+  let best: { shore: ShoreSlice; dist: number } | null = null
+  for (const s of terrain.shores ?? []) {
+    const d = nearestOnPolyline(p, s.line).dist
+    if (d <= maxM && (!best || d < best.dist)) best = { shore: s, dist: d }
+  }
+  if (!best) return null
+  const kind = terrain.bodies?.find(b => b.id === best!.shore.bodyId)?.kind ?? (best.shore.type === 'basin' ? 'basin' : bodyAt(terrain, p, maxM)?.kind)
+  return kind ? { ...best, kind } : null
 }

@@ -17,7 +17,7 @@ const road = (id: string, cls: Road['class'], pts: Array<[number, number]>, extr
 })
 const model = (roads: Road[]): SectorModel => ({
   meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: {} as never, sizeM: 4000, metroSeed: 1 },
-  terrain: { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [], riverSlice: null },
+  terrain: { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [] },
   roads, districts: [], blocks: [], buildings: [], lots: [], pois: [], piers: [], arcologies: [], megablocks: [], compounds: [], landmarks: [],
 })
 const hw = [

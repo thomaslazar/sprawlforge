@@ -7,7 +7,7 @@ import { distToPolyline } from '../geometry'
 import { sampleTerrain } from '../hydro/sample'
 import { inWater } from '../sector/bridges'
 import type { Arcology, SectorParams, Terrain } from '../types'
-import { octagon, placeLandmarks, ringRoad } from './place'
+import { octagon, placeLandmarks, ringRoad, shoreClearM } from './place'
 
 const mk = (o: Partial<SectorParams> = {}): SectorParams => ({
   seed: 42, size: 4, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5,
@@ -15,7 +15,7 @@ const mk = (o: Partial<SectorParams> = {}): SectorParams => ({
 })
 const run = (p: SectorParams, withHighway = true) => {
   const sizeM = p.size * 1000
-  const terrain = sampleTerrain(p, sizeM)
+  const terrain = sampleTerrain(p)
   const hw = traceHighway(p, terrain, sizeM).road
   const field = buildRoadField(p, terrain, sizeM)
   return { terrain, hw, sizeM, out: placeLandmarks(p, terrain, sizeM, withHighway ? hw : undefined, field) }
@@ -169,7 +169,6 @@ describe('placeLandmarks', () => {
       landform: 'coastal', river: false, lakes: false, islands: false, metroSeed: 1,
       land: [[[[0, 0], [200, 0], [200, 200], [0, 200]]]],
       water: [[[[0, 0], [4000, 0], [4000, 4000], [0, 4000]]]],
-      riverSlice: null,
     }
     const field = buildRoadField(p, terrain, 4000)
     expect(placeLandmarks(p, terrain, 4000, undefined, field)).toEqual({ arcologies: [], megablocks: [] })
@@ -212,5 +211,19 @@ describe('arcology grounds', () => {
     // the 12-point corner arc has no vertex on the diagonal (11 steps), so the max sits 0.07 m short: tolerance 0.1 m
     expect(Math.abs(Math.max(...ring.map((p) => d(p, a!.center))) - ((r + 30) * Math.SQRT2 + 30))).toBeLessThan(0.1)
     for (const p of a!.plaza) expect(pointInRings(p, [ring])).toBe(true)
+  })
+})
+
+describe('typed shores', () => {
+  it('landmarks keep more room from a marsh than from a quay', () => {
+    expect(shoreClearM('quay')).toBeLessThan(shoreClearM('cliff'))
+    expect(shoreClearM('marsh')).toBeGreaterThan(shoreClearM('cliff'))
+    expect(shoreClearM(undefined)).toBe(shoreClearM('cliff'))
+  })
+  it('the river slice shim is gone from the source', () => {
+    const name = 'river' + 'Slice', files = import.meta.glob('/src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+    expect(Object.keys(files).length).toBeGreaterThan(100)
+    const hits = Object.keys(files).filter((f) => files[f].includes(name))
+    expect(hits).toEqual([])
   })
 })

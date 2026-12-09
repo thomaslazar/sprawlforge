@@ -204,7 +204,8 @@ export function fillLots(
     if (!streets.length) return null
     const box = fitBox(ps[0].poly, streets.reduce((s, x) => (dist(...x.chord) > dist(...s.chord) ? x : s)).chord)
     const at = boxRing(box).reduce((t, p) => ({ x: t.x + p.x / 4, y: t.y + p.y / 4 }), { x: 0, y: 0 })
-    return inWater(terrain, at) ? null : { pieces: ps.map((p) => p.poly), box, sides }
+    // a crescent piece wrapped round a bay has its centroid (the park's centre, its POI) in the water too
+    return inWater(terrain, at) || inWater(terrain, ringCentroid(ps[0].poly)) ? null : { pieces: ps.map((p) => p.poly), box, sides }
   }
   const on = withLandmarks && !forceStyle
   const centres = (landmarks?.arcologies ?? []).map((a) => a.center)

@@ -211,10 +211,10 @@ const edgeProfile = (polys: Ring[][], S: number, side: 'E' | 'W') => Array.from(
 const agree = (a: boolean[], b: boolean[]) => a.filter((v, i) => v === b[i]).length / a.length
 
 const seam = EXTRA_SEEDS.map((s) => {
-  const A = sampleTerrain({ ...G, seed: hashSeed(s, 'D07'), size: 4, landform: 'coastal', river: true } as never, 4000), B = sampleTerrain({ ...G, seed: hashSeed(s, 'D08'), size: 4, landform: 'coastal', river: true } as never, 4000)
+  const A = sampleTerrain({ ...G, seed: hashSeed(s, 'D07'), size: 4, landform: 'coastal', river: true } as never), B = sampleTerrain({ ...G, seed: hashSeed(s, 'D08'), size: 4, landform: 'coastal', river: true } as never)
   const a = edgeProfile(A.water as Ring[][], 4000, 'E'), b = edgeProfile(B.water as Ring[][], 4000, 'W')
   const cross = (p: boolean[]) => p.slice(1).filter((v, i) => v !== p[i]).length
-  return { agree: agree(a, b), wetA: mean(a.map(Number)), wetB: mean(b.map(Number)), shoreCrossA: cross(a), shoreCrossB: cross(b), riverA: !!A.riverSlice, riverB: !!B.riverSlice }
+  return { agree: agree(a, b), wetA: mean(a.map(Number)), wetB: mean(b.map(Number)), shoreCrossA: cross(a), shoreCrossB: cross(b), riverA: !!A.reaches?.length, riverB: !!B.reaches?.length }
 })
 console.log('[seam: sibling sector seeds hash(metro,"D07") | hash(metro,"D08"), coastal+river 4 km, east edge of A vs west edge of B]')
 console.log('  wet/dry agreement along the shared edge:', stats(seam.map((r) => r.agree)), '| seeds with identical shoreline crossings count:', seam.filter((r) => r.shoreCrossA === r.shoreCrossB).length, '/ 40', '| pairs whose edge profiles match >= 99 %:', seam.filter((r) => r.agree >= 0.99).length, '/ 40')

@@ -14,7 +14,6 @@ const banded: Terrain = {
     [[[0, 0], [450, 0], [450, 1000], [0, 1000]]],
     [[[550, 0], [1000, 0], [1000, 1000], [550, 1000]]],
   ],
-  riverSlice: { course: [{ x: 500, y: -100 }, { x: 500, y: 1100 }], width: 100 },
   bodies: [{ id: 'R1', kind: 'river', name: 'R', poly: [[[450, 0], [550, 0], [550, 1000], [450, 1000], [450, 0]]] }],
   reaches: [{ id: 'R1', kind: 'river', order: 1, centre: [{ x: 500, y: -100 }, { x: 500, y: 1100 }], widthM: [100, 100], bank: 'marsh' }],
 }
@@ -74,7 +73,6 @@ const edgeWater: Terrain = {
   metroSeed: 1,
   water: [[[[805, 0], [1500, 0], [1500, 1000], [805, 1000]]]],
   land: [[[[0, 0], [805, 0], [805, 1000], [0, 1000]]]],
-  riverSlice: null,
 }
 
 // hand terrain: a diagonal water "finger" whose shoreline (long edges) runs
@@ -95,7 +93,6 @@ const diagonalFinger: Terrain = {
   landform: 'coastal', river: false, lakes: false, islands: false, metroSeed: 1,
   water: [[[fingerCorner(1, 1), fingerCorner(1, -1), fingerCorner(-1, -1), fingerCorner(-1, 1)]]],
   land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]], // placeholder — bridges.ts never reads terrain.land
-  riverSlice: null,
 }
 const diagRoad = (id: string, angleDeg: number): Road => {
   const rad = (angleDeg * Math.PI) / 180

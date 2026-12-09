@@ -4,6 +4,8 @@ import { effectiveIrregularity } from '../sector/zoning'
 import { inWater } from '../sector/bridges'
 import type { RoadField } from '../streets/field'
 import { distToPolyline } from '../geometry'
+import { shoreNear } from '../hydro/clip'
+import type { ShoreType } from '../hydro/types'
 import { designShape, openingOf } from './designs'
 import type { Arcology, ArcologyAccess, ArcologyGround, ArcologyDesign, Megablock, Road, SectorParams, Terrain } from '../types'
 import * as trig from '../math'
@@ -15,7 +17,9 @@ const LATTICE = 300
 const JITTER = 90
 const EDGE_MARGIN = 350
 // clearances beyond a landmark's outer radius (ring road r + 60; megablock core 1.2 x r)
-const WATER_CLEAR = 40
+/** a landmark keeps this far beyond its radius from the water, by the nearest shore's type: built quays let towers stand at the water, a marsh is soft ground */
+const SHORE_CLEAR: Record<ShoreType, number> = { quay: 20, basin: 20, beach: 40, rock: 40, cliff: 40, marsh: 80 }
+export const shoreClearM = (type: ShoreType | undefined) => SHORE_CLEAR[type ?? 'cliff']
 const HIGHWAY_CLEAR = 150
 const RING_GAP = 60
 const ARC_SPACING = 900
@@ -114,7 +118,8 @@ export function placeLandmarks(
   // per-candidate clearance: water and highway distance must exceed the landmark's outer radius plus a margin
   const waterD = new Map<Pt, number>(cands.map((c) => [c, distToWater(terrain, c)]))
   const hwD = new Map<Pt, number>(cands.map((c) => [c, highway && highway.points.length > 1 ? distToPolyline(c, highway.points) : Infinity]))
-  const clear = (c: Pt, outer: number) => waterD.get(c)! >= outer + WATER_CLEAR && hwD.get(c)! >= outer + HIGHWAY_CLEAR
+  const shoreD = new Map<Pt, number>(cands.map((c) => [c, shoreClearM(shoreNear(terrain, c, waterD.get(c)! + 1)?.shore.type)]))
+  const clear = (c: Pt, outer: number) => waterD.get(c)! >= outer + shoreD.get(c)! && hwD.get(c)! >= outer + HIGHWAY_CLEAR
 
   const centre = { x: sizeM / 2, y: sizeM / 2 }
   const arcCentres: Pt[] = []

@@ -451,7 +451,7 @@ export function lotStageInputs(params: SectorParams) {
   const sizeM = params.size * 1000 + 2 * OVERSCAN
   const pack = getPack(params.pack)
 
-  const terrain = sampleTerrain(params, undefined, OVERSCAN)
+  const terrain = sampleTerrain(params, OVERSCAN)
   const { highway, arterials, streets: tracedStreets, frontage, arcologies, megablocks, decayEnds } = traceRoads(params, terrain, sizeM)
   const boundaries = [windowRing(sizeM), ...terrain.land.map((poly) => poly[0].map(([x, y]) => ({ x, y })))]
 

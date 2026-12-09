@@ -5,6 +5,8 @@ import { crossingGuard, joinCurve, joinFreeEnds } from './join'
 import { maxBendDeg } from './testutil'
 import { MAJOR, RoadIndex } from './trace'
 import type { Road, Terrain } from '../types'
+import type { ShoreType } from '../hydro/types'
+import { shorePromenade } from './promenade'
 
 describe('joinCurve', () => {
   it('leaves along dir and ends on target', () => {
@@ -40,7 +42,7 @@ describe('joinCurve', () => {
   })
 })
 
-const dry = { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [], riverSlice: null } as Terrain
+const dry = { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [] } as Terrain
 const lake = { ...dry, water: [[[[600, -100], [700, -100], [700, 600], [600, 600]]]] } as Terrain
 const road = (id: string, pts: Pt[]): Road => ({ id, class: 'arterial', points: pts, width: 18, name: null })
 const idx = (rs: Road[]) => { const i = new RoadIndex(200); rs.forEach((r) => i.add(r.id, r.points, 'arterial')); return i }
@@ -174,5 +176,37 @@ describe('T ends on the highway', () => {
     const A = road('A', line(100, 500, 1150, 500)), B = road('B', line(1400, 100, 1400, 1900))
     const r = runH([A, B])
     expect(r.joined).toBeGreaterThanOrEqual(1); expect(near(r.roads[0].points.at(-1)!, B.points)).toBeLessThan(1)
+  })
+})
+
+describe('shorePromenade', () => {
+  // two arterials run down x = 1470, 30 m off a shore at x = 1500, 400 m apart along it
+  const shoreTerrain = (kind: 'lake' | 'sea' | 'river', type: ShoreType): Terrain => ({
+    ...dry, landform: 'inland',
+    water: [[[[1500, -10], [2100, -10], [2100, 2010], [1500, 2010], [1500, -10]]]],
+    bodies: [{ id: 'B1', kind, name: 'W', poly: [[[1500, -10], [2100, -10], [2100, 2010], [1500, 2010], [1500, -10]]] }],
+    shores: [{ id: 'S1', bodyId: 'B1', line: [{ x: 1500, y: -10 }, { x: 1500, y: 2010 }], type }],
+  })
+  const pair = () => [road('A', line(1470, 0, 1470, 800)), road('B', line(1470, 1200, 1470, 2000))]
+  it('an inland map with a lake on a quay stretch gets a promenade between the coast roads', () => {
+    const out = shorePromenade(pair(), shoreTerrain('lake', 'quay'), 2000, [])
+    expect(out).toHaveLength(1)
+    const pts = out[0].points
+    expect(pts[0].y).toBeLessThan(100); expect(pts.at(-1)!.y).toBeGreaterThan(1900) // both roads in one
+    for (const p of pts) expect(1500 - p.x).toBeGreaterThanOrEqual(14.9)
+    for (const p of pts.filter((q) => q.y > 740 && q.y < 1260)) expect(1500 - p.x).toBeLessThanOrEqual(40.1)
+  })
+  it('a promenade is pulled in to 40 m off the water from roads further out', () => {
+    const far = [road('A', line(1430, 0, 1430, 800)), road('B', line(1430, 1200, 1430, 2000))], out = shorePromenade(far, shoreTerrain('lake', 'quay'), 2000, [])
+    expect(out).toHaveLength(1)
+    const pts = out[0].points, i = pts.findIndex((q, k) => k > 0 && pts[k - 1].y <= 1000 && q.y >= 1000), t = (1000 - pts[i - 1].y) / (pts[i].y - pts[i - 1].y)
+    expect(1500 - (pts[i - 1].x + t * (pts[i].x - pts[i - 1].x))).toBeLessThanOrEqual(40.1) // the road runs 70 m off; the walk is drawn in
+  })
+  it('a beach gets one too, a river quay as well', () => {
+    expect(shorePromenade(pair(), shoreTerrain('lake', 'beach'), 2000, [])).toHaveLength(1)
+    expect(shorePromenade(pair(), shoreTerrain('river', 'quay'), 2000, [])).toHaveLength(1)
+  })
+  it('none on a marsh, cliff or rock shore', () => {
+    for (const type of ['marsh', 'cliff', 'rock'] as const) expect(shorePromenade(pair(), shoreTerrain('lake', type), 2000, []), type).toHaveLength(2)
   })
 })

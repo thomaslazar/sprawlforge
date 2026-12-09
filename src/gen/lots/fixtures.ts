@@ -23,7 +23,7 @@ export const dryTerrain: Terrain = {
   landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 0,
   water: [],
   land: [[[[0, 0], [4000, 0], [4000, 4000], [0, 4000]]]],
-  riverSlice: null, bodies: [], reaches: [], shores: [], streams: [],
+  bodies: [], reaches: [], shores: [], streams: [],
 }
 
 export const circleRing = (c: Pt, r: number, n: number): Pt[] =>

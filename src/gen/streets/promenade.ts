@@ -1,7 +1,6 @@
 import { inWindow, polylineLength, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { inWater } from '../sector/bridges'
-import { distToPolyline } from '../geometry'
 import type { Road, Terrain } from '../types'
 import { smoothBends } from './smooth'
 import * as trig from '../math'
@@ -13,30 +12,23 @@ const TRIM = 60
 /** the longest gap between two coast roads (m), and the longest detour along the coast against the chord */
 const MAX_GAP = 700, MIN_GAP = 40, DETOUR = 1.5
 const STEP = 10
-const RIVER_SLACK = 60
 
 type Seg = { a: Pt; b: Pt; ring: number; i: number }
 const dist = (p: Pt, q: Pt) => trig.hypot(p.x - q.x, p.y - q.y)
 const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 
-/** the sea's shore edges: edges of water polygons that touch the window edge, not on the window edge, not within the river's band */
-function seaEdges(terrain: Terrain, sizeM: number): Seg[] {
-  const out: Seg[] = [], border = (q: [number, number]) => q[0] < 2 || q[1] < 2 || q[0] > sizeM - 2 || q[1] > sizeM - 2
-  const r = terrain.riverSlice, band = r ? r.width / 2 + RIVER_SLACK + BAND : 0
-  let ring = 0
-  for (const poly of terrain.water) {
-    if (!poly.some((rg) => rg.some(border))) { ring += poly.length; continue } // a lake
-    for (const rg of poly) {
-      rg.forEach((q, i) => {
-        const n = rg[(i + 1) % rg.length]
-        if (border(q) && border(n)) return
-        const a = { x: q[0], y: q[1] }, b = { x: n[0], y: n[1] }
-        if (r && distToPolyline(lerp(a, b, 0.5), r.course) <= band) return
-        out.push({ a, b, ring, i })
-      })
-      ring++
-    }
-  }
+/** shore types a promenade follows: built quays and beaches (marsh, cliff and rock have none) */
+const WALKABLE = new Set(['quay', 'beach'])
+/** a promenade keeps this far from the water (m) */
+const OFF_MIN = 15, OFF_MAX = 40
+
+/** the walkable shore edges of every body (sea, lake, river); `ring` is the shore line, `i` the edge index along it */
+function shoreEdges(terrain: Terrain): Seg[] {
+  const out: Seg[] = []
+  ;(terrain.shores ?? []).forEach((s, ring) => {
+    if (!WALKABLE.has(s.type)) return
+    for (let i = 0; i + 1 < s.line.length; i++) out.push({ a: s.line[i], b: s.line[i + 1], ring, i })
+  })
   return out
 }
 
@@ -93,7 +85,7 @@ function pathBetween(a: End, b: End, sea: Seg[], terrain: Terrain, sizeM: number
   const chord = dist(a.p, b.p)
   if (chord < MIN_GAP || chord > MAX_GAP) return null
   const n = Math.ceil(chord / STEP), pts = [a.p]
-  for (let i = 1; i < n; i++) pts.push(atOffset(lerp(a.p, b.p, i / n), sea, a.d + ((b.d - a.d) * i) / n))
+  for (let i = 1; i < n; i++) pts.push(atOffset(lerp(a.p, b.p, i / n), sea, Math.min(OFF_MAX, Math.max(OFF_MIN, a.d + ((b.d - a.d) * i) / n))))
   pts.push(b.p)
   for (let i = 1; i < pts.length; i++) if (dist(pts[i - 1], pts[i]) > 4 * STEP) return null // the offset jumped (a headland or an inlet)
   if (polylineLength(pts) > DETOUR * chord) return null
@@ -114,11 +106,10 @@ function crosses(pts: Pt[], lines: Pt[][]): boolean {
  * Coast roads carried on (user 2026-12-08): where an arterial running along the sea ends by bending into a junction and the next coast
  * road along the shore begins within MAX_GAP, the two become one road following the coast between them (their end bends cut away); the
  * roads it passes keep running down to the shore and cross it. Every other coast road, end and inland bend stays as traced.
- * Lakes and the river's banks get none. `fixed`: roads it may not cross (the highway, frontage roads).
+ * Any body's quay or beach shore gets them (sea, lake, river), a marsh, cliff or rock shore none; they keep 15-40 m off the water. `fixed`: roads it may not cross (the highway, frontage roads).
  */
 export function shorePromenade(arterials: Road[], terrain: Terrain, sizeM: number, fixed: Pt[][]): Road[] {
-  if (terrain.landform === 'inland') return arterials
-  const sea = seaEdges(terrain, sizeM)
+  const sea = shoreEdges(terrain)
   if (!sea.length) return arterials
   const ends: End[] = []
   arterials.forEach((r, road) => {

@@ -28,7 +28,7 @@ const reachOf = (course: Pt[], width: number) => [{ id: 'R1', kind: 'river' as c
 function setup(over: Partial<SectorParams> = {}) {
   const p = params(over)
   const sizeM = p.size * 1000
-  const terrain = sampleTerrain(p, sizeM)
+  const terrain = sampleTerrain(p)
   const field = buildRoadField(p, terrain, sizeM)
   const irregularityAt = effectiveIrregularity(p)
   return { p, sizeM, terrain, field, irregularityAt }
@@ -532,9 +532,9 @@ describe('pruneDangling', () => {
     const st = (id: string, pts: Pt[]) => road(id, pts, 'street')
     const rect = (x0: number, y0: number, x1: number, y1: number) => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
     const sopts = { accept: (c: Road['class']) => c !== 'highway', interiorOnly: true, minLength: 60 }
-    // lake: closed rect off the window edge; river: band across the window with a riverSlice
+    // lake: closed rect off the window edge; river: band across the window with reaches
     const lake = { water: [rect(400, 420, 600, 600)], bodies: [{ id: 'L1', kind: 'lake', name: 'L', poly: rect(400, 420, 600, 600) }] } as unknown as Terrain
-    const river = { water: [rect(-10, 400, 1010, 600)], bodies: [{ id: 'R1', kind: 'river', name: 'R', poly: rect(-10, 400, 1010, 600) }], riverSlice: { course: [{ x: -10, y: 500 }, { x: 1010, y: 500 }], width: 200 }, reaches: reachOf([{ x: -10, y: 500 }, { x: 1010, y: 500 }], 200) } as unknown as Terrain
+    const river = { water: [rect(-10, 400, 1010, 600)], bodies: [{ id: 'R1', kind: 'river', name: 'R', poly: rect(-10, 400, 1010, 600) }], reaches: reachOf([{ x: -10, y: 500 }, { x: 1010, y: 500 }], 200) } as unknown as Terrain
     const anchor = (t: Terrain) => ({ ...sopts, waterAnchor: streetWaterAnchor(t) })
     it('a street end inside water is cut back to the bank', () => {
       const S = st('S', [{ x: 500, y: 100 }, { x: 500, y: 390 }, { x: 500, y: 450 }, { x: 500, y: 500 }])
@@ -662,7 +662,7 @@ describe('RoadIndex.remove', () => {
 })
 
 describe('arterial smoothing and singularity stop', () => {
-  const dryTerrain = sampleTerrain(params({ landform: 'inland', river: false, lakes: false }), 4000)
+  const dryTerrain = sampleTerrain(params({ landform: 'inland', river: false, lakes: false }))
   const field = (f: (p: Pt) => number): RoadField => ({
     sizeM: 4000, patches: [],
     sample: (p) => { const a = f(p); return { major: { x: Math.cos(a), y: Math.sin(a) }, minor: { x: -Math.sin(a), y: Math.cos(a) } } },
@@ -754,7 +754,7 @@ describe('RoadIndex.pointAlong', () => {
 })
 
 describe('shore steer', () => {
-  const coast = { water: [[[[-10, 1000], [4010, 1000], [4010, 4010], [-10, 4010], [-10, 1000]]]], riverSlice: null } as unknown as Terrain
+  const coast = { water: [[[[-10, 1000], [4010, 1000], [4010, 4010], [-10, 4010], [-10, 1000]]]] } as unknown as Terrain
   const noDock = { ...mulberry32(1), chance: () => false }
   const dockRng = { ...mulberry32(1), chance: (p: number) => p === DOCK_CHANCE }
   const runShore = (terrain: Terrain, rng: Rng) => {
@@ -781,7 +781,7 @@ describe('shore steer', () => {
   })
   // SHORE_MAX_TURN (180°) is not reachable in a synthetic field: the sign flip of the line field past 90° ends the walker first, so only the steer and the dry stop are pinned here
   it('a walker on a peninsula tip steers along the bank and stops dry at the wall', () => {
-    const tip = { water: [[[[-10, -10], [1900, -10], [1900, 4010], [-10, 4010], [-10, -10]]], [[[2100, -10], [4010, -10], [4010, 4010], [2100, 4010], [2100, -10]]], [[[1900, 1000], [2100, 1000], [2100, 4010], [1900, 4010], [1900, 1000]]]], riverSlice: null } as unknown as Terrain
+    const tip = { water: [[[[-10, -10], [1900, -10], [1900, 4010], [-10, 4010], [-10, -10]]], [[[2100, -10], [4010, -10], [4010, 4010], [2100, 4010], [2100, -10]]], [[[1900, 1000], [2100, 1000], [2100, 4010], [1900, 4010], [1900, 1000]]]] } as unknown as Terrain
     const r = runShore(tip, noDock)[0].points
     expect(r.some((q) => inWater(tip, q))).toBe(false)
     expect(polylineLength(r)).toBeLessThan(1500)
@@ -789,7 +789,7 @@ describe('shore steer', () => {
     expect(r.at(-1)!.y).toBeGreaterThan(1000 - 60)                 // and ended at the tip, not up the strip
   })
   it('a river the walker may bridge is not steered around', () => {
-    const river = { water: [[[[-10, 1000], [4010, 1000], [4010, 1080], [-10, 1080], [-10, 1000]]]], riverSlice: { course: [{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], width: 60 }, reaches: reachOf([{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], 60) } as unknown as Terrain
+    const river = { water: [[[[-10, 1000], [4010, 1000], [4010, 1080], [-10, 1080], [-10, 1000]]]], reaches: reachOf([{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], 60) } as unknown as Terrain
     let rolls = 0
     const r = runShore(river, { ...noDock, chance: () => { rolls++; return false } })[0].points
     expect(Math.max(...r.map((q) => q.y))).toBeGreaterThan(1080)
@@ -797,7 +797,7 @@ describe('shore steer', () => {
     expect(rolls).toBe(0)                                                      // no dock roll drawn
   })
   it('deckMax 0 steers along a river instead of stopping at it', () => {
-    const river = { water: [[[[-10, 1000], [4010, 1000], [4010, 1080], [-10, 1080], [-10, 1000]]]], riverSlice: { course: [{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], width: 60 }, reaches: reachOf([{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], 60) } as unknown as Terrain
+    const river = { water: [[[[-10, 1000], [4010, 1000], [4010, 1080], [-10, 1080], [-10, 1000]]]], reaches: reachOf([{ x: -10, y: 1040 }, { x: 4010, y: 1040 }], 60) } as unknown as Terrain
     const d = { x: 0, y: 1 }
     const f: RoadField = { sizeM: 4000, patches: [], sample: () => ({ major: d, minor: { x: -d.y, y: d.x } }) }
     const go = (deckMax: number | undefined) => traceLayer(f, 'major', [{ at: { x: 2000, y: 400 }, dir: d, oneWay: true }], river, 4000, new RoadIndex(200), { ...MAJOR, bridgeRivers: false, deckMax }, noDock, () => 0.2, 'A', 'arterial')[0].points
@@ -811,7 +811,7 @@ describe('shore steer', () => {
 describe('river deck beside the highway (7b)', () => {
   const river = {
     water: [[[[500, -10], [600, -10], [600, 2010], [500, 2010], [500, -10]]]],
-    riverSlice: { course: [{ x: 550, y: -10 }, { x: 550, y: 2010 }], width: 60 }, reaches: reachOf([{ x: 550, y: -10 }, { x: 550, y: 2010 }], 60),
+    reaches: reachOf([{ x: 550, y: -10 }, { x: 550, y: 2010 }], 60),
   } as unknown as Terrain
   const f: RoadField = { sizeM: 2000, patches: [], sample: () => ({ major: { x: 1, y: 0 }, minor: { x: 0, y: 1 } }) }
   const hw = (pts: Array<[number, number]>) => {
@@ -855,7 +855,7 @@ describe('crossingSeeds (reach stations, spec 8.2)', () => {
     }
   })
   it('no station is within 2 widths of a confluence node of the hydrography (REF.water, which has two)', () => {
-    const p = { ...REF.water } as SectorParams, { h, rect } = hydrographyFor(p), tt = sampleTerrain(p, sizeM)
+    const p = { ...REF.water } as SectorParams, { h, rect } = hydrographyFor(p), tt = sampleTerrain(p)
     const nodes = h.nodes.filter((n) => n.kind === 'confluence').map((n) => ({ x: n.at.x - rect.x, y: n.at.y - rect.y }))
     expect(nodes.some((n) => n.x > 0 && n.x < sizeM && n.y > 0 && n.y < sizeM)).toBe(true) // the window holds a confluence
     for (const q of crossingStations(tt, mulberry32(1), sizeM)) for (const n of nodes) expect(Math.hypot(n.x - q.at.x, n.y - q.at.y)).toBeGreaterThanOrEqual(2 * q.widthM)

@@ -1,3 +1,4 @@
+import { wideReaches } from '../hydro/reaches'
 import { FULL, REF, sector } from '../../test/sector.mjs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { inWindow, onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, segmentsIntersect, type Pt } from '../geometry'
@@ -148,10 +149,10 @@ describe('generateSector', () => {
     }
   }, 60000) // highway strip (v14): 20000 -> 60000, 5 x 5-10 s on the devcontainer (generator ~25 % slower); 5 sector generations at islands:true — the moat's extra per-sample
   // work (fix: islets carve a moat) pushed this right up against the 5s default
-  it('every in-window river-slice course point lies in the water (within 1 m)', () => {
+  it('every in-window reach centre point lies in the water (within 1 m)', () => {
     for (const p of [REF.river, REF.water]) {
       const m = sector(p), sizeM = p.size * 1000, rings = m.terrain.water.flatMap((poly) => poly.map((r) => r.map(([x, y]) => ({ x, y }))))
-      const pts = (m.terrain.riverSlice?.course ?? []).filter((q) => q.x >= 0 && q.x <= sizeM && q.y >= 0 && q.y <= sizeM)
+      const pts = wideReaches(m.terrain).flatMap((r) => r.centre).filter((q) => q.x >= 0 && q.x <= sizeM && q.y >= 0 && q.y <= sizeM)
       expect(pts.length, `river crosses ${p.seed}`).toBeGreaterThan(0)
       const dry = pts.filter((q) => !m.terrain.water.some((poly) => pointInRings(q, poly.map((r) => r.map(([x, y]) => ({ x, y }))))) && rings.every((r) => distToPolyline(q, [...r, r[0]]) > 1))
       expect(dry).toEqual([])
@@ -1267,7 +1268,7 @@ describe('arterial ends (model seeds)', () => {
   for (const [name, p] of Object.entries(MODEL_SETS)) {
     it.skipIf(!FULL)(`${name}: every arterial end is anchored and at most 26 were pruned`, { timeout: 120000 }, () => {
       const sizeM = p.size * 1000
-      const terrain = sampleTerrain(p, sizeM)
+      const terrain = sampleTerrain(p)
       const t = traceRoads(p, terrain, sizeM)
       expect(t.pruned, 'prune fired').toBeLessThanOrEqual(26)
       const idx = new RoadIndex(200)
@@ -1294,7 +1295,7 @@ describe('waterfront arterials (P1 seed 42)', () => {
   beforeAll(() => {
     const p = { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river']), seed: 42, pack: 'generic', theme: 'print' } as SectorParams
     const s = p.size * 1000
-    terrain = sampleTerrain(p, s)
+    terrain = sampleTerrain(p)
     arts = traceRoads(p, terrain, s).arterials.filter((a) => !a.id.startsWith(RING_ID_PREFIX))
     const rings = terrain.water.flatMap((poly) => poly.map((ring) => ring.map(([x, y]) => ({ x, y }))))
     const sea = rings.reduce((a, b) => (Math.abs(ringArea(b)) > Math.abs(ringArea(a)) ? b : a))
@@ -1302,7 +1303,7 @@ describe('waterfront arterials (P1 seed 42)', () => {
     for (let d = 0; d < L; d += 25) {
       const q = pointAtT(closed, d / L)
       const inside = q.x > 1 && q.y > 1 && q.x < s - 1 && q.y < s - 1
-      shore.push(inside && (!terrain.riverSlice || distToPolyline(q, terrain.riverSlice.course) > 300) ? q : null)
+      shore.push(inside && wideReaches(terrain).every((r) => distToPolyline(q, r.centre) > 300) ? q : null)
     }
     for (const a of arts) {
       for (const e of [a.points[0], a.points.at(-1)!]) { stats.ends++; if (nearWater(terrain, e, 15)) stats.waterEnds++ }
@@ -1331,7 +1332,7 @@ describe('waterfront arterials (P1 seed 42)', () => {
 
 describe('street free ends', () => {
   // the decay ends as the generator traced them: on the window grown by OVERSCAN, moved into window coordinates
-  const decayIn = (params: SectorParams, sizeM: number) => traceRoads(params, sampleTerrain(params, sizeM, OVERSCAN), sizeM + 2 * OVERSCAN).decayEnds.map((d) => ({ x: d.x - OVERSCAN, y: d.y - OVERSCAN }))
+  const decayIn = (params: SectorParams, sizeM: number) => traceRoads(params, sampleTerrain(params, OVERSCAN), sizeM + 2 * OVERSCAN).decayEnds.map((d) => ({ x: d.x - OVERSCAN, y: d.y - OVERSCAN }))
   // seed 42: 12 before the ring-outward seeding re-rolled the streets stream (13 decay ends, 11 alive now)
   // arterials re-roll (v9): decay ends alive 11 / 11 / 19 -> 14 / 9 / 10 (a re-roll re-draws the decay rolls: 15 / 12 / 13 decay ends in all now)
   const DECAY: Record<number, number> = { 42: 8, 426750495: 7, 2268324149: 9 } // coast road round (v17): 2268324149: 10 -> 9, a decay end beside a frontage road is a dangle now (T14); highway strip (v14): 9 -> 8; decay ends alive after the final prune, as measured without it; buildings re-roll (v13): 42: 11 -> 9, four-type ground draw (ARC1 park ground, embedded access) re-traces the streets; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
@@ -1462,12 +1463,12 @@ describe('river ends beside the highway (seed 426750495)', () => {
   // BOUND measured at e4f7ec2: 2 (the highway 30 m and 93 m from the deck blocked it); with decks crossing the highway square: 1. Ratchet down, never up.
   it.skipIf(!FULL)('few arterials end unbridged at the river', () => {
     const params = { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams
-    const terrain = sampleTerrain(params, 2000)
-    const course = terrain.riverSlice!.course
+    const terrain = sampleTerrain(params)
+    const courses = wideReaches(terrain).map((r) => r.centre)
     const ends = traceRoads(params, terrain, 2000).arterials
       .filter((r) => !r.id.startsWith(RING_ID_PREFIX))
       .flatMap((r) => [r.points[0], r.points.at(-1)!])
-      .filter((e) => nearWater(terrain, e, 15) && distToPolyline(e, course) <= 250)
+      .filter((e) => nearWater(terrain, e, 15) && courses.some((c) => distToPolyline(e, c) <= 250))
     console.log('river ends beside the highway', ends.length)
     expect(ends.length).toBeLessThanOrEqual(1)
   })

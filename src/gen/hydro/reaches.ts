@@ -1,4 +1,4 @@
-import { distToPolyline, segmentCrossesPolyline, type Pt } from '../geometry'
+import { distToPolyline, pointInRings, segmentCrossesPolyline, type Pt } from '../geometry'
 import type { ReachSlice, Terrain } from '../types'
 import * as trig from '../math'
 
@@ -36,3 +36,37 @@ export function stationOf(slice: ReachSlice, p: Pt): { s: number; widthM: number
   }
   return best
 }
+
+/** a loop closes when its centre line comes back within NECK_W widths across the neck, after more than LOOP_W widths of river */
+const NECK_W = 3, LOOP_W = 6
+
+const loopMemo = new WeakMap<Terrain, Pt[][]>()
+/**
+ * Tight meanders: for each river or canal slice, the closed polygons between two stations whose centre-to-centre gap is under 3 W
+ * while the river between them runs over 6 W. The land inside such a loop is cut off by water on nearly every side.
+ * ponytail: the first pair found per station wins and a loop is skipped past; a hairpin counts whole. Pairs are tried within 30 W of arc only.
+ */
+export function meanderLoops(terrain: Terrain): Pt[][] {
+  let out = loopMemo.get(terrain)
+  if (out) return out
+  out = []
+  for (const r of wideReaches(terrain)) {
+    const c = r.centre, arc = [0]
+    for (let i = 1; i < c.length; i++) arc.push(arc[i - 1] + trig.hypot(c[i].x - c[i - 1].x, c[i].y - c[i - 1].y))
+    for (let i = 0; i < c.length - 1; i++) {
+      const w = Math.max(r.widthM[i], 1)
+      let best = -1, bestD = NECK_W * w
+      for (let j = i + 1; j < c.length && arc[j] - arc[i] <= 30 * w; j++) {
+        if (arc[j] - arc[i] <= LOOP_W * w) continue
+        const d = trig.hypot(c[j].x - c[i].x, c[j].y - c[i].y)
+        if (d < bestD) { bestD = d; best = j }
+      }
+      if (best > 0) { out.push(c.slice(i, best + 1)); i = best }
+    }
+  }
+  loopMemo.set(terrain, out)
+  return out
+}
+
+/** p lies on the land inside a tight meander */
+export const insideMeander = (terrain: Terrain, p: Pt): boolean => meanderLoops(terrain).some((loop) => pointInRings(p, [loop]))

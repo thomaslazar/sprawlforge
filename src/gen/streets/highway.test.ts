@@ -42,7 +42,7 @@ describe('streets/highway', () => {
   it('is deterministic', () => {
     const p = params({ landform: 'coastal', river: true })
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const r1 = traceHighway(p, terrain, sizeM)
     const r2 = traceHighway(p, terrain, sizeM)
     expect(r2.road.points).toEqual(r1.road.points)
@@ -51,7 +51,7 @@ describe('streets/highway', () => {
   it('R11: with no opposite edge pair spanning it exits on an adjacent edge, dry (coastal seed 24, 2 km)', () => {
     const p = params({ seed: 24, size: 2, landform: 'coastal', river: true })
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const pts = traceHighway(p, terrain, sizeM).road.points
     expect(edgeOf(pts[0], sizeM)).not.toBeNull()
     expect(edgeOf(pts[pts.length - 1], sizeM)).not.toBeNull()
@@ -62,7 +62,7 @@ describe('streets/highway', () => {
   it('spans the window', () => {
     const p = params()
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const { road } = traceHighway(p, terrain, sizeM)
     expect(road.points.length).toBeGreaterThan(1)
     expect(road.points[0].y).toBeCloseTo(0, 0)
@@ -72,7 +72,7 @@ describe('streets/highway', () => {
   it('bends gently', () => {
     const p = params()
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const { road } = traceHighway(p, terrain, sizeM)
     const pts = road.points
     // only compare consecutive ~step-length segments (skips the final
@@ -98,7 +98,7 @@ describe('streets/highway', () => {
     for (const seed of [42, 7, 1443928265]) {
       const p = params({ seed, landform: 'coastal', river: true })
       const sizeM = p.size * 1000
-      const terrain = sampleTerrain(p, sizeM)
+      const terrain = sampleTerrain(p)
       const { road } = traceHighway(p, terrain, sizeM)
       const bridgeIdx = findBridgeSegment(road.points)
       if (bridgeIdx === null) continue // this fixture's trace never crossed the river
@@ -125,7 +125,7 @@ describe('streets/highway', () => {
     for (const seed of [42, 7, 1443928265]) {
       const p = params({ seed, landform: 'coastal', river: true })
       const sizeM = p.size * 1000
-      const terrain = sampleTerrain(p, sizeM)
+      const terrain = sampleTerrain(p)
       expect(terrain.reaches?.length).toBeGreaterThan(0)
       const { road } = traceHighway(p, terrain, sizeM)
       // R11 (search all 4 entry edges): none of these coastal+river seeds
@@ -174,7 +174,7 @@ describe('streets/highway', () => {
   it('never enters sea or lake', () => {
     const p = params({ landform: 'coastal', river: true })
     const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p, sizeM)
+    const terrain = sampleTerrain(p)
     const { road } = traceHighway(p, terrain, sizeM)
     expect(terrain.reaches?.length).toBeGreaterThan(0)
     for (const pt of road.points) {
@@ -190,7 +190,7 @@ describe('streets/highway', () => {
     for (const over of [{}, { seed: 385, landform: 'coastal' as const, river: true }]) {
       const p = params(over)
       const sizeM = p.size * 1000
-      const terrain = sampleTerrain(p, sizeM)
+      const terrain = sampleTerrain(p)
       const { road } = traceHighway(p, terrain, sizeM)
       expect(road.id).toBe('H1')
       expect(road.class).toBe('highway')
@@ -216,7 +216,7 @@ const hw: Road = { id: 'H1', class: 'highway', width: 32, name: null, points: [{
 const line = (id: string, cls: 'arterial' | 'street', a: Pt, b: Pt): Road => ({ id, class: cls, width: 10, name: null, points: [a, b] })
 const dry: Terrain = {
   landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 0, water: [],
-  land: [[[[0, 0], [4000, 0], [4000, 4000], [0, 4000]]]], riverSlice: null,
+  land: [[[[0, 0], [4000, 0], [4000, 4000], [0, 4000]]]],
 }
 const wet = (y0: number, y1: number): Terrain => ({
   ...dry, water: [[[[0, y0], [4000, y0], [4000, y1], [0, y1]]]],
@@ -453,13 +453,13 @@ it('highway trace options keep the singularity stop off', () => {
 describe('highway coast and mouth', () => {
   const tagged = (seed: number, tags: string) => ({ ...resolveTags(tags.split(',') as any), seed, pack: 'generic', theme: 'print' }) as SectorParams
   it('seed 1584279735 coastal small: bends along the coast and ends on a window edge', () => {
-    const p = tagged(1584279735, 'coastal,small,sparse,corp-run,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p, s)
+    const p = tagged(1584279735, 'coastal,small,sparse,corp-run,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
     const pts = traceHighway(p, t, s).road.points
     expect(edgeOf(pts[0], s)).not.toBeNull(); expect(edgeOf(pts.at(-1)!, s)).not.toBeNull()
     expect(edgeOf(pts.at(-1)!, s)).not.toBe(edgeOf(pts[0], s))
   })
   it('seed 3 coastal medium: bridges the river above its mouth (deck <= 350 m) and spans two edges', () => {
-    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p, s)
+    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
     const pts = traceHighway(p, t, s).road.points
     const b = findBridgeSegment(pts)
     expect(b).not.toBeNull()
@@ -468,7 +468,7 @@ describe('highway coast and mouth', () => {
     expect(edgeOf(pts.at(-1)!, s)).not.toBe(edgeOf(pts[0], s))
   })
   it('a highway deck is no longer than the deck limit and sits at a station within it', () => {
-    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p, s)
+    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
     const pts = traceHighway(p, t, s).road.points
     const b = findBridgeSegment(pts)!
     expect(Math.hypot(pts[b + 1].x - pts[b].x, pts[b + 1].y - pts[b].y)).toBeLessThanOrEqual(DECK_LIMIT_M + 1e-6)
@@ -477,7 +477,7 @@ describe('highway coast and mouth', () => {
   it('the highway crosses at a narrow: a local width minimum at or under the reach median', () => {
     // seed 43 is a map where the dog-leg is gentle enough to be taken (most maps fall back to the stop-point crossing)
     for (const [seed, tags] of [[43, 'inland,small,sparse,corp-run,normal,mixed,river']] as const) {
-      const p = tagged(seed, tags), s = p.size * 1000, t = sampleTerrain(p, s)
+      const p = tagged(seed, tags), s = p.size * 1000, t = sampleTerrain(p)
       const pts = traceHighway(p, t, s).road.points
       const b = findBridgeSegment(pts)
       expect(b).not.toBeNull()
@@ -490,7 +490,7 @@ describe('highway coast and mouth', () => {
     }
   })
   it('a shifted crossing keeps gentle bends: no heading change over 30 deg around the deck (seed 3)', () => {
-    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p, s)
+    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
     const pts = traceHighway(p, t, s).road.points
     const b = findBridgeSegment(pts)!
     expect(b).not.toBeNull()
@@ -510,7 +510,7 @@ describe('highway coast and mouth', () => {
     const cases: Array<[number, 'coastal' | 'bay', boolean, number]> = [...bad.map(([seed, river]) => [seed, 'coastal', river, 2] as [number, 'coastal', boolean, number]),
       [6, 'coastal', true, 2], [1, 'coastal', false, 2], [1, 'coastal', true, 4], [1, 'coastal', false, 4], [1, 'bay', true, 2], [1, 'bay', false, 2], [1, 'bay', true, 4], [1, 'bay', false, 4]]
     for (const [seed, landform, river, size] of cases) {
-      const p = params({ seed, size, landform, river }), s = size * 1000, pts = traceHighway(p, sampleTerrain(p, s), s).road.points
+      const p = params({ seed, size, landform, river }), s = size * 1000, pts = traceHighway(p, sampleTerrain(p), s).road.points
       if (pts.length && (edgeOf(pts[0], s) === null || edgeOf(pts.at(-1)!, s) === null || edgeOf(pts.at(-1)!, s) === edgeOf(pts[0], s))) inside++
     }
     expect(inside).toBeLessThanOrEqual(18)   // 38 at ac52d2f (end inside only) → 18 with an end on the entry edge counted

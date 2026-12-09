@@ -98,7 +98,7 @@ describe('streets/graph', () => {
 
   it('faces close against window and land boundary', () => {
     const sizeM = coastalParams.size * 1000
-    const terrain = sampleTerrain(coastalParams, sizeM)
+    const terrain = sampleTerrain(coastalParams)
     const boundaries: Pt[][] = terrain.land.flatMap((poly) => poly.map((ring) => ring.map(([x, y]) => ({ x, y }))))
     const landArea = boundaries.reduce((s, ring) => s + ringArea(ring), 0)
     const roads = [road('r1', [{ x: 0, y: sizeM / 2 }, { x: sizeM, y: sizeM / 2 }])]
@@ -140,7 +140,7 @@ describe('streets/graph', () => {
 
   it('is deterministic', () => {
     const sizeM = coastalParams.size * 1000
-    const terrain = sampleTerrain(coastalParams, sizeM)
+    const terrain = sampleTerrain(coastalParams)
     const boundaries: Pt[][] = terrain.land.flatMap((poly) => poly.map((ring) => ring.map(([x, y]) => ({ x, y }))))
     const roads = [
       road('r1', [{ x: 0, y: sizeM / 2 }, { x: sizeM, y: sizeM / 2 }]),
@@ -185,7 +185,7 @@ describe('streets/graph', () => {
 
   it('clipFacesToLand keeps only the land footprint', () => {
     const sizeM = coastalParams.size * 1000
-    const terrain = sampleTerrain(coastalParams, sizeM)
+    const terrain = sampleTerrain(coastalParams)
     const g = buildPlanarGraph([], [windowRing(sizeM)])
     const faces = facesOf(g)
     const clipped = clipFacesToLand(faces, terrain)

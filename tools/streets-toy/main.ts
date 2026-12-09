@@ -141,7 +141,7 @@ function draw(): void {
 
   const irregularityAt = effectiveIrregularity(params)
 
-  const terrain = timeIt('terrain', () => sampleTerrain(params, sizeM))
+  const terrain = timeIt('terrain', () => sampleTerrain(params))
   const field = terrain && timeIt('field', () => buildRoadField(params, terrain, sizeM))
 
   const emptyHighway: Road = { id: 'H1', class: 'highway', points: [], width: 32, name: null }
