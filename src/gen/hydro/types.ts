@@ -13,6 +13,7 @@ export interface MetroWaterParams {
   inflows: 0 | 1 | 2 | 3        // through-rivers entering from the metro edge
   lakeBias: number              // 0..1, share of depressions kept as lakes
   islandBias: number            // 0..1, offshore island density
+  cove?: number                 // the bay tag: carve one inlet into the coast, scaled to this window edge in m (elevation.ts)
 }
 
 export interface Hydrography {
@@ -26,6 +27,7 @@ export interface Hydrography {
   islands: Island[]
   estuaries: Estuary[]          // funnels of the reaches in coast.estuaryReachIds
   basins: Basin[]               // dock cuts of the 'basin' coast stretches (id: stretch id + 'b')
+  coveAt?: Pt                   // the bay tag's inlet, metro metres (the window search aims at it)
   character: CharacterField     // section 8.3
 }
 

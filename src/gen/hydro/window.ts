@@ -102,6 +102,7 @@ export function bayShape(h: Hydrography, w: Rect): { mouth: number; extent: numb
     if (l > len) { len = l; best = run.pts }
   }
   if (len < w.w * 0.5) return null
+  best = resample(best, Math.max(100, len / 50)) // chords may end between the coarse coast vertices, on a straight cove wall
   let cove: { mouth: number; extent: number; rmsRel: number; run: Pt[] } | null = null
   for (let i = 0; i < best.length - 2; i++) {
     let extent = 0
@@ -126,12 +127,12 @@ export function bayShape(h: Hydrography, w: Rect): { mouth: number; extent: numb
 type Check = (h: Hydrography, w: Rect) => boolean
 const frac = (n: number, w: Rect) => (n * G * G) / (w.w * w.h)
 const mid = (w: Rect): Rect => ({ x: w.x + w.w / 3, y: w.y + w.h / 3, w: w.w / 3, h: w.h / 3 })
-const CHECKS: Record<string, Check> = {
+export const CHECKS: Record<string, Check> = {
   coastal: (h, w) => { const f = frac(indexOf(h).sea.count(w), w); return f >= 0.15 && f <= 0.45 },
   bay: (h, w) => { const f = frac(indexOf(h).sea.count(w), w); return f >= 0.15 && f <= 0.5 },
   bayShape: (h, w) => bayShape(h, w) !== null,
   inland: (h, w) => indexOf(h).sea.count(w) === 0 && indexOf(h).estuary.count(w) === 0,
-  river: (h, w) => indexOf(h).reach2.count(mid(w)) > 0,
+  river: (h, w) => indexOf(h).reach2.count(mid(w)) + indexOf(h).estuary.count(mid(w)) > 0,
   noRiver: (h, w) => indexOf(h).reach.count(w) === 0,
   lakes: (h, w) => anyRingOver(h.lakes.map(l => l.ring), w, LAKE_M2),
   noLakes: (h, w) => !anyRingOver(h.lakes.map(l => l.ring), w, LAKE_M2),
@@ -148,12 +149,18 @@ export const namesFor = (r: ReturnType<typeof resolveTerrain>): string[] => [
 ]
 
 /** window origins on a half-window grid inside the metro, in the seeded visiting order */
-function candidates(seed: number, k: number, size: number): Rect[] {
+export function candidates(seed: number, k: number, size: number, aim?: Pt): Rect[] {
   const step = size / GRID_DIV, n = Math.floor((METRO_SIZE - size) / step) + 1, out: Rect[] = []
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) out.push({ x: i * step, y: j * step, w: size, h: size })
   const rng = mulberry32(hashSeed(seed, 'window', k))
   for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [out[i], out[j]] = [out[j], out[i]] }
-  return out
+  if (!aim) return out
+  // a bay's inlet is known: its neighbourhood is visited first, then the grid
+  const near: Rect[] = []
+  for (const dy of [-0.3, -0.15, 0, 0.15, 0.3]) for (const dx of [-0.3, -0.15, 0, 0.15, 0.3])
+    near.push({ x: Math.min(METRO_SIZE - size, Math.max(0, Math.round((aim.x + dx * size - size / 2) / G) * G)), y: Math.min(METRO_SIZE - size, Math.max(0, Math.round((aim.y + dy * size - size / 2) / G) * G)), w: size, h: size })
+  for (let i = near.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [near[i], near[j]] = [near[j], near[i]] }
+  return [...near, ...out]
 }
 
 /** exported for tests */
@@ -168,12 +175,12 @@ export function hydrographyFor(params: SectorParams): { h: Hydrography; rect: Re
   const key = [params.seed, params.size, params.landform, params.river, params.lakes, params.islands].join('|')
   const hit = windowMemo.get(key)
   if (hit) return hit
-  const r = resolveTerrain(params), wp = waterParamsFor(r, params.seed)
+  const r = resolveTerrain(params), wp = waterParamsFor(r, params.seed, params.size * 1000)
   const all = namesFor(r), size = params.size * 1000
   if (r.landform === 'inland' && r.islands && !r.lakes) wp.lakeBias = 0.7 // islands inland need island lakes
   const search = (k: number, names: string[]) => {
     const h = buildHydrography(hashSeed(params.seed, 'metro-ctx', k), wp)
-    const cs = candidates(params.seed, k, size)
+    const cs = candidates(params.seed, k, size, h.coveAt)
     let best = { h, rect: cs[0], met: [] as string[], miss: true }
     for (const rect of cs) {
       const met: string[] = []

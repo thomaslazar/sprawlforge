@@ -32,9 +32,11 @@ function lattice(f: (x: number, y: number) => number, step: number, k: number): 
  * Sea-side border cells are always < 0 and the opposite border > 0: every term except the
  * tilt and the noise is faded by inland distance u, and those two are small at the borders.
  */
-export function buildElevation(seed: number, p: MetroWaterParams): { h: Float64Array; coastClass: CoastClass; seaDir: Pt | null } {
+export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number): { h: Float64Array; coastClass: CoastClass; seaDir: Pt | null; coveAt: Pt | null } {
   const rng = mulberry32(hashSeed(seed, 'hydro-elev'))
-  const coastClass: CoastClass = p.sea ? mulberry32(hashSeed(seed, 'hydro-coast')).pick(CLASSES) : 'none'
+  const picked: CoastClass = p.sea ? mulberry32(hashSeed(seed, 'hydro-coast')).pick(CLASSES) : 'none'
+  // a bay's inlet is the coast's feature: bight, estuary and sound shores would drown or hide it
+  const coastClass: CoastClass = p.cove && (picked === 'bight' || picked === 'estuary' || picked === 'sound') ? 'shelf' : picked
   const seaDir = p.sea ? rng.pick(SEA_DIRS) : null
   const dir = seaDir ?? rng.pick(SEA_DIRS) // dry metro: same tilt, never crossing 0
   const k = CELL / 6000 // noise lattice units per cell
@@ -49,6 +51,8 @@ export function buildElevation(seed: number, p: MetroWaterParams): { h: Float64A
   // sound: the offshore chain hides the mainland shore, which would otherwise stay a straight line (T20): bow it to one side
   const bow = coastClass === 'sound' ? (mulberry32(hashSeed(seed, 'hydro-sound-bow')).chance(0.5) ? 1 : -1) * 0.1 : 0
   const bightR = (8000 + 7000 * rng.next()) / METRO_SIZE / 2 // 8-15 km across
+  const cove = p.sea && p.cove ? coveOf(seed, lat0, p.cove!, coveV) : null
+  const noiseM = cove ? lattice(fractalNoise2D(hashSeed(seed, 'hydro-cove-n'), 2), 2, k * 1.5) : null
   const h = new Float64Array(N * N)
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const px = (i + 0.5) / N, py = (j + 0.5) / N
@@ -78,8 +82,53 @@ export function buildElevation(seed: number, p: MetroWaterParams): { h: Float64A
         }
       }
     }
+    if (cove) { // flood the inlet: blend to -8 m across the last 100 m inside its outline
+      const sd = coveSdf(cove, (u - u0) * METRO_SIZE, (v - cove.v) * METRO_SIZE) + 0.08 * (p.cove ?? 0) * (noiseM!(i, j) - 0.5)
+      const t = Math.min(1, Math.max(0, -sd / 100)), rim = 0.4 * p.cove!
+      // without a river tag: a cliff rim round the outline on the land side, so the inlet keeps its own catchment and no river drains into it (with one, the river's mouth is the inlet)
+      if (!p.inflows) e += 25 * bump((sd - rim / 2) / (rim / 2)) * Math.min(1, Math.max(0, ((u - u0) * METRO_SIZE) / 400))
+      e = e * (1 - t) - 8 * t
+    }
     h[j * N + i] = e
   }
-  return { h, coastClass, seaDir }
+  let coveAt: Pt | null = null // metro metres: three quarters up the inlet, where the window search aims
+  if (cove) {
+    const s = 0.5 - (u0 + (cove.boxes[0].u1 * 0.75) / METRO_SIZE), t = cove.v - 0.5
+    coveAt = { x: (0.5 + s * seaDir!.x - t * seaDir!.y) * METRO_SIZE, y: (0.5 + s * seaDir!.y + t * seaDir!.x) * METRO_SIZE }
+  }
+  return { h, coastClass, seaDir, coveAt }
 }
 
+
+/** one box of a cove outline in metres: inland distance u0..u1 from the coast, lateral half-width hw, corner radius r (0 = harbour) */
+interface CoveBox { u0: number; u1: number; c: number; hw: number; r: number }
+interface Cove { v: number; boxes: CoveBox[] }
+
+/**
+ * The bay tag's inlet (spec 9.4): a union of rounded boxes pointing inland from a seeded point on the coast, mouth 0.25-0.6 of the window edge, mouth / depth 0.3-0.7, at most 0.85 of it deep.
+ * With a river tag the caller passes the lateral position of the main river's mouth.
+ * Programmes: ria (narrow and deep, with a side arm), round bay, harbour (sharp rectilinear corners, a narrower throat behind a breakwater gap).
+ */
+function coveOf(seed: number, lat0: number, win: number, coveV?: number): Cove {
+  const r = mulberry32(hashSeed(seed, 'hydro-cove')), kind = r.pick(['ria', 'round', 'harbour'] as const)
+  const side = lat0 < 0.5 ? 1 : -1
+  let v = Math.min(0.85, Math.max(0.15, lat0 + side * (0.25 + 0.1 * r.next())))
+  if (coveV !== undefined) v = Math.min(0.85, Math.max(0.15, coveV)) // the lateral line of a through-river's mouth: the inlet takes it (index.ts)
+  const mouth = win * (kind === 'ria' ? 0.22 + 0.13 * r.next() : 0.3 + 0.2 * r.next()), depth = Math.min(0.9 * win, mouth / (0.25 + 0.2 * r.next())), hw = mouth / 2 // the whole inlet fits one window
+  const boxes: CoveBox[] = [{ u0: -win, u1: depth, c: 0, hw, r: kind === 'harbour' ? 0 : 0.45 * hw }]
+  if (kind === 'ria') boxes.push({ u0: depth * 0.35, u1: depth * 0.85, c: (r.chance(0.5) ? 1 : -1) * hw * 1.6, hw: hw * 0.55, r: 0.3 * hw }) // a side arm
+  if (kind === 'round') boxes.push({ u0: depth * 0.5, u1: depth * 1.1, c: (r.next() - 0.5) * hw * 0.6, hw: hw * 0.6, r: 0.5 * hw }) // a lobe at the head: the outline is never one arc
+  if (kind === 'harbour') boxes.push({ u0: depth * 0.6, u1: depth * 1.05, c: 0, hw: hw * 0.45, r: 0 }) // a basin behind the quay
+  return { v, boxes }
+}
+
+/** signed distance (m, negative inside) to the union of a cove's rounded boxes at inland distance u, lateral offset w */
+function coveSdf(c: Cove, u: number, w: number): number {
+  let d = Infinity
+  for (const b of c.boxes) {
+    const cu = (b.u0 + b.u1) / 2, hu = (b.u1 - b.u0) / 2 - b.r, hv = b.hw - b.r
+    const qx = Math.abs(u - cu) - hu, qy = Math.abs(w - b.c) - hv
+    d = Math.min(d, trig.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - b.r)
+  }
+  return d
+}

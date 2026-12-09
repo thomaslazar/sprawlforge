@@ -31,12 +31,13 @@ export function resolveTerrain(params: SectorParams): ResolvedTerrain {
   return { landform, river: rng.chance(0.35), lakes: rng.chance(0.25), islands: rng.chance(0.2) }
 }
 
-/** Spec 3.5: the resolved tags set the virtual metro's water parameters. */
-export function waterParamsFor(r: ResolvedTerrain, seed: number): MetroWaterParams {
+/** Spec 3.5: the resolved tags set the virtual metro's water parameters (`windowM`: the sector frame edge, which sizes a bay's cove). */
+export function waterParamsFor(r: ResolvedTerrain, seed: number, windowM = 4000): MetroWaterParams {
   return {
     sea: r.landform === 'coastal' || r.landform === 'bay',
     inflows: r.river ? (mulberry32(hashSeed(seed, 'inflows')).int(1, 3) as 1 | 2 | 3) : 0,
     lakeBias: r.lakes ? 0.7 : 0.15,
     islandBias: r.islands ? 0.6 : 0.1,
+    ...(r.landform === 'bay' ? { cove: windowM } : {}),
   }
 }
