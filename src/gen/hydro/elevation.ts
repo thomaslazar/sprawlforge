@@ -32,7 +32,7 @@ function lattice(f: (x: number, y: number) => number, step: number, k: number): 
  * Sea-side border cells are always < 0 and the opposite border > 0: every term except the
  * tilt and the noise is faded by inland distance u, and those two are small at the borders.
  */
-export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number): { h: Float64Array; coastClass: CoastClass; seaDir: Pt | null; coveAt: Pt | null } {
+export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number): { h: Float64Array; coastClass: CoastClass; seaDir: Pt | null; coveAt: Pt | null; coveHead: Pt | null } {
   const rng = mulberry32(hashSeed(seed, 'hydro-elev'))
   const picked: CoastClass = p.sea ? mulberry32(hashSeed(seed, 'hydro-coast')).pick(CLASSES) : 'none'
   // a bay's inlet is the coast's feature: bight, estuary and sound shores would drown or hide it
@@ -91,12 +91,13 @@ export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number
     }
     h[j * N + i] = e
   }
-  let coveAt: Pt | null = null // metro metres: three quarters up the inlet, where the window search aims
-  if (cove) {
-    const s = 0.5 - (u0 + (cove.boxes[0].u1 * 0.75) / METRO_SIZE), t = cove.v - 0.5
-    coveAt = { x: (0.5 + s * seaDir!.x - t * seaDir!.y) * METRO_SIZE, y: (0.5 + s * seaDir!.y + t * seaDir!.x) * METRO_SIZE }
+  // metro metres: three quarters up the inlet (where the window search aims) and just beyond its head (where a lakes tag puts a tarn)
+  const at = (m: number): Pt | null => {
+    if (!cove) return null
+    const s = 0.5 - (u0 + m / METRO_SIZE), t = cove.v - 0.5
+    return { x: (0.5 + s * seaDir!.x - t * seaDir!.y) * METRO_SIZE, y: (0.5 + s * seaDir!.y + t * seaDir!.x) * METRO_SIZE }
   }
-  return { h, coastClass, seaDir, coveAt }
+  return { h, coastClass, seaDir, coveAt: cove && at(cove.boxes[0].u1 * 0.75), coveHead: cove && at(cove.boxes[0].u1 + 0.18 * p.cove!) }
 }
 
 

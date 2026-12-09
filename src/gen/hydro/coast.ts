@@ -266,8 +266,9 @@ export function buildCoast(seed: number, p: MetroWaterParams, _elev: ReturnType<
   }
   const irng = mulberry32(hashSeed(seed, 'coast-skerries'))
   for (const s of coast) {
-    if (s.type !== 'rock' && s.type !== 'cliff') continue
-    if (!irng.chance(p.islandBias * 0.35)) continue
+    const high = s.type === 'rock' || s.type === 'cliff'
+    if (!high && p.islandBias < 0.5) continue // the islands tag also strews skerries off low shores
+    if (!irng.chance(p.islandBias * (p.islandBias >= 0.5 ? 1.4 : 0.35))) continue
     const a = s.line[0], b = s.line.at(-1)!, mid = s.line[Math.floor(s.line.length / 2)], l = hyp(a, b) || 1, nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l
     const cell = Math.min(N - 1, Math.floor(mid.y / CELL)) * N + Math.min(N - 1, Math.floor(mid.x / CELL)), ang = trig.atan2(ny, nx), n = irng.int(2, 5)
     let dd = 350 + 400 * irng.next()

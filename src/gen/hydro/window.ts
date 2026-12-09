@@ -13,7 +13,7 @@ import { METRO_SIZE, type Hydrography } from './types'
 
 const hyp = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 /** window origins per window edge: a grid of half the window (spec 3.5) */
-const GRID_DIV = 2
+const GRID_DIV = 4
 const G = 125, NG = METRO_SIZE / G, LAKE_M2 = 2e4, ISLAND_M2 = 5e3, DROP = [['islands'], ['islands', 'lakes', 'noLakes'], ['islands', 'lakes', 'noLakes', 'bayShape']]
 
 const inRing = (p: Pt, r: Pt[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i].y > p.y) !== (r[j].y > p.y) && p.x < ((r[j].x - r[i].x) * (p.y - r[i].y)) / (r[j].y - r[i].y) + r[i].x) c = !c; return c }
@@ -177,7 +177,6 @@ export function hydrographyFor(params: SectorParams): { h: Hydrography; rect: Re
   if (hit) return hit
   const r = resolveTerrain(params), wp = waterParamsFor(r, params.seed, params.size * 1000)
   const all = namesFor(r), size = params.size * 1000
-  if (r.landform === 'inland' && r.islands && !r.lakes) wp.lakeBias = 0.7 // islands inland need island lakes
   const search = (k: number, names: string[]) => {
     const h = buildHydrography(hashSeed(params.seed, 'metro-ctx', k), wp)
     const cs = candidates(params.seed, k, size, h.coveAt)

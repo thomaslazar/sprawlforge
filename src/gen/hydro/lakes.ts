@@ -5,7 +5,7 @@ import { hashSeed, mulberry32, type Rng } from '../rng'
 import { refine } from './detail'
 import type { Drainage } from './drainage'
 import { hull, resample } from './metrics'
-import { N, type Island, type Lake, type LakeProgramme, type MetroWaterParams, type Reach } from './types'
+import { METRO_SIZE, N, type Island, type Lake, type LakeProgramme, type MetroWaterParams, type Reach } from './types'
 
 const HA = 10000
 const H = 0.8, AMP = 0.15 // refine roughness exponent, amplitude / local radius
@@ -265,7 +265,7 @@ function pondChain(cx: Ctx, id: string, r: Reach, near: Pt, rng: Rng, base: { in
 }
 
 /** Lakes on the drainage: depressions whose spill sits on a stream, kept with p.lakeBias, each with one of six programmes, plus synthesised oxbows. */
-export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reaches: Reach[]): { lakes: Lake[]; islands: Island[] } {
+export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reaches: Reach[], tarnAt: Pt | null = null): { lakes: Lake[]; islands: Island[] } {
   const cx: Ctx = { seed, into: new Map() }
   for (const r of reaches) (cx.into.get(r.to) ?? cx.into.set(r.to, []).get(r.to)!).push(r)
   const edgeOf = new Map<number, number>()
@@ -276,7 +276,7 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
     const ei = edgeOf.get(dep.spillCell)
     if (ei === undefined || !mulberry32(hashSeed(seed, 'lake-keep', dep.spillCell)).chance(p.lakeBias)) continue
     const outlet = reaches[ei], id = 'L' + dep.spillCell, rng = mulberry32(hashSeed(seed, 'lake', id))
-    const prog = rng.weighted(WEIGHTS), spill = cellAt(dep.spillCell)
+    const prog = rng.weighted(p.islandBias >= 0.5 ? WEIGHTS.map(([k, w]) => [k, k === 'island-lake' ? 12 : w] as const) : WEIGHTS), spill = cellAt(dep.spillCell)
     let mx = 0, my = 0
     for (const c of dep.cells) { const q = cellAt(c); mx += q.x; my += q.y }
     const mid = { x: mx / dep.cells.length, y: my / dep.cells.length }
@@ -297,6 +297,28 @@ export function buildLakes(seed: number, p: MetroWaterParams, d: Drainage, reach
       if (l.programme !== 'island-lake' || prog !== 'island-lake') continue
       const ir = mulberry32(hashSeed(seed, 'lake-island', id))
       for (let k = 0, n = ir.int(1, 3); k < n; k++) { const iid = `I${dep.spillCell}_${k}`, b = islandIn(l, iid, seed, ir); if (b) { islands.push({ id: iid, ring: b, in: id }); l.islandIds.push(iid) } }
+    }
+  }
+  // a lakes-tag bay: a tarn just behind the inlet's head, in the same frame as the inlet
+  if (tarnAt && p.lakeBias >= 0.5) {
+    const trng = mulberry32(hashSeed(seed, 'lake-cove-tarn')), ring = blob(tarnAt, trng.next() * 6.28, logU(trng, 4, 10) * HA, trng, 'lake')
+    add({ id: `L${Math.floor(tarnAt.y / 250) * N + Math.floor(tarnAt.x / 250)}c`, programme: 'island-lake', ring, islandIds: [], inlets: [], outlet: null, ampM: ampFor(ring, radiusOf(ring)) })
+  }
+  // an islands-tag inland metro also gets island tarns off the streams (no outlet): their windows hold an island without a river in frame
+  if (p.islandBias >= 0.5 && !p.sea) {
+    const pts = reaches.flatMap(r => r.centre.filter((_, i) => i % 8 === 0)), trng = mulberry32(hashSeed(seed, 'lake-tarns'))
+    for (let k = 0; k < 4; k++) {
+      let best: Pt | null = null, bestD = -1
+      for (let t = 0; t < 40 && bestD < 2300; t++) {
+        const c = { x: 1500 + trng.next() * (METRO_SIZE - 3000), y: 1500 + trng.next() * (METRO_SIZE - 3000) }
+        const dist = Math.min(...pts.map(q => hyp(c, q)))
+        if (dist > bestD) { bestD = dist; best = c }
+      }
+      const cell = Math.floor(best!.y / 250) * N + Math.floor(best!.x / 250), id = `L${cell}t`, ring = blob(best!, trng.next() * 6.28, logU(trng, 8, 40) * HA, trng, 'lake')
+      const l: Lake = { id, programme: 'island-lake', ring, islandIds: [], inlets: [], outlet: null, ampM: ampFor(ring, radiusOf(ring)) }
+      add(l)
+      const ir = mulberry32(hashSeed(seed, 'lake-island', id))
+      for (let q = 0, n = ir.int(1, 3); q < n; q++) { const iid = `I${cell}t_${q}`, b = islandIn(l, iid, seed, ir); if (b) { islands.push({ id: iid, ring: b, in: id }); l.islandIds.push(iid) } }
     }
   }
   // a lakes-tag metro (lakeBias >= 0.5) also strings ponds along streams, so a window holds a handful rather than one lake

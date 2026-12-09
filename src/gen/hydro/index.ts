@@ -33,7 +33,7 @@ export function buildHydrography(metroSeed: number, p: MetroWaterParams): Hydrog
   }
   lap('elevation'); lap('drainage')
   const rs = buildReaches(metroSeed, d); lap('reaches')
-  const { lakes, islands: lakeIslands } = buildLakes(metroSeed, p, d, rs); lap('lakes')
+  const { lakes, islands: lakeIslands } = buildLakes(metroSeed, p, d, rs, elev.coveHead); lap('lakes')
   const c = buildCoast(metroSeed, p, elev, d, rs, lakes); lap('coast')
   const character = characterField(metroSeed, rs, c.estuaryReachIds); lap('character')
   const islands = [...lakeIslands, ...c.islands]

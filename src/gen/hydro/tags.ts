@@ -36,7 +36,7 @@ export function waterParamsFor(r: ResolvedTerrain, seed: number, windowM = 4000)
   return {
     sea: r.landform === 'coastal' || r.landform === 'bay',
     inflows: r.river ? (mulberry32(hashSeed(seed, 'inflows')).int(1, 3) as 1 | 2 | 3) : 0,
-    lakeBias: r.lakes ? 0.7 : 0.15,
+    lakeBias: r.lakes || (r.islands && r.landform === 'inland') ? 0.7 : 0.15, // inland islands live in lakes
     islandBias: r.islands ? 0.6 : 0.1,
     ...(r.landform === 'bay' ? { cove: windowM } : {}),
   }
