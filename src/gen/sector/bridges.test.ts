@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Road, Terrain } from '../types'
 import { RoadIndex } from '../streets/trace'
+import { streetWaterAnchor } from './streets'
 import { bodyAt } from '../hydro/clip'
 import type { Polygon } from '../clip'
 import { inWater, joinRiverStubs, markWetSpans, truncateUnlandableRoads, waterIntervals } from './bridges'
@@ -205,6 +206,26 @@ describe('joinRiverStubs', () => {
   it('returns the same array when there is no river', () => {
     const roads = [A, B]
     expect(joinRiverStubs(roads, { ...banded, reaches: [] }, 1000, indexOf(roads))).toBe(roads)
+  })
+})
+
+describe('joinRiverStubs across two reaches', () => {
+  const stub = (id: string, pts: Array<[number, number]>): Road => ({ id, class: 'arterial', points: pts.map(([x, y]) => ({ x, y })), width: 18, name: null })
+  const indexOf = (rs: Road[]) => { const i = new RoadIndex(200); rs.forEach((r) => i.add(r.id, r.points, r.class)); return i }
+  it('judges every crossed reach: a stream-kind slice never stands in for the river, a mismatched second reach refuses', () => {
+    const stream = { id: 'S1', kind: 'stream' as const, order: 1, centre: [{ x: 300, y: 0 }, { x: 300, y: 1000 }], widthM: [4, 4], bank: 'marsh' as const }
+    const skew = { id: 'R9', kind: 'river' as const, order: 1, centre: [{ x: 400, y: 400 }, { x: 600, y: 600 }], widthM: [20, 20], bank: 'marsh' as const }
+    const A = stub('A001', [[100, 500], [440, 500]]), B = stub('A002', [[560, 500], [900, 500]])
+    expect(joinRiverStubs([A, B], { ...banded, reaches: [stream, ...banded.reaches!] }, 1000, indexOf([A, B]))).toHaveLength(1)
+    expect(joinRiverStubs([A, B], { ...banded, reaches: [...banded.reaches!, skew] }, 1000, indexOf([A, B]))).toHaveLength(2)
+  })
+})
+
+describe('streetWaterAnchor', () => {
+  it('refuses a lake touching the window edge (a cut lake is still a lake)', () => {
+    const t: Terrain = { ...banded, bodies: [{ id: 'L1', kind: 'lake', name: 'L', poly: [[[800, 400], [1000, 400], [1000, 600], [800, 600], [800, 400]]] }], reaches: [] }
+    expect(streetWaterAnchor(t)({ x: 795, y: 500 }, 300)).toBe(false)
+    expect(streetWaterAnchor({ ...t, bodies: [{ ...t.bodies![0], kind: 'river' }] })({ x: 795, y: 500 }, 300)).toBe(true)
   })
 })
 

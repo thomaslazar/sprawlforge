@@ -1,11 +1,11 @@
-import { angleGapLines, bboxOf, onWindowEdge, pointAtT, pointInRings, polylineLength, ringsContainsFn, segmentCrossesPolyline, slicePolyline, type Pt } from '../geometry'
+import { angleGapLines, bboxOf, onWindowEdge, pointAtT, pointInRings, polylineLength, ringsContainsFn, slicePolyline, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import type { RoadIndex } from '../streets/trace'
 import { PIN_SLACK, smoothBends } from '../streets/smooth'
 import { distToPolyline } from '../geometry'
-import { bodyAt } from '../hydro/clip'
-import { confluences, crossesReach } from '../streets/trace'
-import type { ReachSlice, Road, Terrain } from '../types'
+import { bodyAt, SHORE_CUT_M } from '../hydro/clip'
+import { confluences, crossedReaches, stationOf } from '../hydro/reaches'
+import type { Road, Terrain } from '../types'
 import * as trig from '../math'
 
 const SAMPLE = 10
@@ -67,7 +67,7 @@ export function dryStreetPieces(roads: Road[], terrain: Terrain): Road[] {
  * 10 m short of the shore. ponytail: 10 m sampling, a pond narrower than that is missed.
  */
 export function dryRuns(terrain: Terrain, p: Pt, q: Pt, skip?: (pt: Pt) => boolean): Array<[Pt, Pt]> {
-  const n = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / 10))
+  const n = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / SHORE_CUT_M))
   const at = (i: number) => ({ x: p.x + ((q.x - p.x) * i) / n, y: p.y + ((q.y - p.y) * i) / n })
   const out: Array<[Pt, Pt]> = []
   let start = -1
@@ -361,31 +361,18 @@ export function highwayBlocksDeck(index: RoadIndex, terrain: Terrain, a: Pt, b: 
   return false
 }
 
-/** foot of p on the slice centre: arc length along it, the full width there, the foot */
-function footOn(slice: ReachSlice, p: Pt): { s: number; widthM: number; at: Pt } {
-  const c = slice.centre
-  let best = { s: 0, widthM: slice.widthM[0], at: c[0] }, bestD = Infinity, run = 0
-  for (let i = 0; i < c.length - 1; i++) {
-    const a = c[i], b = c[i + 1], l = trig.hypot(b.x - a.x, b.y - a.y), l2 = l * l || 1
-    const f = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2))
-    const at = { x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y) }
-    const d = trig.hypot(p.x - at.x, p.y - at.y)
-    if (d < bestD) { bestD = d; best = { s: run + f * l, widthM: slice.widthM[i] + (slice.widthM[i + 1] - slice.widthM[i]) * f, at } }
-    run += l
-  }
-  return best
-}
-
 /**
- * a->b crosses a reach with both ends at matching stations (|ds| <= the reach width there, so the deck
- * runs square, not slanted down the river) and the crossing is 2 widths clear of every confluence
+ * a->b crosses river or canal reaches, and for every one both ends sit at matching stations (|ds| <= the
+ * reach width there, so the deck runs square, not slanted down the river) and the crossing is 2 widths
+ * clear of every confluence
  */
 function crossesAtStation(terrain: Terrain, a: Pt, b: Pt, joins: Pt[]): boolean {
-  if (!crossesReach(terrain, a, b)) return false
-  const slice = (terrain.reaches ?? []).find((r) => segmentCrossesPolyline(a, b, r.centre))!
-  const fa = footOn(slice, a), fb = footOn(slice, b), mid = footOn(slice, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
-  const w = Math.max(fa.widthM, fb.widthM)
-  return Math.abs(fa.s - fb.s) <= w && !joins.some((j) => trig.hypot(j.x - mid.at.x, j.y - mid.at.y) < 2 * mid.widthM)
+  const crossed = crossedReaches(terrain, a, b)
+  const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  return crossed.length > 0 && crossed.every((slice) => {
+    const fa = stationOf(slice, a), fb = stationOf(slice, b), mid = stationOf(slice, m)
+    return Math.abs(fa.s - fb.s) <= Math.max(fa.widthM, fb.widthM) && !joins.some((j) => trig.hypot(j.x - mid.at.x, j.y - mid.at.y) < 2 * mid.widthM)
+  })
 }
 
 interface StubEnd { road: Road; atStart: boolean; pt: Pt; dir: Pt }

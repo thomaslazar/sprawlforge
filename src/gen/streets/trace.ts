@@ -1,8 +1,8 @@
-import { angleGapLines, bboxOf, inWindow, onWindowEdge, PARALLEL_ANGLE, pointAtT, pointInRings, polylineLength, segHit, segmentCrossesPolyline, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
+import { angleGapLines, bboxOf, inWindow, onWindowEdge, PARALLEL_ANGLE, pointAtT, pointInRings, polylineLength, segHit, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import { RING_ID_PREFIX } from '../landmarks/place'
+import { confluences, crossesReach, wideReaches } from '../hydro/reaches'
 import { highwayBlocksDeck, inWater, nearWater } from '../sector/bridges'
-import { distToPolyline } from '../geometry'
 import type { ReachSlice, Road, RoadClass, Terrain } from '../types'
 import { shoreTangent, type RoadField } from './field'
 import { crossingGuard, HOOK_MIN_WALK, joinCurve, JOIN_AHEAD } from './join'
@@ -292,8 +292,6 @@ function clampTurn(prevDir: Pt, rawDir: Pt, maxTurn: number): Pt {
   return { x: trig.cos(a), y: trig.sin(a) }
 }
 
-/** river and canal slices of the window (streams are strokes: streets cross them freely) */
-const wideReaches = (terrain: Terrain): ReachSlice[] => terrain.reaches ?? []
 
 export interface ReachHit { slice: ReachSlice; at: Pt; dist: number; /** full width interpolated at `at` */ widthM: number; /** unit flow direction at `at` */ tangent: Pt }
 
@@ -317,8 +315,6 @@ export function nearestReach(terrain: Terrain, p: Pt): ReachHit | null {
   return best
 }
 
-/** a segment p-q crosses some river or canal centre line */
-export const crossesReach = (terrain: Terrain, p: Pt, q: Pt): boolean => wideReaches(terrain).some((r) => segmentCrossesPolyline(p, q, r.centre))
 
 /**
  * a crossWater seed may wet-cross the river corridor only; sea/lake still
@@ -717,8 +713,6 @@ const STATION_STEP = 10
 const STRAIGHT_RAD = (20 * Math.PI) / 180
 /** a crossing keeps this many widths clear of a confluence */
 const CONFLUENCE_CLEAR = 2
-/** a reach-slice centre end this close to another slice's centre is a confluence */
-const CONFLUENCE_M = 1
 
 /**
  * Wet extent from `at` along ±normal, sampled every 10 m up to 450 m each
@@ -763,14 +757,6 @@ function stationsOf(slice: ReachSlice): Omit<CrossingStation, 'corridorWidth'>[]
     if (raw.slice(Math.max(0, i - reach), i + reach + 1).some((r) => r.widthM < raw[i].widthM)) continue
     out.push({ slice, s: raw[i].s, at: m, widthM: raw[i].widthM, tangent: normalize({ x: raw[i + 1].at.x - raw[i - 1].at.x, y: raw[i + 1].at.y - raw[i - 1].at.y }) })
   }
-  return out
-}
-
-/** ends of slices that lie on another slice's centre line (a tributary joins, or one reach hands over to the next) */
-export function confluences(slices: ReachSlice[]): Pt[] {
-  const out: Pt[] = []
-  for (const a of slices) for (const end of [a.centre[0], a.centre[a.centre.length - 1]])
-    if (slices.some((b) => b.id !== a.id && distToPolyline(end, b.centre) <= CONFLUENCE_M)) out.push(end)
   return out
 }
 

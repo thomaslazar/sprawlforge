@@ -1,3 +1,4 @@
+import { SHORE_BANK_M } from '../hydro/clip'
 import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { pointAtT, polylineLength, type Pt } from '../geometry'
@@ -374,6 +375,14 @@ describe('frontage roads', () => {
     for (const r of cut) for (const p of r.points) expect(p.y <= 1000 || p.y >= 1100).toBe(true)
     const around = frontageRoads(hw, dry, 4000, [[{ x: 1800, y: 1500 }, { x: 2200, y: 1500 }, { x: 2200, y: 2500 }, { x: 1800, y: 2500 }]]) // highway strip (v14): wide enough to hold the deepest frontage (52 + 70 m)
     for (const r of around) for (const p of r.points) expect(p.y <= 1500 || p.y >= 2500).toBe(true)
+  })
+
+  it('a frontage stretch stops short of a lake shore, not on it', () => {
+    const poly: [number, number][][] = [[[0, 1000], [4000, 1000], [4000, 1100], [0, 1100], [0, 1000]]]
+    const lake: Terrain = { ...wet(1000, 1100), bodies: [{ id: 'L1', kind: 'lake', name: 'L', poly }] }
+    const fr = frontageRoads(hw, lake, 4000, [])
+    expect(fr).toHaveLength(4)
+    for (const r of fr) for (const p of r.points) expect(p.y <= 1000 - SHORE_BANK_M || p.y >= 1100 + SHORE_BANK_M).toBe(true)
   })
 
   it('trimFrontage removes sunken stretches', () => {

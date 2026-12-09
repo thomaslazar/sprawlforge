@@ -8,7 +8,9 @@ import type {
 } from '../types'
 import { TEE_SNAP_M } from './join'
 import { buildRoadField, type BasisField, type RoadField } from './field'
-import { DECK_LIMIT_M, FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, crossesReach, narrowStations, nearestReach, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
+import { crossesReach } from '../hydro/reaches'
+import { bodyAt, SHORE_BANK_M } from '../hydro/clip'
+import { DECK_LIMIT_M, FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, narrowStations, nearestReach, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
 import * as trig from '../math'
 
 export const HIGHWAY_WIDTH = 32
@@ -742,7 +744,7 @@ export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, ob
     const own = new Map(off.map((q, i) => [q, exit(i) ? STRIP_HALF + FRONTAGE_WIDTH / 2 + 2 : offAt[i]]))
     // distToPolyline: an offset point folded in on the inside of a sharp highway bend sits closer than its own offset
     // (the sample's own offset, not the nearest sample's: a ramp changes it 17 m per sample); a bisected cut point keeps FRONTAGE_OFF
-    const ok = (q: Pt) => inWindow(q, sizeM) && !inWater(terrain, q) && !pointInRings(q, obstacles)
+    const ok = (q: Pt) => inWindow(q, sizeM) && !inWater(terrain, q) && bodyAt(terrain, q, SHORE_BANK_M)?.kind !== 'lake' && !pointInRings(q, obstacles)
       && distToPolyline(q, hp) >= (own.get(q) ?? FRONTAGE_OFF) - 2
     const line = off.filter((q, i) => !((folded.has(q) || folded.has(off[i - 1])) && exit(i)))
     return cutPieces(line, (q) => ok(q) && !folded.has(q)).map((points, i): Road => ({

@@ -189,6 +189,11 @@ export function waterIn(h: Hydrography, rect: Rect, detailM = 1): Terrain {
   return clipTerrain(h, rect, detailM, { landform: p.sea ? 'coastal' : 'inland', river: p.inflows > 0, lakes: p.lakeBias > 0.5, islands: p.islandBias > 0.5 })
 }
 
+/** a street cut at the water (dryRuns, 10 m sampling) stops up to this far short of the shore */
+export const SHORE_CUT_M = 10
+/** bank tolerance for a street end at a shore: the cut distance plus 2 m of slack */
+export const SHORE_BANK_M = SHORE_CUT_M + 2
+
 /** the body whose polygon holds p; a point on a shore (within `bank` m outside, 2 by default) takes the nearest body. Linear scan: a window holds few bodies. */
 export function bodyAt(terrain: Terrain, p: Pt, bank = 2): WaterBody | null {
   let near: WaterBody | null = null, best = bank
