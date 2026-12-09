@@ -311,7 +311,7 @@ spit (section 9.4).
   upstream catchment of 200–2 000 km², so the trunk river is already wide
   where it enters and crosses many sectors.
 - **Width from catchment**: `W = k · A^0.4` (A in km²), with k set so a
-  5 km² brook is 6 m and a 1 000 km² trunk is about 100 m. The exponent is
+  5 km² brook is 6 m and a 1 000 km² trunk is about 50 m (before confluence widening). The exponent is
   taken from measured bankfull curves (see section 11). Below a confluence
   the width steps up to `sqrt(W1² + W2²)` × 1.05. Width never drops
   downstream by more than 30 %, except into a canal programme.

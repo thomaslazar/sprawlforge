@@ -8,8 +8,9 @@ import type { Reach, ReachProgramme } from './types'
 const K_W = 6 / 5 ** 0.4
 const SLOPE_HIGH = 0.002, SLOPE_MID = 0.0005 // valley drop per metre of path
 const VALLEY_SIGMA = 35        // valley smoothing scale in widths (min 270 m): the valley must bend far more gently than the meanders on it
-const VALLEY_STEP = 50
-const SPACING_MIN = 4          // brooks (W 6 m) would need 1.5 m stations: 3x the points for nothing visible
+const VALLEY_STEP = 50         // min valley resample step; grows to sigma/6 so the Gaussian window stays ~37 taps
+/** station spacing, m: clamp(W/2, 5, 25). Controller ruling, departs from spec 5's min(W/4, 10) for performance; finer detail comes from refine (Task 5) */
+const spacing = (w: number) => Math.min(25, Math.max(5, w / 2))
 
 /** heading profile, peak 1: mostly a triangle wave (constant-radius arcs, like real bends: lowers the tightest radius for a given sinuosity) with a sine blend to round the corners */
 const triOf = (phi: number) => { const p = phi / (2 * Math.PI), f = p - Math.floor(p); return f < 0.25 ? 4 * f : f < 0.75 ? 2 - 4 * f : 4 * f - 4 }
@@ -32,12 +33,12 @@ const SINUOSITY: Record<ReachProgramme, [number, number]> = {
 
 /** smoothed valley line from the coarse cells: 50 m resample, Gaussian smoothing, both ends pinned. Returns points cumulative arc length and unit tangents. */
 function valleyLine(cells: Pt[], sigmaM: number): { p: Pt[]; cum: Float64Array; tan: Pt[] } {
-  const pts: Pt[] = [cells[0]]
+  const step = Math.max(VALLEY_STEP, sigmaM / 6), pts: Pt[] = [cells[0]]
   for (let i = 1; i < cells.length; i++) {
-    const a = cells[i - 1], b = cells[i], n = Math.max(1, Math.round(trig.hypot(b.x - a.x, b.y - a.y) / VALLEY_STEP))
+    const a = cells[i - 1], b = cells[i], n = Math.max(1, Math.round(trig.hypot(b.x - a.x, b.y - a.y) / step))
     for (let k = 1; k <= n; k++) pts.push({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n })
   }
-  const m = pts.length, K = Math.ceil(3 * sigmaM / VALLEY_STEP), sg = sigmaM / VALLEY_STEP
+  const m = pts.length, K = Math.ceil(3 * sigmaM / step), sg = sigmaM / step
   const w = Array.from({ length: 2 * K + 1 }, (_, k) => Math.exp(-((k - K) ** 2) / (2 * sg * sg))), ws = w.reduce((x, y) => x + y, 0)
   // Gaussian average with odd reflection about both ends: the ends stay exactly where they are
   const smooth = (v: Float64Array): Float64Array => {
@@ -110,10 +111,10 @@ export function buildReaches(seed: number, d: Drainage): Reach[] {
     const Lv = valley.cum[valley.cum.length - 1]
     const Sw = Math.max(1, S * chord / Lv), omega = (rng.chance(0.5) ? 1 : -1) * omegaFor(Sw), lamF = (13 + 3 * lamRoll) * Lv / chord // 10-13 W along the chord, which is what meanderWavelength measures
     const L = Lv * Sw
-    // stations by arc length, spacing min(W/4, 10 m)
+    // stations by arc length
     const sArr: number[] = [0], wArr: number[] = [wAt(0)], F: number[] = [0]
     for (let s = 0; s < L;) {
-      const ds = Math.min(Math.max(wArr[wArr.length - 1] / 4, SPACING_MIN), 10)
+      const ds = spacing(wArr[wArr.length - 1])
       s = Math.min(L, s + ds)
       const w = wAt(s / L)
       sArr.push(s); wArr.push(w); F.push(F[F.length - 1] + ds / (lamF * w * Sw))
