@@ -5,12 +5,13 @@ import { hashSeed, mulberry32, type Rng } from '../rng'
 import { dryStreetPieces, inWater, isLakeShore, waterIntervals } from '../sector/bridges'
 import { effectiveIrregularity } from '../sector/zoning'
 import { sampleTerrain } from '../hydro/sample'
-import { distToPolyline, nearestOnPolyline } from '../geometry'
+import { hydrographyFor } from '../hydro/window'
+import { nearestOnPolyline } from '../geometry'
 import type { Road, SectorParams, Terrain } from '../types'
 import { buildRoadField, type RoadField } from './field'
 import { bboxesFar, maxBendDeg, maxCloseRun } from './testutil'
 import {
-  DECK_LIMIT_M, DOCK_CHANCE, MAJOR, crossingStations, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, traceStreamline,
+  CROSSING_SPACING, DECK_LIMIT_M, DOCK_CHANCE, MAJOR, crossingCandidates, crossingStations, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, traceStreamline,
   type Seed, type TraceOpts,
 } from './trace'
 
@@ -838,22 +839,54 @@ describe('crossingSeeds (reach stations, spec 8.2)', () => {
   const sizeM = REF.river.size * 1000
   const st = crossingStations(t, mulberry32(1), sizeM)
   const med = (w: number[]) => [...w].sort((a, b) => a - b)[w.length >> 1]
-  const ends = (t.reaches ?? []).flatMap((r) => [r.centre[0], r.centre.at(-1)!].map((p) => ({ p, id: r.id })))
-    .filter((e) => (t.reaches ?? []).some((o) => o.id !== e.id && distToPolyline(e.p, o.centre) <= 1))
+  const top = Math.max(...(t.reaches ?? []).map((r) => r.order))
+  const cum = (c: Pt[]) => c.reduce<number[]>((a, p, i) => (a.push(i ? a[i - 1] + Math.hypot(p.x - c[i - 1].x, p.y - c[i - 1].y) : 0), a), [])
 
   it('the REF river has stations', () => { expect(st.length).toBeGreaterThan(0) })
   it('every station is at or under its reach median width, within the deck limit', () => {
     for (const q of st) { expect(q.widthM).toBeLessThanOrEqual(med(q.slice.widthM) + 1e-9); expect(q.widthM).toBeLessThanOrEqual(DECK_LIMIT_M) }
   })
-  it('no station is within 2 widths of a confluence', () => {
-    for (const q of st) for (const e of ends) expect(Math.hypot(e.p.x - q.at.x, e.p.y - q.at.y)).toBeGreaterThanOrEqual(2 * q.widthM)
-  })
-  it('stations on a slice are spaced by order: trunk 600 m, tributary 200 m at least', () => {
-    const top = Math.max(...(t.reaches ?? []).map((r) => r.order))
-    for (const slice of new Set(st.map((q) => q.slice))) {
-      const ss = st.filter((q) => q.slice === slice).map((q) => q.s)
-      for (let i = 1; i < ss.length; i++) expect(ss[i] - ss[i - 1]).toBeGreaterThanOrEqual(slice.order === top ? 600 : 200)
+  it('every station is a local width minimum: nothing within W along the centre is narrower', () => {
+    for (const q of st) {
+      const s = cum(q.slice.centre)
+      for (const [i, w] of q.slice.widthM.entries()) if (Math.abs(s[i] - q.s) <= q.widthM) expect(w).toBeGreaterThanOrEqual(q.widthM - 0.5)
     }
+  })
+  it('no station is within 2 widths of a confluence node of the hydrography (REF.water, which has two)', () => {
+    const p = { ...REF.water } as SectorParams, { h, rect } = hydrographyFor(p), tt = sampleTerrain(p, sizeM)
+    const nodes = h.nodes.filter((n) => n.kind === 'confluence').map((n) => ({ x: n.at.x - rect.x, y: n.at.y - rect.y }))
+    expect(nodes.some((n) => n.x > 0 && n.x < sizeM && n.y > 0 && n.y < sizeM)).toBe(true) // the window holds a confluence
+    for (const q of crossingStations(tt, mulberry32(1), sizeM)) for (const n of nodes) expect(Math.hypot(n.x - q.at.x, n.y - q.at.y)).toBeGreaterThanOrEqual(2 * q.widthM)
+  })
+  it('stations on a slice are spaced lo..hi by order, a longer gap only where the window holds no candidate', () => {
+    const cand = crossingCandidates(t, sizeM)
+    for (const slice of new Set(st.map((q) => q.slice))) {
+      const [lo, hi] = slice.order === top ? CROSSING_SPACING.trunk : CROSSING_SPACING.tributary
+      const ss = st.filter((q) => q.slice === slice).map((q) => q.s)
+      for (let i = 1; i < ss.length; i++) {
+        expect(ss[i] - ss[i - 1]).toBeGreaterThanOrEqual(lo)
+        if (ss[i] - ss[i - 1] > hi) expect(cand.filter((q) => q.slice === slice && q.s >= ss[i - 1] + lo && q.s <= ss[i - 1] + hi).length).toBe(0)
+      }
+    }
+  })
+  it('a slice shorter than lo but over 4 widths long gets a seed at a local minimum', () => {
+    const c = Array.from({ length: 21 }, (_, i) => ({ x: 100 + i * 10, y: 500 }))
+    const short = { id: 'R9', kind: 'river' as const, order: 1, centre: c, widthM: c.map((_, i) => 10 + Math.abs(i - 12) * 0.5), bank: 'marsh' as const }
+    const tt = { reaches: [short], streams: [], water: [], shores: [] } as unknown as Terrain
+    const out = crossingStations(tt, mulberry32(1))
+    expect(out).toHaveLength(1)
+    expect(out[0].widthM).toBeLessThanOrEqual(11.5)
+  })
+  describe('on a straight 2 km slice', () => {
+    const c = Array.from({ length: 201 }, (_, i) => ({ x: 100 + i * 10, y: 500 }))
+    const slice = (w: (s: number) => number) => ({ id: 'R9', kind: 'river' as const, order: 1, centre: c, widthM: c.map((_, i) => w(i * 10)), bank: 'marsh' as const })
+    const run = (w: (s: number) => number) => crossingStations({ reaches: [slice(w)], streams: [], water: [], shores: [] } as unknown as Terrain, mulberry32(1))
+    it('a widening run with no dip has no local minimum: no crossing', () => { expect(run((s) => 30 + 0.01 * s)).toHaveLength(0) })
+    it('a dip on that run is the crossing, not the window edge', () => {
+      const out = run((s) => 30 + 0.01 * s - 12 * Math.max(0, 1 - Math.abs(s - 700) / 60))
+      expect(out.length).toBeGreaterThan(0)
+      expect(Math.abs(out[0].s - 700)).toBeLessThanOrEqual(10)
+    })
   })
   it('streams get no crossings', () => {
     const ids = new Set((t.streams ?? []).map((s) => s.id))

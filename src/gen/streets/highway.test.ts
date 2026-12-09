@@ -465,6 +465,20 @@ describe('highway coast and mouth', () => {
     expect(Math.hypot(pts[b + 1].x - pts[b].x, pts[b + 1].y - pts[b].y)).toBeLessThanOrEqual(DECK_LIMIT_M + 1e-6)
     expect(nearestReach(t, pts[b])!.widthM).toBeLessThanOrEqual(DECK_LIMIT_M)
   })
+  it('the highway crosses at a narrow: a local width minimum at or under the reach median', () => {
+    for (const [seed, tags] of [[3, 'coastal,medium,dense,balanced,normal,mixed,river'], [1584279735, 'coastal,small,sparse,corp-run,normal,mixed,river']] as const) {
+      const p = tagged(seed, tags), s = p.size * 1000, t = sampleTerrain(p, s)
+      const pts = traceHighway(p, t, s).road.points
+      const b = findBridgeSegment(pts)
+      if (b === null) continue
+      const mid = { x: (pts[b].x + pts[b + 1].x) / 2, y: (pts[b].y + pts[b + 1].y) / 2 }
+      const hit = nearestReach(t, mid)!
+      const med = [...hit.slice.widthM].sort((x, y) => x - y)[hit.slice.widthM.length >> 1]
+      expect(hit.widthM).toBeLessThanOrEqual(med + 1e-6)
+      const c = hit.slice.centre
+      c.forEach((q, i) => { if (Math.hypot(q.x - hit.at.x, q.y - hit.at.y) <= hit.widthM) expect(hit.slice.widthM[i]).toBeGreaterThanOrEqual(hit.widthM - 0.5) })
+    }
+  })
   // ratchet, down only: highways with an end inside the window or back on the entry edge (of the pinned cases)
   it.skipIf(!FULL)('highway sweep: few highways stop inside the window', { timeout: 300000 }, () => {
     let inside = 0

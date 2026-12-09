@@ -69,7 +69,7 @@ function shoreLines(terrain: Terrain): ShoreLine[] {
 
 const SHORE_CELL = 100
 
-interface ShoreGrid { ax: number[]; ay: number[]; bx: number[]; by: number[]; rad: number[]; cells: Map<number, number[]> }
+interface ShoreGrid { ax: number[]; ay: number[]; bx: number[]; by: number[]; rad: number[]; hasReach: boolean; cells: Map<number, number[]> }
 const shoreGridCache = new WeakMap<Terrain, ShoreGrid>()
 const cellKey = (ix: number, iy: number) => ix * 100003 + iy
 
@@ -77,7 +77,7 @@ const cellKey = (ix: number, iy: number) => ix * 100003 + iy
 function shoreGrid(terrain: Terrain): ShoreGrid {
   const cached = shoreGridCache.get(terrain)
   if (cached) return cached
-  const g: ShoreGrid = { ax: [], ay: [], bx: [], by: [], rad: [], cells: new Map() }
+  const g: ShoreGrid = { ax: [], ay: [], bx: [], by: [], rad: [], hasReach: false, cells: new Map() }
   for (const { pts: line, w } of shoreLines(terrain)) {
     for (let i = 0; i < line.length - 1; i++) {
       const a = line[i]
@@ -85,6 +85,7 @@ function shoreGrid(terrain: Terrain): ShoreGrid {
       const k = g.ax.length
       g.ax.push(a.x); g.ay.push(a.y); g.bx.push(b.x); g.by.push(b.y)
       g.rad.push(w ? reachRadius((w[i] + w[i + 1]) / 2) : 0)
+      if (w) g.hasReach = true
       const x0 = Math.floor(Math.min(a.x, b.x) / SHORE_CELL), x1 = Math.floor(Math.max(a.x, b.x) / SHORE_CELL)
       const y0 = Math.floor(Math.min(a.y, b.y) / SHORE_CELL), y1 = Math.floor(Math.max(a.y, b.y) / SHORE_CELL)
       for (let ix = x0; ix <= x1; ix++) {
@@ -108,55 +109,57 @@ function shoreGrid(terrain: Terrain): ShoreGrid {
  * resolve to the earliest segment, same as the unbounded linear scan.
  */
 export function shoreTangent(terrain: Terrain, p: Pt, maxDist?: number): ShoreHit | null {
-  if (maxDist !== undefined) return shoreTangentNear(terrain, p, maxDist)
   const g = shoreGrid(terrain)
-  let bestD = Infinity
-  let bestK = -1
-  for (let k = 0; k < g.ax.length; k++) {
-    const abx = g.bx[k] - g.ax[k]
-    const aby = g.by[k] - g.ay[k]
-    const len2 = abx * abx + aby * aby || 1
-    const t = clamp(0, 1, ((p.x - g.ax[k]) * abx + (p.y - g.ay[k]) * aby) / len2)
-    const d = trig.hypot(p.x - (g.ax[k] + t * abx), p.y - (g.ay[k] + t * aby))
-    if (d < bestD) { bestD = d; bestK = k }
-  }
-  return bestK < 0 ? null : hitOf(g, bestK, bestD)
-}
-
-const hitOf = (g: ShoreGrid, k: number, dist: number): ShoreHit =>
-  ({ angle: trig.atan2(g.by[k] - g.ay[k], g.bx[k] - g.ax[k]), dist, course: g.rad[k] > 0, reachM: g.rad[k] })
-
-function shoreTangentNear(terrain: Terrain, p: Pt, maxDist: number): ShoreHit | null {
-  const g = shoreGrid(terrain)
+  if (maxDist === undefined) return pickHit(g, p, g.ax.map((_, k) => k), Infinity)
   const cx = Math.floor(p.x / SHORE_CELL)
   const cy = Math.floor(p.y / SHORE_CELL)
-  const maxR = Math.ceil(maxDist / SHORE_CELL)
-  let bestD = Infinity
-  let bestK = -1
+  // a reach centre steers up to 300 m out, so with reaches about the search covers that far even past a nearer bank
+  const maxR = Math.ceil(Math.max(maxDist, g.hasReach ? 300 : 0) / SHORE_CELL)
+  const seen: number[] = []
+  let best = Infinity
   const visit = (ix: number, iy: number) => {
     const cell = g.cells.get(cellKey(ix, iy))
     if (!cell) return
-    for (const k of cell) {
-      const abx = g.bx[k] - g.ax[k]
-      const aby = g.by[k] - g.ay[k]
-      const len2 = abx * abx + aby * aby || 1
-      const t = clamp(0, 1, ((p.x - g.ax[k]) * abx + (p.y - g.ay[k]) * aby) / len2)
-      const d = trig.hypot(p.x - (g.ax[k] + t * abx), p.y - (g.ay[k] + t * aby))
-      if (d < bestD || (d === bestD && k < bestK)) { bestD = d; bestK = k }
-    }
+    for (const k of cell) { seen.push(k); best = Math.min(best, segDist(g, k, p)) }
   }
-  // after ring r, every segment within r * SHORE_CELL of p has been seen
   for (let r = 0; r <= maxR; r++) {
     if (r === 0) visit(cx, cy)
     else {
       for (let i = -r; i <= r; i++) { visit(cx + i, cy - r); visit(cx + i, cy + r) }
       for (let i = -r + 1; i < r; i++) { visit(cx - r, cy + i); visit(cx + r, cy + i) }
     }
-    if (bestD <= r * SHORE_CELL) break
+    // ring r has shown every segment within r cells: stop once the nearest is inside it (with reaches the radius decides, so no early stop)
+    if (!g.hasReach && best <= r * SHORE_CELL) break
   }
-  if (bestK < 0 || bestD > maxDist) return null
-  return hitOf(g, bestK, bestD)
+  return pickHit(g, p, seen, maxDist)
 }
+
+const segDist = (g: ShoreGrid, k: number, p: Pt): number => {
+  const abx = g.bx[k] - g.ax[k]
+  const aby = g.by[k] - g.ay[k]
+  const len2 = abx * abx + aby * aby || 1
+  const t = clamp(0, 1, ((p.x - g.ax[k]) * abx + (p.y - g.ay[k]) * aby) / len2)
+  return trig.hypot(p.x - (g.ax[k] + t * abx), p.y - (g.ay[k] + t * aby))
+}
+
+/**
+ * A reach centre whose influence radius holds p (the strongest pull, 1 - d / radius) wins over any nearer shore line, so the
+ * width-scaled radius holds on land past the banks; otherwise the nearest segment within maxDist (ties: the earliest).
+ */
+function pickHit(g: ShoreGrid, p: Pt, ks: number[], maxDist: number): ShoreHit | null {
+  let near = -1, nearD = Infinity, pull = -1, pullK = -1
+  for (const k of ks) {
+    const d = segDist(g, k, p)
+    if (d < nearD || (d === nearD && k < near)) { nearD = d; near = k }
+    const f = g.rad[k] > 0 ? 1 - d / g.rad[k] : -1
+    if (f > pull || (f === pull && f > 0 && k < pullK)) { pull = f; pullK = k }
+  }
+  if (pull > 0) return hitOf(g, pullK, segDist(g, pullK, p))
+  return near < 0 || nearD > maxDist ? null : hitOf(g, near, nearD)
+}
+
+const hitOf = (g: ShoreGrid, k: number, dist: number): ShoreHit =>
+  ({ angle: trig.atan2(g.by[k] - g.ay[k], g.bx[k] - g.ax[k]), dist, course: g.rad[k] > 0, reachM: g.rad[k] })
 
 function nearestOf(from: Pt, pool: Patch[]): Patch | null {
   let best: Patch | null = null

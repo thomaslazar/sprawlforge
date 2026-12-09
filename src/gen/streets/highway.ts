@@ -8,7 +8,7 @@ import type {
 } from '../types'
 import { TEE_SNAP_M } from './join'
 import { buildRoadField, type BasisField, type RoadField } from './field'
-import { DECK_LIMIT_M, FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, crossesReach, nearestReach, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
+import { DECK_LIMIT_M, FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, crossesReach, narrowStations, nearestReach, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
 import * as trig from '../math'
 
 export const HIGHWAY_WIDTH = 32
@@ -125,19 +125,49 @@ function traceFromEdge(
     for (let run = 0; back > 0 && run < APPROACH_M; back--) run += trig.hypot(points[back].x - points[back - 1].x, points[back].y - points[back - 1].y)
     const prev = back < points.length - 1 ? points[back] : last
     const heading = normalize({ x: last.x - prev.x, y: last.y - prev.y })
-    const tangent = reach.tangent
-    let normal = { x: -tangent.y, y: tangent.x }
-    if (normal.x * heading.x + normal.y * heading.y < 0) normal = { x: -normal.x, y: -normal.y }
-    normal = clampAngleTo(heading, normal, BRIDGE_MAX_TURN_FROM_HEADING) // R12
+    // the crossing moves along the bank to the narrowest straight local width minimum within NARROW_SEARCH_M, when the dog-leg there is dry
+    const narrow = narrowStations(reach.slice)
+      .filter((q) => trig.hypot(q.at.x - last.x, q.at.y - last.y) <= NARROW_SEARCH_M && q.widthM < reach.widthM)
+      .sort((a, b) => a.widthM - b.widthM)[0]
+    // the deck direction for a station: its normal, toward the approach heading, at most 45 deg off it (R12)
+    const normalAt = (tangent: Pt): Pt => {
+      let n = { x: -tangent.y, y: tangent.x }
+      if (n.x * heading.x + n.y * heading.y < 0) n = { x: -n.x, y: -n.y }
+      return clampAngleTo(heading, n, BRIDGE_MAX_TURN_FROM_HEADING)
+    }
+    const options: Array<{ from: Pt; tangent: Pt; walk: Pt[] }> = []
+    if (narrow) {
+      // the bank point abreast of the narrow on this bank, reached by a dry dog-leg that ends with a run along the deck direction (so the approach heading stays the deck's)
+      const side = reach.tangent.x * (last.y - reach.at.y) - reach.tangent.y * (last.x - reach.at.x) >= 0 ? 1 : -1
+      const off = narrow.widthM / 2 + Math.max(1, reach.dist - reach.widthM / 2)
+      const from = { x: narrow.at.x - side * narrow.tangent.y * off, y: narrow.at.y + side * narrow.tangent.x * off }
+      const n = normalAt(narrow.tangent)
+      const corner = { x: from.x - n.x * NARROW_RUN_M, y: from.y - n.y * NARROW_RUN_M }
+      const walk: Pt[] = []
+      for (const [p, q] of [[last, corner], [corner, from]]) {
+        const k = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / opts.step))
+        for (let i = 1; i <= k; i++) walk.push({ x: p.x + ((q.x - p.x) * i) / k, y: p.y + ((q.y - p.y) * i) / k })
+      }
+      if (!walk.some((q) => !inWindow(q, sizeM) || inWater(terrain, q))) options.push({ from, tangent: narrow.tangent, walk })
+    }
+    options.push({ from: last, tangent: reach.tangent, walk: [] })
+    let deck: { from: Pt; normal: Pt; width: number; walk: Pt[] } | null = null
+    for (const o of options) {
+      const normal = normalAt(o.tangent)
+      const width = measureCorridorWidth(terrain, o.from, normal)
+      if (width === null || width > HIGHWAY_DECK_MAX) continue
+      // the chord must cross the river course itself (not a sea inlet or a lake beside it), as an arterial deck must
+      if (!crossesReach(terrain, o.from, clampToWindow({ x: o.from.x + normal.x * width, y: o.from.y + normal.y * width }, sizeM))) continue
+      deck = { from: o.from, normal, width, walk: o.walk }
+      break
+    }
+    if (!deck) return points // too wide to bridge, or no course under the chord — this trace is done
+    const { normal, width } = deck
+    points.push(...deck.walk)
 
-    const width = measureCorridorWidth(terrain, last, normal)
-    if (width === null || width > HIGHWAY_DECK_MAX) return points // too wide to bridge — this trace is done
-
-    // R1: a far-bank point computed from an in-window `last` plus a bounded
+    // R1: a far-bank point computed from an in-window bank point plus a bounded
     // offset can still land fractionally outside — clamp before pushing.
-    const farBank = clampToWindow({ x: last.x + normal.x * width, y: last.y + normal.y * width }, sizeM)
-    // the chord must cross the river course itself (not a sea inlet or a lake beside it), as an arterial deck must
-    if (!crossesReach(terrain, last, farBank)) return points
+    const farBank = clampToWindow({ x: deck.from.x + normal.x * width, y: deck.from.y + normal.y * width }, sizeM)
     points.push(farBank)
     at = farBank
     dir = normal
@@ -145,6 +175,10 @@ function traceFromEdge(
   }
 }
 
+/** how far (m) along the bank the highway looks for a narrower place to cross */
+const NARROW_SEARCH_M = 250
+/** the dry run (m) along the deck direction before a shifted crossing */
+const NARROW_RUN_M = 60
 /** longest river span (m) the highway deck bridges; a wider one is steered along until it narrows */
 export const HIGHWAY_DECK_MAX = DECK_LIMIT_M
 /** once steering along a shore the highway holds it until the field's ray is dry this far (m) */

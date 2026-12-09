@@ -740,7 +740,7 @@ export function measureCorridorWidth(terrain: Terrain, at: Pt, normal: Pt): numb
 
 export interface CrossingStation { slice: ReachSlice; /** arc length along the slice */ s: number; at: Pt; /** unit flow direction */ tangent: Pt; widthM: number; corridorWidth: number }
 
-/** the slice resampled every STATION_STEP m of arc, with width and flow direction */
+/** the straight-run local width minima of the slice, resampled every STATION_STEP m of arc, with width and flow direction */
 function stationsOf(slice: ReachSlice): Omit<CrossingStation, 'corridorWidth'>[] {
   const c = slice.centre
   const cum = [0]
@@ -758,6 +758,9 @@ function stationsOf(slice: ReachSlice): Omit<CrossingStation, 'corridorWidth'>[]
     const [a, m, b] = [raw[i - run].at, raw[i].at, raw[i + run].at]
     const turn = trig.atan2((m.x - a.x) * (b.y - m.y) - (m.y - a.y) * (b.x - m.x), (m.x - a.x) * (b.x - m.x) + (m.y - a.y) * (b.y - m.y))
     if (Math.abs(turn) > STRAIGHT_RAD) continue
+    // a local width minimum: nothing within one width along the centre is narrower
+    const reach = Math.max(1, Math.round(raw[i].widthM / STATION_STEP))
+    if (raw.slice(Math.max(0, i - reach), i + reach + 1).some((r) => r.widthM < raw[i].widthM)) continue
     out.push({ slice, s: raw[i].s, at: m, widthM: raw[i].widthM, tangent: normalize({ x: raw[i + 1].at.x - raw[i - 1].at.x, y: raw[i + 1].at.y - raw[i - 1].at.y }) })
   }
   return out
@@ -780,25 +783,47 @@ function confluences(slices: ReachSlice[]): Pt[] {
  * `corridorWidth` is the measured wet extent along that normal; a station
  * still wet at the full reach is skipped. With `sizeM`, stations outside the window do not count.
  */
+/** straight-run stations of every slice that may carry a crossing: at the slice's median width or narrower, within the deck limit, clear of confluences (and inside the window when `sizeM` is given) */
+export function crossingCandidates(terrain: Terrain, sizeM?: number): Omit<CrossingStation, 'corridorWidth'>[] {
+  const slices = wideReaches(terrain)
+  const joins = confluences(slices)
+  return slices.flatMap((slice) => narrowStations(slice).filter((q) => (sizeM === undefined || inWindow(q.at, sizeM)) &&
+    !joins.some((j) => trig.hypot(j.x - q.at.x, j.y - q.at.y) < CONFLUENCE_CLEAR * q.widthM)))
+}
+
+/** the straight-run local width minima of a slice that are at or under its median width and within the deck limit: where a deck may go */
+export function narrowStations(slice: ReachSlice): Omit<CrossingStation, 'corridorWidth'>[] {
+  const med = [...slice.widthM].sort((a, b) => a - b)[slice.widthM.length >> 1]
+  return stationsOf(slice).filter((q) => q.widthM <= med && q.widthM <= DECK_LIMIT_M)
+}
+
 export function crossingStations(terrain: Terrain, rng: Rng, sizeM?: number): CrossingStation[] {
   const slices = wideReaches(terrain)
   if (!slices.length) return []
   const top = Math.max(...slices.map((r) => r.order))
-  const joins = confluences(slices)
+  const all = crossingCandidates(terrain, sizeM)
+  const measured = (q: Omit<CrossingStation, 'corridorWidth'>): CrossingStation | null => {
+    const corridorWidth = measureCorridorWidth(terrain, q.at, { x: -q.tangent.y, y: q.tangent.x })
+    return corridorWidth === null ? null : { ...q, corridorWidth }
+  }
   const out: CrossingStation[] = []
   for (const slice of slices) {
     const [lo, hi] = slice.order === top ? CROSSING_SPACING.trunk : CROSSING_SPACING.tributary
-    const med = [...slice.widthM].sort((a, b) => a - b)[slice.widthM.length >> 1]
-    const ok = stationsOf(slice).filter((q) => q.widthM <= med && q.widthM <= DECK_LIMIT_M && (sizeM === undefined || inWindow(q.at, sizeM)) &&
-      !joins.some((j) => trig.hypot(j.x - q.at.x, j.y - q.at.y) < CONFLUENCE_CLEAR * q.widthM))
+    const ok = all.filter((q) => q.slice === slice)
     const total = polylineLength(slice.centre)
+    const narrowest = (a: typeof ok) => [...a].sort((x, y) => x.widthM - y.widthM || x.s - y.s)
+    if (total < lo) { // a short slice (a stub, a window-clipped end) gets one crossing if it is longer than 4 widths
+      for (const q of narrowest(ok.filter((q) => total > 4 * q.widthM))) { const m = measured(q); if (m) { out.push(m); break } }
+      continue
+    }
+    // ponytail: a window with no candidate leaves a gap longer than hi (the next window opens right after it)
     let cursor = lo / 2 + (rng.next() * lo) / 2 - lo // first window opens between lo/2 and lo
     for (; cursor + lo <= total; cursor += hi - lo) {
-      const win = ok.filter((q) => q.s >= cursor + lo && q.s <= cursor + hi).sort((a, b) => a.widthM - b.widthM || a.s - b.s)
+      const win = narrowest(ok.filter((q) => q.s >= cursor + lo && q.s <= cursor + hi))
       for (const q of win) {
-        const corridorWidth = measureCorridorWidth(terrain, q.at, { x: -q.tangent.y, y: q.tangent.x })
-        if (corridorWidth === null) continue
-        out.push({ ...q, corridorWidth })
+        const m = measured(q)
+        if (!m) continue
+        out.push(m)
         cursor = q.s - (hi - lo) // the loop step then opens the next window lo m past this crossing
         break
       }

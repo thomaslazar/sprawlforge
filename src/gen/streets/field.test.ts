@@ -1,7 +1,8 @@
-import { FULL } from '../../test/sector.mjs'
+import { FULL, REF } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { Pt } from '../geometry'
 import { sampleTerrain } from '../hydro/sample'
+import { inWater } from '../sector/bridges'
 import { effectiveIrregularity } from '../sector/zoning'
 import type { SectorParams, Terrain } from '../types'
 import { PLAN_CELL, buildPatches, buildRoadField, boundaryBasis, radialBasis, shoreProfile, shoreTangent } from './field'
@@ -212,5 +213,18 @@ describe('shore profile', () => {
     t.reaches![0].widthM = [20, 20, 20, 100, 100]
     const w = boundaryBasis(t, { setback: () => 150, off: () => true })
     expect(w.weight({ x: 3900, y: 1100 })).toBeGreaterThan(w.weight({ x: 100, y: 1100 }))
+  })
+  it('with real shores, a reach centre steers inland over clamp(3 W, 60, 300) m, past its banks', () => {
+    const t = sampleTerrain(REF.river as SectorParams)
+    expect(t.shores!.length).toBeGreaterThan(0)
+    const r = t.reaches!.reduce((a, b) => (Math.max(...b.widthM) > Math.max(...a.widthM) ? b : a))
+    const k = r.widthM.indexOf(Math.max(...r.widthM)), W = r.widthM[k], a = r.centre[k], b = r.centre[Math.min(k + 1, r.centre.length - 1)]
+    const n = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / n, ny = (b.x - a.x) / n
+    const d = W / 2 + 25, radius = Math.min(300, Math.max(60, 3 * W))
+    expect(d).toBeLessThan(radius)
+    const p = [1, -1].map((sg) => ({ x: a.x + sg * nx * d, y: a.y + sg * ny * d })).find((q) => !inWater(t, q))
+    expect(p).toBeDefined()
+    const w = boundaryBasis(t, { setback: () => 150, off: () => true }).weight(p!)
+    expect(w).toBeGreaterThan(0.5 * (1 - d / radius))
   })
 })
