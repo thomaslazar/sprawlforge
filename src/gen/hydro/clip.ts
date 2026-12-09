@@ -1,0 +1,130 @@
+import { intersection, difference, type MultiPolygon, type Polygon, type Ring } from '../clip'
+import { ringArea, type Pt, type Rect } from '../geometry'
+import type { ResolvedTerrain } from './tags'
+import type { ReachSlice, ShoreSlice, Terrain } from '../types'
+import { refineStretch, estuaryWidths } from './coast'
+import { refineIsland, refineLake } from './lakes'
+import { bodiesIn } from './bodies'
+import { METRO_SIZE, type Hydrography, type ShoreType, type WaterBody } from './types'
+
+const MIN_M2 = 1
+const SECTOR_DETAIL_M = 10
+const meets = (a: Rect, b: Rect) => a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
+const box = (pts: Pt[], g: number): Rect => {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y) }
+  return { x: x0 - g, y: y0 - g, w: x1 - x0 + 2 * g, h: y1 - y0 + 2 * g }
+}
+const rectPoly = (r: Rect): Polygon => [[[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h], [r.x, r.y]]]
+const polyArea = (p: Polygon) => Math.abs(ringArea(p[0].map(([x, y]) => ({ x, y })))) - p.slice(1).reduce((s, r) => s + Math.abs(ringArea(r.map(([x, y]) => ({ x, y })))), 0)
+const toPts = (r: Ring): Pt[] => r.map(([x, y]) => ({ x, y }))
+
+/** poly inside the rect: whole (no clipper call, they cost ~2 ms each); outside: nothing */
+function clipPoly(poly: Polygon, r: Rect): MultiPolygon {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const [x, y] of poly[0]) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y) }
+  if (x1 < r.x || x0 > r.x + r.w || y1 < r.y || y0 > r.y + r.h) return []
+  if (x0 >= r.x && x1 <= r.x + r.w && y0 >= r.y && y1 <= r.y + r.h) return [poly]
+  return intersection(poly, rectPoly(r))
+}
+
+/** Liang-Barsky: the part of segment a-b inside r as parameters, or null */
+function segClip(a: Pt, b: Pt, r: Rect): [number, number] | null {
+  let t0 = 0, t1 = 1
+  const dx = b.x - a.x, dy = b.y - a.y
+  for (const [p, q] of [[-dx, a.x - r.x], [dx, r.x + r.w - a.x], [-dy, a.y - r.y], [dy, r.y + r.h - a.y]]) {
+    if (p === 0) { if (q < 0) return null; continue }
+    const t = q / p
+    if (p < 0) { if (t > t1) return null; if (t > t0) t0 = t } else { if (t < t0) return null; if (t < t1) t1 = t }
+  }
+  return [t0, t1]
+}
+
+/** the pieces of a polyline (closed: ring with first point not repeated) inside r; `w` is an optional per-vertex value interpolated at the cuts */
+export function clipLine(pts: Pt[], w: number[] | null, r: Rect, closed = false): { pts: Pt[]; w: number[] }[] {
+  const out: { pts: Pt[]; w: number[] }[] = []
+  let cur: { pts: Pt[]; w: number[] } | null = null
+  const n = pts.length, segs = closed ? n : n - 1
+  for (let i = 0; i < segs; i++) {
+    const j = (i + 1) % n, a = pts[i], b = pts[j], t = segClip(a, b, r)
+    if (!t) { cur = null; continue }
+    const wa = w ? w[i] : 0, wb = w ? w[j] : 0
+    const at = (u: number): [Pt, number] => u === 0 ? [a, wa] : u === 1 ? [b, wb] : [{ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u }, wa + (wb - wa) * u]
+    const [p0, w0] = at(t[0]), [p1, w1] = at(t[1])
+    if (!cur || t[0] > 0) { cur = { pts: [p0], w: [w0] }; out.push(cur) }
+    if (t[1] > t[0]) { cur.pts.push(p1); cur.w.push(w1) }
+    if (t[1] < 1) cur = null
+  }
+  if (closed && out.length > 1 && out[0].pts[0] === pts[0] && cur === out.at(-1)) { const l = out.pop()!; out[0] = { pts: [...l.pts, ...out[0].pts.slice(1)], w: [...l.w, ...out[0].w.slice(1)] } }
+  return out.filter(p => p.pts.length >= 2)
+}
+
+const LAKE_SHORE: Record<string, ShoreType> = { quarry: 'cliff', reservoir: 'rock' }
+
+/** typed shore lines meeting rect (metro metres), clipped to it */
+function shoresIn(h: Hydrography, rect: Rect, detailM: number, bodies: WaterBody[]): ShoreSlice[] {
+  const res: ShoreSlice[] = [], seed = h.metroSeed
+  const add = (id: string, bodyId: string, line: Pt[], type: ShoreType, closed = false) => {
+    for (const p of clipLine(line, null, rect, closed)) res.push({ id, bodyId, line: p.pts, type })
+  }
+  for (const s of h.coast) if (meets(box(s.line, 0), rect)) add(s.id, s.type === 'basin' ? s.id + 'b' : 'sea', refineStretch(s, seed, detailM), s.type)
+  for (const l of h.lakes) {
+    if (!meets(box(l.ring, 3 * l.ampM + 10), rect)) continue
+    add(l.id, l.id, refineLake(l, seed, detailM), LAKE_SHORE[l.programme] ?? 'marsh', true)
+  }
+  for (const i of h.islands) if (meets(box(i.ring, 20), rect)) add(i.id, i.in, refineIsland(i, seed, detailM), 'rock', true)
+  const bank = new Map(h.reaches.map(r => [r.id.replace(/e$/, ''), r.bank]))
+  for (const b of bodies) {
+    if (b.kind !== 'river' && b.kind !== 'canal' && b.kind !== 'estuary') continue
+    const type = bank.get(b.id.replace(/e$/, '')) ?? 'marsh'
+    for (const ring of b.poly) add(b.id, b.id, toPts(ring).slice(0, -1), type, true)
+  }
+  return res
+}
+
+function reachesIn(h: Hydrography, rect: Rect): { reaches: ReachSlice[]; streams: ReachSlice[] } {
+  const reaches: ReachSlice[] = [], streams: ReachSlice[] = []
+  const est = new Map(h.estuaries.map(e => [e.reachId, e]))
+  for (const r of h.reaches) {
+    const e = est.get(r.id), widthM = e ? estuaryWidths(r, e) : r.widthM
+    if (!meets(box(r.centre, Math.max(...widthM) / 2 + 2), rect)) continue
+    const kind = r.asLine ? 'stream' : r.programme === 'canalised' ? 'canal' : 'river'
+    for (const p of clipLine(r.centre, widthM, rect)) (r.asLine ? streams : reaches).push({ id: r.id, kind, centre: p.pts, widthM: p.w, bank: r.bank })
+  }
+  return { reaches, streams }
+}
+
+/** the hydrography clipped into a Terrain over `rect` (metro metres, the window already grown by any pad); local frame, origin at rect's corner */
+function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTerrain): Terrain {
+  // land past the metro edge counts as land: water is clipped to the metro
+  const wet = bodiesIn(h, rect, detailM), inRect = { x: Math.max(rect.x, 0), y: Math.max(rect.y, 0), w: 0, h: 0 }
+  inRect.w = Math.min(rect.x + rect.w, METRO_SIZE) - inRect.x; inRect.h = Math.min(rect.y + rect.h, METRO_SIZE) - inRect.y
+  const sh = (p: Pt): Pt => ({ x: p.x - rect.x, y: p.y - rect.y })
+  const shRing = (g: Ring): Ring => g.map(([x, y]) => [x - rect.x, y - rect.y])
+  const bodies: WaterBody[] = []
+  for (const b of wet)
+    for (const poly of clipPoly(b.poly, inRect))
+      if (polyArea(poly) >= MIN_M2) bodies.push({ ...b, poly: poly.map(shRing) })
+  const local = rectPoly({ x: 0, y: 0, w: rect.w, h: rect.h })
+  // the bodies are disjoint by priority (they may touch), so the water is their pieces as they are: a union would cost as much as the clipping
+  const water: MultiPolygon = bodies.map(b => b.poly)
+  const land = water.length ? difference(local, ...water).filter(p => polyArea(p) >= MIN_M2) : [local]
+  const { reaches, streams } = reachesIn(h, rect)
+  const loc = (s: ReachSlice): ReachSlice => ({ ...s, centre: s.centre.map(sh) })
+  const shores = shoresIn(h, rect, detailM, wet).map(s => ({ ...s, line: s.line.map(sh) }))
+  return {
+    landform: r.landform, river: r.river, lakes: r.lakes, islands: r.islands, metroSeed: h.metroSeed,
+    water, land, riverSlice: null, bodies, reaches: reaches.map(loc), shores, streams: streams.map(loc),
+  }
+}
+
+/** Sector terrain: the window `rect` (metro metres) grown by `pad`, at 10 m detail; local frame with origin at the grown window's corner (as `sampleTerrain`). */
+export function sectorWater(h: Hydrography, rect: Rect, pad: number, resolved: ResolvedTerrain): Terrain {
+  return clipTerrain(h, { x: rect.x - pad, y: rect.y - pad, w: rect.w + 2 * pad, h: rect.h + 2 * pad }, SECTOR_DETAIL_M, resolved)
+}
+
+/** Battlemap terrain: `rect` (metro metres) at detailM, local frame with origin at rect's corner. */
+export function waterIn(h: Hydrography, rect: Rect, detailM = 1): Terrain {
+  const p = h.params
+  return clipTerrain(h, rect, detailM, { landform: p.sea ? 'coastal' : 'inland', river: p.inflows > 0, lakes: p.lakeBias > 0.5, islands: p.islandBias > 0.5 })
+}

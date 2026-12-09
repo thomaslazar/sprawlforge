@@ -1,4 +1,4 @@
-import { difference, union, type Polygon, type Ring } from '../clip'
+import { difference, union, type MultiPolygon, type Polygon, type Ring } from '../clip'
 import type { Pt } from '../geometry'
 import * as trig from '../math'
 import type { Reach } from './types'
@@ -6,7 +6,7 @@ import type { Reach } from './types'
 const BAR_MIN_W = 60   // point bars from this width up
 const DISC = 12        // vertices per round join
 
-/** Catmull-Rom densify, only where the chord sagitta (about L * turn / 4) exceeds detailM / 4: meanders are already smooth, so usually not at all. Widths linear. */
+/** Catmull-Rom densify, only where the chord sagitta (about L * turn / 4) exceeds detailM / 8: meanders are already smooth, so usually not at all. Widths linear. */
 function densify(c: Pt[], w: number[], detailM: number): { c: Pt[]; w: number[] } {
   const oc: Pt[] = [c[0]], ow = [w[0]]
   const head = (i: number) => trig.atan2(c[i + 1].y - c[i].y, c[i + 1].x - c[i].x)
@@ -15,7 +15,7 @@ function densify(c: Pt[], w: number[], detailM: number): { c: Pt[]; w: number[] 
     const L = trig.hypot(p2.x - p1.x, p2.y - p1.y)
     let turn = 0
     for (const j of [i - 1, i + 1]) if (j >= 0 && j + 1 < c.length) { let d = Math.abs(head(j) - head(i)); if (d > Math.PI) d = 2 * Math.PI - d; turn = Math.max(turn, d) }
-    const m = L > 0 ? Math.max(1, Math.min(Math.ceil(L / detailM), Math.ceil(Math.sqrt((L * turn / 4) / (detailM / 4))))) : 0 // at least p2 itself
+    const m = L > 0 ? Math.max(1, Math.min(Math.ceil(L / detailM), Math.ceil(Math.sqrt((L * turn / 4) / (detailM / 8))))) : 0 // at least p2 itself
     for (let j = 1; j <= m; j++) {
       const t = j / m, t2 = t * t, t3 = t2 * t
       const f = (a: number, b: number, c2: number, d: number) => 0.5 * (2 * b + (c2 - a) * t + (2 * a - 5 * b + 4 * c2 - d) * t2 + (3 * b - a - 3 * c2 + d) * t3)
@@ -72,6 +72,13 @@ const disc = (p: Pt, r: number): Polygon => [Array.from({ length: DISC + 1 }, (_
  * Throws if the union is not a single polygon (WaterBody.poly cannot hold several).
  */
 export function reachPolygon(r: Reach, detailM: number, range?: { from: number; to: number }): Polygon {
+  const water = reachWater(r, detailM, range)
+  if (water.length > 1) throw new Error(`reach ${r.id}: water union has ${water.length} pieces`)
+  return water[0] ?? []
+}
+
+/** `reachPolygon` without the single-piece rule: a station range can come out in several pieces (a tight meander pinching a chunk) */
+export function reachWater(r: Reach, detailM: number, range?: { from: number; to: number }): MultiPolygon {
   const from = Math.max(0, range?.from ?? 0), to = Math.min(r.centre.length - 1, range?.to ?? r.centre.length - 1)
   if (to - from < 1) return []
   const cc = r.centre.slice(from, to + 1), cw = r.widthM.slice(from, to + 1)
@@ -90,6 +97,5 @@ export function reachPolygon(r: Reach, detailM: number, range?: { from: number; 
     const bars = pointBars(r.centre, r.widthM).filter(b => b.mid >= from && b.mid <= to)
     if (bars.length) water = difference(water, ...bars.map(b => [b.ring]))
   }
-  if (water.length > 1) throw new Error(`reach ${r.id}: water union has ${water.length} pieces`)
-  return water[0] ?? []
+  return water
 }

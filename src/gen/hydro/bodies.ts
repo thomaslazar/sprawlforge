@@ -3,7 +3,7 @@ import { bboxOf, ringArea, type Pt, type Rect } from '../geometry'
 import { getPack } from '../names/packs'
 import { generateName } from '../names/names'
 import { hashSeed, mulberry32 } from '../rng'
-import { reachPolygon } from './banks'
+import { reachWater } from './banks'
 import { estuaryWidths, refineStretch } from './coast'
 import { refineIsland, refineLake } from './lakes'
 import { METRO_SIZE, type Hydrography, type Reach, type WaterBody } from './types'
@@ -24,28 +24,31 @@ interface Feature {
   build(detailM: number, rect: Rect): { polys: Polygon[]; key: string }
 }
 
-const cache = new WeakMap<Hydrography, { features: Feature[]; body: Map<string, Polygon[]> }>()
+const cache = new WeakMap<Hydrography, { features: Feature[]; body: Map<string, Polygon[]>; names: Map<string, string> }>()
 
 function reachFeature(r: Reach, id: string, kind: Kind, from: number, widthM: number[]): Feature | null {
   const to = r.centre.length - 1
   if (to - from < 1) return null
   const rr: Reach = { ...r, widthM }
   const wmax = Math.max(...widthM.slice(from))
-  const seg = (i: number): Rect => { const b = bboxOf([r.centre[i], r.centre[i + 1]]), g = Math.max(widthM[i], widthM[i + 1]) / 2 + 2; return { x: b.x - g, y: b.y - g, w: b.w + 2 * g, h: b.h + 2 * g } }
-  const box = bboxOf(r.centre.slice(from)), chunks = new Map<string, Polygon>(), spans = new Map<string, Polygon[]>()
+  const near = (i: number, rc: Rect): boolean => { // segment i's padded bbox meets rc (no allocation: this runs over every station of a reach per query)
+    const a = r.centre[i], b = r.centre[i + 1], g = Math.max(widthM[i], widthM[i + 1]) / 2 + 2
+    return Math.min(a.x, b.x) - g <= rc.x + rc.w && rc.x <= Math.max(a.x, b.x) + g && Math.min(a.y, b.y) - g <= rc.y + rc.h && rc.y <= Math.max(a.y, b.y) + g
+  }
+  const box = bboxOf(r.centre.slice(from)), chunks = new Map<string, Polygon[]>(), spans = new Map<string, Polygon[]>()
   return {
     id, kind, order: r.order,
     box: { x: box.x - wmax / 2 - 2, y: box.y - wmax / 2 - 2, w: box.w + wmax + 4, h: box.h + wmax + 4 },
     build(detailM, rect) {
       let lo = Infinity, hi = -Infinity
-      for (let i = from; i < to; i++) if (meets(seg(i), rect)) { lo = Math.min(lo, i); hi = Math.max(hi, i + 1) }
+      for (let i = from; i < to; i++) if (near(i, rect)) { lo = Math.min(lo, i); hi = Math.max(hi, i + 1) }
       if (lo > hi) return { polys: [], key: '' }
       const c0 = Math.floor((lo - from) / CHUNK), c1 = Math.floor((hi - from - 1) / CHUNK)
       const parts: Polygon[] = []
       for (let c = c0; c <= c1; c++) {
         const ck = `${detailM}|${c}`
-        if (!chunks.has(ck)) chunks.set(ck, reachPolygon(rr, detailM, { from: Math.max(from, from + c * CHUNK - 2), to: Math.min(to, from + (c + 1) * CHUNK + 1) }))
-        if (chunks.get(ck)!.length) parts.push(chunks.get(ck)!)
+        if (!chunks.has(ck)) chunks.set(ck, reachWater(rr, detailM, { from: Math.max(from, from + c * CHUNK - 2), to: Math.min(to, from + (c + 1) * CHUNK + 1) }))
+        parts.push(...chunks.get(ck)!)
       }
       const key = `${c0}-${c1}`, sk = `${detailM}|${key}`
       if (!spans.has(sk)) spans.set(sk, parts.length ? union(parts[0], ...parts.slice(1)) : [])
@@ -135,7 +138,7 @@ const nameOf = (h: Hydrography, id: string, kind: Kind) => {
  */
 export function bodiesIn(h: Hydrography, rect: Rect, detailM: number): WaterBody[] {
   let c = cache.get(h)
-  if (!c) cache.set(h, c = { features: features(h), body: new Map() })
+  if (!c) cache.set(h, c = { features: features(h), body: new Map(), names: new Map() })
   const { features: fs } = c, res: WaterBody[] = []
   const raw = (f: Feature, r: Rect) => {
     const { polys, key } = f.build(detailM, r), k = `${f.id}|${detailM}|${key}`
@@ -154,7 +157,7 @@ export function bodiesIn(h: Hydrography, rect: Rect, detailM: number): WaterBody
       c.body.set(k, out)
     }
     const r4: Polygon = [[[rect.x, rect.y], [rect.x + rect.w, rect.y], [rect.x + rect.w, rect.y + rect.h], [rect.x, rect.y + rect.h], [rect.x, rect.y]]]
-    for (const poly of out) if (f.kind !== 'sea' || intersection(poly, r4).length) res.push({ id: f.id, kind: f.kind, poly, name: nameOf(h, f.id, f.kind) })
+    for (const poly of out) if (f.kind !== 'sea' || intersection(poly, r4).length) res.push({ id: f.id, kind: f.kind, poly, name: c.names.get(f.id) ?? (c.names.set(f.id, nameOf(h, f.id, f.kind)), c.names.get(f.id)!) })
   }
   return res
 }

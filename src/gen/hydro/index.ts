@@ -8,6 +8,7 @@ import type { Hydrography, MetroWaterParams } from './types'
 import { applyWaterfront } from './waterfront'
 
 export { bodiesIn } from './bodies'
+export { sectorWater, waterIn } from './clip'
 
 const memo: { key: string; h: Hydrography }[] = []
 

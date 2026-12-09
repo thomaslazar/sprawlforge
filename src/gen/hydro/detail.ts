@@ -2,6 +2,10 @@ import type { Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
 
+/** the sector's detail: levels finer than this never reach a sector, so their displacement is capped (see refine) to keep the battlemap shoreline within SECTOR_DETAIL_M * FINE_CAP * 2 = 3 m of the sector's (T2b) */
+const SECTOR_DETAIL_M = 10
+const FINE_CAP = 0.15
+
 export interface RefineOpts {
   downToM: number
   /** roughness exponent: each level's displacement is 2^-H times the previous one */
@@ -29,11 +33,11 @@ export function refine(line: Pt[], featureId: string, seed: number, opts: Refine
     for (let k = 1; L0 / 2 ** (k - 1) > opts.downToM; k++) {
       const rng = mulberry32(hashSeed(seed, featureId, s + (opts.firstSeg ?? 0), k))
       const next: Pt[] = [pts[0]]
-      const amp = opts.ampM * ratio ** (k - 1)
+      const nominal = L0 / 2 ** (k - 1), amp = opts.ampM * ratio ** (k - 1)
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i - 1], q = pts[i]
         const dx = q.x - p.x, dy = q.y - p.y, len = trig.hypot(dx, dy) || 1
-        const d = (rng.next() * 2 - 1) * amp
+        const d = (rng.next() * 2 - 1) * (nominal <= SECTOR_DETAIL_M ? Math.min(amp, FINE_CAP * len) : amp)
         next.push({ x: (p.x + q.x) / 2 - (dy / len) * d, y: (p.y + q.y) / 2 + (dx / len) * d }, q)
       }
       pts = next
