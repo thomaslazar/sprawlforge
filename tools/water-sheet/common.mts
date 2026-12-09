@@ -4,13 +4,14 @@ import { ringArea, ringCentroid, polylineLength } from '../../src/gen/geometry'
 import { sectorWindow } from '../../src/gen/terrain/field'
 import { makeTerrainField } from '../../src/gen/terrain/rivers'
 import { contourWater } from '../../src/gen/terrain/contour'
+import * as trig from '../../src/gen/math'
 import { q, shape } from '../../src/gen/hydro/metrics'
 
 export type P = { x: number; y: number }
 export type Ring = [number, number][]
 export const G = { density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, landform: 'inland', river: false, lakes: false, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'print' }
 
-export const hyp = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y)
+export const hyp = (a: P, b: P) => trig.hypot(a.x - b.x, a.y - b.y)
 export const plen = polylineLength
 export const ringPts = (r: Ring): P[] => r.map(([x, y]) => ({ x, y }))
 export const area = (r: P[]) => Math.abs(ringArea(r))
@@ -38,7 +39,7 @@ const sameEdge = (a: [number, number], b: [number, number], S: number) => (a[0] 
 export function shoreRuns(ring: Ring, S: number): { runs: P[][]; mouth: number } {
   const n = ring.length, isB = (i: number) => sameEdge(ring[i], ring[(i + 1) % n], S)
   let mouth = 0
-  for (let i = 0; i < n; i++) if (isB(i)) mouth += Math.hypot(ring[i][0] - ring[(i + 1) % n][0], ring[i][1] - ring[(i + 1) % n][1])
+  for (let i = 0; i < n; i++) if (isB(i)) mouth += trig.hypot(ring[i][0] - ring[(i + 1) % n][0], ring[i][1] - ring[(i + 1) % n][1])
   const start = [...Array(n).keys()].find((i) => isB(i))
   if (start === undefined) return { runs: [ringPts([...ring, ring[0]])], mouth: 0 }
   const runs: P[][] = []; let cur: P[] = []

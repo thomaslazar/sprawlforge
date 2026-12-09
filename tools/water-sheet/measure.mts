@@ -13,9 +13,9 @@ import { generateSector } from '../../src/gen/sector/generate'
 import { renderSector } from '../../src/render/svg'
 import { getTheme } from '../../src/render/theme'
 import { hashSeed } from '../../src/gen/rng'
-import { divider, q, resample, slope } from '../../src/gen/hydro/metrics'
+import { circleFit, divider, meanderWavelength, q, resample, slope } from '../../src/gen/hydro/metrics'
+import * as trig from '../../src/gen/math'
 import { type P, type Ring, G, area, f, hyp, inPolys, mean, onEdge, plen, ringPts, shapeEx as shape, shoreRuns, stats, terrainOf } from './common.mts'
-import { circleFit } from '../../src/gen/hydro/metrics'
 
 const args = process.argv.slice(2)
 if (args.includes('--new')) { console.error('--new: buildHydrography is not yet available'); process.exit(1) }
@@ -23,7 +23,6 @@ if (!args.includes('--old')) { console.error('usage: measure.mts --old [--no-sec
 const OUT = new URL('../../temp/water-sheet/', import.meta.url).pathname
 mkdirSync(OUT, { recursive: true })
 
-{
 
 const N = Number(process.env.SEEDS ?? 40)
 const SEEDS = Array.from({ length: N }, (_, i) => i + 1)
@@ -42,13 +41,10 @@ function riverRow(seed: number, landform: string, sizeKm: number) {
   if (cur.length > best.length) best = cur
   const L = plen(course), chord = hyp(course[0], course.at(-1)!)
   const Lw = plen(best), chordW = best.length > 1 ? hyp(best[0], best.at(-1)!) : NaN
-  // heading turn per 100 m (deg) on a 50 m resample, and inflection-based meander wavelength (bend counted once it has turned >= 15 deg)
-  const r50 = resample(best, 50), head = r50.slice(1).map((p, i) => Math.atan2(p.y - r50[i].y, p.x - r50[i].x))
+  // heading turn per 100 m (deg) on a 50 m resample; wavelength from the shared metric
+  const r50 = resample(best, 50), head = r50.slice(1).map((p, i) => trig.atan2(p.y - r50[i].y, p.x - r50[i].x))
   const turn = head.slice(1).map((h, i) => { let d = h - head[i]; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return (d * 180) / Math.PI })
-  let bends = 0, acc = 0
-  for (const d of turn) { if (acc !== 0 && Math.sign(d) !== Math.sign(acc)) { if (Math.abs(acc) >= 15) bends++; acc = 0 } acc += d }
-  if (Math.abs(acc) >= 15) bends++
-  const wavelength = bends >= 2 ? (2 * chordW) / bends : NaN // valley length per full meander (two bends)
+  const wavelength = meanderWavelength(best)
   const totalTurn = turn.reduce((s, d) => s + Math.abs(d), 0)
   // channel width: wet span across the course, measured in the true field (2 m steps) at every 25 m station
   const widths: number[] = [], nominal: number[] = []
@@ -75,7 +71,7 @@ function riverRow(seed: number, landform: string, sizeKm: number) {
   // water polygons the in-window river is split into (river-only inland: every polygon is river)
   return {
     seed, landform, sizeKm, courseKm: r1(L / 1000, 1), sinuAll: r1(L / chord), inWinKm: r1(Lw / 1000, 1), sinuWin: r1(Lw / chordW),
-    turnDegPer100m: r1(totalTurn / (Lw / 100), 1), bends, wavelenM: r1(wavelength, 0), wavelenPerWidth: r1(wavelength / mean(nominal), 1),
+    turnDegPer100m: r1(totalTurn / (Lw / 100), 1), wavelenM: r1(wavelength, 0), wavelenPerWidth: r1(wavelength / mean(nominal), 1),
     widthNominal: r1(mean(nominal), 0), widthMeas: r1(wm, 0), widthCV: r1(wsd / wm), widthMin: r1(q(wPos, 0), 0), widthP90: r1(q(wPos, 0.9), 0), widthMax: r1(q(wPos, 0.999), 0),
     dryPct: r1((100 * dryStations) / Math.max(1, widths.length), 1), polyDryPct: r1((100 * polyDry) / Math.max(1, widths.length), 1),
     waterPolys: t.polys.length, srcInWindow: srcIn, endInWindow: endIn, enter: srcIn ? 'source' : side(best[0]), exit: endIn ? 'mouth' : side(best.at(-1)!),
@@ -173,7 +169,6 @@ for (const [name, rows] of [['inland+river 4 km', rivInland], ['coastal+river 4 
   console.log('  sinuosity in window      ', stats(col(rows, 'sinuWin')))
   console.log('  sinuosity whole course   ', stats(col(rows, 'sinuAll')))
   console.log('  turn deg per 100 m       ', stats(col(rows, 'turnDegPer100m'), 1))
-  console.log('  bends >= 15 deg in window', stats(col(rows, 'bends'), 1))
   console.log('  meander wavelength m     ', stats(col(rows, 'wavelenM'), 0), ' | per nominal width', stats(col(rows, 'wavelenPerWidth'), 1))
   console.log('  width measured m         ', stats(col(rows, 'widthMeas'), 0), ' | CV', stats(col(rows, 'widthCV')))
   console.log('  width min m', stats(col(rows, 'widthMin'), 0), ' || p90 m', stats(col(rows, 'widthP90'), 0), ' || max m', stats(col(rows, 'widthMax'), 0), ' || measured / nominal', stats(rows.map((r) => (r.widthMeas ?? NaN) / (r.widthNominal ?? NaN)).filter(Number.isFinite)))
@@ -210,14 +205,12 @@ console.log('\n[coast at metro scale 32 km] sinuosity', stats(col(coastMetro, 's
 writeFileSync(`${OUT}metrics.json`, JSON.stringify(out, null, 1))
 console.log("\nwrote temp/water-sheet/metrics.json")
 
-}
-{
 
-const SEEDS = Array.from({ length: 40 }, (_, i) => i + 1)
+const EXTRA_SEEDS = Array.from({ length: 40 }, (_, i) => i + 1)
 const edgeProfile = (polys: Ring[][], S: number, side: 'E' | 'W') => Array.from({ length: S / 10 }, (_, i) => inPolys({ x: side === 'E' ? S - 0.5 : 0.5, y: i * 10 + 5 }, polys))
 const agree = (a: boolean[], b: boolean[]) => a.filter((v, i) => v === b[i]).length / a.length
 
-const seam = SEEDS.map((s) => {
+const seam = EXTRA_SEEDS.map((s) => {
   const A = sampleTerrain({ ...G, seed: hashSeed(s, 'D07'), size: 4, landform: 'coastal', river: true } as never, 4000), B = sampleTerrain({ ...G, seed: hashSeed(s, 'D08'), size: 4, landform: 'coastal', river: true } as never, 4000)
   const a = edgeProfile(A.water as Ring[][], 4000, 'E'), b = edgeProfile(B.water as Ring[][], 4000, 'W')
   const cross = (p: boolean[]) => p.slice(1).filter((v, i) => v !== p[i]).length
@@ -225,13 +218,13 @@ const seam = SEEDS.map((s) => {
 })
 console.log('[seam: sibling sector seeds hash(metro,"D07") | hash(metro,"D08"), coastal+river 4 km, east edge of A vs west edge of B]')
 console.log('  wet/dry agreement along the shared edge:', stats(seam.map((r) => r.agree)), '| seeds with identical shoreline crossings count:', seam.filter((r) => r.shoreCrossA === r.shoreCrossB).length, '/ 40', '| pairs whose edge profiles match >= 99 %:', seam.filter((r) => r.agree >= 0.99).length, '/ 40')
-const ctl = SEEDS.slice(0, 10).map((s) => {
+const ctl = EXTRA_SEEDS.slice(0, 10).map((s) => {
   const t = terrainOf(s, 'coastal', { river: true }, 4), east = contourWater(t.field.height, { ...t.win, x: t.win.x + 4000 }, 128).water as Ring[][]
   return agree(edgeProfile(t.polys, 4000, 'E'), edgeProfile(east, 4000, 'W'))
 })
 console.log('  control (same field object, window shifted 4 km east by hand):', stats(ctl), '-> the field is seamless; the missing piece is addressing: no API takes a window position')
 
-const hair = SEEDS.map((s) => {
+const hair = EXTRA_SEEDS.map((s) => {
   const t = terrainOf(s, 'inland', { river: true }, 4), r = resample(t.field.river!.course, 50).filter((p) => p.x > t.win.x && p.y > t.win.y && p.x < t.win.x + 4000 && p.y < t.win.y + 4000)
   let mx = 0
   for (let i = 3; i + 3 < r.length; i++) { const a = Math.atan2(r[i].y - r[i - 3].y, r[i].x - r[i - 3].x), b = Math.atan2(r[i + 3].y - r[i].y, r[i + 3].x - r[i].x); let d = Math.abs(b - a); if (d > Math.PI) d = 2 * Math.PI - d; if (hyp(r[i - 3], r[i + 3]) < 400) mx = Math.max(mx, (d * 180) / Math.PI) }
@@ -240,20 +233,19 @@ const hair = SEEDS.map((s) => {
 console.log('\n[hairpins, inland+river 4 km] max heading change within 300 m of path, deg:', stats(hair.map((h) => h.maxTurn300m), 0), '| seeds >= 120 deg (spur / reversal):', hair.filter((h) => h.maxTurn300m >= 120).map((h) => h.seed).join(','), `(${hair.filter((h) => h.maxTurn300m >= 120).length}/40)`, '| >= 90 deg:', hair.filter((h) => h.maxTurn300m >= 90).length, '/ 40')
 console.log('  per seed:', hair.map((h) => `${h.seed}:${h.maxTurn300m}`).join(' '))
 
-const lr = SEEDS.map((s) => { const t = terrainOf(s, 'inland', { river: true, lakes: true }, 4); const closed = t.polys.filter((p) => !p[0].some((v) => v[0] < 1 || v[1] < 1 || v[0] > 3999 || v[1] > 3999)).length; return { seed: s, polys: t.polys.length, closedBasins: closed } })
+const lr = EXTRA_SEEDS.map((s) => { const t = terrainOf(s, 'inland', { river: true, lakes: true }, 4); const closed = t.polys.filter((p) => !p[0].some((v) => v[0] < 1 || v[1] < 1 || v[0] > 3999 || v[1] > 3999)).length; return { seed: s, polys: t.polys.length, closedBasins: closed } })
 console.log('\n[lakes vs river, inland+river+lakes 4 km] water polygons:', stats(lr.map((r) => r.polys), 1), '| closed basins with no inflow/outflow per map:', stats(lr.map((r) => r.closedBasins), 1), '| maps where every lake is on the river:', lr.filter((r) => r.closedBasins === 0).length, '/ 40', '| per seed closed basins:', lr.map((r) => `${r.seed}:${r.closedBasins}`).join(' '))
 
 const mix: Record<string, number> = {}
 for (let s = 1; s <= 2000; s++) { const r = resolveTerrain({ ...G, seed: s, size: 4, landform: 'auto' } as never); const k = `${r.landform}${r.river ? '+river' : ''}${r.lakes ? '+lakes' : ''}${r.islands ? '+islands' : ''}`; mix[k] = (mix[k] ?? 0) + 1 }
 console.log('\n[auto roll, 2000 seeds] %:', Object.entries(mix).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${f(v / 20, 1)}`).join(' | '))
 
-const sp = SEEDS.slice(0, 10).flatMap((s) => { const t = terrainOf(s, 'coastal', { river: true }, 4); return t.polys.flatMap((p) => p[0].map((v, i) => Math.hypot(v[0] - p[0][(i + 1) % p[0].length][0], v[1] - p[0][(i + 1) % p[0].length][1])).filter((d) => d < 200)) })
+const sp = EXTRA_SEEDS.slice(0, 10).flatMap((s) => { const t = terrainOf(s, 'coastal', { river: true }, 4); return t.polys.flatMap((p) => p[0].map((v, i) => Math.hypot(v[0] - p[0][(i + 1) % p[0].length][0], v[1] - p[0][(i + 1) % p[0].length][1])).filter((d) => d < 200)) })
 console.log('\n[shore vertex spacing, coastal+river 4 km, m]', stats(sp, 1), '| grid cell 31.25 m')
 const fld = makeTerrainField(hashSeed(1, 'metro-ctx'), 'coastal' as never, { river: true, lakes: false, islands: false }, 4000), c = resample(fld.river!.course, 200)
 console.log('\n[carve width vs bank height, metro of seed 1 coastal+river] station km : heightSea : wet width m')
 console.log('  ' + c.map((p: P, i: number) => { if (i === 0 || i === c.length - 1) return ''; const tx = c[i + 1].x - c[i - 1].x, ty = c[i + 1].y - c[i - 1].y, l = Math.hypot(tx, ty); let w = 0; for (const sg of [-1, 1]) for (let d = 2; d < 800; d += 2) { if (fld.height(p.x + (sg * -ty * d) / l, p.y + (sg * tx * d) / l) >= 0) break; w += 2 } return `${(i * 0.2).toFixed(1)}:${fld.heightSea(p.x, p.y).toFixed(2)}:${w}` }).filter(Boolean).join('  '))
 
-}
 if (!args.includes('--no-sector')) {
 
 const MAPS: [string, object][] = [

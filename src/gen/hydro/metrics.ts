@@ -85,14 +85,14 @@ export function circleFit(l: Pt[]): { r: number; rmsRel: number; arcDeg: number 
   return { r, rmsRel: res / r, arcDeg: ((2 * Math.PI - gap) * 180) / Math.PI }
 }
 
-/** meander wavelength: 50 m resample, a bend counts once its heading has turned >= minBendDeg before the sign flips; chord / half the bends. NaN under 2 bends */
+/** meander wavelength: 50 m resample, a bend counts once its heading has turned >= minBendDeg before the sign flips (turns under 1 degree are float noise and ignored); chord / half the bends. NaN under 2 bends */
 export function meanderWavelength(l: Pt[], minBendDeg = 15): number {
   const r = resample(l, 50), head = r.slice(1).map((p, i) => trig.atan2(p.y - r[i].y, p.x - r[i].x))
   const turn = head.slice(1).map((h, i) => (wrap(h - head[i]) * 180) / Math.PI)
   let bends = 0, acc = 0
-  for (const d of turn) { if (acc !== 0 && Math.sign(d) !== Math.sign(acc)) { if (Math.abs(acc) >= minBendDeg) bends++; acc = 0 } acc += d }
+  for (const d of turn) { if (Math.abs(d) < 1) continue; if (acc !== 0 && Math.sign(d) !== Math.sign(acc)) { if (Math.abs(acc) >= minBendDeg) bends++; acc = 0 } acc += d }
   if (Math.abs(acc) >= minBendDeg) bends++
-  return bends >= 2 ? (2 * hyp(r[0], r.at(-1)!)) / bends : NaN
+  return bends >= 2 ? (2 * hyp(l[0], l.at(-1)!)) / bends : NaN
 }
 
 /** tightest bend: smallest circumradius of consecutive points on a 25 m resample (Infinity for a straight line) */
