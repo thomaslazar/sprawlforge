@@ -8,7 +8,7 @@ import type { Reach, ReachProgramme } from './types'
 const K_W = 6 / 5 ** 0.4
 const SLOPE_HIGH = 0.002, SLOPE_MID = 0.0005 // valley drop per metre of path
 const VALLEY_SIGMA = 35        // valley smoothing scale in widths (min 270 m): the valley must bend far more gently than the meanders on it
-const VALLEY_STEP = 50         // min valley resample step; grows to sigma/6 so the Gaussian window stays ~37 taps
+const VALLEY_STEP = 50         // min valley resample step; grows to sigma/6 so the box window stays small
 /** station spacing, m: clamp(W/2, 5, 25). Controller ruling, departs from spec 5's min(W/4, 10) for performance; finer detail comes from refine (Task 5) */
 const spacing = (w: number) => Math.min(25, Math.max(5, w / 2))
 
@@ -31,20 +31,20 @@ const SINUOSITY: Record<ReachProgramme, [number, number]> = {
   'lowland-meander': [1.45, 1.75], 'confined-valley': [1.05, 1.25], braided: [1.0, 1.15], anabranch: [1.15, 1.4], canalised: [1, 1],
 }
 
-/** smoothed valley line from the coarse cells: 50 m resample, Gaussian smoothing, both ends pinned. Returns points cumulative arc length and unit tangents. */
+/** smoothed valley line from the coarse cells: 50 m resample, box-blur smoothing, both ends pinned. Returns points cumulative arc length and unit tangents. */
 function valleyLine(cells: Pt[], sigmaM: number): { p: Pt[]; cum: Float64Array; tan: Pt[] } {
   const step = Math.max(VALLEY_STEP, sigmaM / 6), pts: Pt[] = [cells[0]]
   for (let i = 1; i < cells.length; i++) {
     const a = cells[i - 1], b = cells[i], n = Math.max(1, Math.round(trig.hypot(b.x - a.x, b.y - a.y) / step))
     for (let k = 1; k <= n; k++) pts.push({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n })
   }
-  const m = pts.length, K = Math.ceil(3 * sigmaM / step), sg = sigmaM / step
-  const w = Array.from({ length: 2 * K + 1 }, (_, k) => Math.exp(-((k - K) ** 2) / (2 * sg * sg))), ws = w.reduce((x, y) => x + y, 0)
-  // Gaussian average with odd reflection about both ends: the ends stay exactly where they are
-  const smooth = (v: Float64Array): Float64Array => {
+  const m = pts.length, sg = sigmaM / step, H = Math.max(1, Math.round((Math.sqrt(4 * sg * sg + 1) - 1) / 2)) // 3 box passes of width 2H+1: variance 3((2H+1)^2-1)/12 = sg^2 (no exp: portable)
+  // box average with odd reflection about both ends: the ends stay exactly where they are
+  const box = (v: Float64Array): Float64Array => {
     const at = (j: number): number => j < 0 ? 2 * v[0] - at(-j) : j > m - 1 ? 2 * v[m - 1] - at(2 * (m - 1) - j) : v[j]
-    return Float64Array.from(v, (_, i) => { let t = 0; for (let k = -K; k <= K; k++) t += w[k + K] * at(i + k); return t / ws })
+    return Float64Array.from(v, (_, i) => { let t = 0; for (let k = -H; k <= H; k++) t += at(i + k); return t / (2 * H + 1) })
   }
+  const smooth = (v: Float64Array) => box(box(box(v)))
   const xs = smooth(Float64Array.from(pts, p => p.x)), ys = smooth(Float64Array.from(pts, p => p.y))
   const p = Array.from(xs, (x, i) => ({ x, y: ys[i] })), cum = new Float64Array(m)
   for (let i = 1; i < m; i++) cum[i] = cum[i - 1] + trig.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y)
@@ -88,7 +88,7 @@ export function buildReaches(seed: number, d: Drainage): Reach[] {
   const widthsOf = (i: number): Float64Array => {
     if (cellW[i]) return cellW[i]
     const e = d.edges[i], ins = (into.get(e.from) ?? []).map(j => widthsOf(j)), last = e.cells.length - 1
-    const start = ins.length ? 1.05 * Math.sqrt(ins.reduce((s, w) => s + w[w.length - 1] ** 2, 0)) : 0
+    const start = ins.length > 1 ? 1.05 * Math.sqrt(ins.reduce((s, w) => s + w[w.length - 1] ** 2, 0)) : 0
     // the node cell itself drains its whole confluence: use the cell before the end for the closing width
     return (cellW[i] = Float64Array.from(e.cells, (_c, k) => Math.max(K_W * d.acc[e.cells[Math.min(k, last - 1)]] ** 0.4, start)))
   }
@@ -105,7 +105,7 @@ export function buildReaches(seed: number, d: Drainage): Reach[] {
           : slope >= SLOPE_HIGH || e.order < 3 ? 'confined-valley' : 'lowland-meander'
     const [s0, s1] = SINUOSITY[programme], S = s0 + (s1 - s0) * sinRoll
     // valley path is a little longer than its chord: the sine part carries the rest
-    const chord = trig.hypot(cellPts[n - 1].x - cellPts[0].x, cellPts[n - 1].y - cellPts[0].y)
+    const chord = Math.max(1, trig.hypot(cellPts[n - 1].x - cellPts[0].x, cellPts[n - 1].y - cellPts[0].y))
     let sigma = Math.max(270, VALLEY_SIGMA * cw[n - 1]), valley = valleyLine(cellPts, sigma)
     for (let k = 0; k < 3 && valley.cum[valley.cum.length - 1] > S * chord; k++) valley = valleyLine(cellPts, sigma *= 2) // a winding D8 path must not out-meander the programme
     const Lv = valley.cum[valley.cum.length - 1]

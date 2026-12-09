@@ -45,16 +45,16 @@ const survey = (() => {
       rs.forEach((r, i) => {
         if (r.id !== d.edges[i].id || r.widthM.length !== r.centre.length || JSON.stringify(r.centre[0]) !== JSON.stringify(at.get(r.from)) || JSON.stringify(r.centre.at(-1)) !== JSON.stringify(at.get(r.to))) out.idsAndEnds++
         if (r.asLine !== Math.max(...r.widthM) < 8) out.asLineWrong++
-        for (let k = 1; k < r.centre.length; k++) if (hyp(r.centre[k - 1], r.centre[k]) > Math.max(12, 1.6 * r.widthM[k])) out.longSteps++ // a cut-off joins stations up to 1.5 W apart
+        for (let k = 1; k < r.centre.length; k++) if (hyp(r.centre[k - 1], r.centre[k]) > Math.max(26, 1.6 * r.widthM[k])) out.longSteps++ // a cut-off joins stations up to 1.5 W apart
         out.programmes.add(r.programme)
         ;(byFrom.get(r.from) ?? byFrom.set(r.from, []).get(r.from)!).push(r)
         const W = med(r.widthM), L = polylineLength(r.centre)
         out.width.push({ A: r.catchmentKm2, W })
-        if (r.programme === 'confined-valley' && L >= 1000) out.confined.push(sinuosity(r.centre))
+        if (r.programme === 'confined-valley') out.confined.push(sinuosity(r.centre))
         if (r.programme === 'lowland-meander' && L >= 2000) {
           out.lowland.push({
             S: sinuosity(r.centre), lam: meanderWavelength(r.centre) / W, W,
-            R: minBendRadius(r.centre) / W, rev: worstReversal(r.centre, W), near: selfApproach(r.centre, 6 * Math.max(...r.widthM)) / W,
+            R: minBendRadius(r.centre) / W, rev: worstReversal(r.centre, W), near: selfApproach(r.centre, 6 * W) / W,
           })
         }
       })
@@ -71,7 +71,7 @@ describe('buildReaches', () => {
     expect(v.idsAndEnds).toBe(0); expect(v.asLineWrong).toBe(0)
   })
 
-  it('stations are at most 12 m apart (1.6 W across a cut-off), no jumps', () => { expect(survey().longSteps).toBe(0) })
+  it('stations are at most 25 m apart (1.6 W across a cut-off), no jumps', () => { expect(survey().longSteps).toBe(0) })
 
   it('is deterministic and uses several programmes', () => {
     const v = survey()
@@ -99,7 +99,7 @@ describe('buildReaches', () => {
   })
 
   it('T5 bend radius / width: median 2-3.5, each >= 1.5; no 120 degree reversal within 5 W', () => {
-    const l = survey().lowland.filter(x => x.W >= 20), v = l.map(x => x.R)
+    const l = survey().lowland, v = l.map(x => x.R)
     expect(l.length).toBeGreaterThan(5)
     expect(med(v)).toBeGreaterThan(2); expect(med(v)).toBeLessThan(3.5); expect(Math.min(...v)).toBeGreaterThanOrEqual(1.5)
     expect(Math.max(...l.map(x => x.rev))).toBeLessThan((120 * Math.PI) / 180)

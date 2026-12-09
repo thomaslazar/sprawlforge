@@ -39,7 +39,7 @@ export interface Reach {
   order: number                 // Strahler
   catchmentKm2: number
   programme: ReachProgramme     // section 9.2
-  centre: Pt[]                  // meandered, ~ W/4 spacing, capped at 10 m
+  centre: Pt[]                  // meandered, spacing clamp(W/2, 5, 25) m
   oxbows: Pt[][]                // abandoned loops cut from the centre line (section 5)
   widthM: number[]              // per centre vertex
   bank: ShoreType               // section 8.3
