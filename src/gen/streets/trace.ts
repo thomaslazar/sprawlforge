@@ -767,7 +767,7 @@ function stationsOf(slice: ReachSlice): Omit<CrossingStation, 'corridorWidth'>[]
 }
 
 /** ends of slices that lie on another slice's centre line (a tributary joins, or one reach hands over to the next) */
-function confluences(slices: ReachSlice[]): Pt[] {
+export function confluences(slices: ReachSlice[]): Pt[] {
   const out: Pt[] = []
   for (const a of slices) for (const end of [a.centre[0], a.centre[a.centre.length - 1]])
     if (slices.some((b) => b.id !== a.id && distToPolyline(end, b.centre) <= CONFLUENCE_M)) out.push(end)

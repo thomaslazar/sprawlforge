@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Road, Terrain } from '../types'
 import { RoadIndex } from '../streets/trace'
+import { bodyAt } from '../hydro/clip'
+import type { Polygon } from '../clip'
 import { inWater, joinRiverStubs, markWetSpans, truncateUnlandableRoads, waterIntervals } from './bridges'
 
 // hand terrain: vertical river band x∈[450,550] in a 1000² window
@@ -12,6 +14,8 @@ const banded: Terrain = {
     [[[550, 0], [1000, 0], [1000, 1000], [550, 1000]]],
   ],
   riverSlice: { course: [{ x: 500, y: -100 }, { x: 500, y: 1100 }], width: 100 },
+  bodies: [{ id: 'R1', kind: 'river', name: 'R', poly: [[[450, 0], [550, 0], [550, 1000], [450, 1000], [450, 0]]] }],
+  reaches: [{ id: 'R1', kind: 'river', order: 1, centre: [{ x: 500, y: -100 }, { x: 500, y: 1100 }], widthM: [100, 100], bank: 'marsh' }],
 }
 const road = (id: string, cls: Road['class'], y: number): Road => ({
   id, class: cls, points: [{ x: 0, y }, { x: 1000, y }], width: cls === 'street' ? 9 : 18, name: null,
@@ -173,7 +177,10 @@ describe('joinRiverStubs', () => {
     const two: Terrain = {
       ...banded,
       water: [[[[450, 0], [550, 0], [550, 1000], [450, 1000]]], [[[950, 0], [1050, 0], [1050, 1000], [950, 1000]]]],
-      riverSlice: { course: [{ x: 500, y: -100 }, { x: 500, y: 1100 }, { x: 1000, y: 1100 }, { x: 1000, y: -100 }], width: 100 },
+      reaches: [
+        banded.reaches![0],
+        { id: 'R2', kind: 'river', order: 1, centre: [{ x: 1000, y: -100 }, { x: 1000, y: 1100 }], widthM: [100, 100], bank: 'marsh' },
+      ],
     }
     const b = stub('A002', [[560, 500], [940, 500]]), c = stub('A003', [[1060, 500], [1400, 500]])
     const roads = [A, b, c]
@@ -181,8 +188,40 @@ describe('joinRiverStubs', () => {
     expect(out.map((r) => r.id)).toEqual(['A001'])
     expect(out[0].points).toEqual([...A.points, ...b.points, ...c.points])
   })
+  it('joins only stubs at matching stations along the reach (|ds| <= width)', () => {
+    const near = stub('A002', [[560, 560], [900, 560]]) // 60 m down the reach, width 100
+    const far = stub('A003', [[560, 700], [900, 700]]) // 200 m down
+    expect(joinRiverStubs([A, near], banded, 1000, indexOf([A, near]))).toHaveLength(1)
+    expect(joinRiverStubs([A, far], banded, 1000, indexOf([A, far]))).toHaveLength(2)
+  })
+  it('lays no bridge within 2 widths of a confluence', () => {
+    // a tributary ends on the main stem at y=500: stubs facing each other there stay apart, 300 m down they join
+    const trib = { id: 'R3', kind: 'river' as const, order: 1, centre: [{ x: 500, y: 500 }, { x: 900, y: 500 }], widthM: [40, 40], bank: 'marsh' as const }
+    const t: Terrain = { ...banded, reaches: [...banded.reaches!, trib] }
+    const lo = (y: number) => [stub('A001', [[100, y], [440, y]]), stub('A002', [[560, y], [900, y]])]
+    expect(joinRiverStubs(lo(560), t, 1000, indexOf(lo(560)))).toHaveLength(2)
+    expect(joinRiverStubs(lo(800), t, 1000, indexOf(lo(800)))).toHaveLength(1)
+  })
   it('returns the same array when there is no river', () => {
     const roads = [A, B]
-    expect(joinRiverStubs(roads, { ...banded, riverSlice: null }, 1000, indexOf(roads))).toBe(roads)
+    expect(joinRiverStubs(roads, { ...banded, reaches: [] }, 1000, indexOf(roads))).toBe(roads)
+  })
+})
+
+describe('bodyAt', () => {
+  const lakeT = (poly: Polygon): Terrain => ({ ...banded, bodies: [{ id: 'L1', kind: 'lake', name: 'L', poly }], reaches: [] })
+  it('classes a point inside, and one on the shore, by the body kind', () => {
+    const t = lakeT([[[400, 400], [600, 400], [600, 600], [400, 600], [400, 400]]])
+    expect(bodyAt(t, { x: 500, y: 500 })?.kind).toBe('lake')
+    expect(bodyAt(t, { x: 500, y: 399 })?.kind).toBe('lake') // 1 m outside
+    expect(bodyAt(t, { x: 500, y: 390 })).toBeNull()
+  })
+  it('classes a lake cut by the window edge as lake', () => {
+    const t = lakeT([[[800, 400], [1000, 400], [1000, 600], [800, 600], [800, 400]]]) // window ends at x=1000
+    expect(bodyAt(t, { x: 1000, y: 500 })?.kind).toBe('lake')
+    expect(bodyAt(t, { x: 799, y: 500 })?.kind).toBe('lake')
+  })
+  it('no bodies means no body', () => {
+    expect(bodyAt({ ...banded, bodies: undefined }, { x: 500, y: 500 })).toBeNull()
   })
 })

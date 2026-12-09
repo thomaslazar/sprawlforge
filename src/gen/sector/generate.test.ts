@@ -11,7 +11,8 @@ import { OVERSCAN } from './overscan'
 import { sampleTerrain } from '../hydro/sample'
 import { RING_ID_PREFIX, ringRoad } from '../landmarks/place'
 import { FRONTAGE_ID_PREFIX, HIGHWAY_WIDTH, frontageStretches, offsetAt } from '../streets/highway'
-import { inWater, isLakeShore } from './bridges'
+import { inWater } from './bridges'
+import { bodyAt } from '../hydro/clip'
 import { buildPlanarGraph, degree4Vertices, windowRing } from '../streets/graph'
 import { bboxesFar, endMeetings, maxCloseRun } from '../streets/testutil'
 import { materializeTags, resolveTags } from '../../app/tags'
@@ -1053,10 +1054,9 @@ describe('lakes bound blocks', () => {
       const wet = (p: Pt) => [[0, 0], [0.01, 0], [-0.01, 0], [0, 0.01], [0, -0.01]].every(([dx, dy]) => inWater(m.terrain, { x: p.x + dx, y: p.y + dy }))
       expect(streets.filter((r) => r.points.some(wet)).map((r) => r.id)).toEqual([])
       if (!params.lakes) return
-      const sizeM = params.size * 1000
       const ends = shoreEnds(m, params)
       expect(m.terrain.water.length).toBeGreaterThan(1) // lakes exist, so the check below is not vacuous
-      expect(ends.filter((e) => isLakeShore(m.terrain, e, sizeM))).toEqual([])
+      expect(ends.filter((e) => bodyAt(m.terrain, e, 6)?.kind === 'lake')).toEqual([])
     })
     it(`no big block has its centroid in a lake `, () => {
       const bad = m.blocks.filter((b) => {
@@ -1080,8 +1080,7 @@ describe.skipIf(!FULL)('river/sea shore stubs', () => {
   let m: ReturnType<typeof generateSector>
   beforeAll(() => { m = modelFor(params) }, 90000)
   it('some unwelded river/sea stub stays (>= 150 m stubs are kept)', () => {
-    const sizeM = params.size * 1000
-    expect(shoreEnds(m, params).filter((e) => !isLakeShore(m.terrain, e, sizeM)).length).toBeGreaterThan(0)
+    expect(shoreEnds(m, params).filter((e) => bodyAt(m.terrain, e, 6)?.kind !== 'lake').length).toBeGreaterThan(0)
   })
 })
 

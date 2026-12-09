@@ -419,7 +419,7 @@ function withTrimmedFrontage(
   for (const r of [...arterials, ...all]) index.add(r.id, r.points, r.class)
   return pruneDangling(all, index, terrain, sizeM, {
     accept: (c) => c !== 'highway', interiorOnly: true, minLength: 60, exemptPrefixes: [RING_ID_PREFIX],
-    keep: new Set([...endsOf(streets).filter((p) => !orphan(p)), ...endsOf(kept).filter((p) => !cutEnd(p))].map(endKey)), waterAnchor: streetWaterAnchor(terrain, sizeM),
+    keep: new Set([...endsOf(streets).filter((p) => !orphan(p)), ...endsOf(kept).filter((p) => !cutEnd(p))].map(endKey)), waterAnchor: streetWaterAnchor(terrain),
   })
 }
 
@@ -434,7 +434,7 @@ function finalStreetPrune(streets: Road[], others: Road[], terrain: Terrain, siz
   const keep = new Set(decayEnds.map(endKey))
   for (const r of streets) if (infillIds.has(r.id.split('-')[0])) for (const p of [r.points[0], r.points[r.points.length - 1]]) keep.add(endKey(p))
   return pruneDangling(streets, index, terrain, sizeM, {
-    accept: (c) => c !== 'highway', minLength: 60, keep, waterAnchor: streetWaterAnchor(terrain, sizeM),
+    accept: (c) => c !== 'highway', minLength: 60, keep, waterAnchor: streetWaterAnchor(terrain),
   })
 }
 

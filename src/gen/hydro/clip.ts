@@ -1,6 +1,6 @@
 import * as trig from '../math'
 import { intersection, difference, union, type MultiPolygon, type Polygon, type Ring } from '../clip'
-import { ringArea, type Pt, type Rect } from '../geometry'
+import { nearestOnPolyline, pointInRings, ringArea, type Pt, type Rect } from '../geometry'
 import type { ResolvedTerrain } from './tags'
 import type { ReachSlice, ShoreSlice, Terrain } from '../types'
 import { refineStretch, estuaryWidths } from './coast'
@@ -187,4 +187,17 @@ export function sectorWater(h: Hydrography, rect: Rect, pad: number, resolved: R
 export function waterIn(h: Hydrography, rect: Rect, detailM = 1): Terrain {
   const p = h.params
   return clipTerrain(h, rect, detailM, { landform: p.sea ? 'coastal' : 'inland', river: p.inflows > 0, lakes: p.lakeBias > 0.5, islands: p.islandBias > 0.5 })
+}
+
+/** the body whose polygon holds p; a point on a shore (within `bank` m outside, 2 by default) takes the nearest body. Linear scan: a window holds few bodies. */
+export function bodyAt(terrain: Terrain, p: Pt, bank = 2): WaterBody | null {
+  let near: WaterBody | null = null, best = bank
+  for (const b of terrain.bodies ?? []) {
+    if (pointInRings(p, b.poly.map(toPts))) return b
+    for (const ring of b.poly) {
+      const d = nearestOnPolyline(p, toPts(ring)).dist
+      if (d <= best) { best = d; near = b }
+    }
+  }
+  return near
 }

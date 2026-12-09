@@ -2,7 +2,8 @@ import { FULL, REF, sector } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { onWindowEdge, pointInRings, polylineLength, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
-import { dryStreetPieces, inWater, isLakeShore, waterIntervals } from '../sector/bridges'
+import { streetWaterAnchor } from '../sector/streets'
+import { dryStreetPieces, inWater, waterIntervals } from '../sector/bridges'
 import { effectiveIrregularity } from '../sector/zoning'
 import { sampleTerrain } from '../hydro/sample'
 import { hydrographyFor } from '../hydro/window'
@@ -531,9 +532,9 @@ describe('pruneDangling', () => {
     const rect = (x0: number, y0: number, x1: number, y1: number) => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
     const sopts = { accept: (c: Road['class']) => c !== 'highway', interiorOnly: true, minLength: 60 }
     // lake: closed rect off the window edge; river: band across the window with a riverSlice
-    const lake = { water: [rect(400, 420, 600, 600)] } as unknown as Terrain
-    const river = { water: [rect(-10, 400, 1010, 600)], riverSlice: { course: [{ x: -10, y: 500 }, { x: 1010, y: 500 }], width: 200 }, reaches: reachOf([{ x: -10, y: 500 }, { x: 1010, y: 500 }], 200) } as unknown as Terrain
-    const anchor = (t: Terrain) => ({ ...sopts, waterAnchor: (p: Pt, stub: number) => stub >= 150 && !isLakeShore(t, p, 1000) })
+    const lake = { water: [rect(400, 420, 600, 600)], bodies: [{ id: 'L1', kind: 'lake', name: 'L', poly: rect(400, 420, 600, 600) }] } as unknown as Terrain
+    const river = { water: [rect(-10, 400, 1010, 600)], bodies: [{ id: 'R1', kind: 'river', name: 'R', poly: rect(-10, 400, 1010, 600) }], riverSlice: { course: [{ x: -10, y: 500 }, { x: 1010, y: 500 }], width: 200 }, reaches: reachOf([{ x: -10, y: 500 }, { x: 1010, y: 500 }], 200) } as unknown as Terrain
+    const anchor = (t: Terrain) => ({ ...sopts, waterAnchor: streetWaterAnchor(t) })
     it('a street end inside water is cut back to the bank', () => {
       const S = st('S', [{ x: 500, y: 100 }, { x: 500, y: 390 }, { x: 500, y: 450 }, { x: 500, y: 500 }])
       const out = dryStreetPieces([S], river)
@@ -542,13 +543,13 @@ describe('pruneDangling', () => {
     })
     it('a 100 m stub to a lake shore is pruned', () => {
       const cross = (y: number) => road('AR', [{ x: 0, y }, { x: 1000, y }])
-      const stub = (y: number) => st('S', [{ x: 500, y }, { x: 500, y: 415 }]) // ends 5 m short of the bank at y=420
+      const stub = (y: number) => st('S', [{ x: 500, y }, { x: 500, y: 419 }]) // ends 1 m short of the bank at y=420
       expect(run([cross(315), stub(315)], lake, anchor(lake)).map((r) => r.id)).toEqual(['AR'])
       expect(run([cross(100), stub(100)], lake, anchor(lake)).map((r) => r.id)).toEqual(['AR']) // even a long one
     })
     it('a 200 m stub to the river shore is kept, a 95 m one is pruned', () => {
       const cross = (y: number) => road('AR', [{ x: 0, y }, { x: 1000, y }])
-      const stub = (y: number) => st('S', [{ x: 300, y }, { x: 300, y: 395 }]) // ends 5 m short of the bank at y=400
+      const stub = (y: number) => st('S', [{ x: 300, y }, { x: 300, y: 399 }]) // ends 1 m short of the bank at y=400
       expect(run([cross(195), stub(195)], river, anchor(river)).map((r) => r.id)).toEqual(['AR', 'S'])
       expect(run([cross(300), stub(300)], river, anchor(river)).map((r) => r.id)).toEqual(['AR'])
     })
