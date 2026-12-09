@@ -209,7 +209,12 @@ export function placeLandmarks(
   const megaCentres: Pt[] = []
   const taken = (c: Pt) => [...arcCentres, ...megaCentres].every((a) => dist(a, c) >= MEGA_SPACING)
   for (let k = 0; k < nMega; k++) {
-    const pool = cands.filter((c) => clear(c, 1.2 * megaRadii[k]) && taken(c))
+    let pool = cands.filter((c) => clear(c, 1.2 * megaRadii[k]) && taken(c))
+    // the toggle guarantees one (seed 42, 2 km, corp 0.85: the highway and the arcology left no site, v19): drop the spacing, then the highway margin
+    if (!pool.length && k === 0 && params.megablock) {
+      pool = cands.filter((c) => clear(c, 1.2 * megaRadii[k]))
+      if (!pool.length) pool = cands.filter((c) => waterD.get(c)! >= 1.2 * megaRadii[k] + shoreD.get(c)!)
+    }
     if (!pool.length) break
     megaCentres.push(pool.reduce((b, c) => (irr(c) > irr(b) ? c : b)))
   }
