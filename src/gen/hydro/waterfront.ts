@@ -1,0 +1,106 @@
+import { bboxOf, pointAtT, polylineLength, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
+import * as trig from '../math'
+import { hashSeed, mulberry32 } from '../rng'
+import { ringsMeet } from './coast'
+import { refineIsland, refineLake } from './lakes'
+import { METRO_SIZE, type CharacterField, type CoastStretch, type Island, type Lake, type Reach } from './types'
+
+const CHORD_M = 120          // canalised reaches are drawn as chords within this tolerance of the meandered line
+const CANAL_MIN_W = 8        // fixed width of a canal, m, at least (a canal is never a stroke)
+const CLEAR_M = 30           // a basin keeps this far from every other body
+const SEA_MARGIN_M = 20      // the basin rectangle reaches this far past the coast into the sea, so the mouth is open
+const MAX_RELIEF_M = 150     // a basin needs a coast that stays this close to its chord
+const HYP = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
+
+export interface Basin { id: string; ring: Pt[] }
+export interface WaterfrontContext { lakes?: Lake[]; islands?: Island[]; estuaryReachIds?: string[] }
+
+/** Spec 8.3: built with probability 0.25 + 0.7 c */
+const builtAt = (c: number, roll: number) => roll < 0.25 + 0.7 * c
+
+/**
+ * Built waterfront. A coast stretch becomes `quay`, or `basin` (with a rectilinear dock cut of 80-400 m into the land, aligned to the stretch's
+ * chord) where the coast allows and nothing else water is in the way. Built stretches are drawn as is (ampM 0).
+ * A whole reach (not a slice: the reach is the unit that keeps both end nodes exact) becomes `canalised` with the same probability: chords
+ * within 120 m of the meandered line, fixed width, quay banks. Stream-width (`asLine`) reaches and estuary reaches never are.
+ * Basin ids are `<stretch id>b`; a basin ring is land to water, so it outranks lakes (body priority basin > lake).
+ */
+export function applyWaterfront(seed: number, character: CharacterField, coast: CoastStretch[], reaches: Reach[], ctx: WaterfrontContext = {}): { coast: CoastStretch[]; reaches: Reach[]; basins: Basin[] } {
+  const obstacles = [...(ctx.lakes ?? []).map(l => refineLake(l, seed, 40)), ...(ctx.islands ?? []).map(i => refineIsland(i, seed, 40))].map(ring => ({ ring, box: bboxOf(ring) }))
+  const centres = reaches.map(r => ({ r, box: bboxOf(r.centre) }))
+  const basins: Basin[] = []
+  const out = coast.map((s): CoastStretch => {
+    const rng = mulberry32(hashSeed(seed, 'waterfront', s.id))
+    const built = builtAt(character(pointAtT(s.line, 0.5)), rng.next()), wantBasin = rng.next() < 0.5, depth = 80 + 320 * rng.next(), lenRoll = rng.next(), posRoll = rng.next()
+    if (!built) return s
+    if (wantBasin) {
+      const ring = basinRing(s, depth, lenRoll, posRoll)
+      if (ring && !blocked(ring, s)) { basins.push({ id: s.id + 'b', ring }); return { ...s, type: 'basin', ampM: 0 } }
+    }
+    return { ...s, type: 'quay', ampM: 0 }
+  })
+  function basinRing(s: CoastStretch, depth: number, lenRoll: number, posRoll: number): Pt[] | null {
+    const a = s.line[0], b = s.line.at(-1)!, l = HYP(a, b)
+    if (l < 300) return null
+    const ux = (b.x - a.x) / l, uy = (b.y - a.y) / l, nx = -uy, ny = ux     // n: left of travel = the sea side
+    const len = Math.min(150 + 450 * lenRoll, 0.7 * l), t0 = (l - len) * (0.3 + 0.4 * posRoll), t1 = t0 + len
+    let lo = Infinity, hi = -Infinity
+    const loc = s.line.map(p => ({ t: (p.x - a.x) * ux + (p.y - a.y) * uy, o: (p.x - a.x) * nx + (p.y - a.y) * ny }))
+    for (const q of loc) if (q.t >= t0 - 1 && q.t <= t1 + 1) { lo = Math.min(lo, q.o); hi = Math.max(hi, q.o) }
+    for (let i = 1; i < loc.length; i++) for (const t of [t0, t1]) { // the line where it crosses the rectangle's end edges
+      const p = loc[i - 1], q = loc[i]
+      if ((p.t - t) * (q.t - t) < 0) { const o = p.o + (q.o - p.o) * (t - p.t) / (q.t - p.t); lo = Math.min(lo, o); hi = Math.max(hi, o) }
+    }
+    if (!isFinite(lo) || hi - lo > MAX_RELIEF_M) return null
+    const top = hi + SEA_MARGIN_M, bottom = lo - depth, w = (t: number, o: number): Pt => ({ x: a.x + ux * t + nx * o, y: a.y + uy * t + ny * o })
+    const ring = [w(t0, top), w(t1, top), w(t1, bottom), w(t0, bottom)]
+    return ring.every(p => p.x > 100 && p.y > 100 && p.x < METRO_SIZE - 100 && p.y < METRO_SIZE - 100) ? ring : null
+  }
+  function blocked(ring: Pt[], own: CoastStretch): boolean {
+    const box = bboxOf(ring), pad = CLEAR_M, near = (o: { x: number; y: number; w: number; h: number }) => o.x < box.x + box.w + pad && o.x + o.w > box.x - pad && o.y < box.y + box.h + pad && o.y + o.h > box.y - pad
+    for (const o of obstacles) if (near(o.box) && (ringsMeet(ring, o.ring) || tooClose(ring, o.ring))) return true
+    for (const bs of basins) if (ringsMeet(ring, bs.ring) || tooClose(ring, bs.ring)) return true
+    for (const c of centres) {
+      if (!near(c.box)) continue
+      for (let i = 0; i < c.r.centre.length; i++) if (inside(ring, c.r.centre[i], c.r.widthM[i] / 2 + CLEAR_M)) return true
+    }
+    for (const s of coast) { // another stretch of the coast crossing or inside the rectangle (a peninsula, the far shore of an inlet)
+      if (s === own) continue
+      if (s.line.some(p => inside(ring, p, 0))) return true
+      for (let i = 0; i < ring.length; i++) for (let j = 1; j < s.line.length; j++) if (segmentsIntersect(ring[i], ring[(i + 1) % 4], s.line[j - 1], s.line[j])) return true
+    }
+    return false
+  }
+  const noCanal = new Set(ctx.estuaryReachIds ?? [])
+  const rs = reaches.map((r): Reach => {
+    if (r.asLine || noCanal.has(r.id) || r.centre.length < 2) return r
+    const rng = mulberry32(hashSeed(seed, 'waterfront', r.id))
+    if (!builtAt(character(pointAtT(r.centre, 0.5)), rng.next())) return r
+    const centre = simplifyPolyline(r.centre, CHORD_M)
+    if (centre.length < 2 || polylineLength(centre) < 1) return r
+    const w = Math.max(CANAL_MIN_W, r.widthM.reduce((x, y) => x + y, 0) / r.widthM.length)
+    return { ...r, programme: 'canalised', bank: 'quay', centre, widthM: centre.map(() => w), oxbows: [] }
+  })
+  return { coast: out, reaches: rs, basins }
+}
+
+/** distance from p to the ring's edges */
+function edgeDist(ring: Pt[], p: Pt): number {
+  let min = Infinity
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], dx = b.x - a.x, dy = b.y - a.y, t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+    min = Math.min(min, HYP(p, { x: a.x + dx * t, y: a.y + dy * t }))
+  }
+  return min
+}
+
+/** p inside the convex ring, or within `pad` of it */
+function inside(ring: Pt[], p: Pt, pad: number): boolean {
+  const side = ring.map((a, i) => { const b = ring[(i + 1) % ring.length]; return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) })
+  return side.every(v => v >= 0) || side.every(v => v <= 0) || edgeDist(ring, p) <= pad
+}
+
+/** a vertex of one ring within CLEAR_M of the other (`rect` is convex) */
+function tooClose(rect: Pt[], o: Pt[]): boolean {
+  return o.some(p => inside(rect, p, CLEAR_M)) || rect.some(p => edgeDist(o, p) <= CLEAR_M)
+}

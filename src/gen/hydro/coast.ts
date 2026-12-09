@@ -180,7 +180,7 @@ function settle(coast: CoastStretch[], seed: number): void {
 }
 
 /** two simple closed rings overlap: an edge crosses, or one lies inside the other */
-function ringsMeet(a: Pt[], b: Pt[]): boolean {
+export function ringsMeet(a: Pt[], b: Pt[]): boolean {
   for (let i = 0; i < a.length; i++) {
     const p = a[i], q = a[(i + 1) % a.length], x0 = Math.min(p.x, q.x), x1 = Math.max(p.x, q.x), y0 = Math.min(p.y, q.y), y1 = Math.max(p.y, q.y)
     for (let j = 0; j < b.length; j++) {
