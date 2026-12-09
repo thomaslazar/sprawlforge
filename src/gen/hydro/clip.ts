@@ -126,9 +126,9 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
 }
 
 /** the hydrography clipped into a Terrain over `rect` (metro metres, the window already grown by any pad); local frame, origin at rect's corner */
-function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTerrain): Terrain {
+function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTerrain, pack = 'generic'): Terrain {
   // land past the metro edge counts as land: water is clipped to the metro
-  const wet = bodiesIn(h, rect, detailM), inRect = { x: Math.max(rect.x, 0), y: Math.max(rect.y, 0), w: 0, h: 0 }
+  const wet = bodiesIn(h, rect, detailM, pack), inRect = { x: Math.max(rect.x, 0), y: Math.max(rect.y, 0), w: 0, h: 0 }
   inRect.w = Math.max(0, Math.min(rect.x + rect.w, METRO_SIZE) - inRect.x); inRect.h = Math.max(0, Math.min(rect.y + rect.h, METRO_SIZE) - inRect.y)
   const outside = inRect.w === 0 || inRect.h === 0
   const sh = (p: Pt): Pt => ({ x: p.x - rect.x, y: p.y - rect.y })
@@ -154,15 +154,15 @@ function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTer
 }
 
 /** Sector terrain: the window `rect` (metro metres) grown by `pad`, at 10 m detail; local frame with origin at the grown window's corner (as `sampleTerrain`). */
-export function sectorWater(h: Hydrography, rect: Rect, pad: number, resolved: ResolvedTerrain): Terrain {
-  return clipTerrain(h, { x: rect.x - pad, y: rect.y - pad, w: rect.w + 2 * pad, h: rect.h + 2 * pad }, SECTOR_DETAIL_M, resolved)
+export function sectorWater(h: Hydrography, rect: Rect, pad: number, resolved: ResolvedTerrain, pack = 'generic'): Terrain {
+  return clipTerrain(h, { x: rect.x - pad, y: rect.y - pad, w: rect.w + 2 * pad, h: rect.h + 2 * pad }, SECTOR_DETAIL_M, resolved, pack)
 }
 
 /** Battlemap terrain: `rect` (metro metres) at detailM, local frame with origin at rect's corner. */
 /** (landform, river, lakes and islands are only approximated from the metro's water parameters: the tags that rolled them are not known here) */
-export function waterIn(h: Hydrography, rect: Rect, detailM = 1): Terrain {
+export function waterIn(h: Hydrography, rect: Rect, detailM = 1, pack = 'generic'): Terrain {
   const p = h.params
-  return clipTerrain(h, rect, detailM, { landform: p.sea ? 'coastal' : 'inland', river: p.inflows > 0, lakes: p.lakeBias > 0.5, islands: p.islandBias > 0.5 })
+  return clipTerrain(h, rect, detailM, { landform: p.sea ? 'coastal' : 'inland', river: p.inflows > 0, lakes: p.lakeBias > 0.5, islands: p.islandBias > 0.5 }, pack)
 }
 
 /** a street cut at the water (dryRuns, 10 m sampling) stops up to this far short of the shore */

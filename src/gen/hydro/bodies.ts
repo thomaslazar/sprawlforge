@@ -122,16 +122,43 @@ function features(h: Hydrography): Feature[] {
   return out.sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.order - a.order || (a.id < b.id ? -1 : 1))
 }
 
-const nameOf = (h: Hydrography, id: string, kind: Kind) => waterName(kind, h.metroSeed, id)
+const keys = new WeakMap<Hydrography, Map<string, string>>()
+/**
+ * The name key of a reach: walk downstream while the current reach is the largest-catchment inflow (ties: lower id) of its downstream node
+ * and a reach leaves that node; the last reach is the key. A river keeps one name along its main stem, a tributary has its own.
+ */
+export function riverKey(h: Hydrography, id: string): string {
+  let m = keys.get(h)
+  if (!m) keys.set(h, m = new Map())
+  const hit = m.get(id)
+  if (hit) return hit
+  const by = new Map(h.reaches.map(r => [r.id, r]))
+  let cur = by.get(id)
+  for (let guard = 0; cur && guard < 10000; guard++) {
+    const node = cur.to, c = cur
+    const inflow = h.reaches.filter(r => r.to === node).sort((a, b) => b.catchmentKm2 - a.catchmentKm2 || (a.id < b.id ? -1 : 1))
+    const next = h.reaches.find(r => r.from === node)
+    if (!next || inflow[0].id !== c.id) break
+    cur = next
+  }
+  const key = cur?.id ?? id
+  m.set(id, key)
+  return key
+}
+
+const nameOf = (h: Hydrography, id: string, kind: Kind, pack: string) => {
+  const base = kind === 'estuary' ? id.slice(0, -1) : id
+  return waterName(h.metroSeed, kind === 'river' || kind === 'canal' || kind === 'estuary' ? riverKey(h, base) : id, kind, pack)
+}
 
 /**
  * The water bodies that meet `rect` (metro metres) at detailM, disjoint by priority sea > estuary > basin > lake > canal > river
  * (ties: higher Strahler order, then id; a body is differenced by every earlier one). A body cut in pieces by a higher one comes
  * back as several entries with the same id. Reaches are built in whole chunks of stations, so polygons never depend on the rect.
  * Bodies are NOT clipped to `rect` (whole feature, or the chunk span a reach needs), and split bodies repeat their id, so consumers group by id.
- * Stream-width reaches (asLine) are lines, not bodies. Memoised per (id, detailM).
+ * `pack` is the flavour pack that names them. Stream-width reaches (asLine) are lines, not bodies. Memoised per (id, detailM).
  */
-export function bodiesIn(h: Hydrography, rect: Rect, detailM: number): WaterBody[] {
+export function bodiesIn(h: Hydrography, rect: Rect, detailM: number, pack = 'generic'): WaterBody[] {
   let c = cache.get(h)
   if (!c) cache.set(h, c = { features: features(h), body: new Map(), names: new Map() })
   const { features: fs } = c, res: WaterBody[] = []
@@ -152,7 +179,7 @@ export function bodiesIn(h: Hydrography, rect: Rect, detailM: number): WaterBody
       c.body.set(k, out)
     }
     const r4: Polygon = [[[rect.x, rect.y], [rect.x + rect.w, rect.y], [rect.x + rect.w, rect.y + rect.h], [rect.x, rect.y + rect.h], [rect.x, rect.y]]]
-    for (const poly of out) if (f.kind !== 'sea' || intersection(poly, r4).length) res.push({ id: f.id, kind: f.kind, poly, name: c.names.get(f.id) ?? (c.names.set(f.id, nameOf(h, f.id, f.kind)), c.names.get(f.id)!) })
+    for (const poly of out) if (f.kind !== 'sea' || intersection(poly, r4).length) res.push({ id: f.id, kind: f.kind, poly, name: c.names.get(pack + f.id) ?? (c.names.set(pack + f.id, nameOf(h, f.id, f.kind, pack)), c.names.get(pack + f.id)!) })
   }
   return res
 }

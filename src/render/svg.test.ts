@@ -11,6 +11,8 @@ import { layoutBox } from '../gen/lots/parking'
 import { mulberry32 } from '../gen/rng'
 import { hydrographyFor } from '../gen/hydro/window'
 import { waterIn } from '../gen/hydro/clip'
+import { getPack } from '../gen/names/packs'
+import { pole, simplifyRing } from './water'
 
 const rectPoly = (r: Rect): Pt[] => [
   { x: r.x, y: r.y }, { x: r.x + r.w, y: r.y },
@@ -609,12 +611,37 @@ describe('water by kind', () => {
   const m = sector(REF.river), theme = getTheme('print')
   const svg = renderSector(m, theme)
   const fillOf = (k: string) => k === 'sea' || k === 'estuary' ? theme.water : k === 'lake' ? theme.waterLake : theme.waterRiver
-  it('each body kind present renders with its own fill token', () => {
-    const kinds = [...new Set((m.terrain.bodies ?? []).map((b) => b.kind))]
-    expect(kinds.length).toBeGreaterThan(0)
-    for (const k of kinds) expect(svg).toMatch(new RegExp(`data-water-kind="${k}"[^>]*fill="${fillOf(k)}"`))
+  it('each body kind present renders with its own fill token, lakes and the sea on real maps too', () => {
+    const seen = new Set<string>()
+    for (const p of [REF.river, REF.water, REF.bay]) {
+      const mm = sector(p), out = renderSector(mm, theme)
+      for (const k of new Set((mm.terrain.bodies ?? []).map((b) => b.kind))) {
+        seen.add(k)
+        expect(out).toMatch(new RegExp(`data-water-kind="${k}"[^>]*fill="${fillOf(k)}"`))
+      }
+    }
+    expect(seen.has('lake')).toBe(true)
+    expect(seen.has('sea')).toBe(true)
     expect(theme.waterRiver).not.toBe(theme.water)
     expect(theme.waterLake).not.toBe(theme.waterRiver)
+  })
+  it('pole() finds the middle of a concave shape and avoids the hole of a ring', () => {
+    const L: Polygon = [[[0, 0], [100, 0], [100, 30], [30, 30], [30, 100], [0, 100], [0, 0]]]
+    const a = pole(L)
+    expect(a.r).toBeGreaterThan(16.5)
+    expect(a.r).toBeLessThan(18.5)
+    expect(a.x).toBeLessThan(30)
+    expect(a.y).toBeLessThan(30)
+    const H: Polygon = [[[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]], [[30, 30], [30, 70], [70, 70], [70, 30], [30, 30]]]
+    const b = pole(H)
+    expect(b.r).toBeGreaterThan(16.5)
+    expect(b.r).toBeLessThan(18.5)
+    expect(b.x > 30 && b.x < 70 && b.y > 30 && b.y < 70).toBe(false)
+  })
+  it('bands are simplified to 10 m and computed once per terrain', () => {
+    const ring: Polygon[0] = [[0, 0], [100, 1], [200, 0], [200, 200], [0, 200], [0, 0]]
+    expect(simplifyRing(ring, 10).length).toBe(5)
+    expect(renderSector(m, theme)).toBe(renderSector(m, theme))
   })
   it('depth bands: at most 3 per body, and none where the body is narrower than the inset', () => {
     const rect = (x0: number, y0: number, x1: number, y1: number): Polygon => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
@@ -635,14 +662,22 @@ describe('water by kind', () => {
   it('banks carry their shore type', () => {
     for (const t of new Set((m.terrain.shores ?? []).map((s) => s.type))) expect(svg).toContain(`data-shore="${t}"`)
   })
-  it('one river keeps its label across two overlapping sectors of the same metro', () => {
-    const { h, rect } = hydrographyFor(REF.river)
-    const names = (r: Rect) => {
-      const t = waterIn(h, r, 10), mm = { ...m, districts: [], pois: [], arcologies: [], megablocks: [], terrain: { ...t, metroSeed: h.metroSeed }, meta: { ...m.meta, sizeM: r.w } }
-      return new Set([...renderSector(mm, theme).matchAll(/data-water-label="(?:river|canal)"[^>]*>(?:<textPath[^>]*>)?([^<]+)</g)].map((x) => x[1]))
+  it('a river keeps its name, equal to body.name, across two edge-touching sectors of one metro, in a non-generic pack', () => {
+    const { h } = hydrographyFor(REF.river), PACK = 'shadowrunish'
+    const r = h.reaches.filter((x) => !x.asLine).sort((a, b) => b.centre.length - a.centre.length)[0], p = r.centre[r.centre.length >> 1]
+    const A = { x: p.x - 2000, y: p.y - 1000, w: 2000, h: 2000 }, B = { ...A, x: p.x }
+    const labels = (rc: Rect) => {
+      const t = waterIn(h, rc, 10, PACK), mm = { ...m, roads: [], blocks: [], buildings: [], lots: [], compounds: [], landmarks: [], piers: [], districts: [], pois: [], arcologies: [], megablocks: [], terrain: { ...t, metroSeed: h.metroSeed }, meta: { ...m.meta, sizeM: rc.w, params: { ...m.meta.params, pack: PACK } } }
+      const out = renderSector(mm, theme)
+      return { text: new Set([...out.matchAll(/data-water-label="(?:river|canal)"[^>]*>(?:<textPath[^>]*>)?([^<]+)</g)].map((x) => x[1])), body: t.bodies!.filter((b) => b.id === r.id).map((b) => b.name) }
     }
-    const a = names(rect), b = names({ ...rect, x: rect.x + rect.w / 2 })
-    expect(a.size).toBeGreaterThan(0)
-    expect([...a].filter((x) => b.has(x)).length).toBeGreaterThan(0)
+    const a = labels(A), b = labels(B), words = getPack(PACK).tables.riverName
+    expect(a.body.length).toBeGreaterThan(0)
+    expect(b.body.length).toBeGreaterThan(0)
+    expect(new Set([...a.body, ...b.body]).size).toBe(1)
+    const name = a.body[0]
+    expect(a.text.has(name)).toBe(true)
+    expect(b.text.has(name)).toBe(true)
+    expect(words.includes(name.split(' ')[0])).toBe(true)
   })
 })

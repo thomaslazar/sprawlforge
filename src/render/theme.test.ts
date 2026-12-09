@@ -21,3 +21,10 @@ describe('themes', () => {
     }
   })
 })
+
+describe('water tints', () => {
+  const lightness = (c: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255); return ((Math.max(r, g, b) + Math.min(r, g, b)) / 2) * 100 }
+  it('every theme tints lakes at least 6 lightness points off rivers', () => {
+    for (const t of Object.values(themes)) expect(Math.abs(lightness(t.waterLake) - lightness(t.waterRiver)), t.id).toBeGreaterThanOrEqual(6)
+  })
+})

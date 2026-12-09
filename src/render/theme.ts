@@ -43,7 +43,7 @@ const neon: Theme = {
   water: '#0d1c2b',
   waterShallow: '#163449',
   waterRiver: '#0e2230',
-  waterLake: '#101e34',
+  waterLake: '#132954',
   bank: { quay: '#03060b', beach: '#4a4636', marsh: '#2f4a3c', cliff: '#02040a', rock: '#3a4658' },
   shoreGlow: '#05080d',
   districtFill: {
@@ -76,7 +76,7 @@ const print: Theme = {
   water: '#dce8f0',
   waterShallow: '#c7dbe8',
   waterRiver: '#d6e7ee',
-  waterLake: '#dae6f4',
+  waterLake: '#b6cce5',
   bank: { quay: '#3a4048', beach: '#e8dfbc', marsh: '#8fa58c', cliff: '#4a4a4a', rock: '#8a8a8a' },
   shoreGlow: '#9fb4c0',
   districtFill: {
@@ -113,7 +113,7 @@ const blueprint: Theme = {
   water: '#082444',
   waterShallow: '#0e3a6b',
   waterRiver: '#082a47',
-  waterLake: '#0a2248',
+  waterLake: '#052573',
   bank: { quay: '#041a33', beach: '#2a5a8a', marsh: '#2d6a6a', cliff: '#03142b', rock: '#5c8fc4' },
   shoreGlow: '#0b2e59',
   districtFill: {
@@ -146,7 +146,7 @@ const synthwave: Theme = {
   water: '#190f33',
   waterShallow: '#2c1a4a',
   waterRiver: '#1a1536',
-  waterLake: '#1e0f3a',
+  waterLake: '#341d57',
   bank: { quay: '#07030f', beach: '#4a3a5a', marsh: '#2f4a4a', cliff: '#05020c', rock: '#5e4690' },
   shoreGlow: '#0a0616',
   districtFill: {
@@ -179,7 +179,7 @@ const tokyoNight: Theme = {
   water: '#13141f',
   waterShallow: '#232b45',
   waterRiver: '#131b28',
-  waterLake: '#151728',
+  waterLake: '#1d2346',
   bank: { quay: '#07080d', beach: '#4a4a44', marsh: '#2d4a3c', cliff: '#05060a', rock: '#565f89' },
   shoreGlow: '#0f1019',
   districtFill: {

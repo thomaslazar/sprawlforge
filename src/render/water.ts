@@ -1,8 +1,7 @@
-import { difference, stroke, union, type Polygon } from '../gen/clip'
+import { difference, intersection, stroke, union, type Polygon, type Ring } from '../gen/clip'
 import { polylineLength, ringArea, slicePolyline, type Pt } from '../gen/geometry'
 import * as trig from '../gen/math'
-import { waterName } from '../gen/names/water'
-import type { SectorModel } from '../gen/types'
+import type { SectorModel, Terrain } from '../gen/types'
 import type { Theme } from './theme'
 
 const n = (v: number) => String(Math.round(v * 100) / 100)
@@ -20,22 +19,79 @@ const fillOf = (theme: Theme, k: Kind) => (k === 'sea' || k === 'estuary' ? them
 /** per-kind fills (one path per kind) and depth bands (one path per band per body), over the legacy merged water fill */
 export function renderWaterKinds(model: SectorModel, theme: Theme, out: string[]): void {
   const bodies = model.terrain.bodies ?? []
-  const byKind = new Map<Kind, Polygon[]>(), byId = new Map<string, Polygon[]>()
-  for (const b of bodies) {
-    byKind.set(b.kind, [...(byKind.get(b.kind) ?? []), b.poly])
-    byId.set(b.id, [...(byId.get(b.id) ?? []), b.poly])
-  }
+  const byKind = new Map<Kind, Polygon[]>()
+  for (const b of bodies) byKind.set(b.kind, [...(byKind.get(b.kind) ?? []), b.poly])
   for (const [k, ps] of byKind) out.push(`<path data-water-kind="${k}" d="${polyD(ps)}" fill="${fillOf(theme, k)}" fill-rule="evenodd"/>`)
-  const shores = model.terrain.shores ?? []
+  for (const bd of bandsOf(model.terrain)) out.push(`<path data-band="${bd.id}" data-inset="${bd.inset}" d="${bd.d}" fill="${theme.shoreGlow}" fill-opacity="${BAND_OPACITY}" fill-rule="evenodd"/>`)
+}
+
+const BAND_OPACITY = 0.2
+const SIMPLIFY_M = 10
+
+/** Douglas-Peucker on a closed ring (first point repeated) to `tol` metres; at least a triangle stays */
+export function simplifyRing(r: Ring, tol: number): Ring {
+  const pts = r.slice(0, -1)
+  if (pts.length <= 3) return r
+  const keep = new Array(pts.length).fill(false)
+  keep[0] = true
+  const far = Math.floor(pts.length / 2) // the ring has no ends: split it at the first point and the middle one
+  keep[far] = true
+  const dp = (i0: number, i1: number) => {
+    const [ax, ay] = pts[i0], [bx, by] = pts[i1 % pts.length], dx = bx - ax, dy = by - ay, l = trig.hypot(dx, dy)
+    let best = -1, at = -1
+    for (let i = i0 + 1; i < i1; i++) {
+      const [px, py] = pts[i], d = l ? Math.abs((px - ax) * dy - (py - ay) * dx) / l : trig.hypot(px - ax, py - ay)
+      if (d > best) { best = d; at = i }
+    }
+    if (best > tol) { keep[at] = true; dp(i0, at); dp(at, i1) }
+  }
+  dp(0, far); dp(far, pts.length)
+  const out = pts.filter((_, i) => keep[i])
+  return out.length < 3 ? r : [...out, out[0]]
+}
+
+/** Douglas-Peucker on an open polyline */
+function simplifyLine(pts: Array<[number, number]>, tol: number): Array<[number, number]> {
+  if (pts.length < 3) return pts
+  const keep = new Array(pts.length).fill(false)
+  keep[0] = keep[pts.length - 1] = true
+  const stack: Array<[number, number]> = [[0, pts.length - 1]]
+  while (stack.length) {
+    const [i0, i1] = stack.pop()!
+    const [ax, ay] = pts[i0], [bx, by] = pts[i1], dx = bx - ax, dy = by - ay, l = trig.hypot(dx, dy)
+    let best = -1, at = -1
+    for (let i = i0 + 1; i < i1; i++) {
+      const d = l ? Math.abs((pts[i][0] - ax) * dy - (pts[i][1] - ay) * dx) / l : trig.hypot(pts[i][0] - ax, pts[i][1] - ay)
+      if (d > best) { best = d; at = i }
+    }
+    if (best > tol) { keep[at] = true; stack.push([i0, at], [at, i1]) }
+  }
+  return pts.filter((_, i) => keep[i])
+}
+
+type Band = { id: string; inset: number; d: string }
+const bandMemo = new WeakMap<Terrain, Band[]>()
+
+/** depth bands of every body, computed once per terrain (the map) and simplified to SIMPLIFY_M; one band per inset per body id */
+function bandsOf(t: Terrain): Band[] {
+  const hit = bandMemo.get(t)
+  if (hit) return hit
+  const byId = new Map<string, Polygon[]>()
+  for (const b of t.bodies ?? []) byId.set(b.id, [...(byId.get(b.id) ?? []), b.poly])
+  const shores = t.shores ?? [], out: Band[] = []
   for (const [id, ps] of byId) {
     const lines = shores.filter((s) => s.bodyId === id && s.line.length > 1).map((s) => s.line.map((p): [number, number] => [p.x, p.y]))
     if (!lines.length) continue
+    // ponytail: shores are simplified to 4 m before they are stroked (the stroke of a 1 m-spaced river bank is minutes of clipping); bands are drawn at 10 m anyway
+    const coarse = lines.map((l) => simplifyLine(l, 4))
     for (const d of BAND_INSETS) {
-      const [s0, ...sr] = lines.map((l) => stroke(l, d)), near = union(s0, ...sr)
-      const band = difference(ps, near).filter((p) => area(p) > 1)
-      if (band.length) out.push(`<path data-band="${id}" data-inset="${d}" d="${polyD(band)}" fill="${theme.shoreGlow}" fill-opacity="0.1" fill-rule="evenodd"/>`)
+      const [s0, ...sr] = coarse.map((l) => stroke(l, d)), near = union(s0, ...sr)
+      const band = difference(ps, near).filter((p) => area(p) > 1).map((p) => p.map((r) => simplifyRing(r, SIMPLIFY_M)))
+      if (band.length) out.push({ id, inset: d, d: polyD(band) })
     }
   }
+  bandMemo.set(t, out)
+  return out
 }
 
 /** bank strokes by shore type (one path per type, drawn over land) and streams (strokes, under the roads that follow) */
@@ -86,19 +142,22 @@ export function pole(poly: Polygon): { x: number; y: number; r: number } {
   return best
 }
 
+const LAKE_LABEL_M2 = 5e4 // 5 ha: a lake this big gets a small label
+
 interface Box { x: number; y: number; w: number; h: number }
 const hit = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 
 /** river names along the centreline about every 2 km, lake / bay / basin names at the pole of inaccessibility; `placed` is the label contest (boxes are added) */
 export function renderWaterLabels(model: SectorModel, theme: Theme, fontP: number, placed: Box[], out: string[]): void {
-  const S = model.meta.sizeM, t = model.terrain, pack = model.meta.params.pack
-  const kindOf = new Map((t.bodies ?? []).map((b) => [b.id, b.kind]))
+  const S = model.meta.sizeM, t = model.terrain
+  const named = new Map((t.bodies ?? []).map((b) => [b.id, b]))
   const style = `fill="${theme.districtLabel}" fill-opacity="0.65" font-style="italic"`
   const inFrame = (b: Box) => b.x >= 0 && b.y >= 0 && b.x + b.w <= S && b.y + b.h <= S
   let uid = 0
   for (const r of t.reaches ?? []) {
     if (r.kind === 'stream') continue
-    const kind = kindOf.get(r.id) ?? r.kind, text = waterName(kind, t.metroSeed, r.id, pack)
+    const text = named.get(r.id)?.name
+    if (!text) continue
     const L = polylineLength(r.centre), wmid = r.widthM.reduce((a, b) => a + b, 0) / r.widthM.length
     const fs = Math.max(fontP * 0.6, Math.min(fontP, wmid * 0.5)), tl = text.length * fs * 0.55 * 1.2
     const k = Math.max(1, Math.round(L / 2000))
@@ -115,12 +174,15 @@ export function renderWaterLabels(model: SectorModel, theme: Theme, fontP: numbe
       out.push(`<path id="${id}" d="${lineD(seg)}" fill="none" stroke="none"/><text data-water-label="${r.kind}" font-size="${n(fs)}" letter-spacing="${n(fs * 0.15)}" ${style}><textPath href="#${id}" startOffset="50%" text-anchor="middle" dy="${n(fs * 0.33)}">${esc(text)}</textPath></text>`)
     }
   }
-  const pieces = new Map<string, Polygon>()
-  for (const b of t.bodies ?? []) if (b.kind !== 'river' && b.kind !== 'canal' && (!pieces.has(b.id) || area(b.poly) > area(pieces.get(b.id)!))) pieces.set(b.id, b.poly)
-  for (const [id, poly] of pieces) {
-    const kind = kindOf.get(id)!, text = waterName(kind, t.metroSeed, id, pack), p = pole(poly)
-    const fs = Math.min(fontP * 1.2, (2 * p.r * 0.85) / (text.length * 0.55))
-    if (fs < fontP * 0.55) continue
+  const frame: Polygon = [[[0, 0], [S, 0], [S, S], [0, S], [0, 0]]], pieces = new Map<string, { poly: Polygon; kind: string; name: string }>()
+  for (const b of t.bodies ?? []) {
+    if (b.kind === 'river' || b.kind === 'canal') continue
+    for (const poly of intersection(b.poly, frame)) if (!pieces.has(b.id) || area(poly) > area(pieces.get(b.id)!.poly)) pieces.set(b.id, { poly, kind: b.kind, name: b.name })
+  }
+  for (const [, { poly, kind, name: text }] of pieces) {
+    const p = pole(poly), fit = (2 * p.r * 0.85) / (text.length * 0.55), ha = area(poly)
+    const fs = Math.min(kind === 'lake' ? fontP * 0.9 : fontP * 1.2, fit)
+    if (fs < fontP * (kind === 'lake' && ha >= LAKE_LABEL_M2 ? 0.3 : 0.55)) continue
     const w = text.length * fs * 0.55, box = { x: p.x - w / 2, y: p.y - fs * 0.7, w, h: fs }
     if (!inFrame(box) || placed.some((q) => hit(box, q))) continue
     placed.push(box)

@@ -3,7 +3,7 @@ import { FULL } from '../../test/sector.mjs'
 import * as clip from '../clip'
 import { hashSeed, mulberry32 } from '../rng'
 import { reachPolygon } from './banks'
-import { bodiesIn, buildHydrography, lastBuildMs } from './index'
+import { bodiesIn, buildHydrography, lastBuildMs, riverKey } from './index'
 import { refineIsland, refineLake } from './lakes'
 import { q } from './metrics'
 import { waterParamsFor } from './tags'
@@ -40,6 +40,24 @@ describe('buildHydrography', () => {
     expect(q(times, 0.5), `median build ms, stages: ${breakdown}`).toBeLessThan((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.CI ? 300 : 150)
   })
   it('is memoised', () => { expect(buildHydrography(4, params(4))).toBe(buildHydrography(4, params(4))) })
+})
+
+describe('riverKey', () => {
+  it('a river keeps one name along its main stem; a tributary has its own', () => {
+    let checked = 0
+    for (const s of FULL ? [2, 3, 4, 5, 6, 7] : [2, 3, 4]) {
+      const h = buildHydrography(s, params(s))
+      for (const r of h.reaches) {
+        const into = h.reaches.filter(x => x.to === r.to).sort((a, b) => b.catchmentKm2 - a.catchmentKm2 || (a.id < b.id ? -1 : 1)), out = h.reaches.find(x => x.from === r.to)
+        if (into.length < 2 || !out) continue
+        expect(riverKey(h, into[0].id), `${s} main`).toBe(riverKey(h, out.id))
+        for (const t of into.slice(1)) expect(riverKey(h, t.id), `${s} tributary`).toBe(t.id)
+        for (const t of into.slice(1)) expect(riverKey(h, t.id)).not.toBe(riverKey(h, out.id))
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(0)
+  })
 })
 
 describe('bodiesIn', () => {

@@ -7,7 +7,7 @@ import { buildReaches } from './reach'
 import { METRO_SIZE, type Hydrography, type MetroWaterParams } from './types'
 import { applyWaterfront } from './waterfront'
 
-export { bodiesIn } from './bodies'
+export { bodiesIn, riverKey } from './bodies'
 export { sectorWater, waterIn } from './clip'
 
 const memo: { key: string; h: Hydrography }[] = []
