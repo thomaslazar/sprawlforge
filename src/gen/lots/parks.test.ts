@@ -1,3 +1,4 @@
+import { ellipseResidual, q, shape } from '../hydro/metrics'
 import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it, vi } from 'vitest'
 vi.setConfig({ testTimeout: 120000 }) // landscape parks run 60-seed loops of clipper work
@@ -32,11 +33,11 @@ describe('park contents', () => {
   it('pins: the pond spot, the pavilion spot and the tree count follow the fixed draws', () => {
     const { lots, details } = parkContents(sq, mulberry32(1), { pavilion: true }), pond = lots.find((l) => l.kind === 'pool')!
     const c = ringCentroid(pond.poly)
-    expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(4) // seed 1 draws the formal programme with a pond: the lobed pond at the box centre inside the ring
+    expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(8) // seed 1 draws the formal programme with a pond: the lobed pond at the box centre inside the ring
     const pav = details.find(isPav)!, pc = ringCentroid(pav)
-    expect(pc.x).toBeCloseTo(7.05, 6); expect(pc.y).toBeCloseTo(50, 6) // the west outer-band midpoint (half + 1 + 0.3 x 6 m in from the edge); unchanged by the path networks
+    expect(pc.x).toBeCloseTo(112.95, 6); expect(pc.y).toBeCloseTo(7.05, 6) // an outer-band corner, the pond now covering the middle spots (park ponds v19: was the west midpoint, 7.05 / 50) (half + 1 + 0.3 x 6 m in from the edge); unchanged by the path networks
     const again = parkContents(sq, mulberry32(1), { pavilion: true }); expect(again.details).toEqual(details)
-    expect(details.filter((d) => d.length === 6)).toHaveLength(96) // measured under mulberry32(1) with the wave D path networks; was 90 under seed 5
+    expect(details.filter((d) => d.length === 6)).toHaveLength(65) // measured under mulberry32(1) after park ponds v19 (five lobe draws per lobe shift the later draws); was 96, 90 under seed 5
     const bare = parkContents(sq, mulberry32(5), { pavilion: true }) // seed 5: formal without a pond, the ring centre is the first pavilion spot
     expect(bare.kind).toBe('formal'); expect(bare.lots.some((l) => l.kind === 'pool')).toBe(false)
     const bc = ringCentroid(bare.details.find(isPav)!); expect(Math.hypot(bc.x - 60, bc.y - 50)).toBeLessThan(0.01)
@@ -113,7 +114,7 @@ describe('park programmes (R58)', () => {
       for (const e of entrances) expect([s, paths.some((p) => pointInRings(e, [p]) || distToRing(e, p) <= 2)]).toEqual([s, true]) // a path from every entrance
       expect(paths.length).toBeGreaterThanOrEqual(3); expect(paths.filter((p) => p.some(onEdge)).length).toBeGreaterThanOrEqual(2)
       for (const [cx, cy] of [[28, 23], [92, 23], [28, 77], [92, 77], [32, 27], [88, 27], [32, 73], [88, 73]]) for (const p of paths[0]) expect(Math.hypot(p.x - cx, p.y - cy)).toBeGreaterThan(0.01)
-      if (pond) { expect(minDist(pond, paths)).toBeGreaterThanOrEqual(3 - 0.05); const c = ringCentroid(pond); expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(6) }
+      if (pond) { expect(minDist(pond, paths)).toBeGreaterThanOrEqual(3 - 0.05); const c = ringCentroid(pond); expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(15) } // the basin starts at the centre and bends away (park ponds v19: was 6 m)
       const ring = paths[0], xs = ring.map((p) => p.x), ys = ring.map((p) => p.y); expect(Math.min(...xs)).toBeCloseTo(30 - 2, 0); expect(Math.max(...ys)).toBeCloseTo(75 + 2, 0)
     }
     expect(n).toBeGreaterThan(10); expect(ponds).toBeGreaterThan(n * 0.2); expect(ponds).toBeLessThan(n)
@@ -217,12 +218,11 @@ describe('park looks (visual wave A)', () => {
       n++; expect(pond.length).toBeLessThanOrEqual(128); expect(pond.length).toBeGreaterThanOrEqual(8)
       for (const v of pond) expect(pointInRings(v, [sq])).toBe(true)
       for (let i = 0; i < pond.length; i++) for (let j = i + 2; j < pond.length; j++) if (!(i === 0 && j === pond.length - 1)) expect(crosses(pond[i], pond[i + 1], pond[j], pond[(j + 1) % pond.length])).toBe(false)
-      const xs = pond.map((p) => p.x), ys = pond.map((p) => p.y), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys)
-      if (Math.max(w, h) / Math.min(w, h) >= 1.3) long++
+      if (shape(pond).iq < 0.4) long++ // a bent chain's bounding box is no measure of elongation (park ponds v19)
       if (pond.some((p, i) => { const q = pond[(i + 1) % pond.length], t = pond[(i + 2) % pond.length]; return (q.x - p.x) * (t.y - q.y) - (q.y - p.y) * (t.x - q.x) < 0 })) bays++ // a right turn on a counter-clockwise ring: interior angle over 180
     }
     expect(n).toBeGreaterThan(10)
-    expect(long / n).toBeGreaterThanOrEqual(0.65) // measured 48 / 60 with bounding-box aspect >= 1.3
+    expect(long / n).toBeGreaterThanOrEqual(0.65) // measured 20 / 24 with iq < 0.4 (a circle is 1)
     expect(bays / n).toBeGreaterThanOrEqual(0.8) // measured all with a concave vertex
   })
   it.skipIf(!FULL)('the pavilion stays on the real B5609 area, where the nine inner spots fail and the outer band holds it', () => {
@@ -361,4 +361,30 @@ describe('park green stays a simple ring (fix round 2)', () => {
       for (const l of greens) expect([name, s, simpleParts(l.poly).length]).toEqual([name, s, 1])
     }
   }, 120000)
+})
+
+describe('park ponds (v19)', () => {
+  const areas = [rectPoly(0, 0, 120, 100), rectPoly(0, 0, 200, 130), rectPoly(0, 0, 260, 120)]
+  const seeds = Array.from({ length: FULL ? 120 : 30 }, (_, i) => i)
+  const ponds = () => areas.flatMap((a) => seeds.map((s) => { const r = parkContents(a, mulberry32(s), { pavilion: false }); return { kind: r.kind, poly: r.lots.find((l) => l.kind === 'pool')?.poly } })).flatMap((x) => (x.poly ? [{ kind: x.kind, poly: x.poly }] : []))
+  it('lake ponds are not round: median iq <= 0.5 and convexity <= 0.8', () => {
+    const lake = ponds().filter((p) => p.kind === 'lake').map((p) => shape(p.poly))
+    expect(lake.length).toBeGreaterThan(10)
+    expect(q(lake.map((m) => m.iq), 0.5)).toBeLessThanOrEqual(0.5)
+    expect(q(lake.map((m) => m.convexity), 0.5)).toBeLessThanOrEqual(0.8)
+  })
+  it('formal basins have only right angles', () => {
+    const formal = ponds().filter((p) => p.kind === 'formal')
+    expect(formal.length).toBeGreaterThan(5)
+    for (const { poly } of formal) for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], c = poly[(i + 2) % poly.length]
+      const u = { x: b.x - a.x, y: b.y - a.y }, v = { x: c.x - b.x, y: c.y - b.y }
+      if (Math.hypot(u.x, u.y) < 1e-6 || Math.hypot(v.x, v.y) < 1e-6) continue
+      const turn = Math.abs(Math.atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y)) * 180 / Math.PI
+      expect(Math.min(turn, Math.abs(turn - 90), Math.abs(turn - 180))).toBeLessThanOrEqual(1) // straight on, a corner, or a spike back: never an oblique angle
+    }
+  })
+  it('no pond is within 3 % of an ellipse', () => {
+    for (const { poly } of ponds()) expect(ellipseResidual(poly)).toBeGreaterThanOrEqual(0.03)
+  })
 })

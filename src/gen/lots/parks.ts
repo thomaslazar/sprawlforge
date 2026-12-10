@@ -12,7 +12,7 @@ const geom = (p: Pt[]): Geom => [ring(p)]
 const distToRing = (p: Pt, r: Pt[]) => distToPolyline(p, [...r, r[0]])
 const MIN_AREA = 0.5, CLEAR = 3, TREE_SPACE = 3, TRIES = 30
 // R58: spots for the pond (first SPOTS) and the pavilion (PAV_SPOTS: those, then the four side midpoints and four corners of the outer band, half + 1 m + 0.3 x 6 m in from the box edge)
-const SPOTS = 9, PAV_SPOTS = 17, LOOP_INSET = 0.25, MIN_SIDE = 40, SHRINK = [1, 0.75, 0.5], RHO = 6, TOL = 0.4
+const SPOTS = 9, PAV_SPOTS = 17, LOOP_INSET = 0.25, MIN_SIDE = 40, SHRINK = [1, 0.75, 0.5, 0.35], RHO = 6, TOL = 0.4
 
 /** R57: parks per district by area in ha and sparseness (at most 3) */
 export const parkCount = (ha: number, sparse: boolean): number => Math.min(3, (ha >= 40 ? 2 : ha >= 12 ? 1 : 0) + (sparse && ha >= 12 ? 1 : 0))
@@ -92,25 +92,25 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   const bendDraw = () => { const sg = rng.next() < 0.5 ? -1 : 1; return { sg, mag: 0.1 + rng.next() * 0.15 } }
   const hr = 1.5, hs = small ? 1.5 : 2 // half widths: ribs and star paths 3 m, the spine 4 m (3 m in a narrow park), the hub 3 m (4 m for the formal ring)
   const strokeG = (line: Pt[], w: number): Geom => stroke(ring(line), w)
-  const lobeDraws: { lf: number; wf: number; sg: number; da: number }[] = []
+  const lobeDraws: { lf: number; wf: number; sg: number; da: number; ov: number }[] = []
+  // 3-6 slim rectangles along a bent spine (the formal basin keeps the first three, 1.8 x as wide): width 0.15-0.35 of the length, each overlapping the one before by 25-40 % of its own length, turning 40-110 degrees (the formal basin turns 90 exactly)
   const drawLobes = () => {
-    for (let n = rng.int(2, 4), i = 0; i < n; i++) { const lf = i ? 0.5 + rng.next() * 0.4 : 0.7 + rng.next() * 0.3, wf = 0.35 + rng.next() * 0.25, sg = rng.next() < 0.5 ? -1 : 1, da = (i ? 20 + rng.next() * 50 : rng.next() * 30) * (Math.PI / 180); lobeDraws.push({ lf, wf, sg, da }) }
+    for (let n = rng.int(3, 6), i = 0; i < n; i++) { const lf = i ? 0.7 + rng.next() * 0.3 : 0.7 + rng.next() * 0.3, wf = 0.15 + rng.next() * 0.2, sg = rng.next() < 0.5 ? -1 : 1, da = (i ? 40 + rng.next() * 70 : rng.next() * 30) * (Math.PI / 180), ov = 0.25 + rng.next() * 0.15; lobeDraws.push({ lf, wf, sg, da, ov }) }
   }
-  // the lobed shore at spot (mx, my), every length scaled by f: rotated rectangles joined end to end, unioned, the largest ring, two corner cuts
+  // the lobed shore at spot (mx, my), every length scaled by f: rotated rectangles joined end to end, unioned, the largest ring, one corner cut (none for the formal basin: its rectangles turn 90 degrees, so every corner stays right-angled)
   const lobed = (f: number, mx: number, my: number): Pt[] | null => {
     const A = 2 * Math.max(0.2 * box.w, 0.16 * box.d), long = 0.2 * box.w >= 0.16 * box.d ? 0 : Math.PI / 2
     let len = 0, ang = long, c = { x: mx, y: my }
-    const rects: Geom[] = lobeDraws.map((l, i) => {
-      if (i === 0) { len = f * l.lf * A; ang = long + l.sg * l.da } else { const pl = len, pa = ang; len = pl * l.lf; ang = pa + l.sg * l.da; c = { x: c.x + (pl / 2 - 0.3 * len) * trig.cos(pa), y: c.y + (pl / 2 - 0.3 * len) * trig.sin(pa) } }
-      const wd = l.wf * len, ca = trig.cos(ang), sa = trig.sin(ang)
+    const rects: Geom[] = lobeDraws.slice(0, formal ? 3 : undefined).map((l, i) => {
+      const turn = formal ? (i ? Math.PI / 2 : 0) : l.da
+      if (i === 0) { len = f * l.lf * A; ang = long + l.sg * turn } else { const pl = len, pa = ang; len = pl * l.lf; ang = pa + l.sg * turn; const end = { x: c.x + (pl / 2) * trig.cos(pa), y: c.y + (pl / 2) * trig.sin(pa) }; c = { x: end.x + (len / 2 - l.ov * len) * trig.cos(ang), y: end.y + (len / 2 - l.ov * len) * trig.sin(ang) } }
+      const wd = (formal ? 1.8 : 1) * l.wf * len, ca = trig.cos(ang), sa = trig.sin(ang)
       return [ring([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => ({ x: c.x + (a * len / 2) * ca - (b * wd / 2) * sa, y: c.y + (a * len / 2) * sa + (b * wd / 2) * ca })))]
     })
     const rings = solids(rects.reduce((a, b) => union(a, b)) as Array<[number, number][][]>)
     if (!rings.length) return null
     const big = rings.reduce((a, b) => (Math.abs(ringArea(b)) > Math.abs(ringArea(a)) ? b : a))
-    let r = big
-    for (let k = 0; k < 2 && r.length * 2 <= 128; k++) r = chaikin(r, true, 1)
-    return world(r)
+    return world(formal ? big : chaikin(big, true, 1))
   }
   const spot = (k: number): [number, number] => k < 4 ? [(k % 2 ? 3 : 1) * (box.w / 4), (k < 2 ? 1 : 3) * (box.d / 4)] : k === 4 ? [cx, cy] : [[cx, box.d / 4], [cx, 3 * box.d / 4], [box.w / 4, cy], [3 * box.w / 4, cy]][k - 5] as [number, number]
   const outside = (r: Pt[]) => solids(difference(geom(r), areaG)).reduce((t, x) => t + Math.abs(ringArea(x)), 0) // m² of the ring beyond the area (a reflex corner can poke between two vertices)

@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { FULL } from '../../test/sector.mjs'
 import * as clip from '../clip'
 import { bboxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
-import * as trig from '../math'
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
 import { buildLakes, refineIsland, refineLake } from './lakes'
-import { q, resample, shape } from './metrics'
+import { ellipseResidual, q, shape } from './metrics'
 import { buildReaches } from './reach'
 import type { LakeProgramme, MetroWaterParams } from './types'
 
@@ -14,22 +13,6 @@ const params = (s: number): MetroWaterParams => ({ sea: s % 4 === 0, inflows: (s
 const seeds = Array.from({ length: FULL ? 100 : 28 }, (_, i) => i + 1)
 const med = (a: number[]) => q(a, 0.5)
 const NATURAL = (p: LakeProgramme) => p !== 'quarry'
-
-/** rms deviation of the normalised radius from 1 around the moment ellipse of the 10 m resampled outline (0 = a perfect ellipse) */
-function ellipseResidual(ring: Pt[]): number {
-  const r = resample([...ring, ring[0]], 10), n = r.length
-  const mx = r.reduce((s, p) => s + p.x, 0) / n, my = r.reduce((s, p) => s + p.y, 0) / n
-  let sxx = 0, syy = 0, sxy = 0
-  for (const p of r) { sxx += (p.x - mx) ** 2; syy += (p.y - my) ** 2; sxy += (p.x - mx) * (p.y - my) }
-  sxx /= n; syy /= n; sxy /= n
-  const th = 0.5 * trig.atan2(2 * sxy, sxx - syy), c = trig.cos(th), s = trig.sin(th)
-  let l1 = 0, l2 = 0
-  for (const p of r) { const u = (p.x - mx) * c + (p.y - my) * s, v = -(p.x - mx) * s + (p.y - my) * c; l1 += u * u; l2 += v * v }
-  const a = Math.sqrt(2 * l1 / n), b = Math.sqrt(2 * l2 / n)
-  let res = 0
-  for (const p of r) { const u = (p.x - mx) * c + (p.y - my) * s, v = -(p.x - mx) * s + (p.y - my) * c; res += (Math.sqrt((u / a) ** 2 + (v / b) ** 2) - 1) ** 2 }
-  return Math.sqrt(res / n)
-}
 
 function simple(r: Pt[]): boolean {
   const n = r.length
