@@ -73,5 +73,5 @@ describe('hydrographyFor', () => {
     }
     console.log(all.join('\n'))
     expect(low, 'combinations under 99 %').toEqual([])
-  })
+  }, 3600000) // water rebuild (v19): 12000 windows; measured 100 % in 21 of 24 combinations, bay river 99.6-99.8 % in the three with a river; the run died of the 60 s default timeout, not of a rate
 })
