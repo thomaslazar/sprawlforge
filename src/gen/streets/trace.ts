@@ -885,6 +885,8 @@ export interface PruneOpts {
   anchorEnd?: (p: Pt) => boolean
 }
 
+const PRUNE_HOOK_M: [number, number] = [1, 2.2] // a cut foot this far (m) from a vertex that rests on the same road is a hook, not noise: pruneDangling ends the road on the vertex (measured: B004 1.99 m; shorter feet are sub-metre noise, longer ones moved the S782 lots and stay)
+
 /**
  * Prune, never invent: a road end that is not on the window edge, near water,
  * or welded to the interior (>= weld m from both ends) of an accepted road is cut back along the polyline to the first
@@ -947,7 +949,7 @@ export function pruneDangling(roads: Road[], index: RoadIndex, terrain: Terrain,
             // any end counts here: a trunk cut back to the foot of a side street it carries keeps that street; interiorOnly would drop the whole trunk and cascade
             const hit = near(q, true)
             // a wet end that only touches another road's end is a chain, not an anchor: both tails go
-            if (hit && !(opts.interiorOnly && wet && stub <= weld && hit.edge < weld)) { kept = [hit.at, ...seq.slice(k === n ? i + 1 : i)]; break }
+            if (hit && !(opts.interiorOnly && wet && stub <= weld && hit.edge < weld)) { const rest = seq.slice(k === n ? i + 1 : i), tip = rest.length > 0 && (hook => hook >= PRUNE_HOOK_M[0] && hook < PRUNE_HOOK_M[1])(trig.hypot(hit.at.x - rest[0].x, hit.at.y - rest[0].y)) && near(rest[0], true)?.id === hit.id; kept = tip ? rest : [hit.at, ...rest].filter((c, j, all) => !j || c.x !== all[j - 1].x || c.y !== all[j - 1].y); break } // the foot may be the next vertex itself: no zero-length segment (A001 on S2982258224); a vertex a hook's length (PRUNE_HOOK_M) from the foot that already rests on the same road is where the road ends: no short hook along it (B004 on A013)
           }
           done += seg
         }

@@ -203,7 +203,9 @@ describe('dropOutAndBack', () => {
   const P = (...c: number[][]) => c.map(([x, y]) => ({ x, y }))
   it('drops a-b-a to a and a-b-c-b-a to a, keeps the rest of the line', () => {
     expect(dropOutAndBack(P([0, 0], [5, 0], [0, 0], [3, 4]))).toEqual(P([0, 0], [3, 4]))
-    expect(dropOutAndBack(P([0, 50], [0, 0], [5, 0], [6, 1], [5, 0], [0, 0], [3, 4]))).toEqual(P([0, 50], [0, 0], [3, 4]))
+    expect(dropOutAndBack(P([0, 50], [0, 0], [5, 0], [6, 1], [5, 0], [0, 0], [40, -30]))).toEqual(P([0, 50], [0, 0], [40, -30]))
+    // a turn over 100 degrees on a leg under 15 m is cut at its base (S136 on S3017268931: 31 m out, 12 m back, 161 degrees)
+    expect(dropOutAndBack(P([0, 0], [31, 8], [19, 9], [40, 40]))).toEqual(P([0, 0], [19, 9], [40, 40]))
     expect(dropOutAndBack(P([0, 0], [1, 0], [2, 1]))).toEqual(P([0, 0], [1, 0], [2, 1]))
   })
 })
