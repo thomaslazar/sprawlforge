@@ -10,7 +10,7 @@ export interface Theme {
   waterRiver: string
   waterLake: string
   /** bank strokes by shore type (a basin edge takes the quay line) */
-  bank: Record<'quay' | 'beach' | 'marsh' | 'cliff' | 'rock', string>
+  bank: Record<'quay' | 'riprap' | 'beach' | 'marsh' | 'cliff' | 'rock', string>
   shoreGlow: string
   districtFill: Record<ZoneType, string>
   districtLabel: string
@@ -44,7 +44,7 @@ const neon: Theme = {
   waterShallow: '#163449',
   waterRiver: '#0e2230',
   waterLake: '#132954',
-  bank: { quay: '#6f8fb0', beach: '#8a7d4a', marsh: '#4f8f6a', cliff: '#a3b0c2', rock: '#7d8ea6' },
+  bank: { quay: '#d4c08a', riprap: '#9a8672', beach: '#8a7d4a', marsh: '#3f9fc4', cliff: '#b0804f', rock: '#7d8ea6' },
   shoreGlow: '#05080d',
   districtFill: {
     corp: '#172038',
@@ -77,7 +77,7 @@ const print: Theme = {
   waterShallow: '#c7dbe8',
   waterRiver: '#d6e7ee',
   waterLake: '#b6cce5',
-  bank: { quay: '#3a4048', beach: '#e3d08a', marsh: '#6f8f6f', cliff: '#3a3a3a', rock: '#6a6a6a' },
+  bank: { quay: '#1b4b78', riprap: '#7a6a58', beach: '#e3d08a', marsh: '#2f7fa8', cliff: '#8a5a3a', rock: '#6a6a6a' },
   shoreGlow: '#9fb4c0',
   districtFill: {
     corp: '#eef1f6',
@@ -114,7 +114,7 @@ const blueprint: Theme = {
   waterShallow: '#0e3a6b',
   waterRiver: '#082a47',
   waterLake: '#052573',
-  bank: { quay: '#cfe6ff', beach: '#3f78b0', marsh: '#4aa08a', cliff: '#a8d0f5', rock: '#8fbbe8' },
+  bank: { quay: '#f2c94c', riprap: '#7fa6cf', beach: '#3f78b0', marsh: '#6fd0e8', cliff: '#a8d0f5', rock: '#8fbbe8' },
   shoreGlow: '#0b2e59',
   districtFill: {
     corp: '#0f3564',
@@ -147,7 +147,7 @@ const synthwave: Theme = {
   waterShallow: '#2c1a4a',
   waterRiver: '#1a1536',
   waterLake: '#341d57',
-  bank: { quay: '#a98ae0', beach: '#8a6a9a', marsh: '#4f9a8a', cliff: '#c9a8ff', rock: '#8e72c8' },
+  bank: { quay: '#e6b86a', riprap: '#b0789a', beach: '#8a6a9a', marsh: '#4aa8d8', cliff: '#c9a8ff', rock: '#8e72c8' },
   shoreGlow: '#0a0616',
   districtFill: {
     corp: '#201040',
@@ -180,7 +180,7 @@ const tokyoNight: Theme = {
   waterShallow: '#232b45',
   waterRiver: '#131b28',
   waterLake: '#1d2346',
-  bank: { quay: '#7a85b8', beach: '#8a8668', marsh: '#4f8f6f', cliff: '#a9b4e0', rock: '#7a85b8' },
+  bank: { quay: '#e0af68', riprap: '#9a8478', beach: '#8a8668', marsh: '#4aa3c8', cliff: '#b08a64', rock: '#7a85b8' },
   shoreGlow: '#0f1019',
   districtFill: {
     corp: '#202340',

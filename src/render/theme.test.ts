@@ -22,6 +22,20 @@ describe('themes', () => {
   })
 })
 
+describe('bank tokens (task 22b)', () => {
+  const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
+  const dist = (a: string, b: string) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]))
+  it('the quay line is at least 60 apart in RGB from every road colour of its theme: it must not read as a street', () => {
+    for (const t of Object.values(themes)) for (const [k, c] of Object.entries(t.road)) expect(dist(t.bank.quay, c), `${t.id} quay vs ${k}`).toBeGreaterThanOrEqual(60)
+  })
+  it('every theme has six different bank tokens, riprap among them', () => {
+    for (const t of Object.values(themes)) {
+      expect(Object.keys(t.bank).sort()).toEqual(['beach', 'cliff', 'marsh', 'quay', 'riprap', 'rock'])
+      expect(new Set(Object.values(t.bank)).size, t.id).toBe(6)
+    }
+  })
+})
+
 describe('water tints', () => {
   const lightness = (c: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255); return ((Math.max(r, g, b) + Math.min(r, g, b)) / 2) * 100 }
   it('every theme tints lakes at least 6 lightness points off rivers', () => {

@@ -665,23 +665,24 @@ describe('water by kind', () => {
   it('banks carry their shore type', () => {
     for (const t of new Set((m.terrain.shores ?? []).map((s) => s.type))) expect(svg).toContain(`data-shore="${t}"`)
   })
-  it('each shore type draws in its own style, one or two paths per type, scaled to the map size', () => {
+  it('each shore type draws in its own style, one or two paths per type, sized in metres whatever the map size (task 22b)', () => {
     const ln = (y: number): Pt[] => [{ x: 100, y }, { x: 500, y }, { x: 900, y: y + 40 }]
-    const types = ['quay', 'basin', 'beach', 'marsh', 'cliff', 'rock'] as const
+    const types = ['quay', 'basin', 'riprap', 'beach', 'marsh', 'cliff', 'rock'] as const
     const terrain = { ...m.terrain, shores: types.flatMap((t, i) => [0, 1, 2].map((j) => ({ id: `${t}${j}`, bodyId: 'L1', type: t, line: ln(100 + i * 100 + j * 10) }))), reaches: [], streams: [] }
     const at = (km: number) => renderSector({ ...m, meta: { ...m.meta, sizeM: km * 1000 }, terrain }, theme)
     const tag = (o: string, t: string) => o.match(new RegExp(`<path data-shore(?:-edge)?="${t}"[^>]*>`, 'g')) ?? []
-    const w = (o: string, t: string) => Number(tag(o, t)[0]!.match(/stroke-width="([\d.]+)"/)![1])
+    const w = (o: string, t: string, k = 0) => Number(tag(o, t)[k]!.match(/stroke-width="([\d.]+)"/)![1])
     const out = at(2)
-    for (const t of types) expect(tag(out, t).length, t).toBe(t === 'cliff' ? 2 : 1) // never per tick or per shore
-    expect(tag(out, 'beach')[0]).toContain('clip-path="url(#land-clip)"')
-    expect(tag(out, 'marsh')[0]).toContain('stroke-dasharray="0 ')
-    expect(tag(out, 'marsh')[0]).toContain('stroke-linecap="round"')
-    expect(tag(out, 'cliff')[0]).toContain('stroke-dasharray=')
-    expect(tag(out, 'rock')[0]).toContain('stroke-dasharray=')
+    const paths: Record<string, number> = { quay: 1, basin: 1, riprap: 2, beach: 2, marsh: 2, cliff: 2, rock: 1 }
+    for (const t of types) expect(tag(out, t).length, t).toBe(paths[t]) // never per tick or per shore
+    for (const t of ['beach', 'marsh', 'cliff']) expect(tag(out, t)[0], t).toContain('clip-path="url(#land-clip)"') // tufts, ticks and the sand lie on the land side
+    expect(tag(out, 'marsh')[0]).toContain('stroke-dasharray="0.9 1.1 0.9 1.1 0.9') // three strokes to a tuft
+    expect(tag(out, 'riprap')[0]).toContain('stroke-linecap="round"')
+    for (const t of ['cliff', 'rock']) expect(tag(out, t)[0], t).toContain('stroke-dasharray=')
     expect(tag(out, 'quay')[0]).not.toContain('dasharray')
-    expect(w(out, 'beach')).toBeGreaterThan(w(out, 'quay') * 4) // a strip, not a line
-    expect(w(at(6), 'quay') / w(out, 'quay')).toBeCloseTo(3, 0) // metres scale with the map: the same px at the fit zoom
+    expect(w(out, 'quay')).toBeLessThan(3) // thinner than a minor street (6 m)
+    expect(w(out, 'cliff') / 2).toBeGreaterThanOrEqual(10); expect(w(out, 'cliff') / 2).toBeLessThanOrEqual(14) // a tick is 10-14 m long on the land
+    for (const t of types) for (let k = 0; k < paths[t]; k++) expect(w(at(6), t, k), `${t} ${k}`).toBe(w(out, t, k)) // fixed metres: not scaled with the map
   })
   it('a river keeps its name, equal to body.name, across two edge-touching sectors of one metro, in a non-generic pack', () => {
     const { h } = hydrographyFor(REF.river), PACK = 'shadowrunish'
