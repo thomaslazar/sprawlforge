@@ -3,6 +3,7 @@ import { bboxOf, type Pt, type Rect } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
 import type { SectorParams } from '../types'
+import { estuaryWidths } from './coast'
 import { clipLine } from './clip'
 import { bodiesIn, buildHydrography } from './index'
 import { circleFit, resample } from './metrics'
@@ -21,9 +22,11 @@ const inRing = (p: Pt, r: Pt[]) => { let c = false; for (let i = 0, j = r.length
 
 /** summed-area table of a NG x NG raster: cells set inside a rect, O(1) */
 class Grid {
-  private a = new Int32Array((NG + 1) * (NG + 1))
-  private raw = new Uint8Array(NG * NG)
+  private a = new Float64Array((NG + 1) * (NG + 1))
+  private raw = new Float64Array(NG * NG)
   set(i: number, j: number) { if (i >= 0 && j >= 0 && i < NG && j < NG) this.raw[j * NG + i] = 1 }
+  /** m2 of water in the cell at metro point (x, y), in cells' worth (a cell is G x G m) */
+  addM2(x: number, y: number, m2: number) { const i = Math.floor(x / G), j = Math.floor(y / G); if (i >= 0 && j >= 0 && i < NG && j < NG) this.raw[j * NG + i] += m2 / (G * G) }
   /** even-odd fill of a polygon's cell centres */
   fill(poly: Polygon) {
     for (let j = 0; j < NG; j++) {
@@ -46,21 +49,26 @@ class Grid {
   }
 }
 
-interface Index { sea: Grid; reach: Grid; reach2: Grid; estuary: Grid; chains: Pt[][] }
+interface Index { water: Grid; sea: Grid; reach: Grid; reach2: Grid; estuary: Grid; chains: Pt[][] }
 const indexes = new WeakMap<Hydrography, Index>()
 
 function indexOf(h: Hydrography): Index {
   let ix = indexes.get(h)
   if (ix) return ix
-  const sea = new Grid(), reach = new Grid(), reach2 = new Grid(), estuary = new Grid(), from = new Map(h.estuaries.map(e => [e.reachId, e.from]))
+  const water = new Grid(), sea = new Grid(), reach = new Grid(), reach2 = new Grid(), estuary = new Grid(), from = new Map(h.estuaries.map(e => [e.reachId, e.from]))
   if (h.coast.length) {
     const p = h.coast[0].line[0]
-    for (const b of bodiesIn(h, { x: p.x - 50, y: p.y - 50, w: 100, h: 100 }, 400)) if (b.kind === 'sea') sea.fill(b.poly)
+    for (const b of bodiesIn(h, { x: p.x - 50, y: p.y - 50, w: 100, h: 100 }, 400)) if (b.kind === 'sea') { sea.fill(b.poly); water.fill(b.poly) }
   }
+  const closed = (r: Pt[]): Polygon => [[...r.map((p): [number, number] => [p.x, p.y]), [r[0].x, r[0].y]]]
+  for (const l of h.lakes) water.fill(closed(l.ring))
+  for (const b of h.basins) water.fill(closed(b.ring))
   const lakes = h.lakes.map(l => ({ ring: l.ring, box: bboxOf(l.ring) }))
   const inLake = (p: Pt) => lakes.some(l => p.x >= l.box.x && p.x <= l.box.x + l.box.w && p.y >= l.box.y && p.y <= l.box.y + l.box.h && inRing(p, l.ring)) // lake water outranks the reach under it
+  const est = new Map(h.estuaries.map(e => [e.reachId, e]))
   for (const r of h.reaches) {
-    const e = from.get(r.id) ?? Infinity
+    const e = from.get(r.id) ?? Infinity, ew = est.has(r.id) ? estuaryWidths(r, est.get(r.id)!) : r.widthM
+    for (let i = 1; i < r.centre.length; i++) water.addM2((r.centre[i].x + r.centre[i - 1].x) / 2, (r.centre[i].y + r.centre[i - 1].y) / 2, hyp(r.centre[i], r.centre[i - 1]) * ew[i]) // river area; where it overlaps the sea or a lake it counts twice: a conservative check
     r.centre.forEach((p, i) => {
       const gi = Math.floor(p.x / G), gj = Math.floor(p.y / G)
       if (i >= e) estuary.set(gi, gj)
@@ -76,7 +84,7 @@ function indexOf(h: Hydrography): Index {
     for (let k = i; k >= 0 && !used.has(k); k = ls.findIndex((m, j) => !used.has(j) && same(ls[k].at(-1)!, m[0]))) { used.add(k); chain.push(...(chain.length ? ls[k].slice(1) : ls[k])) }
     chains.push(chain)
   })
-  indexes.set(h, ix = { sea: sea.build(), reach: reach.build(), reach2: reach2.build(), estuary: estuary.build(), chains })
+  indexes.set(h, ix = { water: water.build(), sea: sea.build(), reach: reach.build(), reach2: reach2.build(), estuary: estuary.build(), chains })
   return ix
 }
 
@@ -90,6 +98,7 @@ const anyRingOver = (rings: Pt[][], w: Rect, m2: number) => {
 
 /** Smallest cove in the pocket scan: mouth and depth, as shares of the window edge */
 const COVE_MIN = 0.08
+const MAX_WATER = 0.5
 
 /**
  * The cove of the longest coast run through w (sea on the left of travel): a stretch of the run lying wholly on its right (land) side of the
@@ -129,6 +138,8 @@ type Check = (h: Hydrography, w: Rect) => boolean
 const frac = (n: number, w: Rect) => (n * G * G) / (w.w * w.h)
 const mid = (w: Rect): Rect => ({ x: w.x + w.w / 3, y: w.y + w.h / 3, w: w.w / 3, h: w.h / 3 })
 export const CHECKS: Record<string, Check> = {
+  /** the city needs ground: all water of the window (sea, estuary, river, lake, canal, basin) is at most this share of it */
+  land: (h, w) => frac(indexOf(h).water.count(w), w) <= MAX_WATER,
   coastal: (h, w) => { const f = frac(indexOf(h).sea.count(w), w); return f >= 0.15 && f <= 0.45 },
   bay: (h, w) => { const f = frac(indexOf(h).sea.count(w), w); return f >= 0.15 && f <= 0.5 },
   bayShape: (h, w) => bayShape(h, w) !== null,
@@ -139,9 +150,10 @@ export const CHECKS: Record<string, Check> = {
   noLakes: (h, w) => !anyRingOver(h.lakes.map(l => l.ring), w, LAKE_M2),
   islands: (h, w) => anyRingOver(h.islands.map(i => i.ring), w, ISLAND_M2),
 }
-// cheapest first: a window is dropped at its first failing constraint. 'bayShape' is the bay's shape check, listed apart so it can be dropped alone.
+// cheapest first ('land' is never in DROP: every window keeps half its area as ground): a window is dropped at its first failing constraint. 'bayShape' is the bay's shape check, listed apart so it can be dropped alone.
 // Inland islands only live in lakes, so 'islands' there replaces 'noLakes' (the island's own lake is allowed).
 export const namesFor = (r: ReturnType<typeof resolveTerrain>): string[] => [
+  'land',
   r.landform === 'bay' ? 'bay' : r.landform,
   r.river ? 'river' : 'noRiver',
   ...(r.landform === 'bay' ? ['bayShape'] : []),

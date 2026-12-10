@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { FULL } from '../../test/sector.mjs'
 import type { Landform, SectorParams } from '../types'
 import { bodiesIn, buildHydrography } from './index'
-import { bayShape, hydrographyFor, namesFor, windowMemo } from './window'
+import { bayShape, CHECKS, hydrographyFor, namesFor, windowMemo } from './window'
 import { resolveTerrain } from './tags'
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}
@@ -37,6 +37,14 @@ describe('hydrographyFor', () => {
       expect(w.rect.w, tag).toBe(4000)
       expect(namesFor(resolveTerrain(p)).filter(n => !w.met.includes(n)), tag).toEqual([])
     }
+  })
+
+  it('every window keeps half its area as land: the check is listed for every landform and met on the coastal repro', () => {
+    for (const lf of ['inland', 'coastal', 'bay'] as const) expect(namesFor(resolveTerrain(P(1, lf)))).toContain('land')
+    expect(CHECKS.land).toBeTypeOf('function')
+    const w = hydrographyFor(P(42, 'coastal', true, false, false, 6))
+    expect(w.met).toContain('land')
+    expect(CHECKS.land(w.h, w.rect)).toBe(true)
   })
 
   it('review focus 3: bay, river, lakes, islands at 2 km terminates', () => {
