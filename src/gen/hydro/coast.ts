@@ -119,7 +119,7 @@ export function wedgeCut(p: Pt, q: Pt, r: Pt): [Pt, Pt] {
  */
 export function cutWedges(line: Pt[]): Pt[] {
   let cur = line
-  for (let pass = 0; pass < 6; pass++) {
+  for (let pass = 0; pass < 40; pass++) {
     const out: Pt[] = [cur[0]], add = (q: Pt) => { if (hyp(q, out.at(-1)!) >= 3) out.push(q) } // cuts of neighbouring wedges meet half-way: no slivers
     let cut = false
     for (let i = 1; i + 1 < cur.length; i++) {

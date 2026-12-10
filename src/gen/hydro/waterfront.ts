@@ -56,31 +56,40 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
   const obstacles = [...(ctx.lakes ?? []).map(l => refineLake(l, seed, 40)), ...(ctx.islands ?? []).map(i => refineIsland(i, seed, 40))].map(ring => ({ ring, box: bboxOf(ring) }))
   const centres = reaches.map(r => ({ r, box: bboxOf(r.centre) }))
   const basins: Basin[] = []
-  const boxes = new Map(coast.map(s => [s, bboxOf(s.line)]))
-  const out = coast.map((s): CoastStretch => {
+  // 1. which stretches are built, and their final lines: on the rectilinear module; a stretch whose staircase crosses itself or a neighbour, or changes where a river
+  // meets the shore, keeps its coast line; a join that makes a land wedge is cut (the first stretch ends on the cut's far end, the next starts there)
+  const plan = coast.map(s => {
     const rng = mulberry32(hashSeed(seed, 'waterfront', s.id))
-    const built = builtAt(character(pointAtT(s.line, 0.5)), rng.next()), wantBasin = rng.next() < 0.5, depth = 80 + 320 * rng.next(), lenRoll = rng.next(), posRoll = rng.next()
-    if (!built) return s
-    if (wantBasin) {
-      const ring = basinRing(s, depth, lenRoll, posRoll)
-      if (ring && !blocked(ring, s)) { basins.push({ id: s.id + 'b', ring }); return { ...s, type: 'basin', ampM: 0 } }
-    }
-    return { ...s, type: 'quay', ampM: 0 }
+    return { built: builtAt(character(pointAtT(s.line, 0.5)), rng.next()), wantBasin: rng.next() < 0.5, depth: 80 + 320 * rng.next(), lenRoll: rng.next(), posRoll: rng.next() }
   })
-  // built stretches go onto the rectilinear module; one whose staircase crosses itself or a neighbour keeps its coast line
-  const snapped = out.map(s => s.type === 'quay' || s.type === 'basin' ? { ...s, line: rectilinear(s.line) } : s)
-  const bad = crossOwners(snapped.map(s => refineStretch(s, seed, 50)))
-  for (const i of bad) snapped[i] = out[i]
-  // a join of two stretches that makes a land wedge is cut: the first stretch ends on the cut's far end, the next starts there
-  for (let i = 0; i < snapped.length; i++) {
-    const c = snapped[i], n = snapped.findIndex(d => d !== c && HYP(d.line[0], c.line.at(-1)!) < 0.5)
-    if (n < 0 || c.line.length < 2 || snapped[n].line.length < 2) continue
-    const p = c.line.at(-2)!, j = c.line.at(-1)!, r = snapped[n].line[1]
+  /** how often the reach centre lines cross a line: a quay that gains or loses a crossing has moved a river mouth onto land or off the shore */
+  const crossings = (line: Pt[]) => { const lb = bboxOf(line); let n = 0; for (const c of centres) if (!(c.box.x > lb.x + lb.w || lb.x > c.box.x + c.box.w || c.box.y > lb.y + lb.h || lb.y > c.box.y + c.box.h)) for (let i = 1; i < c.r.centre.length; i++) for (let j = 1; j < line.length; j++) if (segmentsIntersect(c.r.centre[i - 1], c.r.centre[i], line[j - 1], line[j])) n++; return n }
+  const lines = coast.map((s, i): CoastStretch => plan[i].built ? { ...s, type: 'quay', ampM: 0, line: rectilinear(s.line) } : s)
+  const bad = crossOwners(lines.map(s => refineStretch(s, seed, 50)))
+  lines.forEach((s, i) => {
+    if (!plan[i].built) return
+    if (bad.has(i) || crossings(s.line) !== crossings(coast[i].line)) lines[i] = { ...s, line: coast[i].line }
+  })
+  for (let i = 0; i < lines.length; i++) {
+    const c = lines[i], n = lines.findIndex(d => d !== c && HYP(d.line[0], c.line.at(-1)!) < 0.5)
+    if (n < 0 || c.line.length < 2 || lines[n].line.length < 2) continue
+    const p = c.line.at(-2)!, j = c.line.at(-1)!, r = lines[n].line[1]
     if (!isWedge(p, j, r)) continue
     const [m1, m2] = wedgeCut(p, j, r)
-    snapped[i] = { ...c, line: [...c.line.slice(0, -1), m1, m2] }
-    snapped[n] = { ...snapped[n], line: [m2, ...snapped[n].line.slice(1)] }
+    lines[i] = { ...c, line: [...c.line.slice(0, -1), m1, m2] }
+    lines[n] = { ...lines[n], line: [m2, ...lines[n].line.slice(1)] }
   }
+  // 2. basins are cut against the final lines, so the ring reaches past the shore it opens onto
+  const boxes = new Map(lines.map(s => [s, bboxOf(s.line)]))
+  const out = lines.map((s, i): CoastStretch => {
+    const q = plan[i]
+    if (!q.built) return s
+    if (q.wantBasin) {
+      const ring = basinRing(s, q.depth, q.lenRoll, q.posRoll)
+      if (ring && !blocked(ring, s)) { basins.push({ id: s.id + 'b', ring }); return { ...s, type: 'basin' } }
+    }
+    return s
+  })
   function basinRing(s: CoastStretch, depth: number, lenRoll: number, posRoll: number): Pt[] | null {
     const a = s.line[0], b = s.line.at(-1)!, l = HYP(a, b)
     if (l < 300) return null
@@ -109,7 +118,7 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
         if (p.x >= box.x - pd && p.x <= box.x + box.w + pd && p.y >= box.y - pd && p.y <= box.y + box.h + pd && inside(ring, p, pd)) return true
       }
     }
-    for (const s of coast) { // another stretch of the coast crossing or inside the rectangle (a peninsula, the far shore of an inlet)
+    for (const s of lines) { // another stretch of the coast crossing or inside the rectangle (a peninsula, the far shore of an inlet)
       if (s === own || !near(boxes.get(s)!)) continue
       if (s.line.some(p => inside(ring, p, 0))) return true
       for (let i = 0; i < ring.length; i++) for (let j = 1; j < s.line.length; j++) if (segmentsIntersect(ring[i], ring[(i + 1) % 4], s.line[j - 1], s.line[j])) return true
@@ -134,7 +143,7 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
     const w = Math.max(CANAL_MIN_W, r.widthM.reduce((x, y) => x + y, 0) / r.widthM.length)
     return { ...r, programme: 'canalised', bank: 'quay', centre, widthM: centre.map(() => w), oxbows: [] }
   })())
-  return { coast: snapped, reaches: rs, basins }
+  return { coast: out, reaches: rs, basins }
 }
 
 /** distance from p to the ring's edges */

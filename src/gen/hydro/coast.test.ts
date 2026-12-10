@@ -4,7 +4,7 @@ import * as clip from '../clip'
 import { bboxOf, pointInRings, polylineLength, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
-import { buildCoast, estuaryWidths, refineStretch } from './coast'
+import { buildCoast, cutWedges, estuaryWidths, isWedge, refineStretch } from './coast'
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
 import { buildLakes, refineIsland, refineLake } from './lakes'
@@ -219,5 +219,17 @@ describe('coast', () => {
     expect(total).toBeGreaterThan(5)
     const few = seeds.reduce((n, s) => n + get(s, 0).out.islands.length, 0), many = seeds.reduce((n, s) => n + get(s, 1).out.islands.length, 0)
     expect(many).toBeGreaterThan(few)
+  })
+})
+
+describe('cutWedges', () => {
+  it('leaves no land wedge on random jagged lines, however many it has to cut, and keeps the ends', () => {
+    const r = mulberry32(19)
+    for (let t = 0; t < 300; t++) {
+      const n = 3 + Math.floor(r.next() * 40), line: Pt[] = Array.from({ length: n }, (_, i) => ({ x: i * 100 + r.next() * 400 - 200, y: r.next() * 600 }))
+      const out = cutWedges(line)
+      expect(out[0]).toEqual(line[0]); expect(out.at(-1)).toEqual(line.at(-1))
+      for (let i = 1; i + 1 < out.length; i++) expect(isWedge(out[i - 1], out[i], out[i + 1]), `line ${t} vertex ${i}`).toBe(false)
+    }
   })
 })

@@ -47,6 +47,12 @@ describe('hydrographyFor', () => {
     expect(CHECKS.land(w.h, w.rect)).toBe(true)
   })
 
+  it('the land check fails over open sea', () => {
+    const { h } = hydrographyFor(P(42, 'coastal', true, false, false, 6)), seen: boolean[] = []
+    for (let y = 0; y + 6000 <= 32000; y += 2000) for (let x = 0; x + 6000 <= 32000; x += 2000) seen.push(CHECKS.land(h, { x, y, w: 6000, h: 6000 }))
+    expect(seen).toContain(false); expect(seen).toContain(true)
+  })
+
   it('review focus 3: bay, river, lakes, islands at 2 km terminates', () => {
     for (let s = 1; s <= (FULL ? 20 : 1); s++) expect(hydrographyFor(P(s, 'bay', true, true, true, 2)).rect.w).toBe(2000)
   })

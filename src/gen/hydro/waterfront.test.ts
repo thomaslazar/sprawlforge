@@ -157,4 +157,26 @@ describe('coast geometry (task 19b)', () => {
     }
     expect(runs).toBeGreaterThan(0)
   })
+
+  it('a basin mouth opens onto water, and a river meets the built shore as it met the coast', () => {
+    let basins = 0, mouths = 0
+    for (let s = 1; s <= (FULL ? 20 : 6); s++) for (const cove of [0, 4000]) {
+      const h = buildHydrography(s * 7919, { sea: true, inflows: 2, lakeBias: 0.15, islandBias: 0.1, ...(cove ? { cove } : {}) })
+      for (const b of h.basins) {
+        const st = h.coast.find(c => c.id + 'b' === b.id)!, o = b.ring[0], l = hyp(b.ring[0], b.ring[1]), ux = (b.ring[1].x - o.x) / l, uy = (b.ring[1].y - o.y) / l
+        basins++
+        for (const p of st.line) { // no coast vertex over the mouth lies seaward of the ring's top edge
+          const t = (p.x - o.x) * ux + (p.y - o.y) * uy, off = (p.x - o.x) * -uy + (p.y - o.y) * ux
+          if (t > 0 && t < l) expect(off, `${s}/${cove} ${b.id}`).toBeLessThanOrEqual(0.01)
+        }
+      }
+    }
+    const cross = (cs: { line: Pt[] }[], rs: { centre: Pt[] }[]) => { let n = 0; for (const c of cs) for (const r of rs) for (let i = 1; i < r.centre.length; i++) for (let j = 1; j < c.line.length; j++) if (segmentsIntersect(r.centre[i - 1], r.centre[i], c.line[j - 1], c.line[j])) n++; return n }
+    for (const sd of seeds) { // every river meets the built shore where it met the coast
+      const { rs, co, wf } = get(sd), n = cross(wf.coast, rs)
+      mouths += n
+      expect(n, `seed ${sd}`).toBe(cross(co.coast, rs))
+    }
+    expect(basins).toBeGreaterThan(0); expect(mouths).toBeGreaterThan(0)
+  })
 })
