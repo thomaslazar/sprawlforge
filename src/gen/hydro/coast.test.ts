@@ -4,6 +4,7 @@ import * as clip from '../clip'
 import { bboxOf, pointInRings, polylineLength, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
+import { bodiesIn, buildHydrography } from './index'
 import { buildCoast, cutWedges, estuaryWidths, isWedge, refineStretch } from './coast'
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
@@ -174,7 +175,7 @@ describe('coast', () => {
     let n = 0
     for (const s of seeds) {
       const { out, d } = get(s)
-      for (const isl of out.islands.filter(i => !i.id.includes('s'))) {
+      for (const isl of out.islands.filter(i => !/[sc]\d+$/.test(i.id))) { // not the seeded skerries (s) and sound-chain islands (c)
         let sum = 0, k = 0
         for (let c = 0; c < d.filled.length; c++) if (pointInRings({ x: (c % 128 + 0.5) * 250, y: (Math.floor(c / 128) + 0.5) * 250 }, [isl.ring])) { sum += d.filled[c]; k++ }
         if (k) { expect(sum / k, `seed ${s} ${isl.id}`).toBeGreaterThan(0); n++ }
@@ -231,5 +232,135 @@ describe('cutWedges', () => {
       expect(out[0]).toEqual(line[0]); expect(out.at(-1)).toEqual(line.at(-1))
       for (let i = 1; i + 1 < out.length; i++) expect(isWedge(out[i - 1], out[i], out[i + 1]), `line ${t} vertex ${i}`).toBe(false)
     }
+  })
+})
+
+describe('bay types and coast programmes (spec 9.1, 9.4; user 2026-12-10)', () => {
+  const BAY = (_seed: number): MetroWaterParams => ({ sea: true, inflows: 0, lakeBias: 0.15, islandBias: 0.1, cove: 2000 })
+  /** seeds 1..N whose bay tag cuts this inlet type: 2 in the fast tier, all in the full tier */
+  const seedsOf = (type: string, last = FULL ? 100 : 40): number[] => {
+    const out: number[] = []
+    for (let s = 1; s <= last && (FULL || out.length < 2); s++) if (buildElevation(s, BAY(s)).bayType === type) out.push(s)
+    return out
+  }
+  /** the smallest max chord deviation (m) over every 300 m arc-length run of the line: how straight its straightest 300 m are */
+  function straightest(l: Pt[], run = 300): number {
+    const cum = [0]
+    for (let i = 1; i < l.length; i++) cum.push(cum[i - 1] + hyp(l[i], l[i - 1]))
+    let min = Infinity
+    for (let i = 0; i < l.length; i++) {
+      let j = i
+      while (j < l.length - 1 && cum[j] - cum[i] < run) j++
+      if (cum[j] - cum[i] < run) break
+      const A = l[i], B = l[j], L = hyp(A, B) || 1
+      let d = 0
+      for (let k = i; k <= j; k++) d = Math.max(d, Math.abs((l[k].x - A.x) * (B.y - A.y) - (l[k].y - A.y) * (B.x - A.x)) / L)
+      min = Math.min(min, d)
+    }
+    return min
+  }
+  const natural = ['ria', 'funnel', 'bight', 'lagoon']
+
+  it('the straightness measure has teeth: a chord is 0, a bowed line is not', () => {
+    const line = (f: (t: number) => number) => Array.from({ length: 41 }, (_, i) => ({ x: i * 10, y: f(i * 10) }))
+    expect(straightest(line(() => 0))).toBe(0)
+    expect(straightest(line(x => 40 * trig.sin(x / 60)))).toBeGreaterThan(3)
+  })
+
+  it('a natural bay (ria, funnel, bight, lagoon) is never built and has no straight run over 300 m: every 300 m of its shore bows by >= 3 m', () => {
+    for (const type of natural) for (const s of seedsOf(type)) {
+      const p = BAY(s), e = buildElevation(s, p), h = buildHydrography(s, p)
+      let n = 0
+      for (const c of h.coast) {
+        if (!c.line.some(q => e.natural!(q))) continue
+        n++
+        expect(['quay', 'basin'], `${type} seed ${s} ${c.id}`).not.toContain(c.type)
+        expect(straightest(refineStretch(c, h.metroSeed, 10)), `${type} seed ${s} ${c.id}`).toBeGreaterThanOrEqual(3)
+      }
+      expect(n, `${type} seed ${s}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('every bay type is its own outline: the harbour alone has no natural zone, the others do', () => {
+    for (const type of ['ria', 'funnel', 'bight', 'harbour', 'lagoon']) for (const s of seedsOf(type, 100).slice(0, 1)) {
+      const e = buildElevation(s, BAY(s)), aim = e.coveAt!
+      expect(e.bayType).toBe(type)
+      expect(e.coveAtPt!(aim).sd, `${type} seed ${s}: the aim point is in the water`).toBeLessThan(0)
+      expect(e.natural!(aim), `${type} seed ${s}`).toBe(type !== 'harbour')
+    }
+  })
+
+  it('a lagoon joins the sea through one inlet narrower than 0.2 of its extent', () => {
+    for (const s of seedsOf('lagoon', FULL ? 100 : 40).slice(0, FULL ? 8 : 2)) {
+      const p = BAY(s), e = buildElevation(s, p), h = buildHydrography(s, p), c = h.coveAt!, R = { x: c.x - 2400, y: c.y - 2400, w: 4800, h: 4800 }
+      const rings = bodiesIn(h, R, 20).filter(b => b.kind === 'sea' || b.kind === 'estuary').flatMap(b => b.poly.map(r => r.map(([x, y]) => ({ x, y }))))
+      const S = 25, n = R.w / S, wet = new Uint8Array(n * n), cu = new Float64Array(n * n), lat = new Float64Array(n * n)
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const pt = { x: R.x + i * S + S / 2, y: R.y + j * S + S / 2 }, a = e.coveAtPt!(pt)
+        cu[j * n + i] = a.cu; lat[j * n + i] = a.w; wet[j * n + i] = pointInRings(pt, rings) ? 1 : 0
+      }
+      // the lagoon: the water joined to its middle at 200 m or more inland of the shore (the sea cannot leak in round the barrier unless it is breached)
+      const seen = new Uint8Array(n * n), st = [Math.floor((c.y - R.y) / S) * n + Math.floor((c.x - R.x) / S)]
+      expect(wet[st[0]], `seed ${s}: the aim point is water`).toBe(1)
+      seen[st[0]] = 1
+      while (st.length) {
+        const k = st.pop()!, i = k % n, j = (k / n) | 0
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const a = i + di, b = j + dj
+          if (a < 0 || b < 0 || a >= n || b >= n) continue
+          const m = b * n + a
+          if (!seen[m] && wet[m] && cu[m] >= 200) { seen[m] = 1; st.push(m) }
+        }
+      }
+      let lo = Infinity, hi = -Infinity
+      const rows = new Map<number, number>()
+      for (let k = 0; k < n * n; k++) if (seen[k]) {
+        const row = Math.floor(cu[k] / S); rows.set(row, (rows.get(row) ?? 0) + 1)
+        if (cu[k] >= 400) { lo = Math.min(lo, lat[k]); hi = Math.max(hi, lat[k]) }
+      }
+      const extent = hi - lo
+      let inlet = Infinity
+      for (let row = 8; row < 12; row++) inlet = Math.min(inlet, (rows.get(row) ?? 0) * S) // the barrier band: 200..300 m inland
+      expect(extent, `seed ${s}`).toBeGreaterThan(800)
+      expect(inlet, `seed ${s}: the barrier is breached by an inlet`).toBeGreaterThan(0)
+      expect(inlet / extent, `seed ${s}: inlet ${inlet} m of ${extent} m`).toBeLessThan(0.2)
+    }
+  })
+
+  const SEA1: MetroWaterParams = { sea: true, inflows: 1, lakeBias: 0.15, islandBias: 0.1 }
+  const classSeeds = (cls: string, last = FULL ? 100 : 30): number[] => {
+    const out: number[] = []
+    for (let s = 1; s <= last && (FULL || out.length < 2); s++) if (buildElevation(s, SEA1).coastClass === cls) out.push(s)
+    return out
+  }
+
+  it('sound: a chain of at least 3 offshore islands', () => {
+    for (const s of classSeeds('sound')) expect(buildHydrography(s, SEA1).islands.filter(i => i.in === 'sea').length, `seed ${s}`).toBeGreaterThanOrEqual(3)
+  })
+
+  /** the coast before the waterfront builds stretches over their natural types */
+  const rawCoast = (s: number) => { const e = buildElevation(s, SEA1), d = buildDrainage(s, SEA1, e), rs = buildReaches(s, d); return { rs, e, raw: buildCoast(s, SEA1, e, d, rs, buildLakes(s, SEA1, d, rs).lakes) } }
+
+  it('headland: the promontory is joined to the mainland and has cliffs (at least 2 cliff stretches)', () => {
+    for (const s of classSeeds('headland')) {
+      const { raw } = rawCoast(s)
+      expect(raw.coast.filter(c => c.type === 'cliff').length, `seed ${s}`).toBeGreaterThanOrEqual(2)
+      expect(raw.islands.filter(i => i.in === 'sea' && ringArea(i.ring) !== 0 && Math.abs(ringArea(i.ring)) > 2e7).length, `seed ${s}: no island the size of a headland (> 20 km2)`).toBe(0)
+    }
+  })
+
+  it('estuary: marsh round the mouth, and a spit that is never built', () => {
+    let marsh = 0, seeds = 0
+    for (const s of classSeeds('estuary')) {
+      const h = buildHydrography(s, SEA1), { e, rs, raw } = rawCoast(s) // raw: before the waterfront builds stretches over their types
+      const mouths = raw.estuaries.map(x => rs.find(r => r.id === x.reachId)!.centre.at(-1)!)
+      expect(e.natural, `seed ${s}`).not.toBeNull()
+      for (const c of h.coast) if (c.line.some(q => e.natural!(q))) expect(['quay', 'basin'], `seed ${s} ${c.id}`).not.toContain(c.type)
+      if (!mouths.length) continue
+      seeds++
+      if (raw.coast.some(c => c.type === 'marsh' && c.line.some(q => mouths.some(o => hyp(q, o) < 2500)))) marsh++
+    }
+    expect(seeds).toBeGreaterThan(0)
+    expect(marsh / seeds).toBeGreaterThanOrEqual(FULL ? 0.6 : 0.5) // low ground only: a rock or cliff mouth stays rock
   })
 })

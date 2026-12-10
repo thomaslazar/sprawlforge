@@ -99,13 +99,16 @@ const anyRingOver = (rings: Pt[][], w: Rect, m2: number) => {
 /** Smallest cove in the pocket scan: mouth and depth, as shares of the window edge */
 const COVE_MIN = 0.08
 const MAX_WATER = 0.5
+const LAGOON_MOUTH_M = 40 // a lagoon's inlet is narrower than the COVE_MIN of the window edge
 
 /**
  * The cove of the longest coast run through w (sea on the left of travel): a stretch of the run lying wholly on its right (land) side of the
  * chord between its two ends. Its mouth is that chord, its extent the deepest point behind it. Picks the pocket with the deepest cove whose
- * mouth / extent is 0.25..0.8 and whose mouth and depth are at least COVE_MIN of the window edge; the pocket must not be a circle arc (T15: rms residual / radius >= 0.08).
+ * mouth / extent is 0.25..0.8 (a lagoon: under 0.25, through its inlet) and whose mouth and depth are at least COVE_MIN of the window edge; the pocket must not be a circle arc (T15: rms residual / radius >= 0.08).
+ * The window must hold the tag's inlet (`coveAt`).
  */
 export function bayShape(h: Hydrography, w: Rect): { mouth: number; extent: number; rmsRel: number; run: Pt[] } | null {
+  if (h.coveAt && (h.coveAt.x < w.x || h.coveAt.x > w.x + w.w || h.coveAt.y < w.y || h.coveAt.y > w.y + w.h)) return null // the bay is the tag's inlet, not a pocket of built quays elsewhere
   let best: Pt[] = [], len = 0
   for (const c of indexOf(h).chains) for (const run of clipLine(c, null, w)) {
     const l = run.pts.reduce((s, p, i) => s + (i ? hyp(p, run.pts[i - 1]) : 0), 0)
@@ -114,11 +117,12 @@ export function bayShape(h: Hydrography, w: Rect): { mouth: number; extent: numb
   if (len < w.w * 0.5) return null
   best = resample(best, Math.max(100, len / 50)) // chords may end between the coarse coast vertices, on a straight cove wall
   let cove: { mouth: number; extent: number; rmsRel: number; run: Pt[] } | null = null
+  const lagoon = h.bayType === 'lagoon' // its pocket is entered through a narrow inlet: the mouth is that inlet, mouth / extent < 0.25
   for (let i = 0; i < best.length - 2; i++) {
     let extent = 0
     for (let j = i + 2; j < best.length; j++) {
       const a = best[i], b = best[j], m = hyp(a, b)
-      if (m < w.w * COVE_MIN) continue
+      if (m < (lagoon ? LAGOON_MOUTH_M : w.w * COVE_MIN)) continue
       // the point j - 1 closes the pocket: every point between i and j must stay right of the chord a -> b
       let d = 0
       const ux = (b.x - a.x) / m, uy = (b.y - a.y) / m
@@ -126,7 +130,7 @@ export function bayShape(h: Hydrography, w: Rect): { mouth: number; extent: numb
       extent = d
       let wholly = true
       for (let k = i + 1; k < j && wholly; k++) wholly = (best[k].x - a.x) * -uy + (best[k].y - a.y) * ux <= 0
-      if (!wholly || extent < w.w * COVE_MIN || m / extent < 0.25 || m / extent > 0.8 || (cove && extent <= cove.extent)) continue
+      if (!wholly || extent < w.w * COVE_MIN || (lagoon ? m / extent >= 0.25 : m / extent < 0.25 || m / extent > 0.8) || (cove && extent <= cove.extent)) continue
       const pocket = best.slice(i, j + 1), rmsRel = circleFit(resample(pocket, 50)).rmsRel
       if (rmsRel >= 0.08) cove = { mouth: m, extent, rmsRel, run: pocket }
     }

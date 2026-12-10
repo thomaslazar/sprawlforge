@@ -14,7 +14,7 @@ const WALL_TILT = 0.1763     // tan 10 deg: the largest tilt of the shore agains
 const HYP = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 
 export interface Basin { id: string; ring: Pt[] }
-export interface WaterfrontContext { lakes?: Lake[]; islands?: Island[]; estuaryReachIds?: string[] }
+export interface WaterfrontContext { lakes?: Lake[]; islands?: Island[]; estuaryReachIds?: string[]; /** true where the coast belongs to a natural bay (everything but the harbour type): a stretch with a vertex there is never built */ natural?: (p: Pt) => boolean }
 
 /** Spec 8.3: built with probability 0.25 + 0.7 c */
 const builtAt = (c: number, roll: number) => roll < 0.25 + 0.7 * c
@@ -33,7 +33,8 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
   // 1. which stretches are built, and their final lines (land wedges cut; a join that makes one is cut too: the first stretch ends on the cut's far end, the next starts there)
   const plan = coast.map(s => {
     const rng = mulberry32(hashSeed(seed, 'waterfront', s.id))
-    return { built: builtAt(character(pointAtT(s.line, 0.5)), rng.next()), wantBasin: rng.next() < 0.5, depth: 80 + 320 * rng.next(), lenRoll: rng.next(), posRoll: rng.next() }
+    const mid = pointAtT(s.line, 0.5), roll = rng.next()
+    return { built: builtAt(character(mid), roll) && !s.line.some(q => ctx.natural?.(q)), wantBasin: rng.next() < 0.5, depth: 80 + 320 * rng.next(), lenRoll: rng.next(), posRoll: rng.next() }
   })
   const lines = coast.map((s, i): CoastStretch => plan[i].built ? { ...s, type: 'quay', ampM: 0, line: cutWedges(s.line) } : s)
   for (let i = 0; i < lines.length; i++) {

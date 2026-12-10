@@ -61,7 +61,7 @@ describe('hydrographyFor', () => {
     for (const s of [0, 4294967295]) expect(hydrographyFor(P(s, 'auto')).rect.w).toBe(4000)
   })
 
-  it('T15, T16: a bay window holds a cove that is no circle, mouth / extent 0.25..0.8, open to the sea', () => {
+  it('T15, T16: a bay window holds a cove that is no circle, mouth / extent 0.25..0.8 (a lagoon: under 0.25), open to the sea', () => {
     let seen = 0
     for (let s = 1; s <= 40 && seen < (FULL ? 6 : 1); s++) {
       const w = hydrographyFor(P(s, 'bay'))
@@ -69,11 +69,24 @@ describe('hydrographyFor', () => {
       seen++
       const c = bayShape(w.h, w.rect)!
       expect(c.rmsRel).toBeGreaterThanOrEqual(0.08)
-      expect(c.mouth / c.extent).toBeGreaterThanOrEqual(0.25)
-      expect(c.mouth / c.extent).toBeLessThanOrEqual(0.8)
+      if (w.h.bayType === 'lagoon') expect(c.mouth / c.extent).toBeLessThan(0.25) // entered through a narrow inlet
+      else { expect(c.mouth / c.extent).toBeGreaterThanOrEqual(0.25); expect(c.mouth / c.extent).toBeLessThanOrEqual(0.8) }
       expect(bodiesIn(w.h, w.rect, 100).some(b => b.kind === 'sea' || b.kind === 'estuary')).toBe(true)
     }
     expect(seen).toBeGreaterThan(0)
+  })
+
+  it('the bay window holds the tag\'s inlet: the cove is in the rect, whatever the type', () => {
+    for (let s = 1; s <= 6; s++) {
+      const w = hydrographyFor(P(s, 'bay')), c = w.h.coveAt!
+      expect(c.x >= w.rect.x && c.x <= w.rect.x + w.rect.w && c.y >= w.rect.y && c.y <= w.rect.y + w.rect.h, `seed ${s} (${w.h.bayType})`).toBe(true)
+    }
+  })
+
+  it.skipIf(!FULL)('every bay type of spec 9.4 is found and accepted (bayShape met) at least 3 times in 100 seeds', () => {
+    const n: Record<string, number> = {}
+    for (let s = 1; s <= 100; s++) { const w = hydrographyFor(P(s, 'bay')); if (w.met.includes('bayShape')) n[w.h.bayType!] = (n[w.h.bayType!] ?? 0) + 1 }
+    for (const t of ['ria', 'funnel', 'bight', 'harbour', 'lagoon']) expect(n[t] ?? 0, t).toBeGreaterThanOrEqual(3)
   })
 
   it.skipIf(!FULL)('T23: all tag constraints are met for >= 99 % of seeds per tag combination', async () => {

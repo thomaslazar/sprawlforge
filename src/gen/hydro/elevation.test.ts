@@ -31,7 +31,12 @@ const border = (h: Float64Array, side: 'x0' | 'x1' | 'y0' | 'y1') =>
   Array.from({ length: N }, (_, k) => (side === 'x0' ? h[k * N] : side === 'x1' ? h[k * N + N - 1] : side === 'y0' ? h[k] : h[(N - 1) * N + k]))
 
 describe('buildElevation', () => {
-  it('is deterministic', () => expect(buildElevation(1, SEA)).toEqual(buildElevation(1, SEA)))
+  it('is deterministic', () => {
+    const strip = ({ coveAtPt: _c, natural: _n, ...e }: ReturnType<typeof buildElevation>) => e // closures compare by identity
+    expect(strip(buildElevation(1, SEA))).toEqual(strip(buildElevation(1, SEA)))
+    const a = buildElevation(2, { ...SEA, cove: 2000 }), b = buildElevation(2, { ...SEA, cove: 2000 }), pt = { x: 15000, y: 15000 }
+    expect(strip(a)).toEqual(strip(b)); expect(a.coveAtPt!(pt)).toEqual(b.coveAtPt!(pt))
+  })
   it('sea side below 0, opposite side above 0', () => {
     for (const seed of FULL ? Array.from({ length: 30 }, (_, i) => i + 1) : Array.from({ length: 20 }, (_, i) => i + 1)) {
       const { h, seaDir } = buildElevation(seed, SEA)
@@ -51,5 +56,10 @@ describe('buildElevation', () => {
     const n: Partial<Record<CoastClass, number>> = {}
     for (let s = 1; s <= 100; s++) { const c = buildElevation(s, SEA).coastClass; n[c] = (n[c] ?? 0) + 1 }
     for (const c of ['shelf', 'bight', 'headland', 'estuary', 'sound'] as const) expect(n[c] ?? 0).toBeGreaterThanOrEqual(10)
+  })
+  it.skipIf(!FULL)('every bay type of spec 9.4 appears >= 3 times over seeds 1..100', () => {
+    const n: Record<string, number> = {}
+    for (let s = 1; s <= 100; s++) { const t = buildElevation(s, { ...SEA, cove: 2000 }).bayType!; n[t] = (n[t] ?? 0) + 1 }
+    for (const t of ['ria', 'funnel', 'bight', 'harbour', 'lagoon']) expect(n[t] ?? 0, t).toBeGreaterThanOrEqual(3)
   })
 })

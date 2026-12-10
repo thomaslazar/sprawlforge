@@ -1,9 +1,9 @@
-import { bboxOf, pointInRings, polylineLength, ringArea, ringCentroid, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
+import { bboxOf, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
 import { refine } from './detail'
 import type { Drainage } from './drainage'
-import type { buildElevation } from './elevation'
+import { BARRIER_M, type buildElevation } from './elevation'
 import { refineIsland, refineLake } from './lakes'
 import { CELL, METRO_SIZE, N, type CoastStretch, type Island, type Lake, type MetroWaterParams, type Reach, type ShoreType } from './types'
 
@@ -20,6 +20,8 @@ const DX = [1, -1, 0, 0, 1, -1, 1, -1], DY = [0, 0, 1, -1, 1, 1, -1, -1]
 export const COAST_H: Record<ShoreType, number> = { rock: 0.75, cliff: 0.75, beach: 0.9, marsh: 0.8, quay: 0.9, basin: 0.9 }
 /** level-1 refine amplitude as a fraction of the median coarse segment, before the inland elevation scaling */
 const AMP: Record<ShoreType, number> = { rock: 0.45, cliff: 0.5, beach: 0.2, marsh: 0.17, quay: 0, basin: 0 }
+const BAY_AMP = 0.4             // a natural bay's stretches keep at least this share of their median segment as level-1 amplitude
+const MOUTH_MARSH_M = 2500      // low shore this close to an estuary mouth is marsh
 const SIMPLIFY_M = 80           // the 250 m contour is thinned to this tolerance: refine then roughens kilometre-scale segments
 
 export interface Estuary {
@@ -243,7 +245,7 @@ function skerry(c: Pt, areaM2: number, ang: number, rng: ReturnType<typeof mulbe
  * typed 1-3 km stretches C<index>; offshore islands (contour components plus rock chains off high ground, density from islandBias) kept
  * disjoint from each other, the coast and the lakes; estuary funnels for order >= 3 reaches that end at the sea.
  */
-export function buildCoast(seed: number, p: MetroWaterParams, _elev: ReturnType<typeof buildElevation>, d: Drainage, reaches: Reach[], lakes: Lake[] = []): { coast: CoastStretch[]; islands: Island[]; estuaryReachIds: string[]; estuaries: Estuary[] } {
+export function buildCoast(seed: number, p: MetroWaterParams, elev: ReturnType<typeof buildElevation>, d: Drainage, reaches: Reach[], lakes: Lake[] = []): { coast: CoastStretch[]; islands: Island[]; estuaryReachIds: string[]; estuaries: Estuary[] } {
   if (!p.sea) return { coast: [], islands: [], estuaryReachIds: [], estuaries: [] }
   const NN = N * N, sea = new Uint8Array(NN)
   for (let c = 0; c < NN; c++) sea[c] = d.filled[c] < 0 ? 1 : 0
@@ -275,6 +277,16 @@ export function buildCoast(seed: number, p: MetroWaterParams, _elev: ReturnType<
   }
   const { open, closed } = contours((i, j) => f[j * N + i])
   const rng = mulberry32(hashSeed(seed, 'coast-split')), lines = open.filter(l => l.length > 1).sort((a, b) => polylineLength(b) - polylineLength(a))
+  // --- estuaries: order >= 3 reaches that end at the sea
+  const mouth = new Set(d.nodes.filter(n => n.kind === 'mouth').map(n => n.id)), estuaries: Estuary[] = []
+  for (const r of reaches) {
+    if (r.order < 3 || !mouth.has(r.to)) continue
+    const er = mulberry32(hashSeed(seed, 'estuary', r.id)), L = 1000 + 2000 * er.next(), lnRatio = LN3 + (LN8 - LN3) * er.next(), ratio = Math.E ** lnRatio, len = L * lnRatio
+    let from = r.centre.length - 1, run = 0
+    while (from > 0 && run < len) { run += hyp(r.centre[from], r.centre[from - 1]); from-- }
+    if (from < r.centre.length - 1) estuaries.push({ reachId: r.id, from, L, ratio })
+  }
+  const mouths = estuaries.map(e => reaches.find(r => r.id === e.reachId)!.centre.at(-1)!)
   // --- stretches, typed from the ground 1.2 km inland and from how open the sea is around them
   const fh = sampler(d.filled), isSea = (x: number, y: number) => { const i = Math.floor(x / CELL), j = Math.floor(y / CELL); return i >= 0 && j >= 0 && i < N && j < N ? sea[j * N + i] : 1 }
   const coast: CoastStretch[] = []
@@ -285,9 +297,12 @@ export function buildCoast(seed: number, p: MetroWaterParams, _elev: ReturnType<
     let seaN = 0, all = 0
     for (let dj = -8; dj <= 8; dj++) for (let di = -8; di <= 8; di++) if (di * di + dj * dj <= 64) { all++; seaN += isSea(m.x + di * CELL, m.y + dj * CELL) }
     const open_ = seaN / all
-    const type: ShoreType = z >= 14 ? 'cliff' : z >= 6.5 ? 'rock' : open_ > 0.58 ? 'marsh' : 'beach'
-    const segs = part.slice(1).map((q, k) => hyp(q, part[k])).sort((x, y) => x - y)
-    coast.push({ id, line: part, type, ampM: AMP[type] * segs[segs.length >> 1] * (0.6 + 0.8 * clamp(z / 20, 0, 1)) * (0.85 + 0.3 * srng.next()) })
+    let type: ShoreType = z >= 14 ? 'cliff' : z >= 6.5 ? 'rock' : open_ > 0.58 || part.some(q => mouths.some(o => hyp(q, o) < MOUTH_MARSH_M)) ? 'marsh' : 'beach' // low ground within 2.5 km of an estuary mouth is marsh (spec 9.1, class 4)
+    // a natural bay: marsh round a lagoon's inner shore and at a bight's head, and a floor on the amplitude, so the wall is never left a bare chord
+    const cv = elev.coveAtPt?.(m), inBay = !!elev.natural && part.some(q => elev.natural!(q))
+    if (cv && ((elev.bayType === 'lagoon' && cv.sd < 200 && cv.cu > BARRIER_M - 150) || (elev.bayType === 'bight' && cv.sd < 200 && cv.cu > 0.55 * cv.head))) type = 'marsh'
+    const segs = part.slice(1).map((q, k) => hyp(q, part[k])).sort((x, y) => x - y), med = segs[segs.length >> 1]
+    coast.push({ id, line: part, type, ampM: Math.max(AMP[type] * med * (0.6 + 0.8 * clamp(z / 20, 0, 1)) * (0.85 + 0.3 * srng.next()), inBay ? BAY_AMP * med : 0) })
   }
   settle(coast, seed)
   // --- islands: contour components (land inside) plus rock chains off high-ground stretches
@@ -317,6 +332,16 @@ export function buildCoast(seed: number, p: MetroWaterParams, _elev: ReturnType<
       cand.push({ id: `I${cell}s${k}`, ring: skerry(c, A, ang + 1.57 * irng.next(), irng), in: 'sea' })
     }
   }
+  // sound (spec 9.1, class 5): a chain of 4-9 irregular islands 1.3-2.6 km off the mainland shore, 1.8-4 km apart along it, 0.3-2.7 km2 each
+  if (elev.coastClass === 'sound' && lines.length) {
+    const cr = mulberry32(hashSeed(seed, 'coast-chain')), main = lines[0], total = polylineLength(main)
+    for (let at = 600 + 1200 * cr.next(), k = 0; at < total - 600; k++, at += 1800 + 2200 * cr.next()) {
+      const t = at / total, a = pointAtT(main, Math.max(0, t - 0.01)), b = pointAtT(main, Math.min(1, t + 0.01)), m = pointAtT(main, t), l = hyp(a, b) || 1
+      const tx = (b.x - a.x) / l, ty = (b.y - a.y) / l, off = 1300 + 1300 * cr.next(), A = 3e5 * (1 + 8 * cr.next() ** 2), c = { x: m.x - ty * off, y: m.y + tx * off }, ring = skerry(c, A, trig.atan2(ty, tx), cr)
+      if (c.x < 200 || c.y < 200 || c.x > METRO_SIZE - 200 || c.y > METRO_SIZE - 200 || fh(c) > -1) continue
+      cand.push({ id: `I${Math.min(N - 1, Math.floor(c.y / CELL)) * N + Math.min(N - 1, Math.floor(c.x / CELL))}c${k}`, ring, in: 'sea' })
+    }
+  }
   // disjoint pass, in order: a candidate that meets the coast, an earlier island or a lake (at 20 m) is dropped
   const islands: Island[] = [], keep: { draw: Pt[]; box: ReturnType<typeof bboxOf> }[] = []
   for (const l of lakes) { const ring = refineLake(l, seed, 20); keep.push({ draw: ring, box: bboxOf(ring) }) }
@@ -324,19 +349,10 @@ export function buildCoast(seed: number, p: MetroWaterParams, _elev: ReturnType<
   for (const c of cand) {
     if (seen.has(c.id)) continue
     const draw = refineIsland(c, seed, 20), box = bboxOf(draw)
-    if (crossOwners([draw]).size || near(draw, 30) || (c.id.includes('s') && !draw.every(q => fh(q) < -0.3))) continue
+    if (crossOwners([draw]).size || near(draw, 30) || (/[sc]\d+$/.test(c.id) && !draw.every(q => fh(q) < -0.3))) continue
     const hit = keep.some(k => k.box.x < box.x + box.w && k.box.x + k.box.w > box.x && k.box.y < box.y + box.h && k.box.y + k.box.h > box.y && ringsMeet(draw, k.draw))
     if (hit) continue
     seen.add(c.id); keep.push({ draw, box }); islands.push(c)
-  }
-  // --- estuaries: order >= 3 reaches that end at the sea
-  const mouth = new Set(d.nodes.filter(n => n.kind === 'mouth').map(n => n.id)), estuaries: Estuary[] = []
-  for (const r of reaches) {
-    if (r.order < 3 || !mouth.has(r.to)) continue
-    const er = mulberry32(hashSeed(seed, 'estuary', r.id)), L = 1000 + 2000 * er.next(), lnRatio = LN3 + (LN8 - LN3) * er.next(), ratio = Math.E ** lnRatio, len = L * lnRatio
-    let from = r.centre.length - 1, run = 0
-    while (from > 0 && run < len) { run += hyp(r.centre[from], r.centre[from - 1]); from-- }
-    if (from < r.centre.length - 1) estuaries.push({ reachId: r.id, from, L, ratio })
   }
   return { coast, islands, estuaryReachIds: estuaries.map(e => e.reachId), estuaries }
 }

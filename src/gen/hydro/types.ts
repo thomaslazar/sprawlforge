@@ -29,8 +29,12 @@ export interface Hydrography {
   basins: Basin[]               // dock cuts of the 'basin' coast stretches (id: stretch id + 'b')
   coveAt?: Pt                   // the bay tag's inlet, metro metres (the window search aims at it)
   coveHead?: Pt                 // just beyond its head, where a river enters
+  bayType?: BayType             // which inlet the bay tag cut (section 9.4)
   character: CharacterField     // section 8.3
 }
+
+/** Spec 9.4: what the bay tag's inlet is */
+export type BayType = 'ria' | 'funnel' | 'bight' | 'harbour' | 'lagoon'
 
 export type CoastClass = 'none' | 'shelf' | 'bight' | 'headland' | 'estuary' | 'sound'
 
