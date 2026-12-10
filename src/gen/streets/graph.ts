@@ -62,6 +62,18 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
   return weldGraph(roads, boundaries, snapTol).graph
 }
 
+/** removes, in place, every vertex between two equal ones (the walk out to a dead-end graph vertex and back: S216 on S2982258224, v19) and a short near-reversal; chains a-b-c-b-a collapse to a */
+export function dropOutAndBack(all: Pt[]): Pt[] {
+  for (let i = 1; i + 1 < all.length;) {
+    const a = all[i - 1], b = all[i], c = all[i + 1]
+    if (a.x === c.x && a.y === c.y) { all.splice(i, 2); i = Math.max(1, i - 1); continue }
+    // a short stub that turns back on itself (a spike over 170 deg, one leg under 15 m: S195 on S2982258224) is cut off at its base
+    const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y, lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy)
+    if (Math.min(lu, lv) < 15 && ux * vx + uy * vy < -0.985 * lu * lv) { all.splice(i, 1); i = Math.max(1, i - 1) } else i++
+  }
+  return all
+}
+
 /**
  * The streets as the planar graph laid them: every point moved to the vertex it welded to, an edge split
  * or cut on the way (another road's end, a crossing) as a vertex of its own, a free end extended to the
@@ -91,10 +103,7 @@ export function snapStreets(roads: Road[], boundaries: Pt[][], snapTol = 5): Roa
     const all = [...ext(link.get(seq[0]), pts[0], pts[1] ?? pts[0]), ...pts, ...ext(link.get(seq[seq.length - 1]), pts[n - 1], pts[n - 2] ?? pts[n - 1])]
       .filter((q, i, a) => i === 0 || q.x !== a[i - 1].x || q.y !== a[i - 1].y)
     if (all.length < 2) return r
-    // an out-and-back (a vertex between two equal ones) is a hairpin the weld left behind: the walk to a dead-end graph vertex and back (S216 on S2982258224, v19)
-    for (let i = 1; i + 1 < all.length;) {
-      if (all[i - 1].x === all[i + 1].x && all[i - 1].y === all[i + 1].y) { all.splice(i, 2); i = Math.max(1, i - 1) } else i++
-    }
+    dropOutAndBack(all)
     if (all.length < 2) return r
     const points = all.map((q) => ({ x: q.x, y: q.y }))
     return points.length === r.points.length && points.every((q, i) => q.x === r.points[i].x && q.y === r.points[i].y) ? r : { ...r, points }

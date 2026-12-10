@@ -3,6 +3,7 @@ import { ringArea, type Pt } from '../geometry'
 import { sampleTerrain } from '../hydro/sample'
 import type { Road, SectorParams } from '../types'
 import {
+  dropOutAndBack,
   buildPlanarGraph, clipFacesToLand, degree4Vertices, snapStreets, facesOf, dropSlivers, pruneDanglers, simplifyFace, repeatSpans, isPalindromeSpan, windowRing,
 } from './graph'
 
@@ -195,5 +196,14 @@ describe('streets/graph', () => {
       expect(Math.abs(ringArea(footprint))).toBeGreaterThan(0)
       for (const ring of [poly, footprint]) expect(ring[0]).not.toEqual(ring[ring.length - 1])
     }
+  })
+})
+
+describe('dropOutAndBack', () => {
+  const P = (...c: number[][]) => c.map(([x, y]) => ({ x, y }))
+  it('drops a-b-a to a and a-b-c-b-a to a, keeps the rest of the line', () => {
+    expect(dropOutAndBack(P([0, 0], [5, 0], [0, 0], [3, 4]))).toEqual(P([0, 0], [3, 4]))
+    expect(dropOutAndBack(P([0, 50], [0, 0], [5, 0], [6, 1], [5, 0], [0, 0], [3, 4]))).toEqual(P([0, 50], [0, 0], [3, 4]))
+    expect(dropOutAndBack(P([0, 0], [1, 0], [2, 1]))).toEqual(P([0, 0], [1, 0], [2, 1]))
   })
 })
