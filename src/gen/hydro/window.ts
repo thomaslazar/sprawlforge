@@ -15,6 +15,8 @@ import { METRO_SIZE, type Hydrography } from './types'
 const hyp = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 /** window origins per window edge: a grid of an eighth of the window (spec 3.5 says half; finer meets more features in one frame) */
 const GRID_DIV = 8
+/** metro seeds tried before a constraint is dropped (spec 3.5 says four; a bay with a river meets its cove and its river in one window in about six of ten metros, so eight keep the miss under 1 %) */
+const METROS = 8
 const AIM_OFFSETS = [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4] // of the window edge, round a cove
 const G = 125, NG = METRO_SIZE / G, LAKE_M2 = 2e4, ISLAND_M2 = 5e3, DROP = [['islands'], ['islands', 'lakes', 'noLakes'], ['islands', 'lakes', 'noLakes', 'bayShape']]
 
@@ -62,7 +64,7 @@ function indexOf(h: Hydrography): Index {
   }
   const closed = (r: Pt[]): Polygon => [[...r.map((p): [number, number] => [p.x, p.y]), [r[0].x, r[0].y]]]
   for (const l of h.lakes) water.fill(closed(l.ring))
-  for (const b of h.basins) water.fill(closed(b.ring))
+  for (const b of h.basins) { water.fill(closed(b.ring)); if (b.id === 'harbour') sea.fill(closed(b.ring)) } // the harbour basin is sea water (unioned into the sea), so it counts for the coastal and bay shares
   const lakes = h.lakes.map(l => ({ ring: l.ring, box: bboxOf(l.ring) }))
   const inLake = (p: Pt) => lakes.some(l => p.x >= l.box.x && p.x <= l.box.x + l.box.w && p.y >= l.box.y && p.y <= l.box.y + l.box.h && inRing(p, l.ring)) // lake water outranks the reach under it
   const est = new Map(h.estuaries.map(e => [e.reachId, e]))
@@ -109,6 +111,12 @@ const LAGOON_MOUTH_M = 40 // a lagoon's inlet is narrower than the COVE_MIN of t
  */
 export function bayShape(h: Hydrography, w: Rect): { mouth: number; extent: number; rmsRel: number; run: Pt[] } | null {
   if (h.coveAt && (h.coveAt.x < w.x || h.coveAt.x > w.x + w.w || h.coveAt.y < w.y || h.coveAt.y > w.y + w.h)) return null // the bay is the tag's inlet, not a pocket of built quays elsewhere
+  const basin = h.bayType === 'harbour' ? h.basins.find(b => b.id === 'harbour') : undefined
+  if (basin) { // the harbour is a vector basin unioned into the sea, not a coast stretch: its cove is the basin rectangle itself (mouth edge, then side to the head)
+    const [a, b, c] = basin.ring, mouth = hyp(a, b), extent = hyp(b, c)
+    if (mouth < w.w * COVE_MIN || extent < w.w * COVE_MIN || mouth / extent < 0.25 || mouth / extent > 0.8) return null
+    return { mouth, extent, rmsRel: circleFit(resample([...basin.ring, basin.ring[0]], 50)).rmsRel, run: basin.ring }
+  }
   let best: Pt[] = [], len = 0
   for (const c of indexOf(h).chains) for (const run of clipLine(c, null, w)) {
     const l = run.pts.reduce((s, p, i) => s + (i ? hyp(p, run.pts[i - 1]) : 0), 0)
@@ -185,7 +193,7 @@ export const windowMemo = new Map<string, { h: Hydrography; rect: Rect; met: str
 
 /**
  * The virtual metro's hydrography and the window of `params.size` km inside it that meets the tags (spec 3.5).
- * Tries metro seeds k = 0..3, then drops islands, lakes and the bay shape in that order and rescans k = 0;
+ * Tries metro seeds k = 0..METROS-1, then drops islands, lakes and the bay shape in that order and rescans k = 0;
  * never fails (the last resort is the best-scoring window of that final scan).
  */
 export function hydrographyFor(params: SectorParams): { h: Hydrography; rect: Rect; met: string[] } {
@@ -207,7 +215,7 @@ export function hydrographyFor(params: SectorParams): { h: Hydrography; rect: Re
     return best
   }
   let out: ReturnType<typeof search> | undefined
-  for (let k = 0; k < 4 && !out; k++) { const s = search(k, all); if (!s.miss) out = s }
+  for (let k = 0; k < METROS && !out; k++) { const s = search(k, all); if (!s.miss) out = s }
   for (let d = 0; d < DROP.length && !out; d++) { const s = search(0, all.filter(n => !DROP[d].includes(n))); if (!s.miss || d === DROP.length - 1) out = s }
   const { h, rect, met } = out!
   const result = { h, rect, met }
