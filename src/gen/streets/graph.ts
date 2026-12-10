@@ -91,6 +91,11 @@ export function snapStreets(roads: Road[], boundaries: Pt[][], snapTol = 5): Roa
     const all = [...ext(link.get(seq[0]), pts[0], pts[1] ?? pts[0]), ...pts, ...ext(link.get(seq[seq.length - 1]), pts[n - 1], pts[n - 2] ?? pts[n - 1])]
       .filter((q, i, a) => i === 0 || q.x !== a[i - 1].x || q.y !== a[i - 1].y)
     if (all.length < 2) return r
+    // an out-and-back (a vertex between two equal ones) is a hairpin the weld left behind: the walk to a dead-end graph vertex and back (S216 on S2982258224, v19)
+    for (let i = 1; i + 1 < all.length;) {
+      if (all[i - 1].x === all[i + 1].x && all[i - 1].y === all[i + 1].y) { all.splice(i, 2); i = Math.max(1, i - 1) } else i++
+    }
+    if (all.length < 2) return r
     const points = all.map((q) => ({ x: q.x, y: q.y }))
     return points.length === r.points.length && points.every((q, i) => q.x === r.points[i].x && q.y === r.points[i].y) ? r : { ...r, points }
   })
