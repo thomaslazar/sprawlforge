@@ -72,6 +72,7 @@ function shoresIn(h: Hydrography, rect: Rect, detailM: number, bodies: WaterBody
     for (const p of clipLine(line, null, rect, closed)) res.push({ id, bodyId, line: p.pts, type })
   }
   for (const s of h.coast) if (meets(box(s.line, 0), rect)) add(s.id, s.type === 'basin' ? s.id + 'b' : 'sea', refineStretch(s, seed, detailM), s.type)
+  for (const b of h.basins) if (meets(box(b.ring, 10), rect)) add(b.id, b.id, b.ring, 'basin', true) // the walls on land; the side on the sea is no water boundary and keepWaterLand drops it
   for (const l of h.lakes) {
     if (!meets(box(l.ring, 3 * l.ampM + 10), rect)) continue
     add(l.id, l.id, refineLake(l, seed, detailM), LAKE_SHORE[l.programme] ?? 'marsh', true)

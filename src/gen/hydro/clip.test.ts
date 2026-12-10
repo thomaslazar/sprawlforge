@@ -127,6 +127,14 @@ describe('sectorWater', () => {
     expect(Math.abs(area(t.land) - 1400 * 1400)).toBeLessThan(1)
   })
 
+  it('every dock basin has its land walls as basin shore slices, the three sides that are not open to the sea', () => {
+    const p: MetroWaterParams = { sea: true, inflows: 1, lakeBias: 0.5, islandBias: 0.3 }, h = buildHydrography(1, p), b = h.basins[0], c = b.ring[0]
+    expect(b).toBeDefined()
+    const t = waterIn(h, { x: c.x - 600, y: c.y - 600, w: 1200, h: 1200 }, 10), own = t.shores.filter(x => x.type === 'basin' && x.bodyId === b.id)
+    expect(own.length).toBeGreaterThan(0)
+    expect(own.reduce((n, x) => n + x.line.length - 1, 0)).toBeGreaterThanOrEqual(3)
+  })
+
   it('shores lie on water-land edges only', () => {
     let checked = 0
     for (const s of seeds.slice(0, FULL ? 10 : 2)) {
