@@ -99,19 +99,27 @@ function bankRuns(r: Reach, ring: Pt[], rect: Rect): { line: Pt[]; kind: ShoreTy
 
 const LAKE_SHORE: Record<string, ShoreType> = { quarry: 'cliff', reservoir: 'rock' }
 
+/** the refined line of a stretch or island per detail: it strays past the coarse line's box, so the window test must use it, not the coarse one */
+const refinedMemo = new WeakMap<object, Map<number, Pt[]>>()
+function refined(o: object, detailM: number, make: () => Pt[]): Pt[] {
+  let m = refinedMemo.get(o); if (!m) refinedMemo.set(o, m = new Map())
+  let l = m.get(detailM); if (!l) m.set(detailM, l = make())
+  return l
+}
+
 /** typed shore lines meeting rect (metro metres), clipped to it */
 function shoresIn(h: Hydrography, rect: Rect, detailM: number, bodies: WaterBody[]): ShoreSlice[] {
   const res: ShoreSlice[] = [], seed = h.metroSeed
   const add = (id: string, bodyId: string, line: Pt[], type: ShoreType, closed = false) => {
     for (const p of clipLine(line, null, rect, closed)) res.push({ id, bodyId, line: p.pts, type })
   }
-  for (const s of h.coast) if (meets(box(s.line, 0), rect)) add(s.id, s.type === 'basin' ? s.id + 'b' : 'sea', refineStretch(s, seed, detailM), s.type)
+  for (const s of h.coast) { const line = refined(s, detailM, () => refineStretch(s, seed, detailM)); if (meets(box(line, 0), rect)) add(s.id, s.type === 'basin' ? s.id + 'b' : 'sea', line, s.type) }
   for (const b of h.basins) if (meets(box(b.ring, 10), rect)) add(b.id, b.id, b.ring, 'basin', true) // the walls on land; the side on the sea is no water boundary and keepWaterLand drops it
   for (const l of h.lakes) {
     if (!meets(box(l.ring, 3 * l.ampM + 10), rect)) continue
     add(l.id, l.id, refineLake(l, seed, detailM), LAKE_SHORE[l.programme] ?? 'marsh', true)
   }
-  for (const i of h.islands) if (meets(box(i.ring, 20), rect)) add(i.id, i.in, refineIsland(i, seed, detailM), 'rock', true)
+  for (const i of h.islands) { const ring = refined(i, detailM, () => refineIsland(i, seed, detailM)); if (meets(box(ring, 0), rect)) add(i.id, i.in, ring, 'rock', true) }
   const reach = new Map(h.reaches.map(r => [r.id.replace(/e$/, ''), r]))
   for (const b of bodies) {
     if (b.kind !== 'river' && b.kind !== 'canal' && b.kind !== 'estuary') continue

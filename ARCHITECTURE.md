@@ -96,10 +96,14 @@ megablock, compound lots), `index.ts` (orchestration, seeded streams).
   after (`finalize` does not simplify).
 - **Window containment**: every generated point lies inside
   `[0, sizeM]²`. Tracing stops at the window edge and faces are bounded
-  by `windowRing` (the river course deliberately carries ±500 m
-  off-window margin).
+  by `windowRing` (water is clipped to the overscanned rect, so reach
+  centres can lie past the edge; `inWindow` guards seeds).
+- **Water never depends on the query rect**: adjacent sectors of one
+  metro agree (whole features, 64-station reach chunks, bank kinds per
+  vertex, shore lines culled by their refined box).
 - **Streamlines never enter water** except from a crossing seed
-  (`riverCrossingSeeds`); everything else stops at the shore.
+  (`crossingSeeds`) or a highway/arterial bridge (`crossesReach`);
+  everything else stops at the shore.
 - **Every block carries `districtId`** by centroid containment (nearest
   district fallback); ids are identifiers, never array indices.
 - **Polyline degeneracy**: the bridges/clipping pipeline must treat a
@@ -118,8 +122,7 @@ megablock, compound lots), `index.ts` (orchestration, seeded streams).
 ## Deliberate ceilings
 
 Marked with greppable `ponytail:` comments at the site — the ledger of
-known shortcuts (river corridor constant width, islet moat overlaps,
-label-width estimates, silent lot drops, …). One structural one:
+known shortcuts (label-width estimates, silent lot drops, …). One structural one:
 all polygon clipping goes through `src/gen/clip.ts` (clipper2-js on a 1 mm grid;
 it never throws, but its output rings need the adapter's cleanup).
 Deliberate exception: clipper2-js is pinned at exactly 1.2.4 and `clip.ts`

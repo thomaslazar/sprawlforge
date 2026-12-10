@@ -63,11 +63,6 @@ export function divider(l: Pt[], rulerM: number): number {
   return n * rulerM + hyp(cur, l.at(-1)!)
 }
 
-/** fractal dimension from the divider lengths: D = 1 - slope(log L over log ruler) */
-export function dividerDimension(l: Pt[], rulers = [50, 100, 200, 400, 800]): number {
-  return 1 - slope(rulers.map(Math.log), rulers.map((r) => Math.log(divider(l, r))))
-}
-
 /** path length / end-to-end chord */
 export const sinuosity = (l: Pt[]) => polylineLength(l) / hyp(l[0], l.at(-1)!)
 

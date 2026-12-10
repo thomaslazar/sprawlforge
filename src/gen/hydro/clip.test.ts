@@ -122,6 +122,24 @@ describe('sectorWater', () => {
     }
   })
 
+  it('shore lines never depend on the rect: coast shore C9.1 in the neighbour, ends agree on the shared edge (seed 4)', () => {
+    const h = buildHydrography(4, params(4)), ends = (t: Terrain, ex: number) => t.shores!.flatMap(l => [l.line[0], l.line.at(-1)!].filter(p => Math.abs(p.x - ex) < 1e-6).map(p => ({ y: p.y, type: l.type, body: l.bodyId })))
+    let checked = 0
+    for (const [x, y] of spots.slice(0, FULL ? 6 : 2)) {
+      const A = sectorWater(h, { x, y, w: 4000, h: 4000 }, 0, res), B = sectorWater(h, { x: x + 4000, y, w: 4000, h: 4000 }, 0, res)
+      if (x === 4000 && y === 4000) for (const T of [A, B]) expect(T.shores!.some(l => l.id === 'C9.1')).toBe(true) // the refined line reaches the right rect, the coarse one does not
+      // a sliver the edge cuts off is dropped on its own side by design (see mergeEnds): ends within 3 m of a neighbour on the same side are no witness
+      const solo = (e: ReturnType<typeof ends>) => e.filter((p, i) => e.every((q, j) => i === j || Math.abs(q.y - p.y) > 3)), eb = solo(ends(B, 0))
+      for (const p of solo(ends(A, 4000))) {
+        checked++
+        const q = eb.find(q => Math.abs(q.y - p.y) < 0.01)
+        expect(q, `shore end at y=${p.y}`).toBeDefined()
+        expect([q!.type, q!.body]).toEqual([p.type, p.body])
+      }
+    }
+    expect(checked).toBeGreaterThan(0)
+  })
+
   it('a rect outside the metro is all land', () => {
     const h = buildHydrography(2, params(2)), t = sectorWater(h, { x: 33000, y: 5000, w: 1000, h: 1000 }, 200, res)
     expect(t.water).toEqual([]); expect(t.bodies).toEqual([])

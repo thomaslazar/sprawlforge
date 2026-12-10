@@ -5,7 +5,6 @@ export interface Theme {
   label: string
   bg: string
   water: string
-  waterShallow: string
   /** river, canal and basin water; sea and estuary use `water` */
   waterRiver: string
   waterLake: string
@@ -41,7 +40,6 @@ const neon: Theme = {
   label: 'Neon',
   bg: '#0a0c12',
   water: '#0d1c2b',
-  waterShallow: '#163449',
   waterRiver: '#0e2230',
   waterLake: '#132954',
   bank: { quay: '#d4c08a', riprap: '#9a8672', beach: '#8a7d4a', marsh: '#3f9fc4', cliff: '#b0804f', rock: '#7d8ea6' },
@@ -74,7 +72,6 @@ const print: Theme = {
   label: 'Print',
   bg: '#ffffff',
   water: '#dce8f0',
-  waterShallow: '#c7dbe8',
   waterRiver: '#d6e7ee',
   waterLake: '#b6cce5',
   bank: { quay: '#1b4b78', riprap: '#7a6a58', beach: '#e3d08a', marsh: '#2f7fa8', cliff: '#8a5a3a', rock: '#6a6a6a' },
@@ -111,7 +108,6 @@ const blueprint: Theme = {
   label: 'Blueprint',
   bg: '#0b2e59',
   water: '#082444',
-  waterShallow: '#0e3a6b',
   waterRiver: '#082a47',
   waterLake: '#052573',
   bank: { quay: '#f2c94c', riprap: '#7fa6cf', beach: '#3f78b0', marsh: '#6fd0e8', cliff: '#a8d0f5', rock: '#8fbbe8' },
@@ -144,7 +140,6 @@ const synthwave: Theme = {
   label: 'Synthwave',
   bg: '#14091f',
   water: '#190f33',
-  waterShallow: '#2c1a4a',
   waterRiver: '#1a1536',
   waterLake: '#341d57',
   bank: { quay: '#e6b86a', riprap: '#b0789a', beach: '#8a6a9a', marsh: '#4aa8d8', cliff: '#c9a8ff', rock: '#8e72c8' },
@@ -177,7 +172,6 @@ const tokyoNight: Theme = {
   label: 'Tokyo Night',
   bg: '#1a1b26',
   water: '#13141f',
-  waterShallow: '#232b45',
   waterRiver: '#131b28',
   waterLake: '#1d2346',
   bank: { quay: '#e0af68', riprap: '#9a8478', beach: '#8a8668', marsh: '#4aa3c8', cliff: '#b08a64', rock: '#7a85b8' },

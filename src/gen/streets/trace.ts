@@ -587,8 +587,8 @@ export function traceStreamline(
   field: RoadField, axis: 'major' | 'minor', seed: Seed, terrain: Terrain, sizeM: number,
   index: RoadIndex, opts: TraceOpts, rng: Rng, irregularityAt: (p: Pt) => number, decayEnds?: Pt[],
 ): Pt[] | null {
-  // reach centres (and so crossingSeeds) carry a margin past the
-  // window edge (Terrain's own doc comment) — a seed out there would put an
+  // reach centres (and so crossingSeeds) are clipped to the overscanned
+  // rect, which reaches past the window edge — a seed out there would put an
   // out-of-window point straight into the result, breaking window
   // containment. No road for a seed that isn't even on the map.
   if (!inWindow(seed.at, sizeM)) return null

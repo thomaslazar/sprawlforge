@@ -9,7 +9,8 @@ import { buildCoast, cutWedges, estuaryWidths, isWedge, refineStretch } from './
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
 import { buildLakes, refineIsland, refineLake } from './lakes'
-import { dividerDimension, q, shape } from './metrics'
+import { q, shape } from './metrics'
+import { dividerDimension } from '../../test/dividerDimension'
 import { buildReaches } from './reach'
 import { METRO_SIZE, type MetroWaterParams } from './types'
 

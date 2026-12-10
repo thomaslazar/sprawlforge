@@ -103,6 +103,12 @@ mix of stretches). Kept out of that v1, do not forget:
   770 → 1075 m) need a routing round.
 - *Pinned exceptions*: S42 B4207 T26, S782 B0328 office-park parking,
   T34 S782 B19205 + seed 4 B3501, S42 B6816 supermarket rest.
+- *Fallback water cap*: the last DROP scan in `hydrographyFor`
+  (`hydro/window.ts`) keeps the window with the most met names, which can
+  still break the land cap (at most 50 % water); prefer windows that meet it.
+- *Zoning shore perf*: `isShore` in `sector/zoning.ts` scans every shore
+  segment per call (~0.35 ms, software hypot); compare squared distances
+  or reuse the field's shore grid.
 
 The current water (terrain v2 coast + river + lakes) is boring and looks the
 same every time: one curved coast, one meandering band, round lakes. Redo

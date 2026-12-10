@@ -200,7 +200,7 @@ export const windowMemo = new Map<string, { h: Hydrography; rect: Rect; met: str
 export function hydrographyFor(params: SectorParams): { h: Hydrography; rect: Rect; met: string[] } {
   const key = [params.seed, params.size, params.landform, params.river, params.lakes, params.islands].join('|')
   const hit = windowMemo.get(key)
-  if (hit) return hit
+  if (hit) { windowMemo.delete(key); windowMemo.set(key, hit); return hit } // touch: least recently used goes first
   const r = resolveTerrain(params), wp = waterParamsFor(r, params.seed, params.size * 1000)
   const all = namesFor(r), size = params.size * 1000
   const search = (k: number, names: string[]) => {

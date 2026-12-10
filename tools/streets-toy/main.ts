@@ -5,7 +5,7 @@ import { effectiveIrregularity } from '../../src/gen/sector/zoning'
 import { sampleTerrain } from '../../src/gen/hydro/sample'
 import { buildRoadField, type RoadField } from '../../src/gen/streets/field'
 import {
-  MAJOR, MINOR, RoadIndex, poissonSeeds, riverCrossingSeeds, seedsAlong, traceLayer,
+  MAJOR, MINOR, RoadIndex, poissonSeeds, crossingSeeds, seedsAlong, traceLayer,
 } from '../../src/gen/streets/trace'
 import { traceHighway } from '../../src/gen/streets/highway'
 import {
@@ -155,7 +155,7 @@ function draw(): void {
         const seedRng = mulberry32(hashSeed(seed, 'arterial-seeds'))
         const seeds = [
           ...seedsAlong(highway.points, 400, false),
-          ...riverCrossingSeeds(terrain, seedRng),
+          ...crossingSeeds(terrain, seedRng, sizeM),
           ...poissonSeeds(sizeM, 400, seedRng, (p) => !inWater(terrain, p)),
         ]
         const major = traceLayer(

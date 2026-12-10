@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Pt } from '../geometry'
-import { circleFit, dividerDimension, iou, meanderWavelength, shape, sinuosity } from './metrics'
+import { circleFit, iou, meanderWavelength, shape, sinuosity } from './metrics'
+import { dividerDimension } from '../../test/dividerDimension'
 
 const poly = (n: number, r = 1): Pt[] => Array.from({ length: n }, (_, i) => ({ x: r * Math.cos((2 * Math.PI * i) / n), y: r * Math.sin((2 * Math.PI * i) / n) }))
 const arc = (r: number, deg: number, n = 200): Pt[] => Array.from({ length: n + 1 }, (_, i) => { const a = (deg * Math.PI / 180) * i / n; return { x: r * Math.cos(a), y: r * Math.sin(a) } })
