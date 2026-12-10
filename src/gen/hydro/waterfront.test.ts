@@ -13,6 +13,7 @@ import { buildReaches } from './reach'
 import { CELL, METRO_SIZE, N, type MetroWaterParams } from './types'
 import { applyWaterfront } from './waterfront'
 
+const BUILT = ['quay', 'basin', 'riprap']
 const hyp = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 const params = (s: number): MetroWaterParams => ({ sea: true, inflows: (s % 4) as 0 | 1 | 2 | 3, lakeBias: 0.5, islandBias: 0.3 })
 const seeds = Array.from({ length: FULL ? 20 : 6 }, (_, i) => i + 1)
@@ -41,9 +42,9 @@ describe('character field', () => {
 describe('waterfront', () => {
   const shareMedian = (list: number[]) => {
     const shares = list.map(s => {
-      const { co, rs, ch, wf } = get(s)
+      const { rs, ch, wf } = get(s)
       let built = 0, all = 0
-      co.coast.forEach((st, i) => { const l = polylineLength(st.line); if (ch(pointAtT(st.line, 0.5)) > 0.3) { all += l; if (wf.coast[i].type === 'quay' || wf.coast[i].type === 'basin') built += l } })
+      wf.coast.forEach(st => { const l = polylineLength(st.line); if (ch(pointAtT(st.line, 0.5)) > 0.3) { all += l; if (BUILT.includes(st.type)) built += l } })
       rs.forEach((r, i) => { if (r.asLine) return; const l = polylineLength(r.centre); if (ch(pointAtT(r.centre, 0.5)) > 0.3) { all += l; if (wf.reaches[i].programme === 'canalised') built += l } })
       return built / all
     }).sort((a, b) => a - b)
@@ -130,10 +131,10 @@ describe('coast geometry (task 19b)', () => {
     for (let s = 1; s <= (FULL ? 20 : 6); s++) for (const cove of [0, 4000]) {
       const C = buildHydrography(s * 7919, { sea: true, inflows: 1, lakeBias: 0.15, islandBias: 0.1, ...(cove ? { cove } : {}) }).coast
       for (const c of C) {
-        const built = c.type === 'quay' || c.type === 'basin'
+        const built = ['quay', 'basin', 'riprap'].includes(c.type)
         for (let k = 1; built && k + 1 < c.line.length; k++) if (landAngle(c.line[k - 1], c.line[k], c.line[k + 1]) < 60) low.push(`${s}/${cove} ${c.id} vertex ${k}`)
         const next = C.find(d => hyp(d.line[0], c.line.at(-1)!) < 0.5)
-        if (next && (built || next.type === 'quay' || next.type === 'basin') && landAngle(c.line.at(-2)!, c.line.at(-1)!, next.line[1]) < 60) low.push(`${s}/${cove} join ${c.id}-${next.id}`)
+        if (next && (built || ['quay', 'basin', 'riprap'].includes(next.type)) && landAngle(c.line.at(-2)!, c.line.at(-1)!, next.line[1]) < 60) low.push(`${s}/${cove} join ${c.id}-${next.id}`)
       }
     }
     expect(low).toEqual([])
@@ -144,7 +145,7 @@ describe('coast geometry (task 19b)', () => {
     for (let s = 1; s <= (FULL ? 20 : 6); s++) for (const cove of [0, 4000]) {
       const h = buildHydrography(s * 7919, { sea: true, inflows: 1, lakeBias: 0.15, islandBias: 0.1, ...(cove ? { cove } : {}) })
       for (const c of h.coast) {
-        if (c.type === 'quay' || c.type === 'basin') continue
+        if (['quay', 'basin', 'riprap'].includes(c.type)) continue
         const r = resample(refineStretch(c, h.metroSeed, 20), 20)
         for (let k = 0; k + 15 < r.length; k += 3) {
           const a = r[k], b = r[k + 15], l = hyp(a, b)
@@ -176,11 +177,14 @@ describe('coast geometry (task 19b)', () => {
         }
       }
     }
-    const cross = (cs: { line: Pt[] }[], rs: { centre: Pt[] }[]) => { let n = 0; for (const c of cs) for (const r of rs) for (let i = 1; i < r.centre.length; i++) for (let j = 1; j < c.line.length; j++) if (segmentsIntersect(r.centre[i - 1], r.centre[i], c.line[j - 1], c.line[j])) n++; return n }
-    for (const sd of seeds) { // every river meets the built shore where it met the coast
-      const { rs, co, wf } = get(sd), n = cross(wf.coast, rs)
-      mouths += n
-      expect(n, `seed ${sd}`).toBe(cross(co.coast, rs))
+    const cross = (cs: { line: Pt[] }[], r: { centre: Pt[] }) => { let n = 0; for (const c of cs) for (let i = 1; i < r.centre.length; i++) for (let j = 1; j < c.line.length; j++) if (segmentsIntersect(r.centre[i - 1], r.centre[i], c.line[j - 1], c.line[j])) n++; return n }
+    for (const sd of seeds) { // every river that met the coast still meets the built shore (how often it crosses a meandering contour may change: the line is smoother now)
+      const { rs, co, wf } = get(sd)
+      for (const r of rs) {
+        const before = cross(co.coast, r), after = cross(wf.coast, r)
+        mouths += after
+        if (before > 0) expect(after, `seed ${sd} ${r.id}`).toBeGreaterThan(0)
+      }
     }
     expect(basins).toBeGreaterThan(0); expect(mouths).toBeGreaterThan(0)
   })

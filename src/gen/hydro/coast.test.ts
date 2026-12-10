@@ -224,7 +224,7 @@ describe('coast', () => {
 })
 
 describe('cutWedges', () => {
-  it('leaves no land wedge on random jagged lines, however many it has to cut, and keeps the ends', () => {
+  it('leaves no V notch (land or sea side) on random jagged lines, however many it has to cut, and keeps the ends', () => {
     const r = mulberry32(19)
     for (let t = 0; t < 300; t++) {
       const n = 3 + Math.floor(r.next() * 40), line: Pt[] = Array.from({ length: n }, (_, i) => ({ x: i * 100 + r.next() * 400 - 200, y: r.next() * 600 }))

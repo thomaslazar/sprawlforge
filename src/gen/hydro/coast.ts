@@ -17,9 +17,9 @@ const LN3 = 1.0986122886681098, LN8 = 2.0794415416798357 // funnel ratio 3-8 dra
 const DX = [1, -1, 0, 0, 1, -1, 1, -1], DY = [0, 0, 1, -1, 1, 1, -1, -1]
 
 /** refine roughness exponent per shore type (spec 4: cliff and rock rough, beach smooth arcs, marsh fine) */
-export const COAST_H: Record<ShoreType, number> = { rock: 0.75, cliff: 0.75, beach: 0.9, marsh: 0.8, quay: 0.9, basin: 0.9 }
+export const COAST_H: Record<ShoreType, number> = { rock: 0.75, cliff: 0.75, beach: 0.9, marsh: 0.8, quay: 0.9, basin: 0.9, riprap: 0.9 }
 /** level-1 refine amplitude as a fraction of the median coarse segment, before the inland elevation scaling */
-const AMP: Record<ShoreType, number> = { rock: 0.45, cliff: 0.5, beach: 0.2, marsh: 0.17, quay: 0, basin: 0 }
+const AMP: Record<ShoreType, number> = { rock: 0.45, cliff: 0.5, beach: 0.2, marsh: 0.17, quay: 0, basin: 0, riprap: 0 }
 const BAY_AMP = 0.4             // a natural bay's stretches keep at least this share of their median segment as level-1 amplitude
 const MOUTH_MARSH_M = 2500      // low shore this close to an estuary mouth is marsh
 const SIMPLIFY_M = 80           // the 250 m contour is thinned to this tolerance: refine then roughens kilometre-scale segments
@@ -104,19 +104,19 @@ function sampler(g: Float64Array) {
   }
 }
 
-const WEDGE_COS = 0.5 // land-side angle under 60 deg (cos 60)
-/** the corner p-q-r of a line with the sea on its left is a land wedge: a right turn whose land-side angle is under 60 deg */
+const WEDGE_COS = 0.5 // a corner under 60 deg (cos 60)
+/** the corner p-q-r of a line is a V notch: it turns by more than 120 deg, to the land side (a land wedge: a right turn, sea on the left) or to the sea side (a thin inlet) */
 export function isWedge(p: Pt, q: Pt, r: Pt): boolean {
   const ax = q.x - p.x, ay = q.y - p.y, bx = r.x - q.x, by = r.y - q.y
-  return ax * by - ay * bx < 0 && -(ax * bx + ay * by) / ((hyp(q, p) * hyp(r, q)) || 1) > WEDGE_COS
+  return -(ax * bx + ay * by) / ((hyp(q, p) * hyp(r, q)) || 1) > WEDGE_COS
 }
-/** the two points that cut a land wedge p-q-r: equally far from q along both edges (half the shorter one), so the cut leaves 90 deg or more */
+/** the two points that cut a wedge p-q-r: equally far from q along both edges (half the shorter one), so the cut leaves 90 deg or more */
 export function wedgeCut(p: Pt, q: Pt, r: Pt): [Pt, Pt] {
   const la = hyp(q, p) || 1, lb = hyp(r, q) || 1, d = Math.min(la, lb) / 2
   return [{ x: q.x + (p.x - q.x) * d / la, y: q.y + (p.y - q.y) * d / la }, { x: q.x + (r.x - q.x) * d / lb, y: q.y + (r.y - q.y) * d / lb }]
 }
 /**
- * Cuts the tip off every land wedge of an open line (sea on the left of travel): a right turn whose land-side angle is under 60 deg is
+ * Cuts the tip off every V notch of an open line, land wedge or sea inlet: a corner under 60 deg is
  * replaced by the two points of `wedgeCut`, which leaves angles of 90 deg or more there. Ends stay put.
  */
 export function cutWedges(line: Pt[]): Pt[] {
@@ -208,7 +208,7 @@ export function crossOwners(lines: Pt[][]): Set<number> {
 }
 
 /** halve the amplitude of stretches whose CHECK_M outline crosses itself or a neighbour, then draw those straight if it still does */
-function settle(coast: CoastStretch[], seed: number): void {
+export function settle(coast: CoastStretch[], seed: number): void {
   const drawn = coast.map(s => refineStretch(s, seed, CHECK_M))
   for (let round = 0; round < 5; round++) {
     const bad = crossOwners(drawn)

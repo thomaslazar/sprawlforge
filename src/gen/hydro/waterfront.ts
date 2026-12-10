@@ -1,9 +1,11 @@
 import { bboxOf, pointAtT, polylineLength, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
-import { cutWedges, isWedge, ringsMeet, wedgeCut } from './coast'
+import { isWedge, ringsMeet, settle, wedgeCut } from './coast'
+import { refine } from './detail'
 import { refineIsland, refineLake } from './lakes'
-import { METRO_SIZE, type CharacterField, type CoastStretch, type Island, type Lake, type Reach } from './types'
+import { builtLine, splitAt, subCuts } from './stretches'
+import { METRO_SIZE, type BankSlice, type CharacterField, type CoastStretch, type Island, type Lake, type Reach, type ShoreType } from './types'
 
 const CHORD_M = 120          // canalised reaches are drawn as chords within this tolerance of the meandered line
 const CANAL_MIN_W = 8        // fixed width of a canal, m, at least (a canal is never a stroke)
@@ -11,10 +13,29 @@ const CLEAR_M = 30           // a basin keeps this far from every other body
 const SEA_MARGIN_M = 20      // the basin rectangle reaches this far past the coast into the sea, so the mouth is open
 const MAX_RELIEF_M = 150     // a basin needs a coast that stays this close to its chord
 const WALL_TILT = 0.1763     // tan 10 deg: the largest tilt of the shore against a basin's end wall
+const BASIN_SHARE = 0.3      // of the built sub-stretches (300-1200 m, a third of the old 1-3 km stretches) that try a dock cut
+const swap = (t: ShoreType): ShoreType => t === 'quay' ? 'riprap' : 'quay'
+const MAX_KIND_RUN_M = 1200  // no kind of built shore runs longer than this without another between
+const WINDOW_M = 3000        // a window this long round built shore shows three kinds
+const RUN_CAP_M = [2200, 2800] // a built run is broken by a natural pocket before this length (the drawn line is a few percent longer than the coarse one: under 3 km)
+const BUILT_AMP_M = 70       // cap of the level-1 amplitude a built line is refined with before it is straightened (floor: half of it)
 const HYP = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 
 export interface Basin { id: string; ring: Pt[] }
 export interface WaterfrontContext { lakes?: Lake[]; islands?: Island[]; estuaryReachIds?: string[]; /** true where the coast belongs to a natural bay (everything but the harbour type): a stretch with a vertex there is never built */ natural?: (p: Pt) => boolean }
+
+/** index of the stretch that continues each one (its first point is the other's last), or -1 */
+function chainNext(cs: CoastStretch[]): number[] {
+  return cs.map(c => cs.findIndex(d => d !== c && HYP(d.line[0], c.line.at(-1)!) < 0.5))
+}
+/** indices along the coast, each chain from its start; a stretch is listed once */
+function chainOrder(next: number[]): number[] {
+  const out: number[] = [], seen = new Set<number>(), starts = new Set(next.filter(j => j >= 0))
+  const walk = (i: number) => { for (let k = i; k >= 0 && !seen.has(k); k = next[k]) { seen.add(k); out.push(k) } }
+  next.forEach((_, i) => { if (!starts.has(i)) walk(i) })
+  next.forEach((_, i) => walk(i))
+  return out
+}
 
 /** Spec 8.3: built with probability 0.25 + 0.7 c */
 const builtAt = (c: number, roll: number) => roll < 0.25 + 0.7 * c
@@ -30,33 +51,111 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
   const obstacles = [...(ctx.lakes ?? []).map(l => refineLake(l, seed, 40)), ...(ctx.islands ?? []).map(i => refineIsland(i, seed, 40))].map(ring => ({ ring, box: bboxOf(ring) }))
   const centres = reaches.map(r => ({ r, box: bboxOf(r.centre) }))
   const basins: Basin[] = []
-  // 1. which stretches are built, and their final lines (land wedges cut; a join that makes one is cut too: the first stretch ends on the cut's far end, the next starts there)
-  const plan = coast.map(s => {
-    const rng = mulberry32(hashSeed(seed, 'waterfront', s.id))
-    const mid = pointAtT(s.line, 0.5), roll = rng.next()
-    return { built: builtAt(character(mid), roll) && !s.line.some(q => ctx.natural?.(q)), wantBasin: rng.next() < 0.5, depth: 80 + 320 * rng.next(), lenRoll: rng.next(), posRoll: rng.next() }
+  // 1. every stretch is cut into sub-stretches of 300-1200 m; each rolls built or natural on its own (and a built run is broken by a natural pocket before 3 km)
+  interface Sub { id: string; parent: number; k: number; line: Pt[]; len: number; mid: Pt; built: boolean; wantBasin: boolean; depth: number; lenRoll: number; posRoll: number; kindRoll: number }
+  const succ = chainNext(coast), subs: Sub[][] = coast.map((s, i) => {
+    const parts = splitAt(s.line, subCuts(polylineLength(s.line), mulberry32(hashSeed(seed, 'waterfront-split', s.id))))
+    return parts.map((line, k): Sub => {
+      const id = parts.length === 1 ? s.id : `${s.id}.${k}`, rng = mulberry32(hashSeed(seed, 'waterfront', id)), mid = pointAtT(line, 0.5), roll = rng.next()
+      return { id, parent: i, k, line, len: polylineLength(line), mid, built: builtAt(character(mid), roll) && !line.some(q => ctx.natural?.(q)), wantBasin: rng.next() < BASIN_SHARE, depth: 80 + 320 * rng.next(), lenRoll: rng.next(), posRoll: rng.next(), kindRoll: rng.next() }
+    })
   })
-  const lines = coast.map((s, i): CoastStretch => plan[i].built ? { ...s, type: 'quay', ampM: 0, line: cutWedges(s.line) } : s)
+  const chain = chainOrder(succ), flat = chain.flatMap(i => subs[i])
+  const linked = (a: Sub, b: Sub) => a.parent === b.parent || succ[a.parent] === b.parent
+  let run = 0
+  flat.forEach((sub, n) => {
+    if (n > 0 && !linked(flat[n - 1], sub)) run = 0
+    const cap = RUN_CAP_M[0] + (RUN_CAP_M[1] - RUN_CAP_M[0]) * mulberry32(hashSeed(seed, 'waterfront-cap', sub.id)).next()
+    if (sub.built && run + sub.len > cap) sub.built = false // a natural pocket: a beach or a park edge in the built district
+    run = sub.built ? run + sub.len : 0
+  })
+  // 2. a built run follows the refined natural line, then straight pieces of 50-150 m that never turn more than 20 degrees; its ends stay put
+  const lineOf = new Map<Sub, Pt[]>()
+  for (let n = 0; n < flat.length; n++) {
+    if (!flat[n].built || (n > 0 && flat[n - 1].built && linked(flat[n - 1], flat[n]))) continue
+    let e = n
+    while (e + 1 < flat.length && flat[e + 1].built && linked(flat[e], flat[e + 1])) e++
+    const runSubs = flat.slice(n, e + 1), dense: Pt[] = []
+    for (const sub of runSubs) {
+      const amp = Math.min(BUILT_AMP_M, Math.max(BUILT_AMP_M / 2, 0.5 * coast[sub.parent].ampM)), l = amp ? refine(sub.line, sub.id, seed, { downToM: 20, H: 0.9, ampM: amp }) : sub.line
+      dense.push(...(dense.length ? l.slice(1) : l))
+    }
+    const mouths = reaches.filter((r, i) => r.centre.length > 1 && runSubs.some(sub => { // the rivers that meet this part of the coast
+      const b = bboxOf(sub.line), c = centres[i].box
+      if (b.x > c.x + c.w || c.x > b.x + b.w || b.y > c.y + c.h || c.y > b.y + b.h) return false
+      for (let j = 1; j < sub.line.length; j++) for (let k = 1; k < r.centre.length; k++) if (segmentsIntersect(sub.line[j - 1], sub.line[j], r.centre[k - 1], r.centre[k])) return true
+      return false
+    })).map(r => r.centre.at(-1)!)
+    const built = builtLine(dense, hashSeed(seed, 'waterfront-line', runSubs[0].id), mouths).map(p => ({ x: Math.min(METRO_SIZE, Math.max(0, p.x)), y: Math.min(METRO_SIZE, Math.max(0, p.y)) }))
+    built[0] = dense[0]; built[built.length - 1] = dense.at(-1)!
+    const cum = [0]
+    for (let i = 1; i < built.length; i++) cum.push(cum[i - 1] + HYP(built[i], built[i - 1]))
+    const cuts = runSubs.slice(0, -1).map(sub => { // where each sub-stretch ends on the new line: the foot of its old end point, which adds no corner
+      const q = sub.line.at(-1)!
+      let best = Infinity, at = 0
+      for (let i = 1; i < built.length; i++) {
+        const a = built[i - 1], b = built[i], dx = b.x - a.x, dy = b.y - a.y, t = Math.min(1, Math.max(0, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy || 1))), d = HYP(q, { x: a.x + dx * t, y: a.y + dy * t })
+        if (d < best) { best = d; at = cum[i - 1] + t * (cum[i] - cum[i - 1]) }
+      }
+      return at
+    }).map((c, i, all) => Math.max(c, (all[i - 1] ?? 0) + 1))
+    splitAt(built, cuts).forEach((l, i) => lineOf.set(runSubs[i], l))
+    n = e
+  }
+  // the stretches: a built sub-stretch alone; consecutive natural ones of one parent joined again, under the parent's own id when it is natural throughout
+  interface Rec { s: CoastStretch; sub?: Sub }
+  const recs: Rec[] = []
+  coast.forEach((s, i) => {
+    if (subs[i].every(q => !q.built)) { recs.push({ s }); return }
+    let nat: Sub[] = []
+    const flush = () => { if (nat.length) recs.push({ s: { ...s, id: `${s.id}.${nat[0].k}`, line: nat.flatMap((q, j) => j ? q.line.slice(1) : q.line) } }); nat = [] }
+    for (const q of subs[i]) {
+      if (!q.built) { nat.push(q); continue }
+      flush(); recs.push({ s: { ...s, id: q.id, line: lineOf.get(q)!, ampM: 0 }, sub: q })
+    }
+    flush()
+  })
+  // a join that makes a V notch is cut too: the tip goes, and the two cut points are joined by a piece that belongs to the natural side, so a built line keeps its turns under 20 degrees
+  const lines = recs.map(r => r.s), next = chainNext(lines)
   for (let i = 0; i < lines.length; i++) {
-    const c = lines[i], n = lines.findIndex(d => d !== c && HYP(d.line[0], c.line.at(-1)!) < 0.5)
+    const c = lines[i], n = next[i]
     if (n < 0 || c.line.length < 2 || lines[n].line.length < 2) continue
     const p = c.line.at(-2)!, j = c.line.at(-1)!, r = lines[n].line[1]
     if (!isWedge(p, j, r)) continue
-    const [m1, m2] = wedgeCut(p, j, r)
-    lines[i] = { ...c, line: [...c.line.slice(0, -1), m1, m2] }
-    lines[n] = { ...lines[n], line: [m2, ...lines[n].line.slice(1)] }
+    const [m1, m2] = wedgeCut(p, j, r), builtC = !!recs[i].sub, builtN = !!recs[n].sub
+    if (builtC && !builtN) { lines[i] = { ...c, line: [...c.line.slice(0, -1), m1] }; lines[n] = { ...lines[n], line: [m1, m2, ...lines[n].line.slice(1)] } }
+    else if (builtN && !builtC) { lines[i] = { ...c, line: [...c.line.slice(0, -1), m1, m2] }; lines[n] = { ...lines[n], line: [m2, ...lines[n].line.slice(1)] } }
+    else { lines[i] = { ...c, line: [...c.line.slice(0, -1), m1, m2] }; lines[n] = { ...lines[n], line: [m2, ...lines[n].line.slice(1)] } }
   }
-  // 2. basins are cut against the final lines, so the ring reaches past the shore it opens onto
+  settle(lines, seed)
+  // 3. a built sub-stretch is a basin (a rectilinear dock cut, against the final lines so the ring reaches past the shore it opens onto), riprap or quay; no kind runs over 1200 m
   const boxes = new Map(lines.map(s => [s, bboxOf(s.line)]))
-  const out = lines.map((s, i): CoastStretch => {
-    const q = plan[i]
-    if (!q.built) return s
-    if (q.wantBasin) {
+  const out = lines.slice(), order = chainOrder(next)
+  let prev = -1, runType = '', runLen = 0, runN = 0, runVaried = false, pos = 0, lastBuilt: { type: string; end: number } | null = null // the last built stretch's kind and where it ended on the chain
+  for (const i of order) {
+    const q = recs[i].sub
+    const len = polylineLength(lines[i].line)
+    if (i !== order[0] && next[order[order.indexOf(i) - 1]] !== i) { pos = 0; lastBuilt = null } // a new chain
+    if (!q) { prev = -1; pos += len; continue }
+    if (prev < 0 || next[prev] !== i) { runType = ''; runLen = 0; runN = 0; runVaried = false }
+    const s = lines[i], c = character(q.mid)
+    let type: ShoreType = q.kindRoll < 0.35 + 0.4 * c ? 'quay' : 'riprap'
+    const fits = (t: string) => t !== runType || runLen + len <= MAX_KIND_RUN_M
+    const again = (t: string) => lastBuilt?.type === t && pos - lastBuilt.end < WINDOW_M // the same kind as the built stretch just before, within 3 km
+    if (q.wantBasin && fits('basin') && !again('basin')) {
       const ring = basinRing(s, q.depth, q.lenRoll, q.posRoll)
-      if (ring && !blocked(ring, s)) { basins.push({ id: s.id + 'b', ring }); return { ...s, type: 'basin' } }
+      if (ring && !blocked(ring, s)) { basins.push({ id: s.id + 'b', ring }); type = 'basin' }
     }
-    return s
-  })
+    if (type !== 'basin' && (!fits(type) || (runN >= 2 && !runVaried && type === runType))) type = type === 'quay' ? 'riprap' : 'quay'
+    if (type !== 'basin' && !fits(type)) type = 'quay' // a basin before: any of the two fits
+    if (type !== 'basin' && again(type) && fits(swap(type))) type = swap(type) // three kinds in any 3 km round built shore: a quay is not followed by a quay within 3 km if a natural stretch or a riprap can come between
+    runVaried = runVaried || (runN > 0 && type !== runType)
+    runLen = type === runType ? runLen + len : len; runType = type; runN++
+    out[i] = { ...s, type, ampM: 0 }
+    lastBuilt = { type, end: pos + len }
+    pos += len
+    prev = i
+  }
   function basinRing(s: CoastStretch, depth: number, lenRoll: number, posRoll: number): Pt[] | null {
     const a = s.line[0], b = s.line.at(-1)!, l = HYP(a, b)
     if (l < 300) return null
@@ -113,7 +212,43 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
     const w = Math.max(CANAL_MIN_W, r.widthM.reduce((x, y) => x + y, 0) / r.widthM.length)
     return { ...r, programme: 'canalised', bank: 'quay', centre, widthM: centre.map(() => w), oxbows: [], bars: [] }
   })())
-  return { coast: out, reaches: rs, basins }
+  const withBanks = (r: Reach): Reach => {
+    if (r.asLine || r.centre.length < 2) return r
+    const banks = bankSlices(r, seed, character, noCanal.has(r.id)), by = new Map<ShoreType, number>()
+    for (const b of banks) by.set(b.kind, (by.get(b.kind) ?? 0) + b.s1 - b.s0)
+    return { ...r, banks, bank: [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? r.bank }
+  }
+  return { coast: out, reaches: rs.map(withBanks), basins }
+}
+
+const BANK_SLICE_M = [200, 800]
+const FLIP: Record<string, ShoreType> = { quay: 'riprap', riprap: 'quay', marsh: 'beach', beach: 'marsh' }
+/**
+ * Each bank of a reach as a sequence of 200-800 m slices (side L/R of the flow), each with a kind drawn from the character field at its middle:
+ * quay or riprap where it is built up, marsh or a natural sandy bank where it is not (marsh on an estuary). A canalised reach is quay
+ * with an odd park slice. A side over 2 km never has one kind only.
+ */
+export function bankSlices(r: Reach, seed: number, character: CharacterField, estuary: boolean): BankSlice[] {
+  const total = polylineLength(r.centre), out: BankSlice[] = []
+  for (const side of ['L', 'R'] as const) {
+    const rng = mulberry32(hashSeed(seed, 'bank', r.id, side)), mine: BankSlice[] = []
+    for (let at = 0; at < total - 1e-6;) {
+      let len = BANK_SLICE_M[0] + (BANK_SLICE_M[1] - BANK_SLICE_M[0]) * rng.next()
+      if (total - at - len < BANK_SLICE_M[0]) len = total - at
+      const c = character(pointAtT(r.centre, (at + len / 2) / total)), u = rng.next(), v = rng.next()
+      const kind: ShoreType = r.programme === 'canalised' ? (u < 0.85 ? 'quay' : 'beach')
+        : !estuary && builtAt(c, u) ? (v < 0.35 + 0.4 * c ? 'quay' : 'riprap')
+        : estuary ? (v < 0.8 ? 'marsh' : 'beach') : (v < 0.55 ? 'marsh' : 'beach')
+      mine.push({ side, s0: at, s1: at + len, kind }); at += len
+    }
+    if (r.programme === 'canalised') { // quay is the majority of a side; a park slice breaks a side over 2 km
+      const park = () => mine.filter(b => b.kind !== 'quay').reduce((t, b) => t + b.s1 - b.s0, 0)
+      for (const b of mine) if (park() > total / 2 && b.kind !== 'quay') b.kind = 'quay'
+      if (total > 2000 && mine.every(b => b.kind === 'quay')) mine[mine.length >> 1].kind = 'beach'
+    } else if (total > 2000 && mine.length > 1 && mine.every(b => b.kind === mine[0].kind)) { const m = mine[mine.length >> 1]; m.kind = FLIP[m.kind] }
+    out.push(...mine)
+  }
+  return out
 }
 
 /** distance from p to the ring's edges */

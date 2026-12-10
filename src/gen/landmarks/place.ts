@@ -18,7 +18,7 @@ const JITTER = 90
 const EDGE_MARGIN = 350
 // clearances beyond a landmark's outer radius (ring road r + 60; megablock core 1.2 x r)
 /** a landmark keeps this far beyond its radius from the water, by the nearest shore's type: built quays let towers stand at the water, a marsh is soft ground */
-const SHORE_CLEAR: Record<ShoreType, number> = { quay: 20, basin: 20, beach: 40, rock: 40, cliff: 40, marsh: 80 }
+const SHORE_CLEAR: Record<ShoreType, number> = { quay: 20, basin: 20, riprap: 25, beach: 40, rock: 40, cliff: 40, marsh: 80 }
 export const shoreClearM = (type: ShoreType | undefined) => SHORE_CLEAR[type ?? 'cliff']
 const HIGHWAY_CLEAR = 150
 const RING_GAP = 60

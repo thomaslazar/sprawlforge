@@ -6,7 +6,7 @@ import type { ReachSlice, ShoreSlice, Terrain } from '../types'
 import { refineStretch, estuaryWidths } from './coast'
 import { refineIsland, refineLake } from './lakes'
 import { bodiesIn } from './bodies'
-import { METRO_SIZE, type Hydrography, type ShoreType, type WaterBody } from './types'
+import { METRO_SIZE, type Hydrography, type Reach, type ShoreType, type WaterBody } from './types'
 
 const MIN_M2 = 1
 const SEAM_M = 0.5
@@ -64,6 +64,39 @@ export function clipLine(pts: Pt[], w: number[] | null, r: Rect, closed = false)
   return out.filter(p => p.pts.length >= 2)
 }
 
+/**
+ * A closed bank ring cut into runs of one kind: each vertex takes the slice of the reach's bank on its side at the nearest point of the centre line
+ * (arc length from the reach start, side of the flow); a run ends on the vertex where the kind changes, which the next run starts from.
+ * The kind of a vertex depends on the vertex and the reach only, so any window agrees with any other.
+ */
+function bankRuns(r: Reach, ring: Pt[], rect: Rect): { line: Pt[]; kind: ShoreType; closed: boolean }[] {
+  const c = r.centre, cum = [0]
+  for (let i = 1; i < c.length; i++) cum.push(cum[i - 1] + len([c[i - 1], c[i]]))
+  const reach = Math.max(...r.widthM) + 100, near: number[] = [] // centre segments within reach of the rect: the ring is clipped to it anyway
+  for (let i = 0; i + 1 < c.length; i++) if (Math.max(c[i].x, c[i + 1].x) >= rect.x - reach && Math.min(c[i].x, c[i + 1].x) <= rect.x + rect.w + reach && Math.max(c[i].y, c[i + 1].y) >= rect.y - reach && Math.min(c[i].y, c[i + 1].y) <= rect.y + rect.h + reach) near.push(i)
+  const sides = { L: r.banks.filter(b => b.side === 'L'), R: r.banks.filter(b => b.side === 'R') }
+  const kindOf = (p: Pt): ShoreType => {
+    let best = Infinity, at = 0, side: 'L' | 'R' = 'L'
+    for (const i of near.length ? near : c.slice(1).map((_, k) => k)) {
+      const a = c[i], b = c[i + 1], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)), qx = a.x + dx * t, qy = a.y + dy * t, d = (p.x - qx) ** 2 + (p.y - qy) ** 2
+      if (d < best) { best = d; at = cum[i] + t * (cum[i + 1] - cum[i]); side = dx * (p.y - qy) - dy * (p.x - qx) >= 0 ? 'R' : 'L' }
+    }
+    const list = sides[side]
+    return (list.find(b => at < b.s1) ?? list.at(-1))?.kind ?? r.bank
+  }
+  const kinds = ring.map(kindOf)
+  if (kinds.every(k => k === kinds[0])) return [{ line: ring, kind: kinds[0], closed: true }]
+  const start = kinds.findIndex((k, i) => k !== kinds[(i + kinds.length - 1) % kinds.length]) // a run begins here: the ring is walked from a change
+  const out: { line: Pt[]; kind: ShoreType; closed: boolean }[] = []
+  let cur: Pt[] = [], kind = kinds[start]
+  for (let n = 0; n <= ring.length; n++) {
+    const i = (start + n) % ring.length
+    if (n > 0 && (kinds[i] !== kind || n === ring.length)) { cur.push(ring[i]); out.push({ line: cur, kind, closed: false }); cur = []; kind = kinds[i] }
+    cur.push(ring[i])
+  }
+  return out.filter(p => p.line.length >= 2)
+}
+
 const LAKE_SHORE: Record<string, ShoreType> = { quarry: 'cliff', reservoir: 'rock' }
 
 /** typed shore lines meeting rect (metro metres), clipped to it */
@@ -79,11 +112,15 @@ function shoresIn(h: Hydrography, rect: Rect, detailM: number, bodies: WaterBody
     add(l.id, l.id, refineLake(l, seed, detailM), LAKE_SHORE[l.programme] ?? 'marsh', true)
   }
   for (const i of h.islands) if (meets(box(i.ring, 20), rect)) add(i.id, i.in, refineIsland(i, seed, detailM), 'rock', true)
-  const bank = new Map(h.reaches.map(r => [r.id.replace(/e$/, ''), r.bank]))
+  const reach = new Map(h.reaches.map(r => [r.id.replace(/e$/, ''), r]))
   for (const b of bodies) {
     if (b.kind !== 'river' && b.kind !== 'canal' && b.kind !== 'estuary') continue
-    const type = bank.get(b.id.replace(/e$/, '')) ?? 'marsh'
-    for (const ring of b.poly) add(b.id, b.id, toPts(ring).slice(0, -1), type, true)
+    const r = reach.get(b.id.replace(/e$/, ''))
+    for (const ring of b.poly) {
+      const line = toPts(ring).slice(0, -1)
+      if (!r?.banks.length) add(b.id, b.id, line, r?.bank ?? 'marsh', true)
+      else for (const part of bankRuns(r, line, rect)) add(b.id, b.id, part.line, part.kind, part.closed)
+    }
   }
   return res
 }

@@ -54,9 +54,13 @@ export interface Reach {
   oxbows: Pt[][]                // abandoned loops cut from the centre line (section 5)
   widthM: number[]              // per centre vertex
   bars: Bar[]                   // braided lens bars and anabranch islands: land holes in the channel (section 9.2)
-  bank: ShoreType               // section 8.3
+  bank: ShoreType               // the bank kind most of the reach has (section 8.3); the per-side slices are `banks`
+  banks: BankSlice[]            // task 22b: each side as a sequence of 200-800 m slices, each with its own kind; empty for a stream
   asLine: boolean               // true when max width < 8 m: drawn as a stroke
 }
+
+/** a stretch of one bank: side L/R of the direction of flow, arc length from the reach start in m */
+export interface BankSlice { side: 'L' | 'R'; s0: number; s1: number; kind: ShoreType }
 
 /** a land lens inside the channel between stations lo..hi, pointed at both ends */
 export interface Bar { lo: number; hi: number; ring: Ring }
@@ -80,7 +84,7 @@ export interface CoastStretch {
 
 export interface Island { id: string; ring: Pt[]; in: string }    // in: body id
 
-export type ShoreType = 'beach' | 'rock' | 'cliff' | 'marsh' | 'quay' | 'basin'
+export type ShoreType = 'beach' | 'rock' | 'cliff' | 'marsh' | 'quay' | 'basin' | 'riprap'
 
 export interface WaterBody {
   id: string                    // reach, lake or coast-derived id
