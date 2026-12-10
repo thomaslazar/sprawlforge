@@ -11,8 +11,9 @@ const CANAL_MIN_W = 8        // fixed width of a canal, m, at least (a canal is 
 const CLEAR_M = 30           // a basin keeps this far from every other body
 const SEA_MARGIN_M = 20      // the basin rectangle reaches this far past the coast into the sea, so the mouth is open
 const MAX_RELIEF_M = 150     // a basin needs a coast that stays this close to its chord
-const QUAY_STEP_M = 350      // a quay runs along its chord's axes and their diagonals, re-routed every this much of the coast
+const QUAY_STEP_M = 500      // a quay runs along its chord's axes and their diagonals, re-routed every this much of the coast
 const WALL_TILT = 0.1763     // tan 10 deg: the largest tilt of the shore against a basin's end wall
+const MIN_LEG_M = 200         // shortest axis leg of a quay step
 const HYP = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 
 export interface Basin { id: string; ring: Pt[] }
@@ -30,6 +31,7 @@ export function rectilinear(line: Pt[]): Pt[] {
   for (let i = 1; i < loc.length; i++) {
     const p = pts.at(-1)!, q = loc[i]
     const dt = q.t - p.t, d_o = q.o - p.o, ax = Math.abs(dt), ay = Math.abs(d_o)
+    if (Math.abs(ax - ay) < MIN_LEG_M) { pts.push(q); continue } // a leg this short is a notch: the step is one run at about 45 degrees
     pts.push(ax >= ay ? { t: p.t + Math.sign(dt) * (ax - ay), o: p.o } : { t: p.t, o: p.o + Math.sign(d_o) * (ay - ax) }, q) // axis leg, then a 45 degree leg
   }
   const out: Pt[] = []
