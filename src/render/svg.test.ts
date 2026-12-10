@@ -7,6 +7,7 @@ import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
 import { breakOf, detailCount, DETAIL_BUDGET, DETAIL_MARK, renderSector, splitDetail } from './svg'
 import { getTheme, themes } from './theme'
+import { hiveBuildingIds } from './landmarks'
 import { layoutBox } from '../gen/lots/parking'
 import { mulberry32 } from '../gen/rng'
 import { hydrographyFor } from '../gen/hydro/window'
@@ -537,7 +538,9 @@ describe('level of detail', () => {
     for (const interactive of [false, true]) {
       const svg = renderSector(small, theme, { interactive, detail: false })
       expect(svg).not.toMatch(/data-(lots|buildings|details|towers|podiums|parking-[a-z]+|truck-aprons)=/)
-      expect(svg).not.toContain('<polygon data-id="BLD')
+      // megablock hive cells are landmarks: drawn in both modes by renderLandmarks (the v19 window has MEG1, 18 cells; v18 had none)
+      const hive = hiveBuildingIds(small)
+      expect([...svg.matchAll(/<polygon data-id="(BLD\d+)"/g)].map((x) => x[1]).filter((id) => !hive.has(id))).toEqual([])
       expect(svg).toContain('data-water')
       expect(svg).toContain('<text')
       expect(svg).toContain(interactive ? 'data-streets' : '<polyline')
