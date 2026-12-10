@@ -606,7 +606,7 @@ describe('level of detail', () => {
       return h.toString(16)
     }
     const out = renderSector(small, getTheme('print'))
-    expect(fnv(out)).toBe('8a3217c1') // water rebuild (v19): ce3f3822 -> 8a3217c1 (per-kind fills, bands, banks, names; the water, the lots and the map moved); overscan re-roll (v18): 389d0a81 -> 104f52e5; coast road round (v17): 495fc22f -> 389d0a81; portable trig re-roll (v15): b34643a1 -> 495fc22f; generator bugs round (streets drawn as welded): efd7ea12 -> b34643a1; generator speed round (clipper2-ts): 2ce34ba1 -> efd7ea12; highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
+    expect(fnv(out)).toBe('a0a02a56') // shore styling (v19): 8a3217c1 -> a0a02a56 (each shore type in its own style); water rebuild (v19): ce3f3822 -> 8a3217c1 (per-kind fills, bands, banks, names; the water, the lots and the map moved); overscan re-roll (v18): 389d0a81 -> 104f52e5; coast road round (v17): 495fc22f -> 389d0a81; portable trig re-roll (v15): b34643a1 -> 495fc22f; generator bugs round (streets drawn as welded): efd7ea12 -> b34643a1; generator speed round (clipper2-ts): 2ce34ba1 -> efd7ea12; highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
   })
 })
 
@@ -664,6 +664,24 @@ describe('water by kind', () => {
   })
   it('banks carry their shore type', () => {
     for (const t of new Set((m.terrain.shores ?? []).map((s) => s.type))) expect(svg).toContain(`data-shore="${t}"`)
+  })
+  it('each shore type draws in its own style, one or two paths per type, scaled to the map size', () => {
+    const ln = (y: number): Pt[] => [{ x: 100, y }, { x: 500, y }, { x: 900, y: y + 40 }]
+    const types = ['quay', 'basin', 'beach', 'marsh', 'cliff', 'rock'] as const
+    const terrain = { ...m.terrain, shores: types.flatMap((t, i) => [0, 1, 2].map((j) => ({ id: `${t}${j}`, bodyId: 'L1', type: t, line: ln(100 + i * 100 + j * 10) }))), reaches: [], streams: [] }
+    const at = (km: number) => renderSector({ ...m, meta: { ...m.meta, sizeM: km * 1000 }, terrain }, theme)
+    const tag = (o: string, t: string) => o.match(new RegExp(`<path data-shore(?:-edge)?="${t}"[^>]*>`, 'g')) ?? []
+    const w = (o: string, t: string) => Number(tag(o, t)[0]!.match(/stroke-width="([\d.]+)"/)![1])
+    const out = at(2)
+    for (const t of types) expect(tag(out, t).length, t).toBe(t === 'cliff' ? 2 : 1) // never per tick or per shore
+    expect(tag(out, 'beach')[0]).toContain('clip-path="url(#land-clip)"')
+    expect(tag(out, 'marsh')[0]).toContain('stroke-dasharray="0 ')
+    expect(tag(out, 'marsh')[0]).toContain('stroke-linecap="round"')
+    expect(tag(out, 'cliff')[0]).toContain('stroke-dasharray=')
+    expect(tag(out, 'rock')[0]).toContain('stroke-dasharray=')
+    expect(tag(out, 'quay')[0]).not.toContain('dasharray')
+    expect(w(out, 'beach')).toBeGreaterThan(w(out, 'quay') * 4) // a strip, not a line
+    expect(w(at(6), 'quay') / w(out, 'quay')).toBeCloseTo(3, 0) // metres scale with the map: the same px at the fit zoom
   })
   it('a river keeps its name, equal to body.name, across two edge-touching sectors of one metro, in a non-generic pack', () => {
     const { h } = hydrographyFor(REF.river), PACK = 'shadowrunish'

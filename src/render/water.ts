@@ -98,15 +98,24 @@ function bandsOf(t: Terrain): Band[] {
 export function renderBanks(model: SectorModel, theme: Theme, out: string[]): void {
   const by = new Map<string, string[]>()
   for (const s of model.terrain.shores ?? []) if (s.line.length > 1) by.set(s.type, [...(by.get(s.type) ?? []), lineD(s.line)])
+  // sizes are px at the fit-to-screen zoom (about 900 px per map), written in metres, so every style reads the same at 2, 4 and 6 km
+  const k = model.meta.sizeM / 900, m = (px: number) => n(Math.max(1, px * k))
+  const dash = (...px: number[]) => px.map(m).join(' ')
+  const b = theme.bank
   const style: Record<string, string> = {
-    quay: `stroke="${theme.bank.quay}" stroke-width="1.2"`,
-    basin: `stroke="${theme.bank.quay}" stroke-width="1.2"`,
-    beach: `stroke="${theme.bank.beach}" stroke-width="14" stroke-opacity="0.75" stroke-linecap="round" clip-path="url(#land-clip)"`,
-    marsh: `stroke="${theme.bank.marsh}" stroke-width="3" stroke-dasharray="1.5 3" stroke-linecap="round"`,
-    cliff: `stroke="${theme.bank.cliff}" stroke-width="3.5" stroke-dasharray="0.8 2.2"`,
-    rock: `stroke="${theme.bank.rock}" stroke-width="1.6" stroke-dasharray="7 3"`,
+    quay: `stroke="${b.quay}" stroke-width="${m(1.6)}"`,
+    basin: `stroke="${b.quay}" stroke-width="${m(1.6)}"`,
+    beach: `stroke="${b.beach}" stroke-width="${m(12)}" stroke-opacity="0.9" stroke-linejoin="round" clip-path="url(#land-clip)"`,
+    marsh: `stroke="${b.marsh}" stroke-width="${m(2.6)}" stroke-dasharray="0 ${dash(5)}" stroke-linecap="round" clip-path="url(#land-clip)"`,
+    rock: `stroke="${b.rock}" stroke-width="${m(2.4)}" stroke-dasharray="${dash(9, 4.5)}"`,
   }
-  for (const [t, ds] of by) out.push(`<path data-shore="${t}" d="${ds.join(' ')}" fill="none" ${style[t]}/>`)
+  for (const [t, ds] of by) {
+    if (t === 'cliff') {
+      // ticks across a thin line: the dash length is the tick's thickness, the stroke width its length
+      out.push(`<path data-shore="cliff" d="${ds.join(' ')}" fill="none" stroke="${b.cliff}" stroke-width="${m(6)}" stroke-dasharray="${dash(1.4, 3.6)}"/>`)
+      out.push(`<path data-shore-edge="cliff" d="${ds.join(' ')}" fill="none" stroke="${b.cliff}" stroke-width="${m(1.2)}"/>`)
+    } else out.push(`<path data-shore="${t}" d="${ds.join(' ')}" fill="none" ${style[t]}/>`)
+  }
   const widths = new Map<number, string[]>()
   for (const s of model.terrain.streams ?? []) {
     if (s.centre.length < 2) continue
