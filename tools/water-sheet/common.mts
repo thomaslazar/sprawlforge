@@ -1,9 +1,8 @@
-// Shared helpers for the water-sheet tools (old pipeline only: terrain field + contour). Shape metrics live in src/gen/hydro/metrics.
-import { hashSeed } from '../../src/gen/rng'
+// Shared helpers for the water-sheet tools (the hydrography pipeline). Shape metrics live in src/gen/hydro/metrics.
 import { ringArea, ringCentroid, polylineLength } from '../../src/gen/geometry'
-import { sectorWindow } from '../../src/gen/terrain/field'
-import { makeTerrainField } from '../../src/gen/terrain/rivers'
-import { contourWater } from '../../src/gen/terrain/contour'
+import { sectorWater } from '../../src/gen/hydro/clip'
+import { resolveTerrain } from '../../src/gen/hydro/tags'
+import { hydrographyFor } from '../../src/gen/hydro/window'
 import * as trig from '../../src/gen/math'
 import { q, shape } from '../../src/gen/hydro/metrics'
 
@@ -23,14 +22,12 @@ export const stats = (a: number[], d = 2) => `min ${f(q(a, 0), d)} / med ${f(q(a
 /** shape() plus the audit's extra fields: A, rEq, n, c */
 export const shapeEx = (r: P[]) => { const s = shape(r); return { ...s, A: s.areaM2, rEq: Math.sqrt(s.areaM2 / Math.PI), n: r.length, c: ringCentroid(r) } }
 
-/** terrain for one sector exactly as generateSector builds it, but pad 0 (the visible window) plus the raw field in metro coordinates */
-export function terrainOf(seed: number, landform: string, water: { river?: boolean; lakes?: boolean; islands?: boolean }, sizeKm: number, gridN = 128) {
-  const metroSeed = hashSeed(seed, 'metro-ctx'), S = sizeKm * 1000
-  const w = { river: !!water.river, lakes: !!water.lakes, islands: !!water.islands }
-  const field = makeTerrainField(metroSeed, landform as never, w, S)
-  const win = sectorWindow(S, landform as never, metroSeed)
-  const { water: polys, land } = contourWater(field.height, win, gridN)
-  return { metroSeed, S, field, win, polys: polys as Ring[][], land: land as Ring[][] }
+/** the water of one standalone sector as generateSector gets it: the window the tags pick in the virtual metro (hydrographyFor), clipped with pad 0; polys are window-local */
+export function hydroOf(seed: number, landform: string, water: { river?: boolean; lakes?: boolean; islands?: boolean }, sizeKm: number) {
+  const S = sizeKm * 1000, params = { ...G, seed, size: sizeKm, landform, river: !!water.river, lakes: !!water.lakes, islands: !!water.islands } as never
+  const { h, rect, met } = hydrographyFor(params)
+  const t = sectorWater(h, rect, 0, resolveTerrain(params))
+  return { S, h, rect, met, t, polys: t.water as Ring[][] }
 }
 const EDGE = 1e-3
 export const onEdge = (p: [number, number], S: number) => p[0] < EDGE || p[1] < EDGE || p[0] > S - EDGE || p[1] > S - EDGE
