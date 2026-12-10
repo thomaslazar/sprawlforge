@@ -67,9 +67,9 @@ core (clipping, insetting, filling non-rectangular shapes).
 
 ## Water rework from the ground up (user, 2026-10-15)
 
-**In progress** on `feat/water-rebuild`: `docs/specs/2026-12-09-water-rebuild-design.md`
-(metroplex hydrography, sectors clip their water). Kept out of that v1, do
-not forget:
+✅ **Done** on `feat/water-rebuild` (v19): `docs/specs/2026-12-09-water-rebuild-design.md`
+(metroplex hydrography, sectors clip their water; built waterfront as a
+mix of stretches). Kept out of that v1, do not forget:
 - **Metroplex link for sectors**: URL parameters (`metro`, position) that
   open a sector at its place in a real metroplex, skipping the window
   search. Lands with the metroplex generator.
@@ -79,6 +79,30 @@ not forget:
 - **Wetlands as a zone type** (marsh exists only as a shore type in v1).
 - Maritime content on shore blocks, ships, buildable islets: the entries
   under Deferred below, now able to read shore types.
+
+**Water rebuild follow-ups (known misses, v19):**
+- *Lakes tag variety*: ~89 % of lakes in lakes-tag metros are pond
+  chains (the stringing passes in `hydro/lakes.ts` `buildLakes` outnumber
+  the weighted lakes); the window check ignores chains, but the largest
+  lake sits a median 2.1 km off the window centre, often at the frame edge.
+- *Coastal reach programmes*: coastal metros draw only confined-valley
+  (66 %) and canalised (34 %) reaches — no lowland meander, braided or
+  anabranch; narrow inland rivers repeat one fixed-wavelength wave.
+- *Highway on a jagged built coast*: seed 1443928265 stops every highway
+  entry on its rock coast; also steer a highway toward a river narrow from
+  ~1 km out (today it crosses at ordinary width).
+- *Built quays*: no octilinear quay module (quays follow the contour with
+  wedge cuts); ~15 % of built pieces are under 50 m; Task 21's 3.06 m
+  straightness margin.
+- *Lagoon seed 78*: inlet ratio 0.24 reads as a bay (1 of ~20 lagoons).
+- *2 km bay + river*: tag constraints met for below 99 % of seeds.
+- *Canal stub*: seed 58 2 km keeps a 203 m² yard (LOT00390) inside a 9 m
+  wide, 830 m canal stub R12375 at the window edge.
+- *River ends*: `joinRiverStubs` allows up to 5 unlanded ends on a canal.
+- *Megablocks*: doubled arterials around a megablock (A006/B006 pin
+  770 → 1075 m) need a routing round.
+- *Pinned exceptions*: S42 B4207 T26, S782 B0328 office-park parking,
+  T34 S782 B19205 + seed 4 B3501, S42 B6816 supermarket rest.
 
 The current water (terrain v2 coast + river + lakes) is boring and looks the
 same every time: one curved coast, one meandering band, round lakes. Redo

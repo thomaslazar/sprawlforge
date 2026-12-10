@@ -21,7 +21,7 @@ each other.
 
 | # | Stage | Where | What it produces |
 |---|-------|-------|------------------|
-| 1 | Terrain | `terrain/` `sampleTerrain` | Metro-scale heightfield, carved river, lakes, islets; contouring → `water`/`land` multipolygons + `riverSlice` |
+| 1 | Water | `hydro/sample.ts` `sampleTerrain` | One hydrography per metro (32 km: coast, rivers, lakes, built waterfront, `hydro/index.ts`); `hydro/window.ts` picks the sector window that meets the tags; `hydro/clip.ts` cuts it to `water`/`land` multipolygons + shore types |
 | 2 | Road field | `streets/field.ts` `buildRoadField` | Orientation patches + basis fields → `sample(p) → {major, minor}` |
 | 3 | Highway | `streets/highway.ts` `traceHighway` | One highway polyline (or none if every edge is sea) |
 | 3b | Landmarks | `landmarks/place.ts` `placeLandmarks` | Arcologies (7 designs; ring / half ring / boulevard / embedded), megablock cores; obstacles for the tracer |
@@ -140,7 +140,8 @@ reference); re-check the patch on any upgrade.
 | Patch size / basis fields | `streets/field.ts` |
 | Irregularity field size / contrast | `streets/irregularity.ts` |
 | Road widths | `streets/trace.ts` (`traceLayer`), `streets/highway.ts` |
-| Islet size/moat | `terrain/field.ts` `ISLET_*` |
+| Coast classes, bay types, reach programmes | `hydro/coast.ts`, `hydro/elevation.ts`, `hydro/reach.ts` |
+| Built waterfront stretches | `hydro/stretches.ts`, `hydro/waterfront.ts` |
 | Tag → param values | `app/tags.ts` `TAG_EFFECTS` |
 
 ## Repo conventions
