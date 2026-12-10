@@ -116,7 +116,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
     const A = 2 * Math.max(0.2 * box.w, 0.16 * box.d), long = 0.2 * box.w >= 0.16 * box.d ? 0 : Math.PI / 2
     const lens: number[] = []
     lobeDraws.forEach((l, i) => lens.push(i ? Math.max(lens[i - 1] * l.lf, 0.5 * lens[0]) : f * l.lf * A)) // no lobe under half the first
-    const minW = Math.max(...lens.map((x, i) => x * lobeDraws[i].wf)) / 2 // no lobe narrower than half the widest (the ruling asks a third)
+    const minW = Math.max(...lens.map((x, i) => x * lobeDraws[i].wf)) / 2 // no lobe narrower than half the widest: a thinner one reads as a worm (Task 22 fix round 1)
     let c = { x: mx, y: my }, pl = 0, pa = 0
     const rects: Geom[] = []
     lobeDraws.forEach((l, i) => {
