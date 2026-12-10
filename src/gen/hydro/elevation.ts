@@ -92,6 +92,7 @@ export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number
     return { i: Math.min(N - 1, Math.floor(px * N)), j: Math.min(N - 1, Math.floor(py * N)) }
   }
   const shoreU = new Float64Array(N).fill(u0)
+  let harbourShore = u0
   if (p.sea && (cove || spit)) {
     const raw = new Float64Array(N).fill(u0)
     for (let c = 0; c < N; c++) for (let kk = 0; kk + 1 < N; kk++) {
@@ -99,6 +100,7 @@ export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number
       if (ea < 0 && eb >= 0) { raw[c] = (kk + 0.5 + ea / (ea - eb)) / N; break }
     }
     for (let c = 0; c < N; c++) { let t = 0; for (let d = -4; d <= 4; d++) t += raw[Math.min(N - 1, Math.max(0, c + d))]; shoreU[c] = t / 9 }
+    if (cove) { let t = 0; for (let d = -8; d <= 8; d++) t += shoreU[Math.min(N - 1, Math.max(0, col(cove.v) + d))]; harbourShore = t / 17 }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const px = (i + 0.5) / N, py = (j + 0.5) / N
       const u = 1 - (0.5 + (px - 0.5) * dir.x + (py - 0.5) * dir.y), v = 0.5 + (py - 0.5) * dir.x - (px - 0.5) * dir.y
@@ -108,7 +110,7 @@ export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number
       if (cu >= -125 && cu < 125 && t > spit.from && t < 3600) e = Math.max(e, 30 * Math.min(1, (t - spit.from) / 700))
     }
     if (cove) { // flood the inlet: blend to -8 m across the last 100 m inside its outline
-      const cu = (u - shoreU[col(v)]) * METRO_SIZE, w = (v - cove.v) * METRO_SIZE
+      const cu = (u - (cove.kind === 'harbour' ? harbourShore : shoreU[col(v)])) * METRO_SIZE, w = (v - cove.v) * METRO_SIZE // the harbour keeps one straight shore line: its walls then lie along cell rows and columns
       const sd = coveSdf(cove, cu, w) + 0.08 * (p.cove ?? 0) * (noiseM!(i, j) - 0.5)
       const t = Math.min(1, Math.max(0, -sd / 100)), rim = 0.4 * p.cove!
       // without a river tag: a cliff rim round the outline on the land side, so the inlet keeps its own catchment and no river drains into it (with one, the river's mouth is the inlet); a lagoon keeps its barrier free of it
@@ -175,7 +177,7 @@ interface Cove {
  *  - ria: a narrow, deep valley that doglegs and has a side arm;
  *  - funnel: a trumpet narrowing to its head, four stacked boxes merged;
  *  - bight: a wide bowl with an uneven head;
- *  - harbour: sharp rectilinear corners, a narrower basin behind the quay and a detached breakwater off the mouth;
+ *  - harbour: one rectangular basin with sharp corners and a breakwater row off the mouth;
  *  - lagoon: a lobed water body behind a barrier of land, joined to the sea by one inlet cell.
  */
 function coveOf(seed: number, lat0: number, win: number, coveV?: number): Cove {
@@ -207,10 +209,9 @@ function coveOf(seed: number, lat0: number, win: number, coveV?: number): Cove {
       ] }
     }
     case 'harbour': {
-      const mouth = win * (0.3 + 0.2 * r.next()), depth = Math.min(cap, mouth / (0.25 + 0.2 * r.next())), hw = mouth / 2
+      const mouth = Math.max(win * (0.3 + 0.2 * r.next()), 2 * CELL * 1.2), depth = Math.min(cap, mouth / (0.25 + 0.2 * r.next())), hw = mouth / 2
       return { v, kind, smooth: 0, aim: depth * 0.75, head: depth, boxes: [
-        { u0: -win, u1: depth * 0.55, c: 0, hw, r: 0 },
-        { u0: depth * 0.45, u1: depth, c: 0, hw: hw * 0.55, r: 0 }, // a basin behind the quay
+        { u0: -win, u1: depth, c: 0, hw, r: 0 }, // one box: a stepped basin leaves diagonal chords on the 250 m raster
       ], mole: { u0: -420, u1: -170, c: sgn * hw * 0.15, hw: hw * 1.3 } }
     }
     default: { // lagoon
