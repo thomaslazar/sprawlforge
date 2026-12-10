@@ -226,9 +226,18 @@ export function bodyAt(terrain: Terrain, p: Pt, bank = 2): WaterBody | null {
 }
 
 /** the typed shore line nearest p within `maxM` (window-local), with its body's kind; null when none. Linear scan: a window holds a few hundred shore points. */
+const boxMemo = new WeakMap<ShoreSlice, { x0: number; y0: number; x1: number; y1: number }>()
+const shoreBox = (s: ShoreSlice) => {
+  let b = boxMemo.get(s)
+  if (!b) { b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; for (const q of s.line) { b.x0 = Math.min(b.x0, q.x); b.y0 = Math.min(b.y0, q.y); b.x1 = Math.max(b.x1, q.x); b.y1 = Math.max(b.y1, q.y) }; boxMemo.set(s, b) }
+  return b
+}
+
 export function shoreNear(terrain: Terrain, p: Pt, maxM: number): { shore: ShoreSlice; kind: WaterBody['kind']; dist: number } | null {
   let best: { shore: ShoreSlice; dist: number } | null = null
   for (const s of terrain.shores ?? []) {
+    const b = shoreBox(s), lim = Math.min(maxM, best ? best.dist : Infinity)
+    if (p.x < b.x0 - lim || p.x > b.x1 + lim || p.y < b.y0 - lim || p.y > b.y1 + lim) continue // the box is farther than the best so far: the line is too
     const d = nearestOnPolyline(p, s.line).dist
     if (d <= maxM && (!best || d < best.dist)) best = { shore: s, dist: d }
   }
