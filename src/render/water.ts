@@ -78,14 +78,13 @@ function bandsOf(t: Terrain): Band[] {
   if (hit) return hit
   const byId = new Map<string, Polygon[]>()
   for (const b of t.bodies) byId.set(b.id, [...(byId.get(b.id) ?? []), b.poly])
-  const shores = t.shores ?? [], out: Band[] = []
-  for (const [id, ps] of byId) {
-    const lines = shores.filter((s) => s.bodyId === id && s.line.length > 1).map((s) => s.line.map((p): [number, number] => [p.x, p.y]))
-    if (!lines.length) continue
-    // ponytail: shores are simplified to 4 m before they are stroked (the stroke of a 1 m-spaced river bank is minutes of clipping); bands are drawn at 10 m anyway
-    const coarse = lines.map((l) => simplifyLine(l, 4))
-    for (const d of BAND_INSETS) {
-      const [s0, ...sr] = coarse.map((l) => stroke(l, d)), near = union(s0, ...sr)
+  // depth runs from every shore, not only the body's own: a basin overlaps the sea body it opens onto, and the sea's bands must stop at the basin walls
+  // ponytail: shores are simplified to 4 m before they are stroked (the stroke of a 1 m-spaced river bank is minutes of clipping); bands are drawn at 10 m anyway
+  const coarse = (t.shores ?? []).filter((s) => s.line.length > 1).map((s) => simplifyLine(s.line.map((p): [number, number] => [p.x, p.y]), 4)), out: Band[] = []
+  if (!coarse.length) { bandMemo.set(t, out); return out }
+  for (const d of BAND_INSETS) {
+    const [s0, ...sr] = coarse.map((l) => stroke(l, d)), near = union(s0, ...sr)
+    for (const [id, ps] of byId) {
       const band = difference(ps, near).filter((p) => area(p) > 1).map((p) => p.map((r) => simplifyRing(r, SIMPLIFY_M)))
       if (band.length) out.push({ id, inset: d, d: polyD(band) })
     }
