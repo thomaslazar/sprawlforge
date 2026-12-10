@@ -93,9 +93,9 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   const hr = 1.5, hs = small ? 1.5 : 2 // half widths: ribs and star paths 3 m, the spine 4 m (3 m in a narrow park), the hub 3 m (4 m for the formal ring)
   const strokeG = (line: Pt[], w: number): Geom => stroke(ring(line), w)
   const lobeDraws: { lf: number; wf: number; sg: number; da: number; ov: number }[] = []
-  // 3-6 slim rectangles along a bent spine (the formal basin keeps the first three, 1.8 x as wide): width 0.15-0.35 of the length, each overlapping the one before by 25-40 % of its own length, turning 40-110 degrees (the formal basin turns 90 exactly)
+  // 2-4 rectangles along a bent spine (user's rule; the brief said 3-6; the formal figure reads three draws): width 0.15-0.35 of the length, each overlapping the one before by 25-40 % of its own length, turning 40-110 degrees (the formal basin turns 90 exactly)
   const drawLobes = () => {
-    for (let n = rng.int(3, 6), i = 0; i < n; i++) { const lf = i ? 0.6 + rng.next() * 0.35 : 0.7 + rng.next() * 0.3, wf = 0.15 + rng.next() * 0.2, sg = rng.next() < 0.5 ? -1 : 1, da = (i ? 40 + rng.next() * 70 : rng.next() * 30) * (Math.PI / 180), ov = 0.25 + rng.next() * 0.15; lobeDraws.push({ lf, wf, sg, da, ov }) }
+    for (let n = Math.max(rng.int(2, 4), formal ? 3 : 0), i = 0; i < n; i++) { const lf = i ? 0.6 + rng.next() * 0.35 : 0.7 + rng.next() * 0.3, wf = 0.15 + rng.next() * 0.2, sg = rng.next() < 0.5 ? -1 : 1, da = (i ? 40 + rng.next() * 70 : rng.next() * 30) * (Math.PI / 180), ov = 0.25 + rng.next() * 0.15; lobeDraws.push({ lf, wf, sg, da, ov }) }
   }
   // the formal basin: one clear figure in the middle of the ring, right angles only, no smoothing. Four figures: a rectangle, a rectangle with a cross arm, an L in one corner, two parallel arms joined at one end (fill 40-60 % of the inside of the ring)
   const formalFigure = (f: number): Pt[] | null => {
@@ -114,13 +114,18 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   const lobed = (f: number, mx: number, my: number): Pt[] | null => {
     if (formal) return formalFigure(f)
     const A = 2 * Math.max(0.2 * box.w, 0.16 * box.d), long = 0.2 * box.w >= 0.16 * box.d ? 0 : Math.PI / 2
-    let len = 0, ang = long, c = { x: mx, y: my }
-    { let ln = 0; const ws = lobeDraws.map((l, i) => (ln = i ? ln * l.lf : f * l.lf * A) * l.wf); var minW = Math.max(...ws) / 2 } // no lobe narrower than half the widest (the brief asks a third)
-    const rects: Geom[] = lobeDraws.map((l, i) => {
-      const turn = l.da
-      if (i === 0) { len = f * l.lf * A; ang = long + l.sg * turn } else { const pl = len, pa = ang; len = pl * l.lf; ang = pa + l.sg * turn; c = { x: c.x + (pl / 2 - l.ov * len) * trig.cos(pa), y: c.y + (pl / 2 - l.ov * len) * trig.sin(pa) } }
-      const wd = Math.max(l.wf * len, minW), ca = trig.cos(ang), sa = trig.sin(ang)
-      return [ring([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => ({ x: c.x + (a * len / 2) * ca - (b * wd / 2) * sa, y: c.y + (a * len / 2) * sa + (b * wd / 2) * ca })))]
+    const lens: number[] = []
+    lobeDraws.forEach((l, i) => lens.push(i ? Math.max(lens[i - 1] * l.lf, 0.5 * lens[0]) : f * l.lf * A)) // no lobe under half the first
+    const minW = Math.max(...lens.map((x, i) => x * lobeDraws[i].wf)) / 2 // no lobe narrower than half the widest (the ruling asks a third)
+    let c = { x: mx, y: my }, pl = 0, pa = 0
+    const rects: Geom[] = []
+    lobeDraws.forEach((l, i) => {
+      const len = lens[i], wd = Math.max(l.wf * len, minW)
+      const na = i ? pa + l.sg * l.da : long + l.sg * l.da, nc = i ? { x: c.x + (pl / 2 - l.ov * len) * trig.cos(pa), y: c.y + (pl / 2 - l.ov * len) * trig.sin(pa) } : c, ca = trig.cos(na), sa = trig.sin(na)
+      const g: Geom = [ring([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => ({ x: nc.x + (x * len / 2) * ca - (y * wd / 2) * sa, y: nc.y + (x * len / 2) * sa + (y * wd / 2) * ca })))]
+      // a lobe that pokes past the body by less than its own width is a stub: dropped
+      if (i && solids(difference(g, rects.reduce((u, r) => union(u, r)))).reduce((t, r) => t + Math.abs(ringArea(r)), 0) < wd * wd) return
+      rects.push(g); c = nc; pl = len; pa = na
     })
     const rings = solids(rects.reduce((a, b) => union(a, b)) as Array<[number, number][][]>)
     if (!rings.length) return null

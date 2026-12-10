@@ -35,9 +35,9 @@ describe('park contents', () => {
     const c = ringCentroid(pond.poly)
     expect(Math.hypot(c.x - 60, c.y - 50)).toBeLessThan(8) // seed 1 draws the formal programme with a pond: the lobed pond at the box centre inside the ring
     const pav = details.find(isPav)!, pc = ringCentroid(pav)
-    expect(pc.x).toBeCloseTo(112.95, 6); expect(pc.y).toBeCloseTo(7.05, 6) // an outer-band corner, the pond now covering the middle spots (park ponds v19: was the west midpoint, 7.05 / 50) (half + 1 + 0.3 x 6 m in from the edge); unchanged by the path networks
+    expect(pc.x).toBeCloseTo(6.3, 6); expect(pc.y).toBeCloseTo(50, 6) // the west outer-band midpoint (park ponds v19 round 2: the formal basin is one figure at the centre; was 7.05)
     const again = parkContents(sq, mulberry32(1), { pavilion: true }); expect(again.details).toEqual(details)
-    expect(details.filter((d) => d.length === 6)).toHaveLength(64) // measured under mulberry32(1) after park ponds v19 (five lobe draws per lobe shift the later draws); was 96, 90 under seed 5
+    expect(details.filter((d) => d.length === 6)).toHaveLength(78) // measured under mulberry32(1) after park ponds v19 round 2 (2-4 lobe draws, user ruling over the brief's 3-6) (five lobe draws per lobe shift the later draws); was 96, 90 under seed 5
     const bare = parkContents(sq, mulberry32(5), { pavilion: true }) // seed 5: formal without a pond, the ring centre is the first pavilion spot
     expect(bare.kind).toBe('formal'); expect(bare.lots.some((l) => l.kind === 'pool')).toBe(false)
     const bc = ringCentroid(bare.details.find(isPav)!); expect(Math.hypot(bc.x - 60, bc.y - 50)).toBeLessThan(0.01)
