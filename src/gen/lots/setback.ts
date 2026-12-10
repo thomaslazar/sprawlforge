@@ -1,5 +1,6 @@
 import { boxOf, pointInRings, ringArea, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import { unionPositive } from '../clip'
+import { shoreNear } from '../hydro/clip'
 import { inWater } from '../sector/bridges'
 import { simplifyFace } from '../streets/graph'
 import { STRIP_HALF, levelAt, nearestT } from '../streets/highway'
@@ -8,7 +9,9 @@ import { distToPolyline } from '../geometry'
 import type { Road, RoadClass, Terrain } from '../types'
 import * as trig from '../math'
 
-export const SETBACK = { street: 7.5, ramp: 7.0, arterial: 12.0, sunken: 19.0, highway: STRIP_HALF, water: 5.0, window: 0, ground: 6.0, other: 7.5 }
+/** no building vertex stands within this many m of a beach shore line (lots/index.ts); SETBACK.beach is the setback of the block edge on it */
+export const BEACH_CLEAR = 15
+export const SETBACK = { street: 7.5, ramp: 7.0, arterial: 12.0, sunken: 19.0, highway: STRIP_HALF, water: 5.0, beach: 25.0, window: 0, ground: 6.0, other: 7.5 }
 
 /** pad: the frame reaches `pad` past [0, sizeM] (a model in window coordinates, overscan); the generator's own frame has none */
 export interface SetbackCtx { index: RoadIndex; highway?: Road; terrain: Terrain; sizeM: number; grounds: Pt[][]; pad?: number }
@@ -55,6 +58,7 @@ function classify(footprint: Pt[], ctx: SetbackCtx): number[] {
     }
     const n = inward(dirOf(a, b))
     if (inWater(ctx.terrain, { x: m.x - sign * n.x * 3, y: m.y - sign * n.y * 3 })) s = Math.max(s, SETBACK.water)
+    if (ctx.terrain.shores?.length && shoreNear(ctx.terrain, m, 8)?.shore.type === 'beach') s = Math.max(s, SETBACK.beach) // a beach keeps a no-build strip: green, plaza and promenade only (the block edge lies a few m inland of the shore line)
     const pad = ctx.pad ?? 0
     if (Math.min(m.x + pad, m.y + pad, ctx.sizeM + pad - m.x, ctx.sizeM + pad - m.y) <= REACH) s = Math.max(s, SETBACK.window)
     if (ctx.grounds.some((g) => distToPolyline(m, [...g, g[0]]) <= REACH)) s = Math.max(s, SETBACK.ground)

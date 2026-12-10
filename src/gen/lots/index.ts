@@ -21,7 +21,7 @@ import { demandOf, farFromGarages, landValue, planFor, poolGarages, strategyFor,
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { drawProgramme, frontChord, programmeFits } from './strip-programmes'
 import { nearestT, stretchOf } from '../streets/highway'
-import { SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
+import { BEACH_CLEAR, SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
 import * as trig from '../math'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
@@ -96,6 +96,9 @@ export function fillLots(
   const sizeM = params.size * 1000 + 2 * pad
   const margin = (b: Block) => { const c = ringCentroid(b.footprint); return Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) < pad } // no landmark, clinic or market off the map
   const snapWindow = (q: Pt): Pt => { const f = (v: number) => (v < 0 && v > -1e-3 ? 0 : v > sizeM && v < sizeM + 1e-3 ? sizeM : v); return { x: f(q.x), y: f(q.y) } }
+  // a beach keeps a no-build strip: the setback leaves it free, a building that still reaches within BEACH_CLEAR of the sand is dropped (its lot turns to filler)
+  const beaches = (terrain.shores ?? []).filter((s) => s.type === 'beach').map((s) => ({ line: s.line, box: boxOf(s.line) }))
+  const onBeach = (fp: Pt[]): boolean => beaches.some((b) => fp.some((v) => v.x > b.box.x0 - BEACH_CLEAR && v.x < b.box.x1 + BEACH_CLEAR && v.y > b.box.y0 - BEACH_CLEAR && v.y < b.box.y1 + BEACH_CLEAR && distToPolyline(v, b.line) < BEACH_CLEAR))
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))
   const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
@@ -161,7 +164,7 @@ export function fillLots(
       const ids: string[] = []
       for (const b of l.buildings) {
         const fp = ccw(b.footprint).map(snapWindow) // a vertex a fraction of a millimetre outside the window (rotation noise at a block on the edge) sits on it
-        if (inWater(terrain, ringCentroid(fp))) continue
+        if (inWater(terrain, ringCentroid(fp)) || onBeach(fp)) continue
         if (!accepted(fp)) { rejected++; continue }
         const id = `BLD${String(buildings.length + 1).padStart(4, '0')}`
         ids.push(id)
