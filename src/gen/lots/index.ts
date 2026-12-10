@@ -126,10 +126,10 @@ export function fillLots(
     // a mended ring came from a degenerate clipper result and may claim a neighbour's ground: an empty one gives it back
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i]
-      // an empty plain lot that still overlaps a neighbour is a sliver of the same kind (S42 B8015 LOT16, a 3-corner yard 0.3 m wide, v19): it gives the ground back too
-      if (p.buildings.length || p.parking || p.apron || (!p.dirty && !(p.kind === 'yard' || p.kind === 'green'))) continue
+      // an empty plain lot that still overlaps a neighbour is a sliver (S42 B8015 LOT16, a 3-corner yard 0.3 m wide, v19): it gives the ground back too (a pond lies on its green by design)
+      if (p.buildings.length || p.parking || p.apron || (!p.dirty && p.kind !== 'yard')) continue
       const pb = boxOf(p.poly)
-      const hit = parts.filter((q, j) => j !== i && (!q.dirty || j < i || q.buildings.length > 0) && boxesMeet(boxOf(q.poly), pb) && (p.dirty || intersection([toRing(ccw(p.poly))], [toRing(ccw(q.poly))]).length)).map((q) => [toRing(q.poly)] as Geom)
+      const hit = parts.filter((q, j) => j !== i && (!q.dirty || j < i || q.buildings.length > 0) && boxesMeet(boxOf(q.poly), pb) && (p.dirty || (q.kind !== 'pool' && intersection([toRing(ccw(p.poly))], [toRing(ccw(q.poly))]).length))).map((q) => [toRing(q.poly)] as Geom)
       if (!hit.length) continue
       const rest = difference([toRing(p.poly)], ...hit)
       const fixed = rest.some((pg) => pg.length > 1) ? [] : rest.flatMap((pg) => simpleParts(ccw(fromRing(pg[0]))))
