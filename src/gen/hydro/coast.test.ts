@@ -291,7 +291,7 @@ describe('bay types and coast programmes (spec 9.1, 9.4; user 2026-12-10)', () =
   })
 
   it('a lagoon joins the sea through one inlet narrower than 0.2 of its extent', () => {
-    for (const s of seedsOf('lagoon', FULL ? 100 : 40).slice(0, FULL ? 8 : 2)) {
+    for (const s of [...new Set([...seedsOf('lagoon', FULL ? 100 : 40).slice(0, FULL ? 8 : 2), ...(FULL ? [33] : [])])]) { // seed 33 is the worst measured (0.173); seed 78 is 0.24 (a 725 m lagoon), a known miss, see report
       const p = BAY(s), e = buildElevation(s, p), h = buildHydrography(s, p), c = h.coveAt!, R = { x: c.x - 2400, y: c.y - 2400, w: 4800, h: 4800 }
       const rings = bodiesIn(h, R, 20).filter(b => b.kind === 'sea' || b.kind === 'estuary').flatMap(b => b.poly.map(r => r.map(([x, y]) => ({ x, y }))))
       const S = 25, n = R.w / S, wet = new Uint8Array(n * n), cu = new Float64Array(n * n), lat = new Float64Array(n * n)
@@ -342,7 +342,7 @@ describe('bay types and coast programmes (spec 9.1, 9.4; user 2026-12-10)', () =
   const rawCoast = (s: number) => { const e = buildElevation(s, SEA1), d = buildDrainage(s, SEA1, e), rs = buildReaches(s, d); return { rs, e, raw: buildCoast(s, SEA1, e, d, rs, buildLakes(s, SEA1, d, rs).lakes) } }
 
   it('headland: the promontory is joined to the mainland and has cliffs (at least 2 cliff stretches)', () => {
-    for (const s of classSeeds('headland')) {
+    for (const s of [...new Set([...classSeeds('headland'), 57])]) { // 57: the old fixed-u headland was an island there
       const { raw } = rawCoast(s)
       expect(raw.coast.filter(c => c.type === 'cliff').length, `seed ${s}`).toBeGreaterThanOrEqual(2)
       expect(raw.islands.filter(i => i.in === 'sea' && ringArea(i.ring) !== 0 && Math.abs(ringArea(i.ring)) > 2e7).length, `seed ${s}: no island the size of a headland (> 20 km2)`).toBe(0)
