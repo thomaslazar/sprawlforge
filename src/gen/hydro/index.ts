@@ -41,7 +41,7 @@ export function buildHydrography(metroSeed: number, p: MetroWaterParams): Hydrog
   const wf = applyWaterfront(metroSeed, character, c.coast, rs, { lakes, islands, estuaryReachIds: c.estuaryReachIds, natural: elev.natural ?? undefined }); lap('waterfront')
   const h: Hydrography = {
     metroSeed, params: { ...p }, coastClass: elev.coastClass, nodes: d.nodes, reaches: wf.reaches, lakes,
-    coast: wf.coast, islands, estuaries: c.estuaries, basins: wf.basins, character, ...(elev.coveAt ? { coveAt: elev.coveAt, coveHead: elev.coveHead!, bayType: elev.bayType! } : {}),
+    coast: wf.coast, islands, estuaries: c.estuaries, basins: elev.harbour ? [...wf.basins, { id: 'harbour', ring: elev.harbour }] : wf.basins, character, ...(elev.coveAt ? { coveAt: elev.coveAt, coveHead: elev.coveHead!, bayType: elev.bayType! } : {}),
   }
   memo.unshift({ key, h })
   memo.length = Math.min(memo.length, 4)

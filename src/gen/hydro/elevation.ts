@@ -32,7 +32,7 @@ function lattice(f: (x: number, y: number) => number, step: number, k: number): 
  * Sea-side border cells are always < 0 and the opposite border > 0: every term except the
  * tilt and the noise is faded by inland distance u, and those two are small at the borders.
  */
-export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number): { h: Float64Array; coastClass: CoastClass; seaDir: Pt | null; coveAt: Pt | null; coveHead: Pt | null; bayType: BayType | null; coveAtPt: ((p: Pt) => { sd: number; cu: number; w: number; head: number }) | null; natural: ((p: Pt) => boolean) | null } {
+export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number): { h: Float64Array; coastClass: CoastClass; seaDir: Pt | null; coveAt: Pt | null; coveHead: Pt | null; bayType: BayType | null; coveAtPt: ((p: Pt) => { sd: number; cu: number; w: number; head: number }) | null; natural: ((p: Pt) => boolean) | null; harbour: Pt[] | null } {
   const rng = mulberry32(hashSeed(seed, 'hydro-elev'))
   const picked: CoastClass = p.sea ? mulberry32(hashSeed(seed, 'hydro-coast')).pick(CLASSES) : 'none'
   // a bay's inlet is the coast's feature: bight, estuary and sound shores would drown or hide it
@@ -111,12 +111,17 @@ export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number
     }
     if (cove) { // flood the inlet: blend to -8 m across the last 100 m inside its outline
       const cu = (u - (cove.kind === 'harbour' ? harbourShore : shoreU[col(v)])) * METRO_SIZE, w = (v - cove.v) * METRO_SIZE // the harbour keeps one straight shore line: its walls then lie along cell rows and columns
-      const sd = coveSdf(cove, cu, w) + 0.08 * (p.cove ?? 0) * (noiseM!(i, j) - 0.5)
-      const t = Math.min(1, Math.max(0, -sd / 100)), rim = 0.4 * p.cove!
-      // without a river tag: a cliff rim round the outline on the land side, so the inlet keeps its own catchment and no river drains into it (with one, the river's mouth is the inlet); a lagoon keeps its barrier free of it
-      if (!p.inflows) e += 25 * bump((sd - rim / 2) / (rim / 2)) * Math.min(1, Math.max(0, (cu - (cove.kind === 'lagoon' ? BARRIER_M : 0)) / 400))
-      e = e * (1 - t) - 8 * t
-      if (cove.kind === 'harbour' && cu > 0 && sd >= 0 && sd < CELL) e = 8 // a constant ring of land cells: the contour then runs straight along the box walls
+      if (cove.kind === 'harbour') { // the basin itself is a vector ring (below); the raster floods only the cells a whole cell inside it, so its contour stays within the ring
+        const hw = cove.boxes[0].hw
+        if (Math.abs(w) < hw + 400 && Math.abs(cu) < 1000) e = cu < 0 ? Math.min(e, -8) : Math.max(e, 8) // a straight reclaimed front 400 m either side of the basin: the coast there is the one shore line the ring starts on
+        if (cu < cove.head - CELL && Math.abs(w) < hw - CELL) e = -8
+      } else {
+        const sd = coveSdf(cove, cu, w) + 0.08 * (p.cove ?? 0) * (noiseM!(i, j) - 0.5)
+        const t = Math.min(1, Math.max(0, -sd / 100)), rim = 0.4 * p.cove!
+        // without a river tag: a cliff rim round the outline on the land side, so the inlet keeps its own catchment and no river drains into it (with one, the river's mouth is the inlet); a lagoon keeps its barrier free of it
+        if (!p.inflows) e += 25 * bump((sd - rim / 2) / (rim / 2)) * Math.min(1, Math.max(0, (cu - (cove.kind === 'lagoon' ? BARRIER_M : 0)) / 400))
+        e = e * (1 - t) - 8 * t
+      }
       if (cove.barrier) { // lagoon: the land between the sea and the lagoon is held above 12 m, but for the inlet cell (one cell column, so it stays narrower than 0.2 of the lagoon)
         const b = cove.barrier, wb = w - b.c
         if (Math.abs(wb) <= b.hw) {
@@ -152,12 +157,18 @@ export function buildElevation(seed: number, p: MetroWaterParams, coveV?: number
     const t = (v - lat0) * METRO_SIZE * spit.side
     return Math.abs((u - shoreU[col(lat0 + 0.14 * spit.side)]) * METRO_SIZE) < NATURAL_M && t > spit.from - 700 && t < 4300
   } : null
-  return { h, coastClass, seaDir, coveAt: cove && at(cove.aim), coveHead: cove && at(cove.head + 0.18 * p.cove!), bayType: cove?.kind ?? null, coveAtPt, natural }
+  // the harbour basin in metro metres: a rectangle from the one shore line (20 m into the sea, so the mouth is open) to the head, the throat's width, axis-aligned to the shore
+  const harbour = cove?.kind === 'harbour' ? ([[-SEA_MARGIN_M, -1], [-SEA_MARGIN_M, 1], [cove.head, 1], [cove.head, -1]] as const).map(([cu, k]) => {
+    const s = 0.5 - (harbourShore + cu / METRO_SIZE), t = cove.v + (k * cove.boxes[0].hw) / METRO_SIZE - 0.5
+    return { x: (0.5 + s * dir.x - t * dir.y) * METRO_SIZE, y: (0.5 + s * dir.y + t * dir.x) * METRO_SIZE }
+  }) : null
+  return { h, coastClass, seaDir, coveAt: cove && at(cove.aim), coveHead: cove && at(cove.head + 0.18 * p.cove!), bayType: cove?.kind ?? null, coveAtPt, natural, harbour }
 }
 
 
 /** coast stretches within this many m of a natural bay's water are the bay's shore: never built, always refined (coast.ts, waterfront.ts) */
 export const NATURAL_M = 700
+const SEA_MARGIN_M = 20
 export const BARRIER_M = 330 // a lagoon's water starts this far inland of the coast: the barrier between it and the sea
 
 /** one box of a cove outline in metres: inland distance u0..u1 from the coast, lateral centre c and half-width hw, corner radius r (0 = harbour) */
