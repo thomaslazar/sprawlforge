@@ -1,7 +1,9 @@
 import { hashSeed, mulberry32 } from '../rng'
 import type { Pt } from '../geometry'
 import * as trig from '../math'
+import { minBendRadius } from './metrics'
 import type { Drainage } from './drainage'
+import type { Ring } from '../clip'
 import type { Reach, ReachProgramme } from './types'
 
 /** W = K_W * A^0.4 (A in km2): a 5 km2 brook is 6 m. (The spec's "1000 km2 is about 100 m" contradicts the exponent: 0.4 gives ~50 m.) */
@@ -92,7 +94,7 @@ export function buildReaches(seed: number, d: Drainage): Reach[] {
     // the node cell itself drains its whole confluence: use the cell before the end for the closing width
     return (cellW[i] = Float64Array.from(e.cells, (_c, k) => Math.max(K_W * d.acc[e.cells[Math.min(k, last - 1)]] ** 0.4, start)))
   }
-  return d.edges.map((e, ei) => {
+  const rs: Reach[] = d.edges.map((e, ei) => {
     const rng = mulberry32(hashSeed(seed, 'reach', e.id))
     const cw = widthsOf(ei), n = cw.length
     const cellPts = e.cells.map((c, k) => (k === 0 ? at.get(e.from) : k === n - 1 ? at.get(e.to) : undefined) ?? ({ x: (c % 128 + 0.5) * 250, y: (((c / 128) | 0) + 0.5) * 250 }))
@@ -154,7 +156,130 @@ export function buildReaches(seed: number, d: Drainage): Reach[] {
     const cut = programme === 'lowland-meander' || programme === 'anabranch' ? cutOffs(centre, widthM) : { centre, width: widthM, oxbows: [] }
     return {
       id: e.id, from: e.from, to: e.to, order: e.order, catchmentKm2: e.catchmentKm2, programme,
-      centre: cut.centre, widthM: cut.width, oxbows: cut.oxbows, bank: 'marsh', asLine: Math.max(...wArr) < 8, // by the base width: the apex and crossover factors do not turn a brook into a river
+      centre: cut.centre, widthM: cut.width, oxbows: cut.oxbows, bars: [], bank: 'marsh', asLine: Math.max(...wArr) < 8, // by the base width: the apex and crossover factors do not turn a brook into a river
     }
   })
+  trimConfluences(rs)
+  for (const r of rs) if (r.programme === 'braided' || r.programme === 'anabranch') addBars(seed, r)
+  return rs
+}
+
+const unit = (x: number, y: number): Pt => { const l = trig.hypot(x, y) || 1; return { x: x / l, y: y / l } }
+const smooth = (s: number) => s * s * (3 - 2 * s)
+
+/**
+ * Tributaries meet the main stem at 30-70 degrees, pointing downstream: the last 5 W of the tributary is blended into a straight run
+ * (tangent to it at the node) along the junction angle. The main stem is the larger inflow; its direction is the outflow's first 2 W.
+ */
+const MIN_JOIN = 30 * Math.PI / 180, MAX_JOIN = 70 * Math.PI / 180, TAIL_W = 5, TURN_K = 6
+const MAX_REV = 110 * Math.PI / 180 // T5 allows < 120 degrees
+/** largest heading change between a station (from `from` on) and any later one within `within` m along the line */
+function reversal(c: Pt[], from: number, within: number): number {
+  const head = (i: number) => trig.atan2(c[i + 1].y - c[i].y, c[i + 1].x - c[i].x)
+  let worst = 0
+  for (let i = from; i + 2 < c.length; i++) {
+    let arc = 0
+    for (let j = i + 1; j + 1 < c.length && arc < within; j++) {
+      arc += trig.hypot(c[j].x - c[j - 1].x, c[j].y - c[j - 1].y)
+      let d = Math.abs(head(j) - head(i)); if (d > Math.PI) d = 2 * Math.PI - d
+      worst = Math.max(worst, d)
+    }
+  }
+  return worst
+}
+
+function trimConfluences(rs: Reach[]): void {
+  const into = new Map<string, Reach[]>(), out = new Map<string, Reach>()
+  for (const r of rs) { (into.get(r.to) ?? into.set(r.to, []).get(r.to)!).push(r); out.set(r.from, r) }
+  for (const [node, ins] of into) {
+    const o = out.get(node)
+    if (ins.length < 2 || !o) continue
+    const main = ins.reduce((a, b) => (b.catchmentKm2 > a.catchmentKm2 || (b.catchmentKm2 === a.catchmentKm2 && b.id < a.id) ? b : a))
+    let k = 1
+    while (k < o.centre.length - 1 && trig.hypot(o.centre[k].x - o.centre[0].x, o.centre[k].y - o.centre[0].y) < 2 * o.widthM[0]) k++
+    const D = unit(o.centre[k].x - o.centre[0].x, o.centre[k].y - o.centre[0].y)
+    for (const t of ins) {
+      if (t === main) continue
+      const c = t.centre, n = c.length, E = c[n - 1]
+      let L = 0
+      for (let i = 1; i < n; i++) L += trig.hypot(c[i].x - c[i - 1].x, c[i].y - c[i - 1].y)
+      const W = t.widthM[n - 1], arc = [0]
+      let j = n - 1, u = 0, T = Math.min(TAIL_W * W, 0.45 * L)
+      const walk = () => { j = n - 1; u = 0; arc.length = 1; while (j > 0 && u < T) { u += trig.hypot(c[j].x - c[j - 1].x, c[j].y - c[j - 1].y); j--; arc.push(u) } }
+      walk()
+      let je = n - 1, ue = 0
+      while (je > 0 && ue < 0.5 * W) { ue += trig.hypot(c[je].x - c[je - 1].x, c[je].y - c[je - 1].y); je-- }
+      const a = unit(E.x - c[je].x, E.y - c[je].y), cross = D.x * a.y - D.y * a.x, side = cross < 0 ? -1 : 1
+      const phi = trig.atan2(Math.abs(cross), D.x * a.x + D.y * a.y), want = Math.min(MAX_JOIN, Math.max(MIN_JOIN, phi))
+      if (Math.abs(want - phi) < 0.05) continue // already inside 30-70: the reach keeps its own shape
+      const th = side * want, ct = trig.cos(th), st = trig.sin(th)
+      const dt = { x: D.x * ct - D.y * st, y: D.x * st + D.y * ct }
+      // the blend turns the tail by up to `turn`: over T it keeps a bend radius of about T / turn, which must stay >= 1.5 W, so a sharper turn takes a longer tail
+      const turn = Math.acos(Math.max(-1, Math.min(1, a.x * dt.x + a.y * dt.y))), need = TURN_K * W * turn
+      if (need > 0.45 * L) continue // a short tributary keeps its own heading
+      const T0 = Math.max(T, need), orig = c.slice(), r0 = minBendRadius(c), Wm = [...t.widthM].sort((x, y) => x - y)[n >> 1]
+      for (const mult of [1, 2, 3, 5, 8]) { // a blend that bends the reach tighter than 1.5 W is retried over a longer tail, then dropped (the reach keeps its own shape)
+        T = Math.min(T0 * mult, 0.7 * L); walk()
+        for (let i = n - 1; i >= j; i--) {
+          const uu = arc[n - 1 - i], b = smooth(Math.max(0, 1 - uu / T))
+          c[i] = { x: orig[i].x * (1 - b) + (E.x - uu * dt.x) * b, y: orig[i].y * (1 - b) + (E.y - uu * dt.y) * b }
+        }
+        c[n - 1] = { ...E }
+        if (Wm < 15 || (minBendRadius(c) >= Math.min(r0, 1.6 * Wm) && reversal(c, Math.max(0, j - 40), 5 * Wm) < MAX_REV)) break
+        for (let i = j; i < n; i++) c[i] = orig[i]
+      }
+    }
+  }
+}
+
+/** a pointed lens (parabolic taper) along stations lo..hi, `wid` wide at most, shifted `off` to the left of the centre line */
+function lens(c: Pt[], lo: number, hi: number, wid: number, off: number): Ring {
+  const tot = [0]
+  for (let i = lo + 1; i <= hi; i++) tot.push(tot[tot.length - 1] + trig.hypot(c[i].x - c[i - 1].x, c[i].y - c[i - 1].y))
+  const left: Ring = [], right: Ring = []
+  for (let i = lo; i <= hi; i++) {
+    const a = c[Math.max(0, i - 1)], b = c[Math.min(c.length - 1, i + 1)], nn = unit(-(b.y - a.y), b.x - a.x), t = tot[i - lo] / tot[tot.length - 1], h = 0.5 * wid * 4 * t * (1 - t)
+    left.push([c[i].x + nn.x * (off + h), c[i].y + nn.y * (off + h)]); right.push([c[i].x + nn.x * (off - h), c[i].y + nn.y * (off - h)])
+  }
+  const ring = [...left, ...right.slice(1, -1).reverse()]
+  return [...ring, [...ring[0]]]
+}
+
+/**
+ * Braided: lens bars 4-8 W long, at most 0.6 W wide, in a row down the reach. Anabranch: one or two long islands (10-18 W) with the
+ * channel widened by 40 % around them, so the water visibly splits and rejoins. All hold 4.5 W clear of both ends (junction trim, node widths).
+ */
+function addBars(seed: number, r: Reach): void {
+  const c = r.centre, w = r.widthM, n = c.length, rng = mulberry32(hashSeed(seed, 'bars', r.id)), arc = [0]
+  for (let i = 1; i < n; i++) arc.push(arc[i - 1] + trig.hypot(c[i].x - c[i - 1].x, c[i].y - c[i - 1].y))
+  const W = w.reduce((x, y) => x + y, 0) / n, margin = 4.5 * W, L = arc[n - 1]
+  const idxAt = (s: number) => { let i = 0; while (i < n - 1 && arc[i] < s) i++; return i }
+  const wmin = (lo: number, hi: number) => Math.min(...w.slice(lo, hi + 1))
+  const add = (s0: number, len: number, widF: number, off: number) => {
+    const lo = idxAt(s0), hi = idxAt(arc[lo] + len)
+    if (hi - lo < 8) return false
+    r.bars.push({ lo, hi, ring: lens(c, lo, hi, widF * wmin(lo, hi), off * wmin(lo, hi)) })
+    return true
+  }
+  if (r.programme === 'braided') {
+    for (let s = margin + W * 2 * rng.next(); ;) {
+      const len = (4 + 4 * rng.next()) * W
+      if (s + len > L - margin) break
+      add(s, len, 0.4 + 0.2 * rng.next(), (rng.chance(0.5) ? 1 : -1) * 0.08)
+      s += len + (1.5 + 3 * rng.next()) * W
+    }
+    return
+  }
+  const two = rng.chance(0.5), len0 = (10 + 8 * rng.next()) * W
+  const spots = two ? [0.3, 0.7] : [0.5 + 0.1 * (rng.next() - 0.5)]
+  const wide = new Float64Array(n).fill(1)
+  const isl: [number, number][] = []
+  for (const f of spots) {
+    const len = Math.min(len0, 0.3 * L), s0 = f * L - len / 2, ramp = 3 * W
+    if (s0 < margin + ramp || s0 + len > L - margin - ramp) continue
+    isl.push([s0, len])
+    for (let i = 0; i < n; i++) wide[i] = Math.max(wide[i], 1 + 0.4 * smooth(Math.min(1, Math.max(0, (Math.min(arc[i] - (s0 - ramp), s0 + len + ramp - arc[i])) / ramp))))
+  }
+  for (let i = 0; i < n; i++) w[i] *= wide[i]
+  for (const [s0, len] of isl) add(s0, len, 0.55, 0)
 }

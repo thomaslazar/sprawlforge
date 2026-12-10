@@ -93,9 +93,10 @@ export function reachWater(r: Reach, detailM: number, range?: { from: number; to
     parts.push([[[a.x + nx * ra, a.y + ny * ra], [b.x + nx * rb, b.y + ny * rb], [b.x - nx * rb, b.y - ny * rb], [a.x - nx * ra, a.y - ny * ra], [a.x + nx * ra, a.y + ny * ra]]])
   }
   let water = union(parts[0], ...parts.slice(1))
-  if (r.widthM.some(x => x >= BAR_MIN_W)) {
-    const bars = pointBars(r.centre, r.widthM).filter(b => b.mid >= from && b.mid <= to)
-    if (bars.length) water = difference(water, ...bars.map(b => [b.ring]))
+  // lens bars span many stations, so every chunk that overlaps one cuts it whole (the chunks' union then keeps the hole)
+  const holes: Ring[] = (r.bars ?? []).filter(b => b.hi <= r.centre.length - 1 && b.hi >= from && b.lo <= to).map(b => b.ring)
+  if (r.widthM.some(x => x >= BAR_MIN_W) && r.programme !== 'confined-valley' && r.programme !== 'braided' && r.programme !== 'canalised') {
+    holes.push(...pointBars(r.centre, r.widthM).filter(b => b.mid >= from && b.mid <= to).map(b => b.ring))
   }
-  return water
+  return holes.length ? difference(water, ...holes.map(h => [h])) : water
 }

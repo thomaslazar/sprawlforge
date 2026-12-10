@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { FULL } from '../../test/sector.mjs'
 import { pointInRings, ringArea } from '../geometry'
 import * as trig from '../math'
-import { reachPolygon } from './banks'
+import { reachPolygon, reachWater } from './banks'
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
 import { buildReaches } from './reach'
@@ -78,6 +78,15 @@ describe('reachPolygon', () => {
       expect(pointInRings({ x, y }, [poly[0].map(([a, b]) => ({ x: a, y: b }))])).toBe(true)
     }
     expect(reachPolygon(arc, 1)[1].map(p => p.map(Math.round))).toEqual(poly[1].map(p => p.map(Math.round)))
+  })
+  it('lens bars are holes in the channel, in every station range that touches them', () => {
+    const r = reaches(3).find(x => x.programme === 'braided' && x.bars.length >= 2)!, b = r.bars[0]
+    const poly = reachPolygon(r, 10)
+    expect(poly.length - 1).toBeGreaterThanOrEqual(r.bars.length)
+    const outer = [poly[0].map(([x, y]) => ({ x, y }))]
+    for (const h of poly.slice(1)) for (const [x, y] of h) expect(pointInRings({ x, y }, outer)).toBe(true)
+    const part = reachWater(r, 10, { from: Math.max(0, b.hi - 3), to: Math.min(r.centre.length - 1, b.hi + 30) })
+    expect(part.some(pl => pl.length > 1)).toBe(true) // the range ends inside the bar: the hole is cut there too
   })
   it('timing: widest reach of seed 1 at 10 m', () => {
     for (let i = 0; i < 8; i++) reachPolygon(widest, 10) // JIT warm-up: cold calls take ~60 ms

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FULL } from '../../test/sector.mjs'
-import { polylineLength, type Pt } from '../geometry'
+import { distToPolyline, polylineLength, type Pt } from '../geometry'
 import * as trig from '../math'
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
@@ -33,7 +33,8 @@ const survey = (() => {
   let cached: ReturnType<typeof run> | null = null
   function run() {
     const out = {
-      determinism: false, programmes: new Set<string>(), idsAndEnds: 0, longSteps: 0, asLineWrong: 0, widthDrops: 0,
+      determinism: false, programmes: new Set<string>(), count: {} as Record<string, number>, junction: [] as number[],
+      bars: [] as { programme: string; W: number; len: number; wid: number; tip: number; inside: boolean; tapered: boolean }[], idsAndEnds: 0, longSteps: 0, asLineWrong: 0, widthDrops: 0,
       width: [] as { A: number; W: number }[],
       lowland: [] as { long: boolean; chordW: number; S: number; lam: number; R: number; rev: number; near: number; W: number }[],
       confined: [] as number[],
@@ -46,7 +47,16 @@ const survey = (() => {
         if (r.id !== d.edges[i].id || r.widthM.length !== r.centre.length || JSON.stringify(r.centre[0]) !== JSON.stringify(at.get(r.from)) || JSON.stringify(r.centre.at(-1)) !== JSON.stringify(at.get(r.to))) out.idsAndEnds++
         if (r.asLine ? Math.max(...r.widthM) >= 8 * 1.36 : Math.max(...r.widthM) < 8 * 0.79) out.asLineWrong++ // asLine is by the base width; the apex factor is at most 1.35, the crossover at least 0.8
         for (let k = 1; k < r.centre.length; k++) if (hyp(r.centre[k - 1], r.centre[k]) > Math.max(26, 1.6 * r.widthM[k])) out.longSteps++ // a cut-off joins stations up to 1.5 W apart, hence 1.6 W
-        out.programmes.add(r.programme)
+        out.programmes.add(r.programme); out.count[r.programme] = (out.count[r.programme] ?? 0) + 1
+        for (const b of r.bars) {
+          // ring: left side tip to tip (m stations), then the right side back, so the width at station j is |ring[j] - ring[2m-2-j]| and both tips are single vertices
+          const m = b.hi - b.lo + 1, pts = b.ring.map(([x, y]) => ({ x, y })), wd = (j: number) => (j === 0 || j === m - 1 ? 0 : hyp(pts[j], pts[2 * m - 2 - j]))
+          const widths = Array.from({ length: m }, (_, j) => wd(j)), Wl = Math.min(...r.widthM.slice(b.lo, b.hi + 1))
+          out.bars.push({
+            programme: r.programme, W: Wl, len: polylineLength(r.centre.slice(b.lo, b.hi + 1)), wid: Math.max(...widths),
+            tip: Math.max(widths[0], widths[m - 1]), inside: pts.every(p => distToPolyline(p, r.centre) < Wl / 2), tapered: widths[1] < Math.max(...widths) && widths[m - 2] < Math.max(...widths),
+          })
+        }
         ;(byFrom.get(r.from) ?? byFrom.set(r.from, []).get(r.from)!).push(r)
         const W = med(r.widthM), L = polylineLength(r.centre)
         out.width.push({ A: r.catchmentKm2, W })
@@ -58,6 +68,20 @@ const survey = (() => {
           })
         }
       })
+      // T9 angle: a tributary's last 0.5 W against the outflow's first 2 W, at every confluence
+      const into = new Map<string, Reach[]>(); rs.forEach(r => (into.get(r.to) ?? into.set(r.to, []).get(r.to)!).push(r))
+      for (const [node, ins] of into) {
+        const o = byFrom.get(node)?.[0]
+        if (ins.length < 2 || !o) continue
+        const main = ins.reduce((a, b) => (b.catchmentKm2 > a.catchmentKm2 || (b.catchmentKm2 === a.catchmentKm2 && b.id < a.id) ? b : a))
+        let k = 1; while (k < o.centre.length - 1 && hyp(o.centre[k], o.centre[0]) < 2 * o.widthM[0]) k++
+        for (const t of ins) if (t !== main) {
+          const c = t.centre, n = c.length; let j = n - 1, u = 0
+          while (j > 0 && u < 0.5 * t.widthM[n - 1]) { u += hyp(c[j], c[j - 1]); j-- }
+          const a = { x: c[n - 1].x - c[j].x, y: c[n - 1].y - c[j].y }, b = { x: o.centre[k].x - o.centre[0].x, y: o.centre[k].y - o.centre[0].y }
+          out.junction.push(Math.abs(trig.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)) * 180 / Math.PI)
+        }
+      }
       for (const up of rs) for (const dn of byFrom.get(up.to) ?? []) if (dn.widthM[0] < 0.7 * up.widthM.at(-1)!) out.widthDrops++
     }
     return out
@@ -116,6 +140,28 @@ describe('buildReaches', () => {
     const w = survey().width, b = slope(w.map(x => Math.log(x.A)), w.map(x => Math.log(x.W)))
     expect(b).toBeGreaterThan(0.3); expect(b).toBeLessThan(0.5)
     expect(survey().widthDrops).toBe(0)
+  })
+
+  it('T9 angle: tributaries join the main stem at 25-80 degrees (median 30-70)', () => {
+    const j = survey().junction
+    expect(j.length).toBeGreaterThan(10)
+    // a tributary a few widths long, or whose tail already bends at 1.5 W, keeps its own heading (T5 beats T9): measured 4 of 3659 outside
+    expect(j.filter(a => a >= 25 && a <= 80).length / j.length).toBeGreaterThanOrEqual(FULL ? 0.995 : 0.98)
+    expect(med(j)).toBeGreaterThan(30); expect(med(j)).toBeLessThan(70)
+  })
+
+  it('bars are pointed lenses inside the channel: braided 4-8 W long and at most 0.6 W wide, anabranch islands long', () => {
+    const b = survey().bars
+    expect(b.length).toBeGreaterThan(3)
+    for (const x of b) {
+      expect(x.inside).toBe(true); expect(x.tapered).toBe(true); expect(x.tip).toBeLessThan(0.2 * x.wid) // both ends pointed
+      if (x.programme === 'braided') { expect(x.len).toBeGreaterThanOrEqual(3.9 * x.W); expect(x.len).toBeLessThanOrEqual(8.1 * 1.8 * x.W); expect(x.wid).toBeLessThanOrEqual(0.6 * x.W + 1e-6) }
+    }
+  })
+
+  it.skipIf(!FULL)('every natural programme appears at least 3 times in seeds 1..100', () => {
+    const c = survey().count
+    for (const p of ['lowland-meander', 'confined-valley', 'braided', 'anabranch']) expect(c[p] ?? 0, p).toBeGreaterThanOrEqual(3)
   })
 
   it('cut-off removes a loop whose stations come within 1.5 W, and returns it as an oxbow', () => {

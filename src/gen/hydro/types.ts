@@ -1,4 +1,4 @@
-import type { Polygon } from '../clip'
+import type { Polygon, Ring } from '../clip'
 import type { Pt } from '../geometry'
 import type { Estuary } from './coast'
 import type { Basin } from './waterfront'
@@ -49,9 +49,13 @@ export interface Reach {
   centre: Pt[]                  // meandered, spacing clamp(W/2, 5, 25) m
   oxbows: Pt[][]                // abandoned loops cut from the centre line (section 5)
   widthM: number[]              // per centre vertex
+  bars: Bar[]                   // braided lens bars and anabranch islands: land holes in the channel (section 9.2)
   bank: ShoreType               // section 8.3
   asLine: boolean               // true when max width < 8 m: drawn as a stroke
 }
+
+/** a land lens inside the channel between stations lo..hi, pointed at both ends */
+export interface Bar { lo: number; hi: number; ring: Ring }
 
 export interface Lake {
   id: string                    // 'L' + cell index of its spill point

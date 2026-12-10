@@ -110,7 +110,7 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
       for (let a = 1; a < centre.length; a++) for (let b = 1; b < o.centre.length; b++) if (segmentsIntersect(centre[a - 1], centre[a], o.centre[b - 1], o.centre[b])) return r
     }
     const w = Math.max(CANAL_MIN_W, r.widthM.reduce((x, y) => x + y, 0) / r.widthM.length)
-    return { ...r, programme: 'canalised', bank: 'quay', centre, widthM: centre.map(() => w), oxbows: [] }
+    return { ...r, programme: 'canalised', bank: 'quay', centre, widthM: centre.map(() => w), oxbows: [], bars: [] }
   })())
   return { coast: out, reaches: rs, basins }
 }
