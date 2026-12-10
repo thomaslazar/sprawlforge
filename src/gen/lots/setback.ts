@@ -58,7 +58,8 @@ function classify(footprint: Pt[], ctx: SetbackCtx): number[] {
     }
     const n = inward(dirOf(a, b))
     if (inWater(ctx.terrain, { x: m.x - sign * n.x * 3, y: m.y - sign * n.y * 3 })) s = Math.max(s, SETBACK.water)
-    if (ctx.terrain.shores?.length && shoreNear(ctx.terrain, m, 8)?.shore.type === 'beach') s = Math.max(s, SETBACK.beach) // a beach keeps a no-build strip: green, plaza and promenade only (the block edge lies a few m inland of the shore line)
+    const bs = ctx.terrain.shores?.length ? shoreNear(ctx.terrain, m, SETBACK.beach) : null
+    if (bs?.shore.type === 'beach') s = Math.max(s, SETBACK.beach - bs.dist) // the setback reaches 25 m from the sand, from an edge anywhere within that strip (not only the 8 m next to it) // a beach keeps a no-build strip: green, plaza and promenade only (the block edge lies a few m inland of the shore line)
     const pad = ctx.pad ?? 0
     if (Math.min(m.x + pad, m.y + pad, ctx.sizeM + pad - m.x, ctx.sizeM + pad - m.y) <= REACH) s = Math.max(s, SETBACK.window)
     if (ctx.grounds.some((g) => distToPolyline(m, [...g, g[0]]) <= REACH)) s = Math.max(s, SETBACK.ground)
