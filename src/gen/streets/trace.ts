@@ -885,6 +885,7 @@ export interface PruneOpts {
   anchorEnd?: (p: Pt) => boolean
 }
 
+const PRUNE_MEET_M = 1 // an end this near (m) a road it meets is on it
 const PRUNE_HOOK_M: [number, number] = [1, 2.2] // a cut foot this far (m) from a vertex that rests on the same road is a hook, not noise: pruneDangling ends the road on the vertex (measured: B004 1.99 m; shorter feet are sub-metre noise, longer ones moved the S782 lots and stay)
 
 /**
@@ -926,7 +927,18 @@ export function pruneDangling(roads: Road[], index: RoadIndex, terrain: Terrain,
       for (const fromEnd of [false, true]) {
         const seq = fromEnd ? pts.slice().reverse() : pts
         const end = seq[0]
-        if (seq.length < 2 || onWindowEdge(end, sizeM, 1) || opts.keep?.has(endKey(end)) || near(end) || opts.anchorEnd?.(end)) continue
+        if (seq.length < 2 || onWindowEdge(end, sizeM, 1) || opts.keep?.has(endKey(end)) || opts.anchorEnd?.(end)) continue
+        // an end within weld of a road counts as met, but an arterial that rule 4 stopped just past a junction (A012 on A013, 3.8 m, seed 42 arcology) ends free there: it ends on the road
+        const met = near(end)
+        if (met) {
+          if (!opts.interiorOnly && met.dist > PRUNE_MEET_M) {
+            // cut back along the last leg, never sideways (a move onto the road's foot kinks the end: S2982258224): the leg point nearest the foot, when it is on the road
+            const [ax, ay] = [seq[1].x - end.x, seq[1].y - end.y], t = clamp(0, 1, ((met.at.x - end.x) * ax + (met.at.y - end.y) * ay) / ((ax * ax + ay * ay) || 1))
+            const cut = { x: end.x + ax * t, y: end.y + ay * t }, back = index.nearestMatching(cut, PRUNE_MEET_M, (h) => h.id === met.id)
+            if (back && trig.hypot(cut.x - seq[1].x, cut.y - seq[1].y) > PRUNE_MEET_M) { const moved = [back.at, ...seq.slice(1)]; pts = fromEnd ? moved.reverse() : moved }
+          }
+          continue
+        }
         const dx = end.x - seq[1].x
         const dy = end.y - seq[1].y
         const len = trig.hypot(dx, dy) || 1
