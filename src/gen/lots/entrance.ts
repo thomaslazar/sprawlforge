@@ -890,10 +890,11 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
  */
 function clearMouths(lots: LotOut[], drives: LotOut[]): LotOut[] {
   // a path end inside a lot but off its aisle line (an entry's inner end 6 m inside the buildable edge) runs on along its last leg to the aisle line
+  const pathsOf = (d: LotOut) => d.parking!.layout.paths ?? [d.parking!.layout.path!]
   for (const d of drives) {
-    const L = d.parking!.layout
-    L.paths = L.paths?.map((p) => toAisle(p, lots))
-    if (L.path) L.path = L.paths?.[0] ?? toAisle(L.path, lots)
+    const L = d.parking!.layout, others = drives.filter((x) => x !== d).flatMap(pathsOf)
+    L.paths = L.paths?.map((p) => cutAtLot(toAisle(p, lots), lots, others))
+    if (L.path) L.path = L.paths?.[0] ?? cutAtLot(toAisle(L.path, lots), lots, others)
   }
   const polys = drives.flatMap((d) => d.parking!.layout.paths ?? [d.parking!.layout.path!]).map(drivePoly).filter((p) => p.length >= 3)
   return lots.map((lot) => {
@@ -928,6 +929,18 @@ function cutStalls(L: ParkingLayout, near: Pt[][]): { bays: Pt[][]; cut: number 
 const leavesUnder4 = (path: Pt[], lots: LotOut[]): boolean => {
   const d = drivePoly(path), bx = boxOf(d)
   return lots.some((l) => { const L = l.parking?.layout; return !!L?.bays.length && L.stalls >= 4 && nearBox(boxOf(l.poly), bx, 0) && L.stalls - cutStalls(L, [d]).cut < 4 })
+}
+
+/** `path` with an end that lies inside a lot (0.05 m off its ring), > 0.5 m off its aisle lines and off the `others` drive paths (no leg reached an aisle: toAisle) cut back to where its last leg enters the lot (S42 B7905: 1.4 m in, 1.1 m off the axis; the drive polygon is cut at the lot's ring anyway) */
+export function cutAtLot(path: Pt[], lots: LotOut[], others: Pt[][]): Pt[] {
+  const out = path.slice()
+  for (const [e, n] of [[out.length - 1, out.length - 2], [0, 1]] as const) {
+    const p = out[e], q = out[n]
+    const lot = lots.find((l) => l.parking && pointInRings(p, [l.poly]) && distToPolyline(p, [...l.poly, l.poly[0]]) > 0.05 && linesOf({ layout: l.parking.layout }).every((a) => distToPolyline(p, a) > 0.5) && others.every((o) => distToPolyline(p, o) > 0.5))
+    const hit = lot && clipSegmentToRing(q, p, lot.poly).at(-1)
+    if (hit && dist(hit[0], q) > 0.01) out[e] = hit[0]
+  }
+  return out
 }
 
 /** `path` with each end that lies inside a lot (0.05 m off its ring) but > 0.5 m off its aisle lines moved along its leg's line onto the nearest aisle line it crosses (<= 8 m away) */

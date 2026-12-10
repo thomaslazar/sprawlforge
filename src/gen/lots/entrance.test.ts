@@ -2,7 +2,7 @@ import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ringArea, type Pt } from '../geometry'
-import { axisOf, ccwEntrance, detourViolations, driveLot, drivePoly, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, toAisle, unionDrives, type Facade } from './entrance'
+import { axisOf, ccwEntrance, detourViolations, driveLot, drivePoly, entranceEdge, entranceFacades, estateDrives, frontLots, pairFacing, rayHit, toAisle, cutAtLot, unionDrives, type Facade } from './entrance'
 import { intersection } from '../clip'
 import type { Bld, LotOut } from './layout'
 import { connected, detourFaults, distToRing, extensionFaults, insideRing, legAngle, pairOverlapMax, rectPoly, ringGap } from './fixtures'
@@ -276,6 +276,16 @@ describe('estate drives', () => {
     expect(toAisle([{ x: 30, y: -7.5 }, { x: 30, y: 6 }], [lot])).toEqual([{ x: 30, y: -7.5 }, { x: 30, y: 10 }])                // an entry pin 6 m in, in the bay row
     expect(toAisle([{ x: 30, y: -7.5 }, { x: 30, y: 10.3 }], [lot])[1]).toEqual({ x: 30, y: 10.3 })                            // already on the aisle line
     expect(toAisle([{ x: 30, y: -20 }, { x: 30, y: -10 }], [lot])[1]).toEqual({ x: 30, y: -10 })                                // outside every lot
+  })
+  it('a drive end inside a lot that no leg reaches an aisle from is cut back to the lot ring (S42 B7905)', () => {
+    const lot = parkLot({ origin: { x: 0, y: 2 }, angle: 0, w: 60, d: 16 }, 'back', 'front', 'none', [], mulberry32(1))! // aisle y 7-13, axis y 10
+    // the leg runs slantwise: its line meets the axis 8.1 m on, so toAisle leaves the end 0.2 m inside the lot's south edge (y 2)
+    const slant = [{ x: 20, y: -10 }, { x: 23.66, y: 2.2 }]
+    expect(toAisle(slant, [lot])).toEqual(slant)
+    const cut = cutAtLot(slant, [lot], [])
+    expect(cut[1].y).toBeCloseTo(2, 6); expect(cut[0]).toEqual(slant[0])
+    expect(cutAtLot(slant, [lot], [[{ x: 23.66, y: 2 }, { x: 23.66, y: 5 }]])).toEqual(slant)       // another drive's path runs through the end: it stays
+    expect(cutAtLot([{ x: 30, y: -7.5 }, { x: 30, y: 10.3 }], [lot], [])[1]).toEqual({ x: 30, y: 10.3 }) // on the aisle line already
   })
   it('a kept lot is stubbed first: its drive reaches the nearest edge, not the far side', () => {
     const pc = rectPoly(0, 0, 300, 300), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 315, 315)
