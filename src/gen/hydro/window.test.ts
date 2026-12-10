@@ -62,11 +62,14 @@ describe('hydrographyFor', () => {
     expect(seen).toBeGreaterThan(0)
   })
 
-  it.skipIf(!FULL)('T23: all tag constraints are met for >= 99 % of seeds per tag combination', () => {
+  it.skipIf(!FULL)('T23: all tag constraints are met for >= 99 % of seeds per tag combination', async () => {
     const n = +(env.T23_SEEDS ?? 500), low: string[] = [], all: string[] = []
     for (const [lf, r, l, i] of COMBOS.filter(c => !env.T23_ONLY || c[0] === env.T23_ONLY)) {
       let ok = 0
-      for (let s = 1; s <= n; s++) if (met(P(s, lf, r, l, i))) ok++
+      for (let s = 1; s <= n; s++) {
+        if (met(P(s, lf, r, l, i))) ok++
+        if (s % 20 === 0) await new Promise(res => setTimeout(res, 0)) // yield so the vitest worker RPC does not time out over the long sweep
+      }
       const line = `${lf} river=${r} lakes=${l} islands=${i}: ${((100 * ok) / n).toFixed(1)} %`
       all.push(line)
       if (ok / n < 0.99) low.push(line)
