@@ -215,7 +215,7 @@ function trimConfluences(rs: Reach[]): void {
       const th = side * want, ct = trig.cos(th), st = trig.sin(th)
       const dt = { x: D.x * ct - D.y * st, y: D.x * st + D.y * ct }
       // the blend turns the tail by up to `turn`: over T it keeps a bend radius of about T / turn, which must stay >= 1.5 W, so a sharper turn takes a longer tail
-      const turn = Math.acos(Math.max(-1, Math.min(1, a.x * dt.x + a.y * dt.y))), need = TURN_K * W * turn
+      const turn = trig.acos(Math.max(-1, Math.min(1, a.x * dt.x + a.y * dt.y))), need = TURN_K * W * turn
       if (need > 0.45 * L) continue // a short tributary keeps its own heading
       const T0 = Math.max(T, need), orig = c.slice(), r0 = minBendRadius(c), Wm = [...t.widthM].sort((x, y) => x - y)[n >> 1]
       for (const mult of [1, 2, 3, 5, 8]) { // a blend that bends the reach tighter than 1.5 W is retried over a longer tail, then dropped (the reach keeps its own shape)

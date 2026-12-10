@@ -88,6 +88,15 @@ describe('reachPolygon', () => {
     const part = reachWater(r, 10, { from: Math.max(0, b.hi - 3), to: Math.min(r.centre.length - 1, b.hi + 30) })
     expect(part.some(pl => pl.length > 1)).toBe(true) // the range ends inside the bar: the hole is cut there too
   })
+  it('a bar that straddles a station cut (the estuary boundary) is land on both sides of it', () => {
+    const r = reaches(3).find(x => x.programme === 'braided' && x.bars.length >= 1)!, b = r.bars[0], m = b.hi - b.lo + 1, j = m >> 1
+    const mid = { x: (b.ring[j][0] + b.ring[2 * m - 2 - j][0]) / 2, y: (b.ring[j][1] + b.ring[2 * m - 2 - j][1]) / 2 } // on the lens axis, mid-bar
+    const cut = b.lo + j + 3 // the river part of an estuary reach ends a few stations past it
+    const wet = (poly: ReturnType<typeof reachWater>) => poly.some(pl => pointInRings(mid, pl.map(ring => ring.map(([x, y]) => ({ x, y })))))
+    expect(wet(reachWater({ ...r, centre: r.centre.slice(0, cut + 1), widthM: r.widthM.slice(0, cut + 1) }, 10))).toBe(false) // river side
+    expect(wet(reachWater(r, 10, { from: cut, to: r.centre.length - 1 }))).toBe(false) // estuary side: its range starts at the cut
+    expect(wet(reachWater({ ...r, bars: [] }, 10))).toBe(true) // and without the bar that point is water
+  })
   it('timing: widest reach of seed 1 at 10 m', () => {
     for (let i = 0; i < 8; i++) reachPolygon(widest, 10) // JIT warm-up: cold calls take ~60 ms
     const t = performance.now(); reachPolygon(widest, 10)

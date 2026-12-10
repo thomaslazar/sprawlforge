@@ -94,7 +94,7 @@ export function reachWater(r: Reach, detailM: number, range?: { from: number; to
   }
   let water = union(parts[0], ...parts.slice(1))
   // lens bars span many stations, so every chunk that overlaps one cuts it whole (the chunks' union then keeps the hole)
-  const holes: Ring[] = (r.bars ?? []).filter(b => b.hi <= r.centre.length - 1 && b.hi >= from && b.lo <= to).map(b => b.ring)
+  const holes: Ring[] = (r.bars ?? []).filter(b => b.hi >= from && b.lo <= to).map(b => b.ring)
   if (r.widthM.some(x => x >= BAR_MIN_W) && r.programme !== 'confined-valley' && r.programme !== 'braided' && r.programme !== 'canalised') {
     holes.push(...pointBars(r.centre, r.widthM).filter(b => b.mid >= from && b.mid <= to).map(b => b.ring))
   }
