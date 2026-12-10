@@ -68,7 +68,7 @@ export function dropOutAndBack(all: Pt[]): Pt[] {
     const a = all[i - 1], b = all[i], c = all[i + 1]
     if (a.x === c.x && a.y === c.y) { all.splice(i, 2); i = Math.max(1, i - 1); continue }
     // a short stub that turns back on itself (a spike over 170 deg, one leg under 15 m: S195 on S2982258224) is cut off at its base
-    const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y, lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy)
+    const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y, lu = trig.hypot(ux, uy), lv = trig.hypot(vx, vy)
     if (Math.min(lu, lv) < 15 && ux * vx + uy * vy < -0.985 * lu * lv) { all.splice(i, 1); i = Math.max(1, i - 1) } else i++
   }
   return all
