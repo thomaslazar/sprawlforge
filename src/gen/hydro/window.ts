@@ -158,7 +158,8 @@ export const CHECKS: Record<string, Check> = {
   inland: (h, w) => indexOf(h).sea.count(w) === 0 && indexOf(h).estuary.count(w) === 0,
   river: (h, w) => indexOf(h).reach2.count(mid(w)) + indexOf(h).estuary.count(mid(w)) > 0,
   noRiver: (h, w) => indexOf(h).reach.count(w) === 0,
-  lakes: (h, w) => anyRingOver(h.lakes.map(l => l.ring), w, LAKE_M2),
+  /** the lakes tag wants a lake, not a string of ponds: a pond chain does not count (noLakes still rejects any lake over 2 ha) */
+  lakes: (h, w) => anyRingOver(h.lakes.filter(l => l.programme !== 'pond-chain').map(l => l.ring), w, LAKE_M2),
   noLakes: (h, w) => !anyRingOver(h.lakes.map(l => l.ring), w, LAKE_M2),
   islands: (h, w) => anyRingOver(h.islands.map(i => i.ring), w, ISLAND_M2),
 }
