@@ -95,16 +95,31 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   const lobeDraws: { lf: number; wf: number; sg: number; da: number; ov: number }[] = []
   // 3-6 slim rectangles along a bent spine (the formal basin keeps the first three, 1.8 x as wide): width 0.15-0.35 of the length, each overlapping the one before by 25-40 % of its own length, turning 40-110 degrees (the formal basin turns 90 exactly)
   const drawLobes = () => {
-    for (let n = rng.int(3, 6), i = 0; i < n; i++) { const lf = i ? 0.7 + rng.next() * 0.3 : 0.7 + rng.next() * 0.3, wf = 0.15 + rng.next() * 0.2, sg = rng.next() < 0.5 ? -1 : 1, da = (i ? 40 + rng.next() * 70 : rng.next() * 30) * (Math.PI / 180), ov = 0.25 + rng.next() * 0.15; lobeDraws.push({ lf, wf, sg, da, ov }) }
+    for (let n = rng.int(3, 6), i = 0; i < n; i++) { const lf = i ? 0.6 + rng.next() * 0.35 : 0.7 + rng.next() * 0.3, wf = 0.15 + rng.next() * 0.2, sg = rng.next() < 0.5 ? -1 : 1, da = (i ? 40 + rng.next() * 70 : rng.next() * 30) * (Math.PI / 180), ov = 0.25 + rng.next() * 0.15; lobeDraws.push({ lf, wf, sg, da, ov }) }
+  }
+  // the formal basin: one clear figure in the middle of the ring, right angles only, no smoothing. Four figures: a rectangle, a rectangle with a cross arm, an L in one corner, two parallel arms joined at one end (fill 40-60 % of the inside of the ring)
+  const formalFigure = (f: number): Pt[] | null => {
+    const m = h + CLEAR + 0.3, x0 = LOOP_INSET * box.w + m, x1 = box.w - LOOP_INSET * box.w - m, y0 = LOOP_INSET * box.d + m, y1 = box.d - LOOP_INSET * box.d - m
+    const W = (x1 - x0) * f, D = (y1 - y0) * f, k = (lobeDraws[0].sg > 0 ? 2 : 0) + (lobeDraws[1].sg > 0 ? 1 : 0), u = lobeDraws[2].lf // u 0.7..1.0
+    const R = (ax: number, ay: number, bx: number, by: number): Geom => [ring(rect(ax, ay, bx, by))]
+    const X = cx - W / 2, Y = cy - D / 2
+    const parts: Geom[] = k === 0 ? [R(cx - 0.45 * W * u, cy - 0.4 * D * u, cx + 0.45 * W * u, cy + 0.4 * D * u)]
+      : k === 1 ? [R(cx - W / 2, cy - 0.17 * D, cx + W / 2, cy + 0.17 * D), R(cx - 0.17 * W, cy - D / 2, cx + 0.17 * W, cy + D / 2)]
+      : k === 2 ? [R(X, (lobeDraws[0].sg * lobeDraws[2].sg) > 0 ? Y : Y + 0.6 * D, X + W, (lobeDraws[0].sg * lobeDraws[2].sg) > 0 ? Y + 0.4 * D : Y + D), R(lobeDraws[2].sg > 0 ? X : X + 0.6 * W, Y, lobeDraws[2].sg > 0 ? X + 0.4 * W : X + W, Y + D)]
+      : [R(X, Y, X + W, Y + 0.3 * D), R(X, Y + 0.7 * D, X + W, Y + D), R(X, Y, X + 0.3 * W, Y + D)]
+    const rings = solids(parts.reduce((a, b) => union(a, b), parts[0]) as Array<[number, number][][]>)
+    return rings.length ? world(rings.reduce((a, b) => (Math.abs(ringArea(b)) > Math.abs(ringArea(a)) ? b : a))) : null
   }
   // the lobed shore at spot (mx, my), every length scaled by f: rotated rectangles joined end to end, unioned, the largest ring, one corner cut (none for the formal basin: its rectangles turn 90 degrees, so every corner stays right-angled)
   const lobed = (f: number, mx: number, my: number): Pt[] | null => {
+    if (formal) return formalFigure(f)
     const A = 2 * Math.max(0.2 * box.w, 0.16 * box.d), long = 0.2 * box.w >= 0.16 * box.d ? 0 : Math.PI / 2
     let len = 0, ang = long, c = { x: mx, y: my }
-    const rects: Geom[] = lobeDraws.slice(0, formal ? 3 : undefined).map((l, i) => {
-      const turn = formal ? (i ? Math.PI / 2 : 0) : l.da
-      if (i === 0) { len = f * l.lf * A; ang = long + l.sg * turn } else { const pl = len, pa = ang; len = pl * l.lf; ang = pa + l.sg * turn; const end = { x: c.x + (pl / 2) * trig.cos(pa), y: c.y + (pl / 2) * trig.sin(pa) }; c = { x: end.x + (len / 2 - l.ov * len) * trig.cos(ang), y: end.y + (len / 2 - l.ov * len) * trig.sin(ang) } }
-      const wd = (formal ? 1.8 : 1) * l.wf * len, ca = trig.cos(ang), sa = trig.sin(ang)
+    { let ln = 0; const ws = lobeDraws.map((l, i) => (ln = i ? ln * l.lf : f * l.lf * A) * l.wf); var minW = Math.max(...ws) / 2 } // no lobe narrower than half the widest (the brief asks a third)
+    const rects: Geom[] = lobeDraws.map((l, i) => {
+      const turn = l.da
+      if (i === 0) { len = f * l.lf * A; ang = long + l.sg * turn } else { const pl = len, pa = ang; len = pl * l.lf; ang = pa + l.sg * turn; c = { x: c.x + (pl / 2 - l.ov * len) * trig.cos(pa), y: c.y + (pl / 2 - l.ov * len) * trig.sin(pa) } }
+      const wd = Math.max(l.wf * len, minW), ca = trig.cos(ang), sa = trig.sin(ang)
       return [ring([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => ({ x: c.x + (a * len / 2) * ca - (b * wd / 2) * sa, y: c.y + (a * len / 2) * sa + (b * wd / 2) * ca })))]
     })
     const rings = solids(rects.reduce((a, b) => union(a, b)) as Array<[number, number][][]>)
