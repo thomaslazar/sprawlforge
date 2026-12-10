@@ -62,14 +62,16 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
   return weldGraph(roads, boundaries, snapTol).graph
 }
 
+const HAIRPIN_COS = -0.1736 // cos 100 deg: a sharper turn than the no-hairpin bound
+
 /** removes, in place, every vertex between two equal ones (the walk out to a dead-end graph vertex and back: S216 on S2982258224, v19) and a short near-reversal; chains a-b-c-b-a collapse to a */
 export function dropOutAndBack(all: Pt[]): Pt[] {
   for (let i = 1; i + 1 < all.length;) {
     const a = all[i - 1], b = all[i], c = all[i + 1]
     if (a.x === c.x && a.y === c.y) { all.splice(i, 2); i = Math.max(1, i - 1); continue }
-    // a short stub that turns back on itself (a spike over 170 deg, one leg under 15 m: S195 on S2982258224) is cut off at its base
+    // a short stub that turns back on itself (a turn over 100 deg, the no-hairpin bound, with one leg under 15 m: S195 on S2982258224, S136 on S3017268931, S047 on S2982258224 beside A013) is cut off at its base
     const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y, lu = trig.hypot(ux, uy), lv = trig.hypot(vx, vy)
-    if (Math.min(lu, lv) < 15 && ux * vx + uy * vy < -0.985 * lu * lv) { all.splice(i, 1); i = Math.max(1, i - 1) } else i++
+    if (Math.min(lu, lv) < 15 && ux * vx + uy * vy < HAIRPIN_COS * lu * lv) { all.splice(i, 1); i = Math.max(1, i - 1) } else i++
   }
   return all
 }
@@ -275,14 +277,16 @@ function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
   // splits it (this also folds collinear overlaps onto shared edges). Left
   // alone, pruneDanglers eats the street / a spur lives inside a face and the
   // lots ignore it.
-  const degree = new Map<number, number>()
+  const degree = new Map<number, number>(), cls = new Map(roads.map((r) => [r.id, r.class]))
   for (const e of edges.values()) for (const v of [e.a, e.b]) degree.set(v, (degree.get(v) ?? 0) + 1)
   for (const v of [...degree.keys()].sort((x, y) => x - y)) {
     const free = degree.get(v) === 1
     const own = free ? [...edges.values()].find((e) => e.a === v || e.b === v) : undefined
     const [cx, cy] = cellOf(vertices[v])
     let bestId = -1
-    let bestD = free ? 2 * snapTol : 0.5
+    // an arterial stops up to a trace step short of the water and the smoothing moves its end a little: its link to the land ring reaches 3 x snapTol (A005 on S3017268931 ended 10.4 m off the shore and cut no block)
+    const arterialEnd = free && own!.roadId !== null && cls.get(own!.roadId) === 'arterial'
+    let bestD = free ? (arterialEnd ? 3 : 2) * snapTol : 0.5
     let bestPt: Pt | null = null
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
@@ -290,7 +294,7 @@ function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
           const e = edges.get(id)
           if (!e || e.a === v || e.b === v) continue
           const { pt, d } = nearestOnSegment(vertices[v], vertices[e.a], vertices[e.b])
-          if (d < bestD) { bestD = d; bestId = id; bestPt = pt }
+          if (d < bestD && (!arterialEnd || d < 2 * snapTol || e.roadId === null)) { bestD = d; bestId = id; bestPt = pt }
         }
       }
     }
