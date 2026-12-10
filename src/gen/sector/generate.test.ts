@@ -460,7 +460,8 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
     // buildings re-roll (v13): 841,2902 / 578,3119 -> 842,2903 / 480,3220
     // overscan re-roll (v18): 842,2903 / 480,3220 -> 652,3051 / 258,3435 (A001-b1 runs on to the map edge, A011-b1 lands on an arterial)
     // water rebuild (v19): 652,3051 / 258,3435 -> 1673,172 / 1950,1847 (A004-b1, B009-b1)
-    for (const at of [{ x: 1673, y: 172 }, { x: 1950, y: 1847 }]) {
+    // built coast (v19, fb42e18): 1950,1847 -> 1988,1742 (the arcology deck moved 89 m: A001-b1, 1931,1760 -> 1988,1742)
+    for (const at of [{ x: 1673, y: 172 }, { x: 1988, y: 1742 }]) {
       const d = decks.find((x) => distToPolyline(at, x.points) < 30)!
       const ends = [d.points[0], d.points.at(-1)!].filter((e) => Math.hypot(e.x - at.x, e.y - at.y) > 30) // water rebuild (v19): was 100 m, the v19 decks are as short as 60 m
       expect(ends.length).toBe(1)
