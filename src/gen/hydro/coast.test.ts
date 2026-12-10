@@ -4,7 +4,7 @@ import * as clip from '../clip'
 import { bboxOf, pointInRings, polylineLength, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
-import { bodiesIn, buildHydrography } from './index'
+import { bodiesIn, buildHydrography, waterIn } from './index'
 import { buildCoast, cutWedges, estuaryWidths, isWedge, refineStretch } from './coast'
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
@@ -278,6 +278,21 @@ describe('bay types and coast programmes (spec 9.1, 9.4; user 2026-12-10)', () =
         expect(straightest(refineStretch(c, h.metroSeed, 10)), `${type} seed ${s} ${c.id}`).toBeGreaterThanOrEqual(3)
       }
       expect(n, `${type} seed ${s}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('the harbour is a vector rectangle: right angles, the same ring is its water and its basin shore (fix round 2)', () => {
+    for (const s of seedsOf('harbour')) {
+      const h = buildHydrography(s, BAY(s)), b = h.basins.find(x => x.id === 'harbour')
+      expect(b, `seed ${s}`).toBeDefined()
+      const r = b!.ring
+      expect(r.length).toBe(4)
+      for (let i = 0; i < 4; i++) {
+        const a = r[i], c = r[(i + 1) % 4], d = r[(i + 2) % 4]
+        expect(Math.abs((c.x - a.x) * (d.x - c.x) + (c.y - a.y) * (d.y - c.y)), `seed ${s} corner ${i}`).toBeLessThan(1e-3 * hyp(a, c) * hyp(c, d))
+      }
+      const bb = bboxOf(r), T = waterIn(h, { x: bb.x - 300, y: bb.y - 300, w: bb.w + 600, h: bb.h + 600 }, 5)
+      expect(T.shores.some(x => x.type === 'basin' && x.bodyId === 'harbour'), `seed ${s}: basin walls`).toBe(true)
     }
   })
 

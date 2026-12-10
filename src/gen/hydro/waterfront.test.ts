@@ -162,7 +162,7 @@ describe('coast geometry (task 19b)', () => {
     let basins = 0, mouths = 0
     for (let s = 1; s <= (FULL ? 20 : 6); s++) for (const cove of [0, 4000]) {
       const h = buildHydrography(s * 7919, { sea: true, inflows: 2, lakeBias: 0.15, islandBias: 0.1, ...(cove ? { cove } : {}) })
-      for (const b of h.basins) {
+      for (const b of h.basins.filter(b => b.id !== 'harbour')) { // the harbour ring is a bay's, on no coast stretch
         const st = h.coast.find(c => c.id + 'b' === b.id)!, o = b.ring[0], l = hyp(b.ring[0], b.ring[1]), ux = (b.ring[1].x - o.x) / l, uy = (b.ring[1].y - o.y) / l
         basins++
         for (const [w0, w1] of [[b.ring[0], b.ring[3]], [b.ring[1], b.ring[2]]]) for (let k = 1; k < st.line.length; k++) { // where the shore crosses an end wall the corner is 80 deg or more
