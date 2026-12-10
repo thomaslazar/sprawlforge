@@ -102,6 +102,42 @@ function sampler(g: Float64Array) {
   }
 }
 
+const WEDGE_COS = 0.5 // land-side angle under 60 deg (cos 60)
+/** the corner p-q-r of a line with the sea on its left is a land wedge: a right turn whose land-side angle is under 60 deg */
+export function isWedge(p: Pt, q: Pt, r: Pt): boolean {
+  const ax = q.x - p.x, ay = q.y - p.y, bx = r.x - q.x, by = r.y - q.y
+  return ax * by - ay * bx < 0 && -(ax * bx + ay * by) / ((hyp(q, p) * hyp(r, q)) || 1) > WEDGE_COS
+}
+/** the two points that cut a land wedge p-q-r: equally far from q along both edges (half the shorter one), so the cut leaves 90 deg or more */
+export function wedgeCut(p: Pt, q: Pt, r: Pt): [Pt, Pt] {
+  const la = hyp(q, p) || 1, lb = hyp(r, q) || 1, d = Math.min(la, lb) / 2
+  return [{ x: q.x + (p.x - q.x) * d / la, y: q.y + (p.y - q.y) * d / la }, { x: q.x + (r.x - q.x) * d / lb, y: q.y + (r.y - q.y) * d / lb }]
+}
+/**
+ * Cuts the tip off every land wedge of an open line (sea on the left of travel): a right turn whose land-side angle is under 60 deg is
+ * replaced by the two points of `wedgeCut`, which leaves angles of 90 deg or more there. Ends stay put.
+ */
+export function cutWedges(line: Pt[]): Pt[] {
+  let cur = line
+  for (let pass = 0; pass < 6; pass++) {
+    const out: Pt[] = [cur[0]], add = (q: Pt) => { if (hyp(q, out.at(-1)!) >= 3) out.push(q) } // cuts of neighbouring wedges meet half-way: no slivers
+    let cut = false
+    for (let i = 1; i + 1 < cur.length; i++) {
+      const p = cur[i - 1], q = cur[i], r = cur[i + 1]
+      if (isWedge(p, q, r)) {
+        cut = true
+        const [m1, m2] = wedgeCut(p, q, r)
+        add(m1); add(m2)
+      } else add(q)
+    }
+    if (out.length > 1 && hyp(cur.at(-1)!, out.at(-1)!) < 3) out.pop()
+    out.push(cur.at(-1)!)
+    cur = out
+    if (!cut) break
+  }
+  return cur
+}
+
 /** cut an open line into stretches of 1-3 km at its own vertices, so neighbours share end points exactly */
 function split(line0: Pt[], rng: ReturnType<typeof mulberry32>): Pt[][] {
   const line: Pt[] = [line0[0]] // a long straight run is cut into pieces of at most 800 m, so stretches can come out at 1-3 km
@@ -147,7 +183,7 @@ function segGrid(lines: Pt[][], cs = 500) {
 }
 
 /** owners (indices into lines) of segments that cross or touch a segment of another line or a non-adjacent one of their own; segments that share an end point with a neighbouring line's are not counted */
-function crossOwners(lines: Pt[][]): Set<number> {
+export function crossOwners(lines: Pt[][]): Set<number> {
   const cs = 100, grid = new Map<number, [number, number][]>(), bad = new Set<number>()
   lines.forEach((l, li) => {
     for (let i = 0; i + 1 < l.length; i++) {
@@ -242,7 +278,7 @@ export function buildCoast(seed: number, p: MetroWaterParams, _elev: ReturnType<
   // --- stretches, typed from the ground 1.2 km inland and from how open the sea is around them
   const fh = sampler(d.filled), isSea = (x: number, y: number) => { const i = Math.floor(x / CELL), j = Math.floor(y / CELL); return i >= 0 && j >= 0 && i < N && j < N ? sea[j * N + i] : 1 }
   const coast: CoastStretch[] = []
-  for (const line of lines) for (const part of split(simplifyPolyline(line, SIMPLIFY_M), rng)) {
+  for (const line of lines) for (const part of split(cutWedges(simplifyPolyline(line, SIMPLIFY_M)), rng)) {
     const id = 'C' + coast.length, m = part[Math.floor(part.length / 2)], a = part[Math.max(0, Math.floor(part.length / 2) - 1)], b = part[Math.min(part.length - 1, Math.floor(part.length / 2) + 1)]
     const l = hyp(a, b) || 1, nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l // left normal: the sea side
     const z = fh({ x: m.x - nx * 1200, y: m.y - ny * 1200 }), srng = mulberry32(hashSeed(seed, 'coast', id))

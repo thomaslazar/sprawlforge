@@ -1,7 +1,8 @@
 import { bboxOf, pointAtT, polylineLength, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import * as trig from '../math'
 import { hashSeed, mulberry32 } from '../rng'
-import { ringsMeet } from './coast'
+import { crossOwners, cutWedges, isWedge, refineStretch, ringsMeet, wedgeCut } from './coast'
+import { resample } from './metrics'
 import { refineIsland, refineLake } from './lakes'
 import { METRO_SIZE, type CharacterField, type CoastStretch, type Island, type Lake, type Reach } from './types'
 
@@ -10,10 +11,36 @@ const CANAL_MIN_W = 8        // fixed width of a canal, m, at least (a canal is 
 const CLEAR_M = 30           // a basin keeps this far from every other body
 const SEA_MARGIN_M = 20      // the basin rectangle reaches this far past the coast into the sea, so the mouth is open
 const MAX_RELIEF_M = 150     // a basin needs a coast that stays this close to its chord
+const QUAY_STEP_M = 350      // a quay runs along its chord's axes and their diagonals, re-routed every this much of the coast
 const HYP = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 
 export interface Basin { id: string; ring: Pt[] }
 export interface WaterfrontContext { lakes?: Lake[]; islands?: Island[]; estuaryReachIds?: string[] }
+
+/**
+ * A built line on the rectilinear module of its chord (spec 8.3): axes along the chord and its normal, the coast sampled every QUAY_STEP_M and
+ * joined by an axis leg and a 45 degree leg, collinear runs merged. Ends stay put, so neighbours still join.
+ */
+export function rectilinear(line: Pt[]): Pt[] {
+  const a = line[0], b = line.at(-1)!, l = HYP(a, b)
+  if (l < 2 * QUAY_STEP_M) return cutWedges(line)
+  const ux = (b.x - a.x) / l, uy = (b.y - a.y) / l, loc = [...resample(line, QUAY_STEP_M), b].map(p => ({ t: (p.x - a.x) * ux + (p.y - a.y) * uy, o: (p.x - a.x) * -uy + (p.y - a.y) * ux }))
+  const pts = [loc[0]]
+  for (let i = 1; i < loc.length; i++) {
+    const p = pts.at(-1)!, q = loc[i]
+    const dt = q.t - p.t, d_o = q.o - p.o, ax = Math.abs(dt), ay = Math.abs(d_o)
+    pts.push(ax >= ay ? { t: p.t + Math.sign(dt) * (ax - ay), o: p.o } : { t: p.t, o: p.o + Math.sign(d_o) * (ay - ax) }, q) // axis leg, then a 45 degree leg
+  }
+  const out: Pt[] = []
+  for (const q of pts) {
+    const w = { x: a.x + ux * q.t - uy * q.o, y: a.y + uy * q.t + ux * q.o }, n = out.length
+    if (n && HYP(w, out[n - 1]) < 1) continue
+    if (n > 1) { const p = out[n - 2], r = out[n - 1], cr = (r.x - p.x) * (w.y - r.y) - (r.y - p.y) * (w.x - r.x); if (Math.abs(cr) < 1e-6 * HYP(p, r) * HYP(r, w)) { out[n - 1] = w; continue } }
+    out.push(w)
+  }
+  out[0] = a; out[out.length - 1] = b
+  return cutWedges(out)
+}
 
 /** Spec 8.3: built with probability 0.25 + 0.7 c */
 const builtAt = (c: number, roll: number) => roll < 0.25 + 0.7 * c
@@ -40,6 +67,20 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
     }
     return { ...s, type: 'quay', ampM: 0 }
   })
+  // built stretches go onto the rectilinear module; one whose staircase crosses itself or a neighbour keeps its coast line
+  const snapped = out.map(s => s.type === 'quay' || s.type === 'basin' ? { ...s, line: rectilinear(s.line) } : s)
+  const bad = crossOwners(snapped.map(s => refineStretch(s, seed, 50)))
+  for (const i of bad) snapped[i] = out[i]
+  // a join of two stretches that makes a land wedge is cut: the first stretch ends on the cut's far end, the next starts there
+  for (let i = 0; i < snapped.length; i++) {
+    const c = snapped[i], n = snapped.findIndex(d => d !== c && HYP(d.line[0], c.line.at(-1)!) < 0.5)
+    if (n < 0 || c.line.length < 2 || snapped[n].line.length < 2) continue
+    const p = c.line.at(-2)!, j = c.line.at(-1)!, r = snapped[n].line[1]
+    if (!isWedge(p, j, r)) continue
+    const [m1, m2] = wedgeCut(p, j, r)
+    snapped[i] = { ...c, line: [...c.line.slice(0, -1), m1, m2] }
+    snapped[n] = { ...snapped[n], line: [m2, ...snapped[n].line.slice(1)] }
+  }
   function basinRing(s: CoastStretch, depth: number, lenRoll: number, posRoll: number): Pt[] | null {
     const a = s.line[0], b = s.line.at(-1)!, l = HYP(a, b)
     if (l < 300) return null
@@ -93,7 +134,7 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
     const w = Math.max(CANAL_MIN_W, r.widthM.reduce((x, y) => x + y, 0) / r.widthM.length)
     return { ...r, programme: 'canalised', bank: 'quay', centre, widthM: centre.map(() => w), oxbows: [] }
   })())
-  return { coast: out, reaches: rs, basins }
+  return { coast: snapped, reaches: rs, basins }
 }
 
 /** distance from p to the ring's edges */
