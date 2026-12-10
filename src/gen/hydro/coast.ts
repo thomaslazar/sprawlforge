@@ -102,8 +102,8 @@ function sampler(g: Float64Array) {
   }
 }
 
-const WEDGE_COS = 0.5 // land-side angle under 60 deg (cos 60)
-/** the corner p-q-r of a line with the sea on its left is a land wedge: a right turn whose land-side angle is under 60 deg */
+const WEDGE_COS = 0.1736481776669303 // land-side angle under 80 deg (cos 80): a street along the shore turns at most 100 deg
+/** the corner p-q-r of a line with the sea on its left is a land wedge: a right turn whose land-side angle is under 80 deg */
 export function isWedge(p: Pt, q: Pt, r: Pt): boolean {
   const ax = q.x - p.x, ay = q.y - p.y, bx = r.x - q.x, by = r.y - q.y
   return ax * by - ay * bx < 0 && -(ax * bx + ay * by) / ((hyp(q, p) * hyp(r, q)) || 1) > WEDGE_COS
@@ -114,7 +114,7 @@ export function wedgeCut(p: Pt, q: Pt, r: Pt): [Pt, Pt] {
   return [{ x: q.x + (p.x - q.x) * d / la, y: q.y + (p.y - q.y) * d / la }, { x: q.x + (r.x - q.x) * d / lb, y: q.y + (r.y - q.y) * d / lb }]
 }
 /**
- * Cuts the tip off every land wedge of an open line (sea on the left of travel): a right turn whose land-side angle is under 60 deg is
+ * Cuts the tip off every land wedge of an open line (sea on the left of travel): a right turn whose land-side angle is under 80 deg is
  * replaced by the two points of `wedgeCut`, which leaves angles of 90 deg or more there. Ends stay put.
  */
 export function cutWedges(line: Pt[]): Pt[] {

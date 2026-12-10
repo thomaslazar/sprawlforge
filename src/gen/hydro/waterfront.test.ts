@@ -165,6 +165,11 @@ describe('coast geometry (task 19b)', () => {
       for (const b of h.basins) {
         const st = h.coast.find(c => c.id + 'b' === b.id)!, o = b.ring[0], l = hyp(b.ring[0], b.ring[1]), ux = (b.ring[1].x - o.x) / l, uy = (b.ring[1].y - o.y) / l
         basins++
+        for (const [w0, w1] of [[b.ring[0], b.ring[3]], [b.ring[1], b.ring[2]]]) for (let k = 1; k < st.line.length; k++) { // where the shore crosses an end wall the corner is 80 deg or more
+          if (!segmentsIntersect(st.line[k - 1], st.line[k], w0, w1)) continue
+          const sx = st.line[k].x - st.line[k - 1].x, sy = st.line[k].y - st.line[k - 1].y, wx = w1.x - w0.x, wy = w1.y - w0.y
+          expect(Math.abs(sx * wx + sy * wy) / (hyp(st.line[k], st.line[k - 1]) * hyp(w0, w1)), `${s}/${cove} ${b.id} wall`).toBeLessThanOrEqual(0.1737)
+        }
         for (const p of st.line) { // no coast vertex over the mouth lies seaward of the ring's top edge
           const t = (p.x - o.x) * ux + (p.y - o.y) * uy, off = (p.x - o.x) * -uy + (p.y - o.y) * ux
           if (t > 0 && t < l) expect(off, `${s}/${cove} ${b.id}`).toBeLessThanOrEqual(0.01)

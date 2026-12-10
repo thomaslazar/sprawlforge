@@ -12,6 +12,7 @@ const CLEAR_M = 30           // a basin keeps this far from every other body
 const SEA_MARGIN_M = 20      // the basin rectangle reaches this far past the coast into the sea, so the mouth is open
 const MAX_RELIEF_M = 150     // a basin needs a coast that stays this close to its chord
 const QUAY_STEP_M = 350      // a quay runs along its chord's axes and their diagonals, re-routed every this much of the coast
+const WALL_TILT = 0.1763     // tan 10 deg: the largest tilt of the shore against a basin's end wall
 const HYP = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 
 export interface Basin { id: string; ring: Pt[] }
@@ -100,7 +101,10 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
     for (const q of loc) if (q.t >= t0 - 1 && q.t <= t1 + 1) { lo = Math.min(lo, q.o); hi = Math.max(hi, q.o) }
     for (let i = 1; i < loc.length; i++) for (const t of [t0, t1]) { // the line where it crosses the rectangle's end edges
       const p = loc[i - 1], q = loc[i]
-      if ((p.t - t) * (q.t - t) < 0) { const o = p.o + (q.o - p.o) * (t - p.t) / (q.t - p.t); lo = Math.min(lo, o); hi = Math.max(hi, o) }
+      if ((p.t - t) * (q.t - t) < 0) {
+        if (Math.abs(q.o - p.o) > WALL_TILT * Math.abs(q.t - p.t)) return null // the shore meets a basin wall at 80 degrees or more on both sides, or the corner is a land wedge
+        const o = p.o + (q.o - p.o) * (t - p.t) / (q.t - p.t); lo = Math.min(lo, o); hi = Math.max(hi, o)
+      }
     }
     if (!isFinite(lo) || hi - lo > MAX_RELIEF_M) return null
     const top = hi + SEA_MARGIN_M, bottom = lo - depth, w = (t: number, o: number): Pt => ({ x: a.x + ux * t + nx * o, y: a.y + uy * t + ny * o })
