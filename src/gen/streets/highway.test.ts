@@ -458,8 +458,9 @@ describe('highway coast and mouth', () => {
     expect(edgeOf(pts[0], s)).not.toBeNull(); expect(edgeOf(pts.at(-1)!, s)).not.toBeNull()
     expect(edgeOf(pts.at(-1)!, s)).not.toBe(edgeOf(pts[0], s))
   })
-  it('seed 3 coastal medium: bridges the river above its mouth (deck <= 350 m) and spans two edges', () => {
-    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
+  // seed 3 -> 7 (coast programmes v19: seed 3's water moved and its highway no longer bridges; seed 7 bridges a 41 m reach, worst bend 15 deg)
+  it('seed 7 coastal medium: bridges the river above its mouth (deck <= 350 m) and spans two edges', () => {
+    const p = tagged(7, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
     const pts = traceHighway(p, t, s).road.points
     const b = findBridgeSegment(pts)
     expect(b).not.toBeNull()
@@ -468,7 +469,7 @@ describe('highway coast and mouth', () => {
     expect(edgeOf(pts.at(-1)!, s)).not.toBe(edgeOf(pts[0], s))
   })
   it('a highway deck is no longer than the deck limit and sits at a station within it', () => {
-    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
+    const p = tagged(7, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
     const pts = traceHighway(p, t, s).road.points
     const b = findBridgeSegment(pts)!
     expect(Math.hypot(pts[b + 1].x - pts[b].x, pts[b + 1].y - pts[b].y)).toBeLessThanOrEqual(DECK_LIMIT_M + 1e-6)
@@ -489,8 +490,8 @@ describe('highway coast and mouth', () => {
       c.forEach((q, i) => { if (Math.hypot(q.x - hit.at.x, q.y - hit.at.y) <= hit.widthM) expect(hit.slice.widthM[i]).toBeGreaterThanOrEqual(hit.widthM - 0.5) })
     }
   })
-  it('a shifted crossing keeps gentle bends: no heading change over 30 deg around the deck (seed 3)', () => {
-    const p = tagged(3, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
+  it('a shifted crossing keeps gentle bends: no heading change over 30 deg around the deck (seed 7)', () => {
+    const p = tagged(7, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
     const pts = traceHighway(p, t, s).road.points
     const b = findBridgeSegment(pts)!
     expect(b).not.toBeNull()

@@ -906,7 +906,7 @@ describe('crossingSeeds (reach stations, spec 8.2)', () => {
 
 describe('streams are culverted lines (Task 15)', () => {
   it('streets cross a stream unbroken: no bridge, the stream stays a line', () => {
-    const m = sector(REF.bay)
+    const m = sector(REF.small) // REF.bay -> REF.small (coast programmes v19: the bay window no longer holds a stream; small holds one that 17 roads cross)
     const streams = m.terrain.streams ?? []
     expect(streams.length).toBeGreaterThan(0)
     expect(m.terrain.reaches?.some((r) => streams.some((s) => s.id === r.id))).toBe(false)
@@ -915,7 +915,7 @@ describe('streams are culverted lines (Task 15)', () => {
     for (const r of crossing) expect(r.bridge).toBeFalsy()
     // no crossing station sits on a stream, and no street is judged against one
     const ids = new Set(streams.map((s) => s.id))
-    expect(crossingStations(m.terrain, mulberry32(1), REF.bay.size * 1000).some((q) => ids.has(q.slice.id))).toBe(false)
-    for (const r of crossing) r.points.forEach((p, i) => { if (i) expect(crossesReach(m.terrain, r.points[i - 1], p)).toBe(false) })
+    expect(crossingStations(m.terrain, mulberry32(1), REF.small.size * 1000).some((q) => ids.has(q.slice.id))).toBe(false)
+    for (const r of crossing) r.points.forEach((p, i) => { if (i && streams.some((s) => segmentCrossesPolyline(r.points[i - 1], p, s.centre))) expect(crossesReach(m.terrain, r.points[i - 1], p)).toBe(false) }) // the segment that crosses the stream (a road may also bridge a canal elsewhere)
   })
 })
