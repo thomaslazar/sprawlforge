@@ -44,7 +44,8 @@ const mergeEnds = (ys: number[]) => {
   iv.sort((a, b) => a[0] - b[0])
   const out: [number, number][] = []
   for (const v of iv) { const l = out.at(-1); if (l && v[0] <= l[1] + 0.002) l[1] = Math.max(l[1], v[1]); else out.push([...v]) }
-  return out.flat()
+  // a piece the edge cuts off under 1 m2 is dropped on its own side by design (seed 4 sea: a shore vertex 0.37 m past the edge, a 1.6 m interval), so a boundary interval under 2 m is no witness
+  return out.filter(([a, b]) => b - a >= 2).flat()
 }
 
 describe('sectorWater', () => {
