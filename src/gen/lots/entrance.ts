@@ -3,7 +3,7 @@ import { boxOf, pointInRings, ringArea, ringCentroid, segHit, segmentsIntersect,
 import { distToPolyline } from '../geometry'
 import type { Rng } from '../rng'
 import type { ParkingLayout } from '../types'
-import { boxRing, fitBox, type FitBox } from './fitbox'
+import { boxRing, fitBox, holds, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import { cleanRing } from './shapes'
 import { PARK, nearestEdge, ringGap, type BoxEdge } from './parking'
@@ -227,6 +227,7 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
     let s0 = Math.min(...s), d = Math.max(...s) - s0
     const dbl = group.find((l) => { const v = span(l, S); return v[1] - v[0] > SINGLE + 0.01 })
     if (dbl) { s0 = span(dbl, S)[0]; d = DOUBLE } // a double row where the shared lot lies (centred in the gap; single rows may sit nearer their facade)
+    else if (d > DOUBLE + 0.01) continue // the pieces span more than a module (a staggered slab's rows beside the other building's): a box over them leaves a facade by 3 m or more (S2268 B3320)
     else if (d > SINGLE + 0.01) { s0 += (d - DOUBLE) / 2; d = DOUBLE } // a double row, centred in the gap
     const box: FitBox = { origin: along(along(o, u, t0 + (t1 - t0 - len) / 2), n, s0), angle: trig.atan2(u.y, u.x), w: len, d }
     if (hit(boxRing(box), new Set(group))) continue // a real obstacle splits the gap: the pieces stay
@@ -672,8 +673,9 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
       const i = lotAt, ring = i >= 0 ? mergeRings([lots[i].poly, poly]) : null
       if (!ring) return false
       // the merged ring must still hold what the lot held: a notch where the piece meets the lot's edge cuts the fit box (P1 B5402 LOT00732 held 11 x 10, the merge only 11 x 9.7, v19)
-      const fitArea = (r: Pt[]) => { const b = fitBox(r, longestEdge(r)); return b.w * b.d }
-      if (fitArea(ring) < fitArea(lots[i].poly) - 0.5) return false
+      // box for box, not by area: a 6 x 0.8 m piece beside the aisle shaved the 11 m bay lot to 10.99 (S2268 LOT14223), 0.1 m2 under the lot's box
+      const was = fitBox(lots[i].poly, longestEdge(lots[i].poly))
+      if (!holds(fitBox(ring, longestEdge(ring)), was.w - 0.002, was.d - 0.002)) return false
       // the lot (the one whose aisle end the join leaves) is replaced by a copy holding the piece; the join's centreline is kept where it runs inside that ring
       const old = lots[i], L = lay(old)!, path = l.parking!.layout.path!, inside = path.slice(1).flatMap((q, k) => clipSegmentToRing(path[k], q, ring)).map(([a, b]) => [a, b])
       const copy: LotOut = { ...old, poly: ring, parking: { ...old.parking!, layout: { ...L, paths: [...(L.paths ?? []), ...inside] } } }
