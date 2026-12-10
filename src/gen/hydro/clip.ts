@@ -10,6 +10,7 @@ import { METRO_SIZE, type Hydrography, type ShoreType, type WaterBody } from './
 
 const MIN_M2 = 1
 const SEAM_M = 0.5
+const SPLIT_M = 10
 const MIN_SHORE_M = 4
 const len = (l: Pt[]) => l.slice(1).reduce((t, p, i) => t + trig.hypot(p.x - l[i].x, p.y - l[i].y), 0)
 const SECTOR_DETAIL_M = 10
@@ -118,8 +119,11 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
     let run: Pt[] = []
     const flush = () => { if (run.length >= 2 && len(run) >= MIN_SHORE_M) out.push({ ...s, line: run }); run = [] } // shorter runs outline slivers of land that were dropped (< 1 m2)
     for (let i = 0; i + 1 < s.line.length; i++) {
-      const a = s.line[i], b = s.line[i + 1]
-      if (onBoundary((a.x + b.x) / 2, (a.y + b.y) / 2)) { if (!run.length) run.push(a); run.push(b) } else flush()
+      const A = s.line[i], B = s.line[i + 1], n = Math.max(1, Math.ceil(Math.hypot(B.x - A.x, B.y - A.y) / SPLIT_M)) // a long chord can straddle a wall of the union: each piece of it is judged on its own
+      for (let k = 0; k < n; k++) {
+        const a = k === 0 ? A : { x: A.x + (B.x - A.x) * k / n, y: A.y + (B.y - A.y) * k / n }, b = k === n - 1 ? B : { x: A.x + (B.x - A.x) * (k + 1) / n, y: A.y + (B.y - A.y) * (k + 1) / n }
+        if (onBoundary((a.x + b.x) / 2, (a.y + b.y) / 2)) { if (!run.length) run.push(a); run.push(b) } else flush()
+      }
     }
     flush()
   }
