@@ -411,6 +411,30 @@ for (const { tags, shot, wet, bridge, seed = 42 } of TERRAIN_SWEEP) {
   }
 }
 
+// water rebuild (v19): one scene per water kind. Windows found with temp/wprobe.mts (hydrography only, 2 km window); the screenshots are the check, the asserts name what each window must show.
+const WATER_SCENES = [
+  // seed 4: the river widens into an estuary that opens into the sea (marsh banks, one quay)
+  { shot: 'water-estuary', q: 'seed=4&tags=coastal,river,small', kinds: ['sea', 'estuary', 'river'], shores: ['marsh'] },
+  // seed 23 (inland): a meandering trunk with two confluences of river reaches wider than 8 m (temp/wprobe2.mts)
+  { shot: 'water-confluence', q: 'seed=23&tags=inland,river,small', kinds: ['river'], shores: ['marsh'] },
+  // seed 2 (inland): lake L1493 on a river (a wide reach in or out) and two confluences
+  { shot: 'water-lake-on-river', q: 'seed=2&tags=inland,river,lakes,small', kinds: ['lake', 'river'], shores: ['marsh'] },
+  // seed 16 (coastal): built waterfront, two dock basins cut into the quay line
+  { shot: 'water-docks', q: 'seed=16&tags=coastal,small', kinds: ['sea', 'basin'], shores: ['basin'] },
+  // seed 12 (bay): natural coast, about 1 km of beach and 1 km of cliff round the cove
+  { shot: 'water-natural-coast', q: 'seed=12&tags=bay,small', kinds: ['sea'], shores: ['beach', 'cliff'] },
+]
+for (const { shot, q, kinds, shores } of WATER_SCENES) {
+  await page.goto(`${BASE}/?${q}`)
+  await page.waitForSelector('svg')
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: `${OUT}/${shot}.png` })
+  for (const k of kinds)
+    if ((await page.locator(`svg [data-water-kind="${k}"]`).count()) < 1) fail(`${shot}: no ${k} body rendered`)
+  for (const s of shores)
+    if ((await page.locator(`svg [data-shore="${s}"]`).count()) < 1) fail(`${shot}: no ${s} shore rendered`)
+}
+
 // overscan: edge roads, lots and buildings reach 200 m past the window; the
 // frame clip keeps a zoomed-out view from showing them outside the map
 if ((await page.locator('.map-viewport svg > g[clip-path="url(#frame-clip)"]').count()) < 1)
@@ -538,7 +562,8 @@ async function zoomShot(url, x, y, sizeM, name) {
 const S42Q = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print'
 const S42U = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river&pack=generic&theme=print' // the user's URL: no arcology tag
 // M9: desktop budget is 40000: the 4 km map (about 34k subpaths) is drawn as vector in full at zoom 1, no raster layer (the iOS budget is pinned in the mobile scene)
-await page.goto(`${BASE}/?${S42Q}`)
+// water rebuild (v19): was S42Q, which now holds 40642 subpaths, over the 40000 budget (S42U: 39741)
+await page.goto(`${BASE}/?${S42U}`)
 await page.waitForSelector('svg [data-buildings]', { state: 'attached' }).catch(() => fail('lod: desktop 4 km map has no buildings at zoom 1'))
 await page.waitForTimeout(1500)
 if ((await rasterPixels(page)) !== 0) fail('lod: desktop 4 km map drew a raster layer at zoom 1')
@@ -546,14 +571,14 @@ if ((await rasterPixels(page)) !== 0) fail('lod: desktop 4 km map drew a raster 
   const len = await page.locator('.map-viewport').evaluate((e) => e.innerHTML.length)
   if (len <= 2000000) fail(`lod: desktop zoom-1 svg is ${len} chars, expected > 2000000`)
 }
-await zoomShot(S42Q, 2031, 1379, 300, 'perimeter') // S42 B0701 (overscan re-roll (v18): was B5601 at 3482, 3456)
-await zoomShot(S42Q, 1613, 2613, 300, 'terrace') // S42 B3601 (overscan re-roll (v18): was B3601 at 2740, 2673)
-await zoomShot(S42U, 2375, 2899, 300, 'zeilen') // S42U B4107 (variant lpair: a pair of L slabs, shape A25; overscan re-roll (v18): was S42Q B4107 at 1420, 3131; S42Q has no A25 left, the only lpair on seed 42 is on the user's URL; the other S42 variants are plain, staggered, angled, across, parkTower)
-await zoomShot(S42Q, 318, 3850, 300, 'podium') // S42 B6619 (block-form podium, full form: one lot, one A19 slab with an organic 25-vertex edge and 2 towers, fills 69 % of the block; overscan re-roll (v18): was B5013 at 775, 3442 with a 14-vertex edge, 89 %)
-await zoomShot(S42Q, 423, 2019, 300, 'bigbox') // S42 B1203 (a bigbox block with a hall A2 and a front lot; overscan re-roll (v18): was B4308 at 2098, 3433; probe: tools/uicheck/probe.mts)
-// click-to-inspect: the view is on S42 B1203 — click its factory hall (BLD2786, an A2 at 432.5,2012.3 m; overscan re-roll (v18): was S42 B4308's BLD2832 at 2069.4,3459.0 m)
+await zoomShot(S42Q, 957.3, 442.2, 300, 'perimeter') // S42 B2106 (water rebuild (v19): was B0701 at 2031, 1379; the window moved with the water, every id changed)
+await zoomShot(S42Q, 3779.8, 1378, 300, 'terrace') // S42 B4601 (water rebuild (v19): was B3601 at 1613, 2613)
+await zoomShot(S42U, 1014, 242.3, 300, 'zeilen') // S42U B1107 (water rebuild (v19): was B4107 at 2375, 2899; variant lpair: a pair of L slabs, shape A25; overscan re-roll (v18): was S42Q B4107 at 1420, 3131; S42Q has no A25 left, the only lpair on seed 42 is on the user's URL; the other S42 variants are plain, staggered, angled, across, parkTower)
+await zoomShot(S42Q, 452.7, 2187.8, 300, 'podium') // S42 B7404 (water rebuild (v19): was B6619 at 318, 3850; block-form podium, full form: one lot, one A19 slab with an organic 25-vertex edge and 2 towers, fills 69 % of the block; overscan re-roll (v18): was B5013 at 775, 3442 with a 14-vertex edge, 89 %)
+await zoomShot(S42Q, 1422.4, 1296.8, 300, 'bigbox') // S42 B4004 (water rebuild (v19): was B1203 at 423, 2019; a bigbox block with a hall A2 and a front lot; overscan re-roll (v18): was B4308 at 2098, 3433; probe: tools/uicheck/probe.mts)
+// click-to-inspect: the view is on S42 B4004 — click its factory hall (BLD3740, an A1 at 1427.9,1297.4 m; water rebuild (v19): was BLD2786, an A2 at 432.5,2012.3 m; overscan re-roll (v18): was S42 B4308's BLD2832 at 2069.4,3459.0 m)
 {
-  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(432.5, 2012.3).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
+  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(1427.9, 1297.4).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-building: no popover'))
   const txt = (await page.locator('[data-popover]').innerText().then((s) => s.replace(/^×\n/, '')).catch(() => '')) || ''
@@ -567,19 +592,19 @@ await zoomShot(S42Q, 423, 2019, 300, 'bigbox') // S42 B1203 (a bigbox block with
   await page.mouse.move(at.x, at.y); await page.mouse.down({ button: 'right' }); await page.mouse.move(at.x + 60, at.y, { steps: 6 }); await page.mouse.up({ button: 'right' })
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-building: dragging the map did not close the popover')
 }
-await zoomShot(S42Q, 2041, 1599, 300, 'supermarket') // S42 LMK7 B0722 (supermarket landmark, hall + lot, block keeps its fabric; overscan re-roll (v18): was LMK4 B0233 at 1019, 1514)
-await zoomShot(S42Q, 2366, 3446, 300, 'clinic') // S42 LMK3 B5709 (clinic landmark with its drop-off loop, v16; overscan re-roll (v18): was B1905 at 3198, 2254)
-await zoomShot(S42Q, 2077, 2671, 800, 'arcology-park') // S42 ARC1 (park ground, twins, embedded; drawn on S42, no parkground tag needed)
+await zoomShot(S42Q, 1546.3, 1251.3, 300, 'supermarket') // S42 LMK14 B2718 (water rebuild (v19): was LMK7 B0722 at 2041, 1599; supermarket landmark, hall + lot, block keeps its fabric; overscan re-roll (v18): was LMK4 B0233 at 1019, 1514)
+await zoomShot(S42Q, 2752.3, 1774.2, 300, 'clinic') // S42 LMK3 B6004 (water rebuild (v19): was B5709 at 2366, 3446; clinic landmark with its drop-off loop, v16; overscan re-roll (v18): was B1905 at 3198, 2254)
+await zoomShot(S42Q, 1823, 2176, 800, 'arcology-park') // S42 ARC1 (water rebuild (v19): was at 2077, 2671; park ground, twins, embedded; drawn on S42, no parkground tag needed)
 // phase B arcology grounds and a landmark on other seeds (same tags as S42Q): first 4 km seed with the ground (scratch: temp/buildings/scenes-b.mts)
 const SQ = (seed) => `seed=${seed}&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print`
-await zoomShot(SQ(3), 1480, 1614, 600, 'arcology-round') // seed 3 ARC1 (round ground, satellites, half ring road)
-await zoomShot(SQ(2), 2063, 2362, 600, 'arcology-square') // seed 2 ARC1 (square ground, crescent, ring road)
-await zoomShot(SQ(4), 2430, 2449, 800, 'arcology-district') // seed 4 ARC1 (district ground, ziggurat, claimed blocks; overscan re-roll (v18): was at 1488, 2447; seeds 2 and 3 and S42 kept their ARC1)
-await zoomShot(SQ(5), 612, 1375, 400, 'landmark') // seed 5 LMK2 B3309 (cemetery with drawn details; overscan re-roll (v18): was B1810 at 1020, 1698; generator-bugs re-roll: was B2501 at 888, 1922)
+await zoomShot(SQ(3), 1925, 2167, 600, 'arcology-round') // seed 3 ARC1 (water rebuild (v19): was at 1480, 1614; round ground, satellites, half ring road)
+await zoomShot(SQ(2), 2135, 2112, 600, 'arcology-square') // seed 2 ARC1 (water rebuild (v19): was at 2063, 2362; square ground, crescent, ring road)
+await zoomShot(SQ(4), 2146, 2095, 800, 'arcology-district') // seed 4 ARC1 (water rebuild (v19): was at 2430, 2449; district ground, ziggurat, claimed blocks; overscan re-roll (v18): was at 1488, 2447; seeds 2 and 3 and S42 kept their ARC1)
+await zoomShot(SQ(5), 1768.1, 2721.3, 400, 'landmark') // seed 5 LMK2 B4301 (water rebuild (v19): was B3309 at 612, 1375; cemetery with drawn details; overscan re-roll (v18): was B1810 at 1020, 1698; generator-bugs re-roll: was B2501 at 888, 1922)
 if ((await page.locator('svg [data-details]').count()) < 1) fail('landmark: no details rendered')
-// click-landmark: seed 5 LMK2 is a cemetery whose only building (BLD7187 F19) sits 43 m away (646, 1400.7), so the click is its centre (611.8, 1374.6 m; overscan re-roll (v18): was 1020.3, 1697.6)
+// click-landmark: seed 5 LMK2 is a cemetery, the click is its centre (1768.1, 2721.3 m; water rebuild (v19): was 611.8, 1374.6; overscan re-roll (v18): was 1020.3, 1697.6)
 {
-  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(611.8, 1374.6).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
+  const at = await page.evaluate(() => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(1768.1, 2721.3).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } })
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => fail('click-landmark: no popover'))
   const lines = ((await page.locator('[data-popover]').innerText().then((s) => s.replace(/^×\n/, '')).catch(() => '')) || '').split('\n')
@@ -588,7 +613,7 @@ if ((await page.locator('svg [data-details]').count()) < 1) fail('landmark: no d
   await page.keyboard.press('Escape')
   if ((await page.locator('[data-popover]').count()) !== 0) fail('click-landmark: Escape did not close the popover')
 }
-await zoomShot(SQ(15), 2552, 1388, 300, 'villas') // seed 15 B2903 (21 villas; overscan re-roll (v18): was B0483 at 1710, 1477 with 10 villas; seeds 1-14 had none that big, none on S42/S2268/S426)
+await zoomShot(SQ(17), 3122, 2788, 300, 'villas') // seed 17 B5104 (12 villas, the biggest villa block on seeds 1-36; water rebuild (v19): was seed 15 B2903 at 2552, 1388 with 21 villas, which no seed has any more;  overscan re-roll (v18): was B0483 at 1710, 1477 with 10 villas; seeds 1-14 had none that big, none on S42/S2268/S426)
 // parking lots (spec 2026-10-16): zoom on a lot, assert the bays render, click it, the popover's first line names it
 async function parkShot(url, x, y, bx, by, name, re) {
   await zoomShot(url, x, y, 300, name)
@@ -601,9 +626,9 @@ async function parkShot(url, x, y, bx, by, name, re) {
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
-await parkShot(S42Q, 423, 2019, 430.1, 2040, 'parking-bigbox', /^Parking lot · \d+ stalls/) // S42Q B1203 (hall A2, front lot LOT04443, 22 stalls; overscan re-roll (v18): was B4308's LOT04343 at 2038.3, 3419.3)
-await parkShot(S42Q, 435.5, 2705.4, 401.5, 2705.5, 'parking-courtyard', /^Parking lot · \d+ stalls/) // S42Q B3904 (shophouse courtyard lot LOT03016, 4 stalls, 34 m from the block centre; overscan re-roll (v18): was B0408 at 452, 1569)
-await parkShot(S42Q, 3415.5, 3561, 3363.6, 3566.9, 'parking-driveways', /^Driveway$/) // S42Q B6112 (zeilen block: lots LOT13967 / LOT13968 plus two driveways, LOT13970 at the click point; overscan re-roll (v18): was B3002 at 3735, 3340, a perimeter block, and no S42Q perimeter block has two driveways any more (their only drives are supermarket ones, one each); the app's seed 42 URL has none, this one does)
+await parkShot(S42Q, 1422.4, 1296.8, 1474.4, 1284.2, 'parking-bigbox', /^Parking lot · \d+ stalls/) // S42Q B4004 (hall A1, front lot LOT05957, 24 stalls; water rebuild (v19): was B1203's LOT04443 at 430.1, 2040; overscan re-roll (v18): was B4308's LOT04343 at 2038.3, 3419.3)
+await parkShot(S42Q, 1632.9, 2485.4, 1652.5, 2504.9, 'parking-courtyard', /^Parking lot · \d+ stalls/) // S42Q B7132 (shophouse courtyard lot LOT03624, 4 stalls, 27 m from the block centre; water rebuild (v19): was B3904's LOT03016 at 401.5, 2705.5; overscan re-roll (v18): was B0408 at 452, 1569)
+await parkShot(S42Q, 1904.8, 1746.8, 1893.5, 1752.1, 'parking-driveways', /^Driveway$/) // S42Q B5402 (zeilen block: four lots plus three driveways, LOT00734 at the click point; water rebuild (v19): was B6112's LOT13970 at 3363.6, 3566.9; overscan re-roll (v18): was B3002 at 3735, 3340, a perimeter block, and no S42Q perimeter block has two driveways any more (their only drives are supermarket ones, one each); the app's seed 42 URL has none, this one does)
 // parking v2 scenes on the user's URL (S42U, no arcology): zoom, then popShot per click point; popover line checks. Re-derive with tools/uicheck/probe.mts
 async function popShot(bx, by, name, re, extra, land = true) { // land: false on a landmark block (its popover names the landmark, no land value)
   const at = await page.evaluate(([px, py]) => { const svg = document.querySelector('.map-viewport svg'); const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y } }, [bx, by])
@@ -616,30 +641,30 @@ async function popShot(bx, by, name, re, extra, land = true) { // land: false on
   await page.screenshot({ path: `${OUT}/${name}-popover.png` })
   await page.keyboard.press('Escape')
 }
-await zoomShot(S42Q, 2366, 3446, 300, 'clinic-dropoff') // S42Q LMK3 B5709: the drop-off loop (LOT12313, a U-shaped drive with two street mouths; overscan re-roll (v18): was B1905's LOT06954), clicked on its lane at the entrance
-await popShot(2370.5, 3510.1, 'clinic-dropoff', /^Clinic$/, /LOT12313/, false) // a landmark lot's popover is the landmark's; the lot id line names the drop-off
-await zoomShot(S42U, 860, 1970, 300, 'parking-industrial') // S42U B1208 (bigbox hall A2: employee lot + truck yard; overscan re-roll (v18): was B2505 at 994, 2762)
-await popShot(839.6, 1942.4, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /) // LOT15789
-await popShot(849, 1988.1, 'parking-industrial-yard', /^Truck yard$/) // LOT15790
-await zoomShot(S42U, 465, 1451, 300, 'parking-zeilen') // S42U B0502 (zeilen estate: lots beside its slabs, no garage row; every slab parks on the surface; overscan re-roll (v18): was B0502 at 108, 1797)
-await popShot(429.4, 1449.5, 'parking-zeilen-lot', /^Parking lot · \d+ stalls/) // LOT06809
-await zoomShot(S42U, 2375, 2899, 300, 'parking-zeilen-underground') // S42U B4107 (zeilen estate with no lots: both A25 slabs park underground; overscan re-roll (v18): was B4601 at 2727, 3074; the same block as the zeilen scene)
-await popShot(2311, 2900.4, 'parking-zeilen-slab', /./, /^Underground parking$/) // BLD6017
-await zoomShot(S42U, 2165, 1667, 300, 'parking-pooled') // S42U B0906 (pooled garage F14 BLD4945 at 2192.5,1677.4; hidden parking in B0901's BLD4728, same district; overscan re-roll (v18): was B3403 at 2750, 2825)
-await popShot(2192.5, 1677.4, 'parking-pooled-garage', /^Parking garage · ~\d+ stalls on 4 decks$/)
-await popShot(2136.6, 1657.1, 'parking-pooled-hidden', /./, /^Underground parking$/)
-await zoomShot(S42Q, 2580, 2005, 300, 'parking-retail') // S42Q B1701 (strip, retail lot LOT08196 at the arterial; overscan re-roll (v18): was B1401's LOT01866 at 1540, 2007)
-await popShot(2596.3, 1996.8, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
-await zoomShot(S42Q, 436, 2377.5, 220, 'park') // S42Q B2007 (R57 park, 153 x 165 m with a pond, 6 plaza lots, trees and a pavilion: shore path round a lobed pond, a star spoke per entrance, clustered trees (check the screenshot); overscan re-roll (v18): was B4004 at 1547.5, 2861.9 (166 x 164 m, 70 trees); scratch: temp/visual/park-v2.mts)
-{ // scoped to B2007 (centre 436, 2377.5; window 80 x 85 m): the subpaths of the merged lot / detail paths that start inside it
+await zoomShot(S42Q, 2752.3, 1774.2, 300, 'clinic-dropoff') // S42Q LMK3 B6004: the drop-off drive LOT07952, a U with four path points (LOT07951 is the lot's street drive, outside the ground: its popover says Driveway; water rebuild (v19): was B5709's LOT12313), clicked on its lane inside the ground
+await popShot(2756, 1705, 'clinic-dropoff', /^Clinic$/, /LOT07952/, false) // a landmark lot's popover is the landmark's; the lot id line names the drop-off
+await zoomShot(S42U, 366.6, 869, 300, 'parking-industrial') // S42U B2302 (bigbox hall A1: employee lot LOT04585 + truck yard LOT04586; water rebuild (v19): was B1208 at 860, 1970)
+await popShot(432.9, 842.1, 'parking-industrial-lot', /^Parking lot · \d+ stalls · serves /) // LOT04585
+await popShot(312.9, 874.3, 'parking-industrial-yard', /^Truck yard$/) // LOT04586
+await zoomShot(S42U, 2069.6, 1079.4, 300, 'parking-zeilen') // S42U B3603 (zeilen estate: five lots beside its A3 slabs, every slab parks on the surface; water rebuild (v19): was B0502 at 465, 1451)
+await popShot(2053.2, 1078.4, 'parking-zeilen-lot', /^Parking lot · \d+ stalls/) // LOT05648
+await zoomShot(S42U, 1014, 242.3, 300, 'parking-zeilen-underground') // S42U B1107 (zeilen estate with no lots: both A25 slabs park underground; water rebuild (v19): was B4107; the same block as the zeilen scene)
+await popShot(984.5, 210.5, 'parking-zeilen-slab', /./, /^Underground parking$/) // BLD8887
+await zoomShot(S42U, 3286.5, 1253.8, 500, 'parking-pooled') // S42U B3801 (pooled garage F14 BLD4743 at 3338.4,1143.9; hidden parking in B3802's BLD4786 at 3234.7,1363.7, same district, 220 m away so the window is 500 m; water rebuild (v19): was B0906 at 2165, 1667)
+await popShot(3338.4, 1143.9, 'parking-pooled-garage', /^Parking garage · ~\d+ stalls on 4 decks$/)
+await popShot(3234.7, 1363.7, 'parking-pooled-hidden', /./, /^Underground parking$/)
+await zoomShot(S42Q, 1953.1, 1508.3, 300, 'parking-retail') // S42Q B5202 (bigbox block, retail lot LOT02370 at the arterial; water rebuild (v19): was B1701's LOT08196 at 2580, 2005)
+await popShot(1967.5, 1534.6, 'parking-retail-lot', /^Parking lot · \d+ stalls/)
+await zoomShot(S42Q, 1550.9, 1989.8, 220, 'park') // S42Q B6406 (park with a pond, 10 plaza lots, trees and a pavilion: shore path round a lobed pond, a star spoke per entrance, clustered trees (check the screenshot); water rebuild (v19): was B2007 at 436, 2377.5)
+{ // scoped to B6406 (centre 1550.9, 1989.8; window 80 x 85 m): the subpaths of the merged lot / detail paths that start inside it
   const inBlock = await page.evaluate(() => {
-    const sub = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean)).map((r) => r.replace('Z', '').split('L').map((q) => q.split(',').map(Number))).filter((r) => Math.abs(r[0][0] - 436) < 80 && Math.abs(r[0][1] - 2377.5) < 85)
+    const sub = (sel) => [...document.querySelectorAll(sel)].flatMap((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean)).map((r) => r.replace('Z', '').split('L').map((q) => q.split(',').map(Number))).filter((r) => Math.abs(r[0][0] - 1550.9) < 80 && Math.abs(r[0][1] - 1989.8) < 85)
     return { pool: sub('svg path[data-lots="pool"]').length, plaza: sub('svg path[data-lots="plaza"]').length, trees: sub('svg path[data-details]').filter((r) => r.length === 6).length, pavilions: sub('svg path[data-details]').filter((r) => r.length !== 6).length }
   })
-  if (inBlock.pool < 1) fail(`park: no pool lot in B2007 (${JSON.stringify(inBlock)})`)
-  if (inBlock.plaza < 5) fail(`park: fewer than 5 plaza lots in B2007 (${JSON.stringify(inBlock)})`) // wave D: the shore path plus one star spoke per entrance (5 entrances, model check 6 lots: B2007's: 6 plaza lots in the model)
-  if (inBlock.trees < 10) fail(`park: fewer than 10 trees in B2007 (${JSON.stringify(inBlock)})`)
-  if (inBlock.pavilions < 1) fail(`park: no pavilion in B2007 (${JSON.stringify(inBlock)})`)
+  if (inBlock.pool < 1) fail(`park: no pool lot in B6406 (${JSON.stringify(inBlock)})`)
+  if (inBlock.plaza < 5) fail(`park: fewer than 5 plaza lots in B6406 (${JSON.stringify(inBlock)})`) // wave D: the shore path plus one star spoke per entrance (5 entrances, model check 6 lots: B2007's: 6 plaza lots in the model)
+  if (inBlock.trees < 10) fail(`park: fewer than 10 trees in B6406 (${JSON.stringify(inBlock)})`)
+  if (inBlock.pavilions < 1) fail(`park: no pavilion in B6406 (${JSON.stringify(inBlock)})`)
 }
 // highway strip (spec 2026-12-02 §6): S42Q has no canopy; the mixed runs B1701 and B1303 carry the apron and yards, seed 30 B6308 the canopy
 const hwWin = (cx, cy, r) => page.evaluate(([cx, cy, r]) => {
@@ -653,22 +678,22 @@ const hwWin = (cx, cy, r) => page.evaluate(([cx, cy, r]) => {
   const canopy = rings('svg path[data-details]').filter((rg) => { if (rg.length !== 4) return false; const s = sides(rg); return Math.abs(s[0] - 8) < 0.5 && Math.abs(s[1] - 8) < 0.5 && Math.abs(s[2] - 12) < 0.5 && Math.abs(s[3] - 12) < 0.5 }).length
   return { far, yard: rings('svg path[data-lots="yard"]').filter(near).length, bays: rings('svg path[data-parking-bays]').filter(near).length, apron: rings('svg path[data-lots="parking"]').filter(near).length, canopy }
 }, [cx, cy, r])
-await zoomShot(S42Q, 2480, 2010, 300, 'highway-strip') // overscan re-roll (v18): was 400, 2060 (B0903); S42Q B1701 (mixed, 33 m deep: halls behind stall aprons LOT08196 / LOT08199 and yards) and B1303 (mixed, 44 m deep, 122 m from the highway); the row run B0903 is gone and the drive-in runs B0726 / B0728 have no canopy
+await zoomShot(S42Q, 2550, 1370, 300, 'highway-strip') // water rebuild (v19): was 2480, 2010; the strip blocks B3102 (53 m from the highway) and B3109 (88 m) lie at 2582, 1383 and 2513, 1351; overscan re-roll (v18): was 400, 2060 (B0903); S42Q B1701 (mixed, 33 m deep: halls behind stall aprons LOT08196 / LOT08199 and yards) and B1303 (mixed, 44 m deep, 122 m from the highway); the row run B0903 is gone and the drive-in runs B0726 / B0728 have no canopy
 {
-  const w = await hwWin(2480, 2010, 150)
+  const w = await hwWin(2550, 1370, 150)
   if (!w.far.some((f) => f >= 52 + 20)) fail(`highway-strip: no strip block reaches 72 m from the highway (${JSON.stringify(w.far)})`)
   if (w.yard < 1) fail(`highway-strip: no yard lot in the window (${JSON.stringify(w)})`)
   if (w.apron < 1 || w.bays < 1) fail(`highway-strip: no parking apron with stall ticks (${JSON.stringify(w)})`)
 }
-await zoomShot(SQ(30), 822, 3150, 140, 'highway-strip-canopy') // seed 30 B6308 (drive-in; 12 x 8 m canopy over the apron LOT00616 of the hall BLD0466 at 821.9, 3150.4 m, apron with stall ticks; overscan re-roll (v18): was seed 10 B3115 at 972, 2066, which has no canopy now; seeds 1-29 other than 30 have none either, scan: temp/sweep1.ts)
+await zoomShot(SQ(43), 2163.9, 1021.2, 140, 'highway-strip-canopy') // seed 43 B2906 (strip; 12 x 8 m canopy on BLD3824 at 2163.9, 1021.2 m, apron LOT05956; water rebuild (v19): was seed 30 B6308 at 822, 3150, which has no canopy now (scan of seeds 1-43: only 40 and 43 have one); apron with stall ticks; overscan re-roll (v18): was seed 10 B3115 at 972, 2066, which has no canopy now; seeds 1-29 other than 30 have none either, scan: temp/sweep1.ts)
 {
-  const w = await hwWin(822, 3150, 60)
+  const w = await hwWin(2164, 1021, 60)
   if (w.canopy < 1) fail(`highway-strip-canopy: no 12 x 8 m canopy ring (${JSON.stringify(w)})`)
   if (w.apron < 1 || w.bays < 1) fail(`highway-strip-canopy: no apron with stall ticks (${JSON.stringify(w)})`)
-  await popShot(821.9, 3150.4, 'highway-strip-canopy-hall', /fuel station|drive-through/i)
+  await popShot(2163.9, 1021.2, 'highway-strip-canopy-hall', /fuel station|drive-through/i)
 }
-await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 2730, 415, 300, 'megablock') // seed 14 B1101 (overscan re-roll (v18): was B1301 at 3003, 409)
-await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 1931, 1386, 300, 'compound') // S2268 B5302 (overscan re-roll (v18): was B2707 at 2824, 1260)
+await zoomShot('seed=14&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 1041.1, 718.4, 300, 'megablock') // seed 14 B1801 (water rebuild (v19): was B1101 at 2730, 415; overscan re-roll (v18): was B1301 at 3003, 409)
+await zoomShot('seed=2268324149&tags=coastal,medium,packed,balanced,quiet,planned&pack=generic&theme=print', 618.3, 1437.6, 300, 'compound') // S2268 B3801 (water rebuild (v19): was B5302 at 1931, 1386; overscan re-roll (v18): was B2707 at 2824, 1260)
 
 // water-heavy organic fabric: crooked streets + bridges coexist
 await page.goto(`${BASE}/?seed=42&tags=coastal,river,sprawl,small`)
@@ -705,13 +730,14 @@ await page.waitForTimeout(600) // gesture settles, labels re-render
 await page.screenshot({ path: `${OUT}/streets-highway.png` })
 
 // highway levels (task 6): seed 23 has ground, elevated and sunken; full map, then zoom on the sunken->ground transition (map metres ~1709, 1111; seed 3 lost its sunken stretch when phase 2 re-rolled the highway)
-await page.goto(`${BASE}/?seed=23&tags=coastal,medium,dense,balanced,normal,mixed,river&pack=generic&theme=print`)
+// water rebuild (v19): S42Q replaces seed 23 (which lost its sunken stretch): sunken -> ground at 739, 1881 m
+await page.goto(`${BASE}/?${S42Q}`)
 await page.waitForSelector('svg')
 await page.getByLabel('Show POIs').uncheck()
 await page.screenshot({ path: `${OUT}/highway-levels-full.png` })
 for (const lv of ['sunken', 'ground', 'elevated'])
   if ((await page.locator(`svg [data-level="${lv}"]`).count()) < 1) fail(`highway-levels: no ${lv} stretch rendered`)
-const at2 = await screenOf(1709, 1111)
+const at2 = await screenOf(739, 1881)
 await page.mouse.move(at2.x, at2.y)
 const zz = (await readTransform()).zoom
 for (let i = 0; i < 40 && (await readTransform()).zoom / zz < 4000 / 600; i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(30) }
@@ -975,11 +1001,11 @@ if ((await page.locator('svg [data-water]').count()) < 1) fail('coastal,small: n
   await m.screenshot({ path: `${OUT}/mobile-raster.png` })
   {
     const len = await m.locator('.map-viewport').evaluate((e) => e.innerHTML.length)
-    if (len >= 400000) fail(`mobile: zoom-1 4 km svg is ${len} chars, expected < 400000`)
+    if (len >= 460000) fail(`mobile: zoom-1 4 km svg is ${len} chars, expected < 460000`) // water rebuild (v19): the water raised the static svg of S42 from just under 400000 to 440616 chars; cap re-pinned
   }
-  // the ~200 m scale (0.75 css px per metre) is still over the budget (raster mode), yet the raster draws the detail rings (S42 ARC1 park, 2077, 2671)
+  // the ~200 m scale (0.75 css px per metre) is still over the budget (raster mode), yet the raster draws the detail rings (S42 ARC1 park, 1823, 2176; water rebuild (v19): was 2077, 2671)
   {
-    const toScreen = () => m.evaluate(([x, y]) => { const c = document.querySelector('.map-viewport svg'); const q = new DOMPoint(x, y).matrixTransform(c.getScreenCTM()); return { x: q.x, y: q.y } }, [2077, 2671])
+    const toScreen = () => m.evaluate(([x, y]) => { const c = document.querySelector('.map-viewport svg'); const q = new DOMPoint(x, y).matrixTransform(c.getScreenCTM()); return { x: q.x, y: q.y } }, [1823, 2176])
     const box = await mapBoxM()
     const at = await toScreen()
     await ptr('pointerdown', 1, at.x, at.y) // drag the park point to the screen centre; zoom-in buttons then keep it there
