@@ -23,6 +23,7 @@ import { placePois } from './pois'
 import { selectCompounds } from '../landmarks/compounds'
 import { claimGround } from '../landmarks/grounds'
 import { difference, intersection } from '../clip'
+import { clearShore } from './shoreclear'
 import { dryRuns, inWater, landM2 as landM2Of, markWetSpans, nearWater } from './bridges'
 import { streetWaterAnchor, traceRoads } from './streets'
 import { assignZones } from './zoning'
@@ -498,7 +499,8 @@ export function lotStageInputs(params: SectorParams) {
     return r.arcology
   })
 
-  const roads = markWetSpans([...hw, ...arterials, ...minorKept, ...ramps], terrain)
+  // street ends and tails keep clear of the shore symbols (shoreclear.ts)
+  const roads = clearShore(markWetSpans([...hw, ...arterials, ...minorKept, ...ramps], terrain), terrain)
 
   const nameRng = mulberry32(hashSeed(params.seed, 'names'))
   const namedDistricts = districts.map((d) => ({
