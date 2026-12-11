@@ -8,6 +8,8 @@ import { SYMBOL_LAND_M } from '../hydro/symbols'
 /** a road's end edge stays this far (m) off the land half of the shore symbol: the symbol reads as a line with air around it */
 export const SHORE_GAP_M = 4
 const STEP = 2
+/** a last segment shorter than this is a hook, not a stretch of road (m) */
+const HOOK_M = 5
 /** a road is never cut back further than this to clear a shore (m) */
 const MAX_CUT = 400
 /** a cut street that is left shorter than this is dropped (an arterial piece stays: a bridge deck rests on it): a stub shorter than a block face draws as a blob and leads nowhere (m) */
@@ -58,22 +60,38 @@ function shoreGrid(terrain: Terrain) {
  * shore goes the same way. A junction (another road's end within JOIN_M) stops the cut; decks, highways, ramps and K rings are not touched.
  */
 export function clearShore(roads: Road[], terrain: Terrain, only: (r: Road) => boolean = () => true): Road[] {
+  const once = clearShoreOnce(roads, terrain, only)
+  // a second look: a street whose end rested on a part of an arterial that was cut away has no anchor there any more
+  const cutAway = roads.filter((r) => r.class === 'arterial').flatMap((r) => { const n = once.find((o) => o.id === r.id); return n && n !== r ? [{ old: r.points, now: n.points }] : [] })
+  const orphan = (r: Road) => r.class === 'street' && [r.points[0], r.points[r.points.length - 1]].some((p) => cutAway.some((c) => distToPolyline(p, c.old) <= JOIN_M && distToPolyline(p, c.now) > JOIN_M))
+  return cutAway.length ? clearShoreOnce(once, terrain, (r) => only(r) && orphan(r)) : once
+}
+
+function clearShoreOnce(roads: Road[], terrain: Terrain, only: (r: Road) => boolean): Road[] {
   if (!(terrain.shores ?? []).length) return roads
-  const near = shoreGrid(terrain)
+  const shores = shoreGrid(terrain), near = shores
   const bad = (p: Pt) => near(p) || inWater(terrain, p)
   const ends = roads.flatMap((o) => (o.points.length ? [{ o, a: o.points[0], z: o.points[o.points.length - 1] }] : []))
   // an end that rests on another road, or a point another road's end rests on: a junction
-  const onRoad = (p: Pt, self: Road) => roads.some((o) => o !== self && distToPolyline(p, o.points) <= JOIN_M)
-  const endAt = (p: Pt, self: Road) => ends.some(({ o, a, z }) => o !== self && (trig.hypot(a.x - p.x, a.y - p.y) <= JOIN_M || trig.hypot(z.x - p.x, z.y - p.y) <= JOIN_M))
+  // a street's end resting on an arterial is no anchor for the arterial: the street follows the arterial, not the other way
+  const anchors = (o: Road, self: Road) => !(self.class === 'arterial' && o.class === 'street')
+  const onRoad = (p: Pt, self: Road) => roads.some((o) => o !== self && anchors(o, self) && distToPolyline(p, o.points) <= JOIN_M)
+  const endAt = (p: Pt, self: Road) => ends.some(({ o, a, z }) => o !== self && anchors(o, self) && (trig.hypot(a.x - p.x, a.y - p.y) <= JOIN_M || trig.hypot(z.x - p.x, z.y - p.y) <= JOIN_M))
   const hit = (q: Pt, t: Pt, hw: number) => bad(q) || bad({ x: q.x - t.y * hw, y: q.y + t.x * hw }) || bad({ x: q.x + t.y * hw, y: q.y - t.x * hw })
   return roads.flatMap((r) => {
     if (!only(r) || r.bridge || r.class === 'highway' || r.class === 'ramp' || r.id.startsWith(RING_ID_PREFIX) || r.points.length < 2) return [r]
     let pts = r.points
     for (const end of [1, 0]) {
       if (pts.length < 2) break
+      const dir = (a: Pt, b: Pt) => { const l = trig.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
+      // an arterial's tip hook (a last segment under HOOK_M that turns 30 degrees or more) whose flank meets the symbol: the hook runs along it, so it goes (the end moves back by under HOOK_M)
+      const hooked = (q: Pt[]) => {
+        const n = q.length, s = shores.nearest(q[n - 1])
+        return r.class === 'arterial' && n > 2 && trig.hypot(q[n - 1].x - q[n - 2].x, q[n - 1].y - q[n - 2].y) < HOOK_M && s !== null && s.d < r.width / 2 + s.clear - 3 && !onRoad(q[n - 1], r) && sharpest(q.slice(-3)) >= Math.PI / 6
+      }
+      if (hooked(end ? pts : [...pts].reverse())) pts = end ? pts.slice(0, -1) : pts.slice(1)
       const ps = end ? pts : [...pts].reverse() // the end last
       const e = ps[ps.length - 1], tail = ps[ps.length - 2]
-      const dir = (a: Pt, b: Pt) => { const l = trig.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }
       if (!hit(e, dir(tail, e), r.width / 2) || onRoad(e, r)) continue
       // walk inward from the end: the first sample whose end edge is clear (or that meets another road) is the new end
       let left = 0, cut: Pt[] | null = null
@@ -88,6 +106,7 @@ export function clearShore(roads: Road[], terrain: Terrain, only: (r: Road) => b
       }
       if (!cut && left <= MAX_CUT) cut = [ps[0]] // the whole road lies in the symbol: it goes
       if (cut) pts = end ? cut : cut.reverse()
+      if (cut && hooked(end ? pts : [...pts].reverse())) pts = end ? pts.slice(0, -1) : pts.slice(1) // the cut itself can leave one
     }
     return pts === r.points ? [r] : pts.length >= 2 && polylineLength(pts) >= (r.class === 'street' ? MIN_KEPT_M : 1) ? [{ ...r, points: pts }] : []
   })

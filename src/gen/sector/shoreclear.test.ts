@@ -44,6 +44,16 @@ describe('clearShore', () => {
     expect(out.find((r) => r.id === 'H1')).toBe(hw)
     expect(out.find((r) => r.id === 'S2')!.points.at(-1)).toEqual(pt(100, 120))
   })
+  it('an arterial tip is no junction for a street end resting on it: both are cut clear of the symbol', () => {
+    const ar = road('A1', 'arterial', 18, [[0, 0], [95, 0]]), st = road('S1', 'street', 9, [[20, -60], [95, 0]]) // the street ends on the arterial's tip
+    const out = clearShore([ar, st], terrain('cliff'))
+    expect(endX(out.find((r) => r.id === 'A1')!)).toBeLessThanOrEqual(100 - 5 - 4 + 0.01) // the end edge clears the symbol
+    expect(endX(out.find((r) => r.id === 'S1')!)).toBeLessThan(95) // the street's end rested on the old tip: cut too, it is no anchor now
+  })
+  it('a short hook at an arterial tip beside the shore goes', () => {
+    const [r] = clearShore([road('A1', 'arterial', 18, [[0, 0], [82, 0], [84, 3.5]])], terrain('cliff')) // 4 m last segment turning 60 degrees, 16 m off the line: the end edge is clear of the symbol, the flank of the hook is not
+    expect(r.points.at(-1)).toEqual(pt(82, 0))
+  })
   it('a road that is left shorter than 20 m by the cut is dropped, a longer remainder stays', () => {
     expect(clearShore([road('S1', 'street', 9, [[80, 0], [120, 0]])], terrain('beach'))).toEqual([]) // 80..~94: 14 m left
     expect(clearShore([road('S2', 'street', 9, [[60, 0], [120, 0]])], terrain('beach'))).toHaveLength(1) // 60..~94: 34 m
