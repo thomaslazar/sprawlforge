@@ -11,7 +11,9 @@ import { METRO_SIZE, type Hydrography, type Reach, type ShoreType, type WaterBod
 const MIN_M2 = 1
 const SEAM_M = 0.5
 const SPLIT_M = 10
+const WELD_M = 3
 const MIN_SHORE_M = 4
+const hyp2 = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 const len = (l: Pt[]) => l.slice(1).reduce((t, p, i) => t + trig.hypot(p.x - l[i].x, p.y - l[i].y), 0)
 const SECTOR_DETAIL_M = 10
 const meets = (a: Rect, b: Rect) => a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
@@ -107,13 +109,42 @@ function refined(o: object, detailM: number, make: () => Pt[]): Pt[] {
   return l
 }
 
+/** the pieces of a polyline outside a convex ring; the cuts lie exactly on the ring's edges */
+export function outsideConvex(line: Pt[], ring: Pt[]): Pt[][] {
+  const sgn = ringArea(ring) >= 0 ? 1 : -1, out: Pt[][] = []
+  let cur: Pt[] | null = null
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i], b = line[i + 1]
+    let t0 = 0, t1 = 1, empty = false
+    for (let k = 0; k < ring.length && !empty; k++) { // inside = left of every edge (counter-clockwise ring): the segment's inside interval [t0, t1]
+      const p = ring[k], q = ring[(k + 1) % ring.length], ex = (q.x - p.x) * sgn, ey = (q.y - p.y) * sgn
+      const fa = ex * (a.y - p.y) - ey * (a.x - p.x), fb = ex * (b.y - p.y) - ey * (b.x - p.x) // >= 0: inside this edge
+      if (fa < 0 && fb < 0) empty = true
+      else if (fa < 0) t0 = Math.max(t0, fa / (fa - fb))
+      else if (fb < 0) t1 = Math.min(t1, fa / (fa - fb))
+    }
+    if (empty || t0 >= t1) { if (!cur) out.push(cur = [a]); cur.push(b); continue } // wholly outside
+    const at = (t: number): Pt => t === 0 ? a : t === 1 ? b : { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+    if (t0 > 0) { if (!cur) out.push(cur = [a]); cur.push(at(t0)) }
+    cur = null
+    if (t1 < 1) out.push(cur = [at(t1), b])
+  }
+  return out.filter(l => l.length > 1)
+}
+
 /** typed shore lines meeting rect (metro metres), clipped to it */
 function shoresIn(h: Hydrography, rect: Rect, detailM: number, bodies: WaterBody[]): ShoreSlice[] {
   const res: ShoreSlice[] = [], seed = h.metroSeed
   const add = (id: string, bodyId: string, line: Pt[], type: ShoreType, closed = false) => {
     for (const p of clipLine(line, null, rect, closed)) res.push({ id, bodyId, line: p.pts, type })
   }
-  for (const s of h.coast) { const line = refined(s, detailM, () => refineStretch(s, seed, detailM)); if (meets(box(line, 0), rect)) add(s.id, s.type === 'basin' ? s.id + 'b' : 'sea', line, s.type) }
+  for (const s of h.coast) {
+    const line = refined(s, detailM, () => refineStretch(s, seed, detailM))
+    if (!meets(box(line, 0), rect)) continue
+    if (s.type !== 'basin') { add(s.id, 'sea', line, s.type); continue }
+    const ring = h.basins.find(b => b.id === s.id + 'b')?.ring // the basin's mouth is open water: the coast line stops at one wall and starts again at the other (no bar across the mouth, no stub past the wall)
+    for (const part of ring ? outsideConvex(line, ring) : [line]) add(s.id, s.id + 'b', part, s.type)
+  }
   for (const b of h.basins) if (meets(box(b.ring, 10), rect)) add(b.id, b.id, b.ring, 'basin', true) // the walls on land; the side on the sea is no water boundary and keepWaterLand drops it
   for (const l of h.lakes) {
     if (!meets(box(l.ring, 3 * l.ampM + 10), rect)) continue
@@ -159,18 +190,48 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
     const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0
     return (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2 <= SEAM_M * SEAM_M
   })
+  const verts: Pt[] = [] // the corners of the unioned water: a line that leaves the boundary ends on the corner it meets, so both lines that meet there (a canal wall and the river bank) end on the same point
+  for (const poly of water) for (const ring of poly) for (let i = 0; i + 1 < ring.length; i++) verts.push({ x: ring[i][0], y: ring[i][1] })
+  const SNAP_M = 3, snap = (p: Pt): Pt => {
+    let best = SNAP_M, at = p
+    for (const v of verts) { const d = Math.abs(v.x - p.x) <= SNAP_M && Math.abs(v.y - p.y) <= SNAP_M ? trig.hypot(v.x - p.x, v.y - p.y) : Infinity; if (d < best) { best = d; at = v } }
+    return at
+  }
+  /** the point of a-b where it stops being on the boundary: `on` is the end that is on it, `off` the one that is not (bisection to 2 cm, then snapped to a corner of the union) */
+  const leave = (on: Pt, off: Pt): Pt => {
+    let lo = 0, hi = 1
+    for (let k = 0; k < 14; k++) { const t = (lo + hi) / 2; if (onBoundary(on.x + (off.x - on.x) * t, on.y + (off.y - on.y) * t)) lo = t; else hi = t }
+    return snap({ x: on.x + (off.x - on.x) * lo, y: on.y + (off.y - on.y) * lo })
+  }
   const out: ShoreSlice[] = []
   for (const s of shores) {
     let run: Pt[] = []
     const flush = () => { if (run.length >= 2 && len(run) >= MIN_SHORE_M) out.push({ ...s, line: run }); run = [] } // shorter runs outline slivers of land that were dropped (< 1 m2)
+    const push = (p: Pt) => { if (!run.length || trig.hypot(p.x - run.at(-1)!.x, p.y - run.at(-1)!.y) > 1e-6) run.push(p) }
     for (let i = 0; i + 1 < s.line.length; i++) {
       const A = s.line[i], B = s.line[i + 1], n = Math.max(1, Math.ceil(trig.hypot(B.x - A.x, B.y - A.y) / SPLIT_M)) // a long chord can straddle a wall of the union: each piece of it is judged on its own
       for (let k = 0; k < n; k++) {
         const a = k === 0 ? A : { x: A.x + (B.x - A.x) * k / n, y: A.y + (B.y - A.y) * k / n }, b = k === n - 1 ? B : { x: A.x + (B.x - A.x) * (k + 1) / n, y: A.y + (B.y - A.y) * (k + 1) / n }
-        if (onBoundary((a.x + b.x) / 2, (a.y + b.y) / 2)) { if (!run.length) run.push(a); run.push(b) } else flush()
+        const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, ia = onBoundary(a.x, a.y), ib = onBoundary(b.x, b.y), im = onBoundary(m.x, m.y)
+        if (im) { // the piece is kept up to where it leaves the boundary at either end
+          const p0 = ia ? a : leave(m, a), p1 = ib ? b : leave(m, b)
+          if (run.length && (hyp2(run.at(-1)!, a) > 1e-6)) flush()
+          push(p0); push(p1)
+          if (!ib) flush()
+        } else if (ia || ib) { // a piece whose middle is off the boundary still runs on from an end that is on it, to where it leaves
+          if (ia) { if (run.length && hyp2(run.at(-1)!, a) > 1e-6) flush(); push(a); push(leave(a, m)); flush() }
+          if (ib) { flush(); push(leave(b, m)); push(b) }
+        } else flush()
       }
     }
     flush()
+  }
+  // two lines that meet within WELD_M (a bank that turns a tight corner at a confluence) end on one point: the first end's
+  const ends: { l: Pt[]; i: number }[] = []
+  for (const s of out) { ends.push({ l: s.line, i: 0 }, { l: s.line, i: s.line.length - 1 }) }
+  for (let a = 0; a < ends.length; a++) for (let b = a + 1; b < ends.length; b++) {
+    const p = ends[a].l[ends[a].i], q = ends[b].l[ends[b].i], d = hyp2(p, q)
+    if (d > 1e-6 && d < WELD_M && ends[a].l !== ends[b].l) ends[b].l[ends[b].i] = p
   }
   return out
 }

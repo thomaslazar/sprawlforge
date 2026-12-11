@@ -3,6 +3,7 @@ import { FULL } from '../../test/sector.mjs'
 import type { Polygon } from '../clip'
 import { ringArea, type Pt, type Rect } from '../geometry'
 import { buildHydrography, sectorWater, waterIn } from './index'
+import { outsideConvex } from './clip'
 import type { MetroWaterParams } from './types'
 import type { ResolvedTerrain } from './tags'
 import type { Terrain } from '../types'
@@ -176,5 +177,20 @@ describe('sectorWater', () => {
     const warm = Array.from({ length: 5 }, () => { const t = performance.now(); sectorWater(h, r, 200, res); return performance.now() - t }).sort((a, b) => a - b)[2]
     console.info(`sectorWater cold ${cold.toFixed(0)} ms, warm median ${warm.toFixed(0)} ms`)
     expect(warm).toBeLessThan((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.CI ? 60 : 30)
+  })
+})
+
+describe('outsideConvex', () => {
+  const rect = [{ x: 100, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 50 }, { x: 100, y: 50 }]
+  it('cuts a coast line exactly on the walls of a basin rectangle, either winding', () => {
+    const line = [{ x: 0, y: 10 }, { x: 150, y: 10 }, { x: 300, y: 10 }]
+    for (const r of [rect, [...rect].reverse()]) {
+      const parts = outsideConvex(line, r)
+      expect(parts.map(p => [p[0], p.at(-1)!])).toEqual([[{ x: 0, y: 10 }, { x: 100, y: 10 }], [{ x: 200, y: 10 }, { x: 300, y: 10 }]])
+    }
+  })
+  it('keeps a line that never enters, and drops one that is wholly inside', () => {
+    expect(outsideConvex([{ x: 0, y: 80 }, { x: 300, y: 80 }], rect)).toHaveLength(1)
+    expect(outsideConvex([{ x: 120, y: 10 }, { x: 180, y: 20 }], rect)).toEqual([])
   })
 })
