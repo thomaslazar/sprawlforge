@@ -140,13 +140,13 @@ function sharpest(pts: Pt[]): number {
  * TAPER metres, so a road leaving the shore, a head-on approach to a bridge and a road end resting on another road are not bent. Another road's end that rested on a moved road
  * moves onto it. A vertex resting on a `fixed` line (the highway, frontage roads) stays. Only land vertices of arterials move (decks, highway, ramps, K rings, streets stay).
  */
-export function offShore(roads: Road[], terrain: Terrain, fixed: Pt[][] = []): Road[] {
+export function offShore(roads: Road[], terrain: Terrain, fixed: Pt[][] = [], sizeM = Infinity): Road[] {
   // a shift turns the road, which can bring a bump that met the shore head on into line with it: a second and third look
-  for (let i = 0, next = roads; i < 3; i++) { next = offOnce(roads, terrain, fixed); if (next === roads) break; roads = next }
+  for (let i = 0, next = roads; i < 3; i++) { next = offOnce(roads, terrain, fixed, sizeM); if (next === roads) break; roads = next }
   return roads
 }
 
-function offOnce(roads: Road[], terrain: Terrain, fixed: Pt[][]): Road[] {
+function offOnce(roads: Road[], terrain: Terrain, fixed: Pt[][], sizeM: number): Road[] {
   if (!(terrain.shores ?? []).length) return roads
   const grid = shoreGrid(terrain), lonely = (p: Pt) => !inWater(terrain, p)
   const movable = (r: Road) => r.class === 'arterial' && !r.bridge && !r.id.startsWith(RING_ID_PREFIX) && r.points.length >= 2
@@ -177,7 +177,8 @@ function offOnce(roads: Road[], terrain: Terrain, fixed: Pt[][]): Road[] {
         const w = 1 - Math.abs(arc[i] - arc[j]) / TAPER
         if (w > 0 && trig.hypot(v.x, v.y) * w > bw) { bw = trig.hypot(v.x, v.y) * w; best = { x: v.x * w, y: v.y * w } }
       })
-      const q = best && !fixed.some((l) => distToPolyline(p, l) <= JOIN_M) ? { x: p.x + (best as Pt).x, y: p.y + (best as Pt).y } : p
+      // a shift never leaves the frame: an end on the window edge slides along it
+      const q = best && !fixed.some((l) => distToPolyline(p, l) <= JOIN_M) ? { x: Math.max(0, Math.min(sizeM, p.x + (best as Pt).x)), y: Math.max(0, Math.min(sizeM, p.y + (best as Pt).y)) } : p
       // a road end shifted into the band of another shore (the corner of a concave coast) stays: the end would run along that shore instead
       const n2 = q !== p && (i === 0 || i === pts.length - 1) ? grid.nearest(q) : null
       return n2 && n2.d < need(n2.clear) - 1 ? p : q

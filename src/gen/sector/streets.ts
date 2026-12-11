@@ -146,7 +146,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
   if (promenaded !== arterials) arterials = pruneDangling(promenaded, indexOf(promenaded), terrain, sizeM, { accept: (c) => c === 'arterial', minLength: 0, anchorEnd: (p) => !!highway && distToPolyline(p, highway.points) <= 1 })
   const pruned = beforePrune.length - arterials.length + arterials.filter((r) => { const b = beforePrune.find((x) => x.id === r.id); return b && b.points !== r.points }).length
   // an arterial running along a shore keeps its flank off the shore symbol: moved inland here, before streets are traced onto it
-  arterials = offShore(arterials, terrain, [...(highway ? [highway.points] : []), ...frontage.map((r) => r.points)])
+  arterials = offShore(arterials, terrain, [...(highway ? [highway.points] : []), ...frontage.map((r) => r.points)], sizeM)
   index = indexOf(arterials)
   const decayEnds: Pt[] = []
   // FIFO seed queue: arterial seeds first, then every kept street seeds its own
