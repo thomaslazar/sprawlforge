@@ -203,6 +203,14 @@ describe('renderSector', () => {
     expect(svg).toContain('data-bridge=""')
   })
 
+  it('draws bridge shadows before the bank symbols so quay lines stay visible', () => {
+    const m = sector(REF.arcology)
+    const svg = renderSector(m, getTheme('neon'))
+    const sh = svg.indexOf('data-bridge-shadow'), bank = svg.indexOf('data-shore=')
+    if (sh < 0 || bank < 0) return // ref map without a bridge over banked water
+    expect(sh).toBeLessThan(bank)
+  })
+
   it('renders pier decks with data-id', () => {
     const svg = renderSector(wetModel, getTheme('neon'))
     expect(svg).toContain('data-id="PR01"')

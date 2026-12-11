@@ -251,6 +251,15 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   }
   out.push('</g>')
 
+  // Bridge shadows go under the bank symbols (the deck still crosses them)
+  for (const road of model.roads) {
+    if (!road.bridge) continue
+    const shadowPts = road.points.map((p) => `${n(p.x)},${n(p.y + S * 0.002)}`).join(' ')
+    out.push(
+      `<polyline data-bridge-shadow="" points="${shadowPts}" fill="none" stroke="${theme.bridge.shadow}" stroke-width="${n(road.width * 1.3)}" clip-path="url(#water-clip)"/>`,
+    )
+  }
+
   renderBanks(model, theme, out)
 
   if (interactive) out.push(DETAIL_MARK)
@@ -356,11 +365,6 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   for (const road of model.roads) {
     if (!road.bridge) continue
     const pts = road.points.map((p) => `${n(p.x)},${n(p.y)}`).join(' ')
-    // Shadow (offset +S*0.002 in y)
-    const shadowPts = road.points.map((p) => `${n(p.x)},${n(p.y + S * 0.002)}`).join(' ')
-    out.push(
-      `<polyline points="${shadowPts}" fill="none" stroke="${theme.bridge.shadow}" stroke-width="${n(road.width * 1.3)}" clip-path="url(#water-clip)"/>`,
-    )
     // Deck (square caps)
     out.push(
       `<polyline data-bridge="" points="${pts}" fill="none" stroke="${theme.bridge.deck}" stroke-width="${road.width}" stroke-linecap="square"/>`,
