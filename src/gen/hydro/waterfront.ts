@@ -254,9 +254,24 @@ export function bankSlices(r: Reach, seed: number, character: CharacterField, es
     } else if (total > 2000 && mine.length > 1 && mine.every(b => b.kind === mine[0].kind)) { const m = mine[mine.length >> 1]; m.kind = m.kind === 'beach' && character(pointAtT(r.centre, (m.s0 + m.s1) / 2 / total)) >= MARSH_MAX_C ? 'riprap' : FLIP[m.kind] } // a built-up beach side varies with riprap, never marsh
     out.push(...mine)
   }
-  // marsh is natural shore only: a beach where a built slice is next to it or across the water from it
+  // marsh is natural shore only: a beach where a built slice is next to it or across the water from it; a side over 2 km that this leaves with one kind gets a riprap slice
+  // where no marsh lies across (a marsh there would turn beach in turn), so the rule holds for both
   const built = (b: BankSlice) => b.kind === 'quay' || b.kind === 'riprap'
-  for (const m of out) if (m.kind === 'marsh' && out.some(b => built(b) && (b.side === m.side ? b.s0 <= m.s1 + 1e-6 && b.s1 >= m.s0 - 1e-6 : b.s0 < m.s1 && b.s1 > m.s0))) m.kind = 'beach'
+  const touches = (m: BankSlice, b: BankSlice) => (b.side === m.side ? b.s0 <= m.s1 + 1e-6 && b.s1 >= m.s0 - 1e-6 : b.s0 < m.s1 && b.s1 > m.s0)
+  for (let pass = 0; pass < 3; pass++) {
+    for (const m of out) if (m.kind === 'marsh' && out.some(b => built(b) && touches(m, b))) m.kind = 'beach'
+    let again = false
+    for (const side of ['L', 'R'] as const) {
+      const mine = out.filter(b => b.side === side)
+      if (total <= 2000 || mine.length < 2 || !mine.every(b => b.kind === mine[0].kind)) continue
+      const mid = (b: BankSlice) => Math.abs((b.s0 + b.s1) / 2 - total / 2)
+      const free = mine.filter(b => !out.some(o => o.kind === 'marsh' && o.side !== side && touches(b, o)))
+      const pick = (free.length ? free : mine).reduce((a, b) => (mid(b) < mid(a) ? b : a))
+      pick.kind = FLIP[pick.kind] === 'marsh' ? 'riprap' : FLIP[pick.kind]
+      again = true
+    }
+    if (!again) break
+  }
   return out
 }
 
