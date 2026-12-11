@@ -1,6 +1,7 @@
 import { difference, intersection, stroke, union, type Polygon, type Ring } from '../gen/clip'
 import { polylineLength, ringArea, slicePolyline, type Pt } from '../gen/geometry'
 import * as trig from '../gen/math'
+import { quayReturns } from '../gen/hydro/returns'
 import type { SectorModel, Terrain } from '../gen/types'
 import type { Theme } from './theme'
 
@@ -126,6 +127,8 @@ export function renderBanks(model: SectorModel, theme: Theme, out: string[]): vo
       path('data-shore-edge', `stroke="${b.beach}" stroke-width="${S.beachDotM}" stroke-dasharray="${S.beachDots}" stroke-linecap="round" ${land}`)
     } else path('data-shore', `stroke="${b.rock}" stroke-width="${S.rockM}" stroke-dasharray="${S.rockDash}"`)
   }
+  const ret = quayReturns(model.terrain.shores ?? [], model.terrain.land)
+  if (ret.length) out.push(`<path data-shore-return="quay" d="${ret.map(lineD).join(' ')}" fill="none" stroke="${b.quay}" stroke-width="${S.quayM}" stroke-linecap="round"/>`)
   const widths = new Map<number, string[]>()
   for (const s of model.terrain.streams ?? []) {
     if (s.centre.length < 2) continue

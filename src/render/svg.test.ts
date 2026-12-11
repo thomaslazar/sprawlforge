@@ -2,6 +2,7 @@ import { FULL, REF, sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { Pt, Rect } from '../gen/geometry'
 import type { Polygon } from '../gen/clip'
+import { quayReturns } from '../gen/hydro/returns'
 import { GENERATOR_VERSION, type SectorModel, type SectorParams } from '../gen/types'
 import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
@@ -209,6 +210,12 @@ describe('renderSector', () => {
     const sh = svg.indexOf('data-bridge-shadow'), bank = svg.indexOf('data-shore=')
     if (sh < 0 || bank < 0) return // ref map without a bridge over banked water
     expect(sh).toBeLessThan(bank)
+  })
+
+  it('a quay wall that ends on another kind of shore is drawn with its return inland', () => {
+    const m = sector(REF.arcology), svg = renderSector(m, getTheme('neon')), n = quayReturns(m.terrain.shores, m.terrain.land).length
+    expect(n).toBeGreaterThan(0)
+    expect(svg.match(/data-shore-return="quay" d="([^"]+)"/)![1].split('M').length - 1).toBe(n)
   })
 
   it('renders pier decks with data-id', () => {
