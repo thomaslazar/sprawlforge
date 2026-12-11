@@ -37,7 +37,7 @@ export function refine(line: Pt[], featureId: string, seed: number, opts: Refine
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i - 1], q = pts[i]
         const dx = q.x - p.x, dy = q.y - p.y, len = trig.hypot(dx, dy) || 1
-        const d = (rng.next() * 2 - 1) * (nominal <= SECTOR_DETAIL_M ? Math.min(amp, FINE_CAP * len) : amp)
+        const d = (rng.next() * 2 - 1) * (nominal <= SECTOR_DETAIL_M ? Math.min(amp, FINE_CAP * len) : k === 1 && L0 < amp / 4 ? Math.min(amp, L0 / 2) : amp) // a stub (under a quarter of the amplitude) bulges by half its length at most: a stretch end is not a spike
         next.push({ x: (p.x + q.x) / 2 - (dy / len) * d, y: (p.y + q.y) / 2 + (dx / len) * d }, q)
       }
       pts = next

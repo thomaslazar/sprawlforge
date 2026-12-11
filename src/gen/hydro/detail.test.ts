@@ -31,4 +31,8 @@ describe('refine', () => {
     const r = refine(line, 'L1', 3, { ...o(10), closed: true })
     expect(r.length).toBeGreaterThan(refine(line, 'L1', 3, o(10)).length)
   })
+  it('a short segment under a large amplitude does not spike: no point strays farther than the segment is long', () => {
+    const r = refine([{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 80, y: 0 }], 'C13.1', 7, { downToM: 10, H: 0.9, ampM: 64 })
+    for (const p of r.filter((q) => q.x <= 12)) expect(Math.abs(p.y)).toBeLessThanOrEqual(12.01)
+  })
 })
