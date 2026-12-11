@@ -149,7 +149,7 @@ const synthwave: Theme = {
     residential: '#2a1a1a',
     slum: '#2e1220',
     industrial: '#1a2a1a',
-    entertainment: '#33183a',
+    entertainment: '#3a1a38',
     docks: '#2a2a18',
   },
   districtLabel: '#d9b8ff',
