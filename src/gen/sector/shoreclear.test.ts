@@ -73,7 +73,7 @@ describe('offShore', () => {
     const a = road('A1', 'arterial', 18, along(95, 95))
     const [r] = offShore([a], terrain('quay'))
     expect(polylineLength(r.points)).toBeGreaterThanOrEqual(polylineLength(a.points) - 0.01)
-    for (const p of r.points.slice(3, -3)) expect(100 - p.x).toBeGreaterThanOrEqual(clearM('quay', 9) - 0.01)
+    for (const p of r.points) expect(100 - p.x).toBeGreaterThanOrEqual(clearM('quay', 9) - 0.01)
     expect(Math.abs(r.points[0].y - a.points[0].y)).toBeLessThan(1)
   })
   it('a road already clear, a road meeting the shore head on, a deck and a street stay as they are', () => {

@@ -177,14 +177,17 @@ function offOnce(roads: Road[], terrain: Terrain, fixed: Pt[][]): Road[] {
         const w = 1 - Math.abs(arc[i] - arc[j]) / TAPER
         if (w > 0 && trig.hypot(v.x, v.y) * w > bw) { bw = trig.hypot(v.x, v.y) * w; best = { x: v.x * w, y: v.y * w } }
       })
-      return best && !fixed.some((l) => distToPolyline(p, l) <= JOIN_M) ? { x: p.x + (best as Pt).x, y: p.y + (best as Pt).y } : p
+      const q = best && !fixed.some((l) => distToPolyline(p, l) <= JOIN_M) ? { x: p.x + (best as Pt).x, y: p.y + (best as Pt).y } : p
+      // a road end shifted into the band of another shore (the corner of a concave coast) stays: the end would run along that shore instead
+      const n2 = q !== p && (i === 0 || i === pts.length - 1) ? grid.nearest(q) : null
+      return n2 && n2.d < need(n2.clear) - 1 ? p : q
     })
     // a shift that folds the road (a tail bent back on itself) is not made
     if (out.some((p, i) => p !== pts[i]) && sharpest(out) <= Math.max(sharpest(r.points), MAX_TURN)) moved.set(r, { ...r, points: out })
   }
   if (!moved.size) return roads
   // a road end that rested on a moved road follows it
-  const snap = (p: Pt, self: Road): Pt => {
+  const snap = (p: Pt, self: Road): Pt | null => {
     for (const [old, now] of moved) {
       if (old === self || distToPolyline(p, old.points) > JOIN_M) continue
       let best = p, bd = Infinity
@@ -195,14 +198,16 @@ function offOnce(roads: Road[], terrain: Terrain, fixed: Pt[][]): Road[] {
       }
       return best
     }
-    return p
+    return null
   }
   return roads.map((r) => {
     const m = moved.get(r) ?? r
     if (r.points.length < 2 || r.id.startsWith(RING_ID_PREFIX) || r.class === 'highway') return m
     const pts = [...m.points], last = pts.length - 1
-    pts[0] = snap(r.points[0], r); pts[last] = snap(r.points[r.points.length - 1], r)
-    return (pts[0] === m.points[0] && pts[last] === m.points[last]) || sharpest(pts) > Math.max(sharpest(m.points), MAX_TURN) ? m : { ...m, points: pts }
+    const a = snap(r.points[0], r), b = snap(r.points[r.points.length - 1], r)
+    if (a) pts[0] = a
+    if (b) pts[last] = b
+    return (!a && !b) || sharpest(pts) > Math.max(sharpest(m.points), MAX_TURN) ? m : { ...m, points: pts }
   })
 }
 
