@@ -1,10 +1,11 @@
 import * as trig from '../math'
 import { intersection, difference, union, type MultiPolygon, type Polygon, type Ring } from '../clip'
-import { nearestOnPolyline, pointInRings, ringArea, type Pt, type Rect } from '../geometry'
+import { nearestOnPolyline, pointInRings, ringArea, ringCentroid, type Pt, type Rect } from '../geometry'
 import type { ResolvedTerrain } from './tags'
 import type { ReachSlice, ShoreSlice, Terrain } from '../types'
 import { refineStretch, estuaryWidths } from './coast'
 import { refineIsland, refineLake } from './lakes'
+import { MARSH_MAX_C } from './waterfront'
 import { bodiesIn } from './bodies'
 import { meanderStream, outsideWater, STREAM_AMP_M } from './streams'
 import { METRO_SIZE, type Hydrography, type Reach, type ShoreType, type WaterBody } from './types'
@@ -101,6 +102,8 @@ function bankRuns(r: Reach, ring: Pt[], rect: Rect): { line: Pt[]; kind: ShoreTy
 }
 
 const LAKE_SHORE: Record<string, ShoreType> = { quarry: 'cliff', reservoir: 'rock' }
+/** a lake's shore: its programme's, else marsh where the character at its centre is low and a beach where the city is */
+export const lakeShore = (programme: string, c: number): ShoreType => LAKE_SHORE[programme] ?? (c < MARSH_MAX_C ? 'marsh' : 'beach')
 
 /** the refined line of a stretch or island per detail: it strays past the coarse line's box, so the window test must use it, not the coarse one */
 const refinedMemo = new WeakMap<object, Map<number, Pt[]>>()
@@ -149,7 +152,7 @@ function shoresIn(h: Hydrography, rect: Rect, detailM: number, bodies: WaterBody
   for (const b of h.basins) if (meets(box(b.ring, 10), rect)) add(b.id, b.id, b.ring, 'basin', true) // the walls on land; the side on the sea is no water boundary and keepWaterLand drops it
   for (const l of h.lakes) {
     if (!meets(box(l.ring, 3 * l.ampM + 10), rect)) continue
-    add(l.id, l.id, refineLake(l, seed, detailM), LAKE_SHORE[l.programme] ?? 'marsh', true)
+    add(l.id, l.id, refineLake(l, seed, detailM), lakeShore(l.programme, h.character(ringCentroid(l.ring))), true)
   }
   for (const i of h.islands) { const ring = refined(i, detailM, () => refineIsland(i, seed, detailM)); if (meets(box(ring, 0), rect)) add(i.id, i.in, ring, 'rock', true) }
   const reach = new Map(h.reaches.map(r => [r.id.replace(/e$/, ''), r]))
@@ -193,9 +196,12 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
   })
   const verts: Pt[] = [] // the corners of the unioned water: a line that leaves the boundary ends on the corner it meets, so both lines that meet there (a canal wall and the river bank) end on the same point
   for (const poly of water) for (const ring of poly) for (let i = 0; i + 1 < ring.length; i++) verts.push({ x: ring[i][0], y: ring[i][1] })
+  const vgrid = new Map<string, Pt[]>() // the corners by cell, so a snap looks at nine cells and not at every corner
+  for (const v of verts) { const k = key(Math.floor(v.x / CELL_M), Math.floor(v.y / CELL_M)); if (!vgrid.has(k)) vgrid.set(k, []); vgrid.get(k)!.push(v) }
   const SNAP_M = 3, snap = (p: Pt): Pt => {
     let best = SNAP_M, at = p
-    for (const v of verts) { const d = Math.abs(v.x - p.x) <= SNAP_M && Math.abs(v.y - p.y) <= SNAP_M ? trig.hypot(v.x - p.x, v.y - p.y) : Infinity; if (d < best) { best = d; at = v } }
+    const ci = Math.floor(p.x / CELL_M), cj = Math.floor(p.y / CELL_M)
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const v of vgrid.get(key(i, j)) ?? []) { const d = trig.hypot(v.x - p.x, v.y - p.y); if (d < best) { best = d; at = v } }
     return at
   }
   /** the point of a-b where it stops being on the boundary: `on` is the end that is on it, `off` the one that is not (bisection to 2 cm, then snapped to a corner of the union) */
@@ -232,7 +238,7 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
   for (const s of out) { ends.push({ l: s.line, i: 0 }, { l: s.line, i: s.line.length - 1 }) }
   for (let a = 0; a < ends.length; a++) for (let b = a + 1; b < ends.length; b++) {
     const p = ends[a].l[ends[a].i], q = ends[b].l[ends[b].i], d = hyp2(p, q)
-    if (d > 1e-6 && d < WELD_M && ends[a].l !== ends[b].l) ends[b].l[ends[b].i] = p
+    if (d > 1e-6 && d < WELD_M && ends[a].l !== ends[b].l && onBoundary(p.x, p.y)) ends[b].l[ends[b].i] = p // only onto a point of the land edge: the weld never moves an end off it
   }
   return out
 }

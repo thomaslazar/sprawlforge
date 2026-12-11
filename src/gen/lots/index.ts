@@ -119,11 +119,15 @@ export function fillLots(
   const emit = (block: Block, district: District, fabric: BlockStyle, ctx: BlockCtx, out: LotOut[]): void => {
     // a lot never leaves its block's footprint (the block ∩ land): one with a vertex past it is cut back to it (a yard 72 m out over the sea, S42 B15902)
     const closed = [...block.footprint, block.footprint[0]]
+    const within = (q: Pt) => pointInRings(q, [block.footprint]) || distToPolyline(q, closed) <= 0.05
     out = out.flatMap((l): LotOut[] => {
-      if (l.parking || l.poly.every((q) => pointInRings(q, [block.footprint]) || distToPolyline(q, closed) <= 0.05)) return [l]
+      // vertices and edge midpoints: an edge can cross a concave inlet of the footprint with both ends inside
+      if (l.poly.every((q, i) => within(q) && within({ x: (q.x + l.poly[(i + 1) % l.poly.length].x) / 2, y: (q.y + l.poly[(i + 1) % l.poly.length].y) / 2 }))) return [l]
       return intersection([toRing(ccw(l.poly))], [toRing(ccw(block.footprint))]).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => {
-        const bs = l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
-        return { ...l, poly, buildings: bs, kind: l.buildings.length && !bs.length ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
+        // a building stays only if its whole footprint lies in the cut lot; a cut parking lot loses its layout (stalls were laid on the whole) and becomes filler
+        const ring = [...poly, poly[0]], bs = l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, ring) <= 0.05))
+        const { parking: _p, ...rest } = l
+        return { ...rest, poly, buildings: bs, kind: l.parking || (l.buildings.length && !bs.length) ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
       })
     })
     // every lot ring made simple; a ring that falls apart keeps its buildings on the part holding their centroid, the other parts become fillers

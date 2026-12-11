@@ -43,4 +43,14 @@ describe('clearShore', () => {
     expect(out.find((r) => r.id === 'H1')).toBe(hw)
     expect(out.find((r) => r.id === 'S2')!.points.at(-1)).toEqual(pt(100, 120))
   })
+  it('a road that is left shorter than 20 m by the cut is dropped, a longer remainder stays', () => {
+    expect(clearShore([road('S1', 'street', 9, [[80, 0], [120, 0]])], terrain('beach'))).toEqual([]) // 80..~94: 14 m left
+    expect(clearShore([road('S2', 'street', 9, [[60, 0], [120, 0]])], terrain('beach'))).toHaveLength(1) // 60..~94: 34 m
+  })
+  it('only the roads the predicate selects are cut', () => {
+    const st = road('S1', 'street', 9, [[0, 0], [100, 0]]), ar = road('A1', 'arterial', 18, [[0, 50], [100, 50]])
+    const out = clearShore([st, ar], terrain('beach'), (r) => r.class === 'street')
+    expect(out.find((r) => r.id === 'A1')).toBe(ar)
+    expect(endX(out.find((r) => r.id === 'S1')!)).toBeLessThan(100)
+  })
 })

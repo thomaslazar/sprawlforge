@@ -2,6 +2,7 @@ import { difference, intersection, stroke, union, type Polygon, type Ring } from
 import { polylineLength, ringArea, ringsContainsFn, slicePolyline, type Pt } from '../gen/geometry'
 import * as trig from '../gen/math'
 import { quayReturns } from '../gen/hydro/returns'
+import { SHORE_STROKE_M } from '../gen/hydro/symbols'
 import type { SectorModel, Terrain } from '../gen/types'
 import type { Theme } from './theme'
 
@@ -96,12 +97,12 @@ function bandsOf(t: Terrain): Band[] {
 
 /** shore symbols after the real-map convention, sized in metres (a symbol is the same on the ground at 2 km and at 6 km) */
 const SYMBOL = {
-  quayM: 2.2,                   // firm dark line on the water edge: thinner than a street
-  ripM: [3.4, 6.5, 2.2, 9] as const, // rock armour: big blobs every 6.5 m, small ones every 9 m, offset against them
-  cliffTickM: 20, cliffDash: '2 5.5', cliffEdgeM: 1.4, // ticks 10 m long on the land (the stroke is clipped to land), 2 m thick, every 7.5 m
-  marshTuftM: 14, marshTuft: '0.9 1.1 0.9 1.1 0.9 9.8', marshDash: '4 3', marshDashM: 1.2, // grass tufts of three strokes 7 m long on the land, and dashes on the edge
-  beachM: 9, beachDots: '0 3.2', beachDotM: 1.4,
-  rockM: 2.4, rockDash: '9 4.5',
+  quayM: SHORE_STROKE_M.quay,                   // firm dark line on the water edge: thinner than a street
+  ripM: [SHORE_STROKE_M.riprap, 6.5, 2.2, 9] as const, // rock armour: big blobs every 6.5 m, small ones every 9 m, offset against them
+  cliffTickM: SHORE_STROKE_M.cliff, cliffDash: '2 5.5', cliffEdgeM: 1.4, // ticks 10 m long on the land (the stroke is clipped to land), 2 m thick, every 7.5 m
+  marshTuftM: SHORE_STROKE_M.marsh, marshTuft: '0.9 1.1 0.9 1.1 0.9 9.8', marshDash: '4 3', marshDashM: 1.2, // grass tufts of three strokes 7 m long on the land, and dashes on the edge
+  beachM: SHORE_STROKE_M.beach, beachDots: '0 3.2', beachDotM: 1.4,
+  rockM: SHORE_STROKE_M.rock, rockDash: '9 4.5',
   culvertM: 1.2, culvertDash: '6 3',
 } as const
 
@@ -130,8 +131,8 @@ export function renderBanks(model: SectorModel, theme: Theme, out: string[]): st
   }
   const ret = quayReturns(model.terrain.shores ?? [], model.terrain.land)
   if (ret.length) out.push(`<path data-shore-return="quay" d="${ret.map(lineD).join(' ')}" fill="none" stroke="${b.quay}" stroke-width="${S.quayM}" stroke-linecap="round"/>`)
-  const built = ringsContainsFn(model.lots.filter((l) => l.kind === 'building' || l.kind === 'yard' || l.kind === 'parking').map((l) => l.poly.map((p) => [p.x, p.y] as [number, number])))
-  const open = ringsContainsFn(model.lots.filter((l) => l.kind === 'green' || l.kind === 'plaza' || l.kind === 'pool').map((l) => l.poly.map((p) => [p.x, p.y] as [number, number])))
+  const built = !(model.terrain.streams ?? []).length ? () => false : ringsContainsFn(model.lots.filter((l) => l.kind === 'building' || l.kind === 'yard' || l.kind === 'parking').map((l) => l.poly.map((p) => [p.x, p.y] as [number, number])))
+  const open = !(model.terrain.streams ?? []).length ? () => false : ringsContainsFn(model.lots.filter((l) => l.kind === 'green' || l.kind === 'plaza' || l.kind === 'pool').map((l) => l.poly.map((p) => [p.x, p.y] as [number, number])))
   const widths = new Map<number, string[]>(), buried: string[] = []
   for (const s of model.terrain.streams ?? []) {
     if (s.centre.length < 2) continue

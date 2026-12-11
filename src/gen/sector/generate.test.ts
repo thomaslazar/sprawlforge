@@ -21,6 +21,7 @@ import { closeRuns } from '../streets/cleanup'
 import { cutNestedBlocks, deriveDistricts, footprintTouchPoints, frontageOf, generateSector, toBlocks } from './generate'
 import { stateFromSearch } from '../../app/params'
 import { intersection } from '../clip'
+import { SYMBOL_LAND_M } from '../hydro/symbols'
 
 // full pipeline is ~3-10 s per 4 km generation (tracing + land clipping dominate)
 vi.setConfig({ testTimeout: 90000 })
@@ -382,7 +383,7 @@ describe('arterial connectivity', () => {
           if (e.x < 1 || e.y < 1 || e.x > S - 1 || e.y > S - 1) continue
           if (idx.nearestMatching(e, 6, (h) => h.id !== r.id && h.cls === 'arterial')) continue
           if (tees.has(r.id.split('-')[0]) && idx.nearestMatching(e, 6, (h) => h.cls === 'highway')) continue // §6.1: an arterial may end on the highway
-          if (nearWater(m.terrain, e, 15) || (m.terrain.shores ?? []).some((sh) => sh.line.length > 1 && distToPolyline(e, sh.line) <= 22)) continue // an end is cut back to clear the shore symbol (shoreclear.ts): up to half the road + a cliff's ticks off the shore line
+          if (nearWater(m.terrain, e, 15) || (m.terrain.shores ?? []).some((sh) => sh.line.length > 1 && distToPolyline(e, sh.line) <= 9 + SYMBOL_LAND_M[sh.type] + 1.5 + 2 + 0.5)) continue // an end is cut back to clear the shore symbol (shoreclear.ts): up to half the road + a cliff's ticks off the shore line
           dangling++
         }
       }
@@ -1505,12 +1506,27 @@ describe('roads and lots stop at the shore', () => {
         if (l.poly.some((q) => !pointInRings(q, [b.footprint]) && distToPolyline(q, ring) > 0.5)) out.push(l.id)
       }
       expect(out, 'lots past their footprint').toEqual([])
+      const sticking: string[] = []
+      for (const l of m.lots) {
+        const b = bl.get(l.blockId)
+        if (!b) continue
+        const ring = [...b.footprint, b.footprint[0]], inside = (q: Pt) => pointInRings(q, [b.footprint]) || distToPolyline(q, ring) <= 0.05
+        const mids = l.poly.map((q, i) => { const o = l.poly[(i + 1) % l.poly.length]; return { x: (q.x + o.x) / 2, y: (q.y + o.y) / 2 } })
+        if (mids.some((q) => !inside(q))) sticking.push(`${l.id} edge`)
+      }
+      for (const bd of m.buildings) {
+        const b = bl.get(bd.blockId)
+        if (!b) continue
+        const ring = [...b.footprint, b.footprint[0]]
+        if (bd.footprint.some((q) => !pointInRings(q, [b.footprint]) && distToPolyline(q, ring) > 0.5)) sticking.push(bd.id)
+      }
+      expect(sticking, 'lot edges and buildings past their footprint').toEqual([])
       const hits: string[] = []
       for (const r of m.roads) {
         if (r.bridge || r.class === 'highway' || r.class === 'ramp' || r.id.startsWith(RING_ID_PREFIX)) continue
         for (const e of [r.points[0], r.points.at(-1)!]) {
           if (m.roads.some((o) => o !== r && distToPolyline(e, o.points) <= 2)) continue
-          if (inWater(m.terrain, e) || (m.terrain.shores ?? []).some((s) => s.line.length > 1 && distToPolyline(e, s.line) < 2.5)) hits.push(`${r.id} ${e.x.toFixed(0)},${e.y.toFixed(0)}`)
+          if (inWater(m.terrain, e) || (m.terrain.shores ?? []).some((s) => s.line.length > 1 && distToPolyline(e, s.line) < SYMBOL_LAND_M[s.type])) hits.push(`${r.id} ${e.x.toFixed(0)},${e.y.toFixed(0)}`)
         }
       }
       expect(hits, 'road ends on or in the shore').toEqual([])

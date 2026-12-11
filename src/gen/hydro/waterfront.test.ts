@@ -11,7 +11,8 @@ import { buildElevation } from './elevation'
 import { buildLakes, refineIsland, refineLake } from './lakes'
 import { buildReaches } from './reach'
 import { CELL, METRO_SIZE, N, type MetroWaterParams } from './types'
-import { applyWaterfront } from './waterfront'
+import { applyWaterfront, MARSH_MAX_C } from './waterfront'
+import { lakeShore } from './clip'
 
 const BUILT = ['quay', 'basin', 'riprap']
 const hyp = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
@@ -125,6 +126,15 @@ describe('waterfront', () => {
           }
       }
     }
+  })
+
+  it('marsh only on low-character shore: none above MARSH_MAX_C at its middle, on the coast or on a bank', () => {
+    for (const s of seeds) {
+      const { wf, ch } = get(s)
+      for (const m of wf.coast.filter(c => c.type === 'marsh')) expect(ch(pointAtT(m.line, 0.5)), `seed ${s} ${m.id}`).toBeLessThan(MARSH_MAX_C)
+      for (const r of wf.reaches) for (const b of r.banks.filter(x => x.kind === 'marsh')) expect(ch(pointAtT(r.centre, (b.s0 + b.s1) / 2 / polylineLength(r.centre))), `seed ${s} ${r.id}`).toBeLessThan(MARSH_MAX_C)
+    }
+    expect(lakeShore('valley', 0.2)).toBe('marsh'); expect(lakeShore('valley', 0.7)).toBe('beach'); expect(lakeShore('quarry', 0.7)).toBe('cliff')
   })
 
   it('is deterministic and leaves the inputs alone', () => {

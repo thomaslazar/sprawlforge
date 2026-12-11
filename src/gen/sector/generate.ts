@@ -478,7 +478,11 @@ export function lotStageInputs(params: SectorParams) {
     : { crossings, ramps: [] as Road[] }
   const hw = highway ? [{ ...highway, segments, crossings: finalCrossings }] : []
   // the streets as the block faces' graph welds them (snapStreets): a street end the graph moves would otherwise run inside its block
-  const minorAll = snapStreets([...hw, ...arterials, ...minorCut], boundaries).slice(hw.length + arterials.length)
+  const snapped = snapStreets([...hw, ...arterials, ...minorCut], boundaries).slice(hw.length + arterials.length)
+  // street ends keep clear of the shore symbols before any face is traced, so the blocks are bounded by the roads that stay (a cut street leaves no lot fronting it); the ends it is cut to are kept by the final prune
+  const snappedIds = new Set(snapped.map((r) => r.id)), endsBefore = new Map(snapped.map((r) => [r.id, new Set([endKey(r.points[0]), endKey(r.points[r.points.length - 1])])]))
+  const minorAll = clearShore([...hw, ...arterials, ...snapped], terrain, (r) => r.class === 'street').filter((r) => snappedIds.has(r.id))
+  const cutEnds = minorAll.flatMap((r) => [r.points[0], r.points[r.points.length - 1]].filter((p) => !endsBefore.get(r.id)!.has(endKey(p))))
 
   // a K road's band (its ring or half ring closed over the plaza) takes no infill cut: a cut there runs inside the ring without leaving it (seed 42 S342, v17)
   const ringBands = arcologies.filter((a) => a.access === 'ring' || a.access === 'half').flatMap((a) => arterials.filter((r) => r.id === a.ringRoadId).map((r) => r.points))
@@ -487,7 +491,7 @@ export function lotStageInputs(params: SectorParams) {
   const infillIds = new Set(infill.map((r) => r.id))
   const welded = weldAll([...minorAll.filter((r) => !dropped.has(r.id)), ...infill], [...hw, ...arterials, ...ramps], infillIds)
   // the prune trims a dangling end back to its last crossing: a shallow crossing then leaves the trimmed street running beside the other one (seed 42 S243~S327), so weld once more
-  const prunedStreets = weldAll(finalStreetPrune(welded, [...hw, ...arterials, ...ramps], terrain, sizeM, decayEnds, infillIds), [...hw, ...arterials, ...ramps], infillIds)
+  const prunedStreets = weldAll(finalStreetPrune(welded, [...hw, ...arterials, ...ramps], terrain, sizeM, [...decayEnds, ...cutEnds], infillIds), [...hw, ...arterials, ...ramps], infillIds)
   const minor = prunedStreets.filter((r) => !infillIds.has(r.id.split('-')[0]))
   const infillKept = prunedStreets.filter((r) => infillIds.has(r.id.split('-')[0]))
   // R38: a district ground claims its blocks and clears its streets before anything is laid on them

@@ -1,18 +1,16 @@
-import { distToPolyline, type Pt } from '../geometry'
+import { distToPolyline, polylineLength, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import type { Road, Terrain } from '../types'
 import * as trig from '../math'
 import { inWater } from './bridges'
+import { SYMBOL_LAND_M } from '../hydro/symbols'
 
-/**
- * Land side of each shore symbol (m): half its stroke, as drawn by src/render/water.ts SYMBOL (cliff ticks and marsh tufts are 10 and 7 m long).
- * A street end or a road's flank keeps this plus GAP off the shore line, so the symbol stays visible beside it.
- */
-export const SYMBOL_LAND_M: Record<string, number> = { quay: 1.1, basin: 1.1, riprap: 1.7, rock: 1.2, beach: 4.5, marsh: 7, cliff: 10 }
 const GAP = 1.5
 const STEP = 2
 /** a road is never cut back further than this to clear a shore (m) */
 const MAX_CUT = 400
+/** a cut road that is left shorter than this is dropped: a stub shorter than a block face draws as a blob and leads nowhere (m) */
+export const MIN_KEPT_M = 20
 /** a road end this near another road is a junction: it stays */
 const JOIN_M = 2
 
@@ -23,7 +21,7 @@ const CELL = 64
 function shoreGrid(terrain: Terrain) {
   const cells = new Map<string, Seg[]>()
   for (const s of terrain.shores ?? []) {
-    const clear = (SYMBOL_LAND_M[s.type] ?? SYMBOL_LAND_M.quay) + GAP
+    const clear = SYMBOL_LAND_M[s.type] + GAP
     for (let i = 1; i < s.line.length; i++) {
       const a = s.line[i - 1], b = s.line[i], seg = { a, b, clear }
       for (let cx = Math.floor((Math.min(a.x, b.x) - 12) / CELL); cx <= Math.floor((Math.max(a.x, b.x) + 12) / CELL); cx++)
@@ -48,7 +46,7 @@ function shoreGrid(terrain: Terrain) {
  * half the road width) is in the water or inside a shore's symbol is cut back, metre by metre, to where it is clear. A tail that runs along the
  * shore goes the same way. A junction (another road's end within JOIN_M) stops the cut; decks, highways, ramps and K rings are not touched.
  */
-export function clearShore(roads: Road[], terrain: Terrain): Road[] {
+export function clearShore(roads: Road[], terrain: Terrain, only: (r: Road) => boolean = () => true): Road[] {
   if (!(terrain.shores ?? []).length) return roads
   const near = shoreGrid(terrain)
   const bad = (p: Pt) => near(p) || inWater(terrain, p)
@@ -58,7 +56,7 @@ export function clearShore(roads: Road[], terrain: Terrain): Road[] {
   const endAt = (p: Pt, self: Road) => ends.some(({ o, a, z }) => o !== self && (trig.hypot(a.x - p.x, a.y - p.y) <= JOIN_M || trig.hypot(z.x - p.x, z.y - p.y) <= JOIN_M))
   const hit = (q: Pt, t: Pt, hw: number) => bad(q) || bad({ x: q.x - t.y * hw, y: q.y + t.x * hw }) || bad({ x: q.x + t.y * hw, y: q.y - t.x * hw })
   return roads.flatMap((r) => {
-    if (r.bridge || r.class === 'highway' || r.class === 'ramp' || r.id.startsWith(RING_ID_PREFIX) || r.points.length < 2) return [r]
+    if (!only(r) || r.bridge || r.class === 'highway' || r.class === 'ramp' || r.id.startsWith(RING_ID_PREFIX) || r.points.length < 2) return [r]
     let pts = r.points
     for (const end of [1, 0]) {
       if (pts.length < 2) break
@@ -80,6 +78,6 @@ export function clearShore(roads: Road[], terrain: Terrain): Road[] {
       if (!cut && left <= MAX_CUT) cut = [ps[0]] // the whole road lies in the symbol: it goes
       if (cut) pts = end ? cut : cut.reverse()
     }
-    return pts === r.points ? [r] : pts.length >= 2 && trig.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) >= 1 ? [{ ...r, points: pts }] : []
+    return pts === r.points ? [r] : pts.length >= 2 && polylineLength(pts) >= MIN_KEPT_M ? [{ ...r, points: pts }] : []
   })
 }

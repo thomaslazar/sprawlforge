@@ -39,6 +39,8 @@ function chainOrder(next: number[]): number[] {
 
 /** Spec 8.3: built with probability 0.25 + 0.7 c */
 const builtAt = (c: number, roll: number) => roll < 0.25 + 0.7 * c
+/** marsh is low-character shore only: where the character at its middle is this high it is a beach */
+export const MARSH_MAX_C = 0.35
 
 /**
  * Built waterfront. A coast stretch becomes `quay`, or `basin` (with a rectilinear dock cut of 80-400 m into the land, aligned to the stretch's
@@ -158,7 +160,7 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
   }
   // marsh is natural shore only: it never abuts a built stretch (a beach there)
   const isBuilt = (j: number) => j >= 0 && BUILT_KINDS.includes(out[j].type)
-  out.forEach((o, i) => { if (o.type === 'marsh' && (isBuilt(next[i]) || next.some((n, j) => n === i && isBuilt(j)))) out[i] = { ...o, type: 'beach' } })
+  out.forEach((o, i) => { if (o.type === 'marsh' && (isBuilt(next[i]) || next.some((n, j) => n === i && isBuilt(j)) || character(pointAtT(o.line, 0.5)) >= MARSH_MAX_C)) out[i] = { ...o, type: 'beach' } })
   function basinRing(s: CoastStretch, depth: number, lenRoll: number, posRoll: number): Pt[] | null {
     const a = s.line[0], b = s.line.at(-1)!, l = HYP(a, b)
     if (l < 300) return null
@@ -254,7 +256,8 @@ export function bankSlices(r: Reach, seed: number, character: CharacterField, es
   }
   // marsh is natural shore only: a beach where a built slice is next to it or across the water from it
   const built = (b: BankSlice) => b.kind === 'quay' || b.kind === 'riprap'
-  for (const m of out) if (m.kind === 'marsh' && out.some(b => built(b) && (b.side === m.side ? b.s0 <= m.s1 + 1e-6 && b.s1 >= m.s0 - 1e-6 : b.s0 < m.s1 && b.s1 > m.s0))) m.kind = 'beach'
+  const mid = (b: BankSlice) => character(pointAtT(r.centre, (b.s0 + b.s1) / 2 / total))
+  for (const m of out) if (m.kind === 'marsh' && (mid(m) >= MARSH_MAX_C || out.some(b => built(b) && (b.side === m.side ? b.s0 <= m.s1 + 1e-6 && b.s1 >= m.s0 - 1e-6 : b.s0 < m.s1 && b.s1 > m.s0)))) m.kind = 'beach'
   return out
 }
 
