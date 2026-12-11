@@ -86,10 +86,11 @@ function bandsOf(t: Terrain): Band[] {
   if (!coarse.length) { bandMemo.set(t, out); return out }
   for (const d of BAND_INSETS) {
     const [s0, ...sr] = coarse.map((l) => stroke(l, d)), near = union(s0, ...sr)
-    for (const [id, ps] of byId) {
-      const band = difference(ps, near).filter((p) => area(p) > 1).map((p) => p.map((r) => simplifyRing(r, SIMPLIFY_M)))
-      if (band.length) out.push({ id, inset: d, d: polyD(band) })
-    }
+    // one band per inset over all bodies: a basin and the sea it opens onto overlap, and two bands drawn apart double the tint and leave a seam along the basin mouth
+    const parts = [...byId].map(([id, ps]) => ({ id, band: difference(ps, near).filter((p) => area(p) > 1) })).filter((x) => x.band.length)
+    if (!parts.length) continue
+    const [b0, ...br] = parts.map((x) => x.band), merged = union(b0, ...br).map((p) => p.map((r) => simplifyRing(r, SIMPLIFY_M)))
+    out.push({ id: parts[0].id, inset: d, d: polyD(merged) })
   }
   bandMemo.set(t, out)
   return out

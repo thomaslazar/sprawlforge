@@ -1,6 +1,6 @@
 import * as trig from '../math'
 import { intersection, difference, union, type MultiPolygon, type Polygon, type Ring } from '../clip'
-import { nearestOnPolyline, pointInRings, ringArea, ringCentroid, type Pt, type Rect } from '../geometry'
+import { nearestOnPolyline, pointInRings, ringArea, ringCentroid, ringsContainsFn, type Pt, type Rect } from '../geometry'
 import type { ResolvedTerrain } from './tags'
 import type { ReachSlice, ShoreSlice, Terrain } from '../types'
 import { refineStretch, estuaryWidths } from './coast'
@@ -14,6 +14,7 @@ const MIN_M2 = 1
 const SEAM_M = 0.5
 const SPLIT_M = 10
 const WELD_M = 3
+const SEAM_MIN_M = 4
 const MIN_SHORE_M = 4
 const hyp2 = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 const len = (l: Pt[]) => l.slice(1).reduce((t, p, i) => t + trig.hypot(p.x - l[i].x, p.y - l[i].y), 0)
@@ -190,10 +191,15 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
         const k = key(ci, cj); if (!grid.has(k)) grid.set(k, []); grid.get(k)!.push([a[0], a[1], b[0], b[1]])
       }
   }
-  const onBoundary = (x: number, y: number) => (grid.get(key(Math.floor(x / CELL_M), Math.floor(y / CELL_M))) ?? []).some(([ax, ay, bx, by]) => {
+  // two bodies that meet along an edge can stay two rings when their edges differ by a few cm (a river end cut by the sea): the sliver of land
+  // between them is no shore, and the open water of the mouth must not get a line. A point with water 0.15 m to both sides of the piece it is on is such a seam.
+  const inWater = ringsContainsFn(water.flat()), SEAM_W = 0.15
+  let nrm: [number, number] | null = null, pa: Pt = { x: 0, y: 0 }, pb: Pt = pa // unit normal and ends of the piece being judged: at a sharp land corner the offset crosses the other edge, so a seam is judged 0.5 m clear of the ends
+  const onEdge = (x: number, y: number) => (grid.get(key(Math.floor(x / CELL_M), Math.floor(y / CELL_M))) ?? []).some(([ax, ay, bx, by]) => {
     const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0
     return (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2 <= SEAM_M * SEAM_M
   })
+  const onBoundary = (x: number, y: number) => onEdge(x, y) && !(nrm && Math.min(hyp2({ x, y }, pa), hyp2({ x, y }, pb)) > 0.5 && inWater({ x: x + nrm[0] * SEAM_W, y: y + nrm[1] * SEAM_W }) && inWater({ x: x - nrm[0] * SEAM_W, y: y - nrm[1] * SEAM_W }))
   const verts: Pt[] = [] // the corners of the unioned water: a line that leaves the boundary ends on the corner it meets, so both lines that meet there (a canal wall and the river bank) end on the same point
   for (const poly of water) for (const ring of poly) for (let i = 0; i + 1 < ring.length; i++) verts.push({ x: ring[i][0], y: ring[i][1] })
   const vgrid = new Map<string, Pt[]>() // the corners by cell, so a snap looks at nine cells and not at every corner
@@ -219,6 +225,7 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
       const A = s.line[i], B = s.line[i + 1], n = Math.max(1, Math.ceil(trig.hypot(B.x - A.x, B.y - A.y) / SPLIT_M)) // a long chord can straddle a wall of the union: each piece of it is judged on its own
       for (let k = 0; k < n; k++) {
         const a = k === 0 ? A : { x: A.x + (B.x - A.x) * k / n, y: A.y + (B.y - A.y) * k / n }, b = k === n - 1 ? B : { x: A.x + (B.x - A.x) * (k + 1) / n, y: A.y + (B.y - A.y) * (k + 1) / n }
+        const pl = hyp2(a, b); pa = a; pb = b; nrm = pl >= SEAM_MIN_M ? [(b.y - a.y) / pl, (a.x - b.x) / pl] : null // a seam is a long straight edge: the short pieces of a rough coast are never one
         const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, ia = onBoundary(a.x, a.y), ib = onBoundary(b.x, b.y), im = onBoundary(m.x, m.y)
         if (im) { // the piece is kept up to where it leaves the boundary at either end
           const p0 = ia ? a : leave(m, a), p1 = ib ? b : leave(m, b)
@@ -233,6 +240,7 @@ function keepWaterLand(shores: ShoreSlice[], water: MultiPolygon): ShoreSlice[] 
     }
     flush()
   }
+  nrm = null
   // two lines that meet within WELD_M (a bank that turns a tight corner at a confluence) end on one point: the first end's
   const ends: { l: Pt[]; i: number }[] = []
   for (const s of out) { ends.push({ l: s.line, i: 0 }, { l: s.line, i: s.line.length - 1 }) }
