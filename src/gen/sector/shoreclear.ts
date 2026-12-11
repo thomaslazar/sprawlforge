@@ -9,7 +9,7 @@ const GAP = 1.5
 const STEP = 2
 /** a road is never cut back further than this to clear a shore (m) */
 const MAX_CUT = 400
-/** a cut road that is left shorter than this is dropped: a stub shorter than a block face draws as a blob and leads nowhere (m) */
+/** a cut street that is left shorter than this is dropped (an arterial piece stays: a bridge deck rests on it): a stub shorter than a block face draws as a blob and leads nowhere (m) */
 export const MIN_KEPT_M = 20
 /** a road end this near another road is a junction: it stays */
 const JOIN_M = 2
@@ -78,6 +78,6 @@ export function clearShore(roads: Road[], terrain: Terrain, only: (r: Road) => b
       if (!cut && left <= MAX_CUT) cut = [ps[0]] // the whole road lies in the symbol: it goes
       if (cut) pts = end ? cut : cut.reverse()
     }
-    return pts === r.points ? [r] : pts.length >= 2 && polylineLength(pts) >= MIN_KEPT_M ? [{ ...r, points: pts }] : []
+    return pts === r.points ? [r] : pts.length >= 2 && polylineLength(pts) >= (r.class === 'street' ? MIN_KEPT_M : 1) ? [{ ...r, points: pts }] : []
   })
 }

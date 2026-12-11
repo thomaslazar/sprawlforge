@@ -245,19 +245,18 @@ export function bankSlices(r: Reach, seed: number, character: CharacterField, es
       const kind: ShoreType = r.programme === 'canalised' ? (u < 0.85 ? 'quay' : 'beach')
         : !estuary && builtAt(c, u) ? (v < 0.35 + 0.4 * c ? 'quay' : 'riprap')
         : estuary ? (v < 0.8 ? 'marsh' : 'beach') : (v < 0.55 ? 'marsh' : 'beach')
-      mine.push({ side, s0: at, s1: at + len, kind }); at += len
+      mine.push({ side, s0: at, s1: at + len, kind: kind === 'marsh' && c >= MARSH_MAX_C ? 'beach' : kind }); at += len
     }
     if (r.programme === 'canalised') { // quay is the majority of a side; a park slice breaks a side over 2 km
       const park = () => mine.filter(b => b.kind !== 'quay').reduce((t, b) => t + b.s1 - b.s0, 0)
       for (const b of mine) if (park() > total / 2 && b.kind !== 'quay') b.kind = 'quay'
       if (total > 2000 && mine.every(b => b.kind === 'quay')) mine[mine.length >> 1].kind = 'beach'
-    } else if (total > 2000 && mine.length > 1 && mine.every(b => b.kind === mine[0].kind)) { const m = mine[mine.length >> 1]; m.kind = FLIP[m.kind] }
+    } else if (total > 2000 && mine.length > 1 && mine.every(b => b.kind === mine[0].kind)) { const m = mine[mine.length >> 1]; m.kind = m.kind === 'beach' && character(pointAtT(r.centre, (m.s0 + m.s1) / 2 / total)) >= MARSH_MAX_C ? 'riprap' : FLIP[m.kind] } // a built-up beach side varies with riprap, never marsh
     out.push(...mine)
   }
   // marsh is natural shore only: a beach where a built slice is next to it or across the water from it
   const built = (b: BankSlice) => b.kind === 'quay' || b.kind === 'riprap'
-  const mid = (b: BankSlice) => character(pointAtT(r.centre, (b.s0 + b.s1) / 2 / total))
-  for (const m of out) if (m.kind === 'marsh' && (mid(m) >= MARSH_MAX_C || out.some(b => built(b) && (b.side === m.side ? b.s0 <= m.s1 + 1e-6 && b.s1 >= m.s0 - 1e-6 : b.s0 < m.s1 && b.s1 > m.s0)))) m.kind = 'beach'
+  for (const m of out) if (m.kind === 'marsh' && out.some(b => built(b) && (b.side === m.side ? b.s0 <= m.s1 + 1e-6 && b.s1 >= m.s0 - 1e-6 : b.s0 < m.s1 && b.s1 > m.s0))) m.kind = 'beach'
   return out
 }
 
