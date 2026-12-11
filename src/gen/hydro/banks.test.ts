@@ -67,6 +67,16 @@ describe('reachPolygon', () => {
       expect(Math.max(...x)).toBeCloseTo(100 + 125 + 10, 0)
     }
   })
+  it('a bend has no knobs: no jog of under 3 m that turns the bank by more than 60 degrees (a disc polygon dipped between its vertices, one notch per station)', () => {
+    const centre = [{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 230, y: 50 }, { x: 330, y: 160 }, { x: 330, y: 300 }, { x: 420, y: 380 }]
+    const ring = reachPolygon({ id: 'Rbend', centre, widthM: centre.map(() => 60) } as unknown as Reach, 10)[0], knobs: string[] = []
+    for (let i = 1; i + 1 < ring.length; i++) {
+      const [ax, ay] = [ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1]], [bx, by] = [ring[i + 1][0] - ring[i][0], ring[i + 1][1] - ring[i][1]], la = trig.hypot(ax, ay), lb = trig.hypot(bx, by)
+      if (la * lb > 0 && (ax * bx + ay * by) / (la * lb) < 0.5 && Math.min(la, lb) < 3) knobs.push(`${ring[i][0].toFixed(1)},${ring[i][1].toFixed(1)}`)
+    }
+    expect(knobs).toEqual([])
+    expect(ring.length).toBeLessThan(400) // and the fans are 9 degree pieces, not a vertex per cm
+  })
   it('point bars: holes inside the outer ring, on the inner side of the bend, same at 10 m and 1 m', () => {
     const R = 400, cx = 1000, cy = 1000, n = 60
     const centre = Array.from({ length: n }, (_, i) => { const a = (Math.PI * i) / (n - 1); return { x: cx + R * trig.cos(a), y: cy + R * trig.sin(a) } })

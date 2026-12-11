@@ -4,6 +4,8 @@ import * as trig from '../math'
 import type { Reach } from './types'
 
 const BAR_MIN_W = 60   // point bars from this width up
+const FAN_STEP = (9 * Math.PI) / 180 // a round join is straight pieces of 9 degrees: its chords dip under 0.4 % of the radius
+const EPS_RAD = 0.05
 const DISC = 12        // vertices per round join
 
 /** Catmull-Rom densify, only where the chord sagitta (about L * turn / 4) exceeds detailM / 8 (detailM / 4 left a 10 m sector bank up to 4.4 m off the 1 m one at a pond neck, T2b: the battlemap must stay within 3 m of the sector's shoreline): meanders are already smooth, so usually not at all. Widths linear. */
@@ -84,13 +86,37 @@ export function reachWater(r: Reach, detailM: number, range?: { from: number; to
   const cc = r.centre.slice(from, to + 1), cw = r.widthM.slice(from, to + 1)
   const { c, w } = densify(cc, cw, detailM)
   const parts: Polygon[] = []
-  for (let i = 0; i < c.length; i++) {
-    parts.push(disc(c[i], w[i] / 2))
-    if (i + 1 === c.length) break
+  // a trapezoid per segment; at every join a fan of exact radius from one trapezoid's corner to the next one's (a disc polygon dips up to 3.4 % of the radius between its vertices, and a trapezoid corner stuck out of that dip as a knob on the bank every station); a half disc caps each end
+  const dirs: { i: number; ang: number; nx: number; ny: number }[] = []
+  for (let i = 0; i + 1 < c.length; i++) {
     const a = c[i], b = c[i + 1], len = trig.hypot(b.x - a.x, b.y - a.y)
     if (len < 1e-9) continue
     const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len, ra = w[i] / 2, rb = w[i + 1] / 2
+    dirs.push({ i, ang: trig.atan2(b.y - a.y, b.x - a.x), nx, ny })
     parts.push([[[a.x + nx * ra, a.y + ny * ra], [b.x + nx * rb, b.y + ny * rb], [b.x - nx * rb, b.y - ny * rb], [a.x - nx * ra, a.y - ny * ra], [a.x + nx * ra, a.y + ny * ra]]])
+  }
+  // an arc of exact radius about `at` from corner `p0` to corner `p1` (the trapezoids' own corner points), `sweep` radians from angle `from`; it runs on EPS_RAD into the trapezoids at both ends, so no rounding gap can leave a hairline slit between the pieces in the union
+  const fan = (at: Pt, r: number, from: number, sweep: number, p0: [number, number], p1: [number, number]): void => {
+    const steps = Math.max(1, Math.ceil(Math.abs(sweep) / FAN_STEP)), sg = Math.sign(sweep), pt = (t: number): [number, number] => [at.x + r * trig.cos(t), at.y + r * trig.sin(t)]
+    const ring: Ring = [[at.x, at.y], pt(from - sg * EPS_RAD), p0]
+    for (let k = 1; k < steps; k++) ring.push(pt(from + (sweep * k) / steps))
+    ring.push(p1, pt(from + sweep + sg * EPS_RAD), [at.x, at.y]); parts.push([sweep < 0 ? ring.reverse() : ring])
+  }
+  const corner = (at: Pt, r: number, d: { nx: number; ny: number }, side: number): [number, number] => [at.x + side * d.nx * r, at.y + side * d.ny * r]
+  if (!dirs.length) parts.push(disc(c[0], w[0] / 2))
+  else {
+    const first = dirs[0], last = dirs.at(-1)!, a0 = c[first.i], a1 = c[last.i + 1], r0 = w[first.i] / 2, r1 = w[last.i + 1] / 2
+    parts.push(disc(a0, r0 / 2), disc(a1, r1 / 2))
+    fan(a0, r0, first.ang + Math.PI / 2, Math.PI, corner(a0, r0, first, 1), corner(a0, r0, first, -1)) // start cap
+    fan(a1, r1, last.ang - Math.PI / 2, Math.PI, corner(a1, r1, last, -1), corner(a1, r1, last, 1)) // end cap
+    for (let k = 1; k < dirs.length; k++) {
+      const p = dirs[k - 1], q = dirs[k], at = c[q.i], r = w[q.i] / 2
+      let d = q.ang - p.ang; d -= 2 * Math.PI * Math.round(d / (2 * Math.PI))
+      parts.push(disc(at, r / 2)) // solid ground under the hinge of the pieces: inside the water anyway, it keeps rounding from opening a pinhole where their edges meet
+      if (Math.abs(d) < 1e-3) continue // under 0.06 degrees the corners are 3 cm apart at 50 m radius: no fan
+      const side = d > 0 ? -1 : 1 // the outer side of the turn: the inner one is covered by both trapezoids
+      fan(at, r, p.ang + side * Math.PI / 2, d, corner(at, r, p, side), corner(at, r, q, side))
+    }
   }
   let water = union(parts[0], ...parts.slice(1))
   // lens bars span many stations, so every chunk that overlaps one cuts it whole (the chunks' union then keeps the hole)
