@@ -80,7 +80,7 @@ export interface CoastStretch {
   line: Pt[]                    // coarse polyline, refined on demand
   type: ShoreType
   ampM: number                  // refine amplitude at level 1, m (H from the type, see coast.ts); 0 = drawn as is
-  bay?: true                    // in a natural bay: never smoother than marsh, whatever the type turns into, so no straight run
+  bay?: true                    // in a lagoon or bight (its inner shore is marsh until the waterfront turns it beach): never smoother than marsh, so no straight run
 }
 
 export interface Island { id: string; ring: Pt[]; in: string }    // in: body id

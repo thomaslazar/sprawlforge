@@ -302,7 +302,7 @@ export function buildCoast(seed: number, p: MetroWaterParams, elev: ReturnType<t
     const cv = elev.coveAtPt?.(m), inBay = !!elev.natural && part.some(q => elev.natural!(q))
     if (cv && ((elev.bayType === 'lagoon' && cv.sd < 200 && cv.cu > BARRIER_M - 150) || (elev.bayType === 'bight' && cv.sd < 200 && cv.cu > 0.55 * cv.head))) type = 'marsh'
     const segs = part.slice(1).map((q, k) => hyp(q, part[k])).sort((x, y) => x - y), med = segs[segs.length >> 1]
-    coast.push({ id, line: part, type, ampM: Math.max(AMP[type] * med * (0.6 + 0.8 * clamp(z / 20, 0, 1)) * (0.85 + 0.3 * srng.next()), inBay ? BAY_AMP * med : 0), ...(inBay ? { bay: true } : {}) })
+    coast.push({ id, line: part, type, ampM: Math.max(AMP[type] * med * (0.6 + 0.8 * clamp(z / 20, 0, 1)) * (0.85 + 0.3 * srng.next()), inBay ? BAY_AMP * med : 0), ...(inBay && (elev.bayType === 'lagoon' || elev.bayType === 'bight') ? { bay: true } : {}) })
   }
   settle(coast, seed)
   // --- islands: contour components (land inside) plus rock chains off high-ground stretches
