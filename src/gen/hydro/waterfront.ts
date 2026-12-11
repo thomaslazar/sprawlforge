@@ -156,6 +156,9 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
     pos += len
     prev = i
   }
+  // marsh is natural shore only: it never abuts a built stretch (a beach there)
+  const isBuilt = (j: number) => j >= 0 && BUILT_KINDS.includes(out[j].type)
+  out.forEach((o, i) => { if (o.type === 'marsh' && (isBuilt(next[i]) || next.some((n, j) => n === i && isBuilt(j)))) out[i] = { ...o, type: 'beach' } })
   function basinRing(s: CoastStretch, depth: number, lenRoll: number, posRoll: number): Pt[] | null {
     const a = s.line[0], b = s.line.at(-1)!, l = HYP(a, b)
     if (l < 300) return null
@@ -222,6 +225,7 @@ export function applyWaterfront(seed: number, character: CharacterField, coast: 
 }
 
 const BANK_SLICE_M = [200, 800]
+const BUILT_KINDS: string[] = ['quay', 'riprap', 'basin']
 const FLIP: Record<string, ShoreType> = { quay: 'riprap', riprap: 'quay', marsh: 'beach', beach: 'marsh' }
 /**
  * Each bank of a reach as a sequence of 200-800 m slices (side L/R of the flow), each with a kind drawn from the character field at its middle:
@@ -248,6 +252,9 @@ export function bankSlices(r: Reach, seed: number, character: CharacterField, es
     } else if (total > 2000 && mine.length > 1 && mine.every(b => b.kind === mine[0].kind)) { const m = mine[mine.length >> 1]; m.kind = FLIP[m.kind] }
     out.push(...mine)
   }
+  // marsh is natural shore only: a beach where a built slice is next to it or across the water from it
+  const built = (b: BankSlice) => b.kind === 'quay' || b.kind === 'riprap'
+  for (const m of out) if (m.kind === 'marsh' && out.some(b => built(b) && (b.side === m.side ? b.s0 <= m.s1 + 1e-6 && b.s1 >= m.s0 - 1e-6 : b.s0 < m.s1 && b.s1 > m.s0))) m.kind = 'beach'
   return out
 }
 

@@ -110,6 +110,23 @@ describe('waterfront', () => {
     }
   })
 
+  it('marsh never touches built shore: not next to a quay, riprap or basin on the coast, nor on a reach bank (same side, or the other side across)', () => {
+    for (const s of seeds) {
+      const { wf } = get(s)
+      for (const m of wf.coast.filter(c => c.type === 'marsh'))
+        for (const b of wf.coast.filter(c => BUILT.includes(c.type)))
+          for (const e of [0, m.line.length - 1]) for (const f of [0, b.line.length - 1]) expect(hyp(m.line[e], b.line[f]), `seed ${s} ${m.id} ${b.id}`).toBeGreaterThan(30)
+      for (const r of wf.reaches) {
+        const bs = r.banks
+        for (const m of bs.filter(x => x.kind === 'marsh'))
+          for (const b of bs.filter(x => x.kind === 'quay' || x.kind === 'riprap')) {
+            const touch = b.side === m.side ? b.s0 <= m.s1 + 1e-6 && b.s1 >= m.s0 - 1e-6 : b.s0 < m.s1 && b.s1 > m.s0
+            expect(touch, `seed ${s} ${r.id}`).toBe(false)
+          }
+      }
+    }
+  })
+
   it('is deterministic and leaves the inputs alone', () => {
     const { rs, co, ch, lakes } = get(3), before = JSON.stringify(co.coast)
     const a = applyWaterfront(3, ch, co.coast, rs, { lakes, islands: co.islands }), b = applyWaterfront(3, ch, co.coast, rs, { lakes, islands: co.islands })
