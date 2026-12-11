@@ -18,10 +18,11 @@ import { buildPlanarGraph, degree4Vertices, windowRing } from '../streets/graph'
 import { bboxesFar, endMeetings, maxCloseRun } from '../streets/testutil'
 import { materializeTags, resolveTags } from '../../app/tags'
 import { closeRuns } from '../streets/cleanup'
-import { cutNestedBlocks, deriveDistricts, footprintTouchPoints, frontageOf, generateSector, toBlocks } from './generate'
+import { cutNestedBlocks, deriveDistricts, footprintTouchPoints, frontageOf, generateSector, lotStageInputs, toBlocks } from './generate'
 import { stateFromSearch } from '../../app/params'
 import { intersection } from '../clip'
 import { SYMBOL_LAND_M } from '../hydro/symbols'
+import { SHORE_GAP_M } from './shoreclear'
 
 // full pipeline is ~3-10 s per 4 km generation (tracing + land clipping dominate)
 vi.setConfig({ testTimeout: 90000 })
@@ -383,7 +384,7 @@ describe('arterial connectivity', () => {
           if (e.x < 1 || e.y < 1 || e.x > S - 1 || e.y > S - 1) continue
           if (idx.nearestMatching(e, 6, (h) => h.id !== r.id && h.cls === 'arterial')) continue
           if (tees.has(r.id.split('-')[0]) && idx.nearestMatching(e, 6, (h) => h.cls === 'highway')) continue // §6.1: an arterial may end on the highway
-          if (nearWater(m.terrain, e, 15) || (m.terrain.shores ?? []).some((sh) => sh.line.length > 1 && distToPolyline(e, sh.line) <= 9 + SYMBOL_LAND_M[sh.type] + 1.5 + 2 + 0.5)) continue // an end is cut back to clear the shore symbol (shoreclear.ts): up to half the road + a cliff's ticks off the shore line
+          if (nearWater(m.terrain, e, 15) || (m.terrain.shores ?? []).some((sh) => sh.line.length > 1 && distToPolyline(e, sh.line) <= 9 + SYMBOL_LAND_M[sh.type] + SHORE_GAP_M + 2 + 0.5)) continue // an end is cut back to clear the shore symbol (shoreclear.ts): up to half the road + a cliff's ticks off the shore line
           dangling++
         }
       }
@@ -1532,4 +1533,41 @@ describe('roads and lots stop at the shore', () => {
       expect(hits, 'road ends on or in the shore').toEqual([])
     })
   }
+})
+
+describe('arterials and the shore', () => {
+  // a road runs along a shore when a 10 m stretch of it heads within ~40 degrees of the shore line next to it
+  for (const [name, p] of Object.entries(REF)) {
+    it(`${name}: an arterial running along a shore keeps its flank off the shore symbol`, () => {
+      const m = sector(p), bad: string[] = [], decks = m.roads.filter((r) => r.bridge).map((r) => r.points)
+      for (const r of m.roads) {
+        if (r.class !== 'arterial' || r.bridge || r.id.startsWith(RING_ID_PREFIX) || polylineLength(r.points) < 150) continue // a piece under 150 m is a deck's landing or an islet's stub, not a road along a shore
+        for (let i = 1; i < r.points.length; i++) {
+          const a = r.points[i - 1], b = r.points[i], l = Math.hypot(b.x - a.x, b.y - a.y)
+          if (l < 1) continue
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+          for (const s of m.terrain.shores ?? []) {
+            for (let k = 1; k < s.line.length; k++) {
+              const c = s.line[k - 1], d = s.line[k], sl = Math.hypot(d.x - c.x, d.y - c.y) || 1
+              if (Math.abs(((b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y)) / (l * sl)) < 0.75) continue
+              // the road's mid-point against this shore edge: 3 m of slack for junction snaps and tapers; the landing of a deck rests on the bank by design
+              if (distToPolyline(mid, [c, d]) < r.width / 2 + SYMBOL_LAND_M[s.type] + SHORE_GAP_M - 3 && !inWater(m.terrain, mid) && distToPolyline(a, [c, d]) > 0.5 && !decks.some((q) => distToPolyline(mid, q) < 30)) bad.push(`${r.id}@${mid.x.toFixed(0)},${mid.y.toFixed(0)} ${s.type}`)
+            }
+          }
+        }
+      }
+      expect(bad, 'arterial stretches over a shore symbol').toEqual([])
+    })
+  }
+  // the shore cut (clearShore) takes tips only: an arterial keeps all but 60 m of what was traced (a shallow approach to a bank cuts up to hw / sin(angle))
+  it.skipIf(!FULL)('no arterial loses more than 60 m to the shore clearing', () => {
+    for (const p of [REF.arcology, REF.planned, REF.water, REF.bay]) {
+      const params = p as unknown as SectorParams
+      const traced = traceRoads(params, sampleTerrain(params, OVERSCAN), params.size * 1000 + 2 * OVERSCAN).arterials
+      const final = lotStageInputs(params).namedRoads
+      const lenOf = (rs: Road[], id: string) => rs.filter((r) => r.id.split('-')[0] === id).reduce((n, r) => n + polylineLength(r.points), 0)
+      const lost = traced.filter((a) => !a.id.startsWith(RING_ID_PREFIX) && lenOf(final, a.id.split('-')[0]) < polylineLength(a.points) - 60)
+      expect(lost.map((a) => `${a.id} ${(polylineLength(a.points) - lenOf(final, a.id.split('-')[0])).toFixed(0)} m`), `seed ${p.seed}`).toEqual([])
+    }
+  })
 })

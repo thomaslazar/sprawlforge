@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Road, Terrain } from '../types'
-import { clearShore } from './shoreclear'
+import { polylineLength } from '../geometry'
+import { clearShore, offShore } from './shoreclear'
 
 const pt = (x: number, y: number) => ({ x, y })
 /** water east of x = 100, one shore line of `type` along its edge */
@@ -16,19 +17,19 @@ const endX = (r: Road) => Math.max(...r.points.map((p) => p.x))
 describe('clearShore', () => {
   it('a street ending on a beach stops with its end edge clear of the 9 m strip', () => {
     const [r] = clearShore([road('S1', 'street', 9, [[0, 0], [100, 0]])], terrain('beach'))
-    expect(endX(r)).toBeLessThanOrEqual(100 - 6 + 0.01)
-    expect(endX(r)).toBeGreaterThan(90)
+    expect(endX(r)).toBeLessThanOrEqual(100 - 4.5 - 4 + 0.01)
+    expect(endX(r)).toBeGreaterThan(88)
   })
   it('a quay needs less than a beach', () => {
     const [q] = clearShore([road('S1', 'street', 9, [[0, 0], [100, 0]])], terrain('quay'))
     const [b] = clearShore([road('S1', 'street', 9, [[0, 0], [100, 0]])], terrain('beach'))
     expect(endX(q)).toBeGreaterThan(endX(b))
-    expect(endX(q)).toBeLessThanOrEqual(100 - 2.6 + 0.01)
+    expect(endX(q)).toBeLessThanOrEqual(100 - 1.1 - 4 + 0.01)
   })
   it('an arterial converging on the shore at a shallow angle is cut where its flank meets the symbol', () => {
     // 18 m wide: the flank on the water side meets the quay's 2.6 m when the centre is 9 + 2.6 m off the line
     const [r] = clearShore([road('A1', 'arterial', 18, [[50, -400], [100, 100]])], terrain('quay'))
-    expect(endX(r)).toBeLessThanOrEqual(100 - 9 - 2.6 + 0.5)
+    expect(endX(r)).toBeLessThanOrEqual(100 - 9 - 1.1 - 4 + 0.5)
     expect(endX(r)).toBeGreaterThan(80)
   })
   it('a street that is clear already, a deck, a highway and a junction stay as they are', () => {
@@ -54,3 +55,31 @@ describe('clearShore', () => {
     expect(endX(out.find((r) => r.id === 'S1')!)).toBeLessThan(100)
   })
 })
+
+describe('offShore', () => {
+  const clearM = (type: string, hw: number) => hw + { quay: 1.1, beach: 4.5 }[type]! + 4
+  const along = (x0: number, x1: number) => Array.from({ length: 41 }, (_, i) => [x0 + ((x1 - x0) * i) / 40, -200 + 10 * i] as [number, number])
+  it('an arterial running along a quay moves inland until its flank clears the symbol, none of it is cut', () => {
+    const a = road('A1', 'arterial', 18, along(95, 95))
+    const [r] = offShore([a], terrain('quay'))
+    expect(polylineLength(r.points)).toBeGreaterThanOrEqual(polylineLength(a.points) - 0.01)
+    for (const p of r.points.slice(3, -3)) expect(100 - p.x).toBeGreaterThanOrEqual(clearM('quay', 9) - 0.01)
+    expect(Math.abs(r.points[0].y - a.points[0].y)).toBeLessThan(1)
+  })
+  it('a road already clear, a road meeting the shore head on, a deck and a street stay as they are', () => {
+    const far = road('A1', 'arterial', 18, along(40, 40)), head = road('A2', 'arterial', 18, [[0, 0], [60, 0], [95, 0]])
+    const deck = road('A3-b1', 'arterial', 18, along(98, 98), { bridge: true }), st = road('S1', 'street', 9, along(98, 98))
+    const out = offShore([far, head, deck, st], terrain('quay'))
+    expect(out).toEqual([far, head, deck, st])
+  })
+  it('the end of a road resting on a moved road moves with it', () => {
+    const a = road('A1', 'arterial', 18, along(95, 95)), t = road('A2', 'arterial', 18, [[0, 0], [95, 0]])
+    const out = offShore([a, t], terrain('quay'))
+    const at = out[1].points.at(-1)!
+    expect(Math.min(...out[0].points.slice(0, -1).map((p, i) => dist(p, out[0].points[i + 1], at)))).toBeLessThan(0.5)
+  })
+})
+function dist(a: { x: number; y: number }, b: { x: number; y: number }, p: { x: number; y: number }) {
+  const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+}

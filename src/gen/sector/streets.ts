@@ -11,6 +11,7 @@ import { bodyAt, SHORE_BANK_M } from '../hydro/clip'
 import { dryStreetPieces, inWater, joinRiverStubs, truncateUnlandableRoads } from './bridges'
 import { joinFreeEnds } from '../streets/join'
 import { shorePromenade } from '../streets/promenade'
+import { offShore } from './shoreclear'
 import { dropStreetHairpins } from '../streets/cleanup'
 import { distToPolyline } from '../geometry'
 import { effectiveIrregularity } from './zoning'
@@ -143,6 +144,8 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
   // roads it joins are final, and a short pass after it for an end that sat on a cut-away bend
   const promenaded = shorePromenade(arterials, terrain, sizeM, [...(highway ? [highway.points] : []), ...frontage.map((r) => r.points)])
   if (promenaded !== arterials) arterials = pruneDangling(promenaded, indexOf(promenaded), terrain, sizeM, { accept: (c) => c === 'arterial', minLength: 0, anchorEnd: (p) => !!highway && distToPolyline(p, highway.points) <= 1 })
+  // an arterial running along a shore keeps its flank off the shore symbol: moved inland here, before streets are traced onto it
+  arterials = offShore(arterials, terrain, [...(highway ? [highway.points] : []), ...frontage.map((r) => r.points)])
   const pruned = beforePrune.length - arterials.length + arterials.filter((r) => { const b = beforePrune.find((x) => x.id === r.id); return b && b.points !== r.points }).length
   index = indexOf(arterials)
   const decayEnds: Pt[] = []
