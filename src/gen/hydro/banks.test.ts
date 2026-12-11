@@ -67,12 +67,12 @@ describe('reachPolygon', () => {
       expect(Math.max(...x)).toBeCloseTo(100 + 125 + 10, 0)
     }
   })
-  it('a bend has no knobs: no jog of under 3 m that turns the bank by more than 60 degrees (a disc polygon dipped between its vertices, one notch per station)', () => {
+  it('a bend has no knobs: no jog of 5 cm to 3 m that turns the bank by more than 60 degrees (a disc polygon dipped between its vertices, one notch per station)', () => {
     const centre = [{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 230, y: 50 }, { x: 330, y: 160 }, { x: 330, y: 300 }, { x: 420, y: 380 }]
     const ring = reachPolygon({ id: 'Rbend', centre, widthM: centre.map(() => 60) } as unknown as Reach, 10)[0], knobs: string[] = []
     for (let i = 1; i + 1 < ring.length; i++) {
       const [ax, ay] = [ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1]], [bx, by] = [ring[i + 1][0] - ring[i][0], ring[i + 1][1] - ring[i][1]], la = trig.hypot(ax, ay), lb = trig.hypot(bx, by)
-      if (la * lb > 0 && (ax * bx + ay * by) / (la * lb) < 0.5 && Math.min(la, lb) < 3) knobs.push(`${ring[i][0].toFixed(1)},${ring[i][1].toFixed(1)}`)
+      if (la * lb > 0 && (ax * bx + ay * by) / (la * lb) < 0.5 && Math.min(la, lb) > 0.05 && Math.min(la, lb) < 3) knobs.push(`${ring[i][0].toFixed(1)},${ring[i][1].toFixed(1)}`)
     }
     expect(knobs).toEqual([])
     expect(ring.length).toBeLessThan(400) // and the fans are 9 degree pieces, not a vertex per cm

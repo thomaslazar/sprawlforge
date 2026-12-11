@@ -6,6 +6,7 @@ import type { Reach } from './types'
 const BAR_MIN_W = 60   // point bars from this width up
 const FAN_STEP = (9 * Math.PI) / 180 // a round join is straight pieces of 9 degrees: its chords dip under 0.4 % of the radius
 const EPS_RAD = 0.05
+const HINGE_M = 0.25 // half the length of the strip over a join
 const DISC = 12        // vertices per round join
 
 /** Catmull-Rom densify, only where the chord sagitta (about L * turn / 4) exceeds detailM / 8 (detailM / 4 left a 10 m sector bank up to 4.4 m off the 1 m one at a pond neck, T2b: the battlemap must stay within 3 m of the sector's shoreline): meanders are already smooth, so usually not at all. Widths linear. */
@@ -113,6 +114,10 @@ export function reachWater(r: Reach, detailM: number, range?: { from: number; to
       const p = dirs[k - 1], q = dirs[k], at = c[q.i], r = w[q.i] / 2
       let d = q.ang - p.ang; d -= 2 * Math.PI * Math.round(d / (2 * Math.PI))
       parts.push(disc(at, r / 2)) // solid ground under the hinge of the pieces: inside the water anyway, it keeps rounding from opening a pinhole where their edges meet
+      if (Math.abs(d) < 0.02) { // (and only there: past that the pieces overlap on the inner side and the fan covers the outer)
+      const tx = -p.ny * HINGE_M, ty = p.nx * HINGE_M // and a strip across the whole width: the end edges of two almost straight pieces coincide, and rounding leaves a hairline slit along them (a 15 m spur of the bank)
+      parts.push([[[at.x + p.nx * r - tx, at.y + p.ny * r - ty], [at.x + p.nx * r + tx, at.y + p.ny * r + ty], [at.x - p.nx * r + tx, at.y - p.ny * r + ty], [at.x - p.nx * r - tx, at.y - p.ny * r - ty], [at.x + p.nx * r - tx, at.y + p.ny * r - ty]]])
+      }
       if (Math.abs(d) < 1e-3) continue // under 0.06 degrees the corners are 3 cm apart at 50 m radius: no fan
       const side = d > 0 ? -1 : 1 // the outer side of the turn: the inner one is covered by both trapezoids
       fan(at, r, p.ang + side * Math.PI / 2, d, corner(at, r, p, side), corner(at, r, q, side))

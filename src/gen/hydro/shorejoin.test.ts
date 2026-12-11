@@ -16,4 +16,15 @@ describe('shore lines join up', () => {
       expect(bad.map(b => `${b.id}@${b.p.x.toFixed(0)},${b.p.y.toFixed(0)}`)).toEqual([])
     })
   }
+
+  for (const k of ['arcology', 'bay', 'water', 'river'] as const) {
+    it(`${k}: no shore line runs out and back along itself (a hairline slit in the water polygon drawn as a spur)`, () => {
+      const spurs: string[] = []
+      for (const s of sector(REF[k]).terrain.shores) for (let i = 1; i + 1 < s.line.length; i++) {
+        const a = s.line[i - 1], p = s.line[i], b = s.line[i + 1]
+        if (Math.hypot(a.x - b.x, a.y - b.y) < 0.2 && Math.hypot(p.x - a.x, p.y - a.y) > 5) spurs.push(`${s.id}@${p.x.toFixed(0)},${p.y.toFixed(0)}`)
+      }
+      expect(spurs).toEqual([])
+    })
+  }
 })
