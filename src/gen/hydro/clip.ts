@@ -13,7 +13,7 @@ import { METRO_SIZE, type Hydrography, type Reach, type ShoreType, type WaterBod
 const MIN_M2 = 1
 const SEAM_M = 0.5
 const SPLIT_M = 10
-const WELD_M = 3
+const WELD_M = 4.5
 const SEAM_MIN_M = 4
 const MIN_SHORE_M = 4
 const hyp2 = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)

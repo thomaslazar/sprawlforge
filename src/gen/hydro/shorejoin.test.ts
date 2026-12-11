@@ -10,7 +10,7 @@ const ends = (m: ReturnType<typeof sector>) => {
 }
 
 /** known gaps within one stretch family: a run under 4 m between two pieces was dropped (island ring I5630 on REF.water, 7.6 m) */
-const KNOWN = new Set(['I5630_1@1565,878', 'R5758@1709,1123', 'R5758@1714,1125', 'L5630@1718,778', 'R5630@1721,779', 'R5757@1633,1086', 'R5758@1629,1085']) // R5758: a 5 m hairline seam of the river against its neighbour is dropped, not drawn
+const KNOWN = new Set(['I5630_1@1565,878', 'L5630@1718,778', 'R5630@1721,779']) // R5758: a 5 m hairline seam of the river against its neighbour is dropped, not drawn
 
 describe('shore lines join up', () => {
   for (const k of ['arcology', 'bay', 'water', 'river'] as const) {
