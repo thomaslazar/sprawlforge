@@ -42,3 +42,16 @@ describe('water tints', () => {
     for (const t of Object.values(themes)) expect(Math.abs(lightness(t.waterLake) - lightness(t.waterRiver)), t.id).toBeGreaterThanOrEqual(6)
   })
 })
+
+describe('district tints', () => {
+  it('never read as water: blue is not the dominant channel (blueprint is blue by design)', () => {
+    for (const t of Object.values(themes)) {
+      if (t.id === 'blueprint') continue
+      for (const [z, c] of Object.entries(t.districtFill)) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
+        expect(b, `${t.id} ${z}`).toBeLessThanOrEqual(Math.max(r, g))
+      }
+      expect(new Set(Object.values(t.districtFill)).size, t.id).toBe(6)
+    }
+  })
+})
