@@ -62,3 +62,70 @@ export function outsideWater(centre: Pt[], widthM: number[], water: MultiPolygon
   flush()
   return out
 }
+
+export const OPEN_CHAR = 0.5 // a stream is open where the metro character is below this (green, low density, fringe), buried above (dense built fabric)
+export const OPEN_MIN_M = 150 // an open run shorter than this is buried: a stream reads as a few runs, not flicker
+
+/**
+ * The open parts of a stream, decided once on the whole meandered course (so every window agrees): runs of vertices with
+ * character below OPEN_CHAR, at least OPEN_MIN_M long. The rest is buried and not kept at all.
+ */
+export function openRuns(centre: Pt[], widthM: number[], character: (p: Pt) => number): { pts: Pt[]; w: number[] }[] {
+  const out: { pts: Pt[]; w: number[] }[] = []
+  let from = -1
+  const flush = (to: number) => {
+    if (from < 0) return
+    const pts = centre.slice(from, to), w = widthM.slice(from, to)
+    let len = 0
+    for (let i = 1; i < pts.length; i++) len += trig.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+    if (len >= OPEN_MIN_M) out.push({ pts, w })
+    from = -1
+  }
+  centre.forEach((p, i) => {
+    if (character(p) < OPEN_CHAR) { if (from < 0) from = i } else flush(Math.min(centre.length, i + 1)) // the run ends on the first buried vertex
+  })
+  flush(centre.length)
+  return out
+}
+
+const MOUTH_TOL_M = 2.5 // a stream end this near a shore line is its mouth
+const BANK_M = 1 // the bank drawn each side of a stream, beyond half its width
+
+/** the shore lines with a gap where an open stream joins the water (its width and bank each side): no bank line across a mouth */
+export function breakAtMouths<S extends { line: Pt[] }>(shores: S[], streams: { centre: Pt[]; widthM: number[] }[]): S[] {
+  const mouths: { p: Pt; h: number }[] = []
+  for (const s of streams) for (const i of [0, s.centre.length - 1]) mouths.push({ p: s.centre[i], h: s.widthM[i] / 2 + BANK_M })
+  const out: S[] = []
+  for (const sh of shores) {
+    let parts: Pt[][] = [sh.line]
+    for (const m of mouths) {
+      const next: Pt[][] = []
+      for (const line of parts) next.push(...cutGap(line, m.p, m.h))
+      parts = next
+    }
+    for (const line of parts) out.push({ ...sh, line })
+  }
+  return out
+}
+
+/** a polyline less the stretch within h (along the line) of the point on it nearest p, when p lies within MOUTH_TOL_M of it */
+function cutGap(line: Pt[], p: Pt, h: number): Pt[][] {
+  const cum = [0]
+  let best = MOUTH_TOL_M, s0 = -1
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i], b = line[i + 1], dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy, len = Math.sqrt(L)
+    const u = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0
+    const d = trig.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy)
+    if (d < best) { best = d; s0 = cum[i] + u * len }
+    cum.push(cum[i] + len)
+  }
+  if (s0 < 0) return [line]
+  const at = (s: number): Pt => {
+    let i = 0
+    while (i < line.length - 2 && cum[i + 1] < s) i++
+    const t = (s - cum[i]) / ((cum[i + 1] - cum[i]) || 1)
+    return { x: line[i].x + (line[i + 1].x - line[i].x) * t, y: line[i].y + (line[i + 1].y - line[i].y) * t }
+  }
+  const piece = (a: number, b: number): Pt[] => b - a < 0.5 ? [] : [at(a), ...line.filter((_, i) => cum[i] > a && cum[i] < b), at(b)]
+  return [piece(0, s0 - h), piece(s0 + h, cum[cum.length - 1])].filter(l => l.length > 1)
+}

@@ -21,7 +21,7 @@ import { demandOf, farFromGarages, landValue, planFor, poolGarages, strategyFor,
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { drawProgramme, frontChord, programmeFits } from './strip-programmes'
 import { nearestT, stretchOf } from '../streets/highway'
-import { BEACH_CLEAR, SETBACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
+import { BEACH_CLEAR, SETBACK, STREAM_VERGE_M, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
 import * as trig from '../math'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
@@ -99,6 +99,9 @@ export function fillLots(
   // a beach keeps a no-build strip: the setback leaves it free, a building that still reaches within BEACH_CLEAR of the sand is dropped (its lot turns to filler)
   const beaches = (terrain.shores ?? []).filter((s) => s.type === 'beach').map((s) => ({ line: s.line, box: boxOf(s.line) }))
   const onBeach = (fp: Pt[]): boolean => beaches.some((b) => fp.some((v) => v.x > b.box.x0 - BEACH_CLEAR && v.x < b.box.x1 + BEACH_CLEAR && v.y > b.box.y0 - BEACH_CLEAR && v.y < b.box.y1 + BEACH_CLEAR && distToPolyline(v, b.line) < BEACH_CLEAR))
+  // an open stream keeps a no-build corridor (water, bank and a green verge): a building within it is dropped, its lot turns to filler
+  const brooks = (terrain.streams ?? []).filter((s) => s.centre.length > 1).map((s) => ({ line: s.centre, clear: Math.max(...s.widthM) / 2 + STREAM_VERGE_M, box: boxOf(s.centre) }))
+  const onStream = (fp: Pt[]): boolean => brooks.some((b) => [ringCentroid(fp), ...fp, ...fp.map((v, i) => { const w = fp[(i + 1) % fp.length]; return { x: (v.x + w.x) / 2, y: (v.y + w.y) / 2 } })].some((v) => v.x > b.box.x0 - b.clear && v.x < b.box.x1 + b.clear && v.y > b.box.y0 - b.clear && v.y < b.box.y1 + b.clear && distToPolyline(v, b.line) < b.clear))
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))
   const plazas = (landmarks?.arcologies ?? []).filter((a) => a.access !== 'ring' && a.ground !== 'district' && a.ground !== 'park').map((a) => a.plaza)
@@ -177,7 +180,7 @@ export function fillLots(
       const ids: string[] = []
       for (const b of l.buildings) {
         const fp = ccw(b.footprint).map(snapWindow) // a vertex a fraction of a millimetre outside the window (rotation noise at a block on the edge) sits on it
-        if (inWater(terrain, ringCentroid(fp)) || onBeach(fp)) continue
+        if (inWater(terrain, ringCentroid(fp)) || onBeach(fp) || onStream(fp)) continue
         if (!accepted(fp)) { rejected++; continue }
         const id = `BLD${String(buildings.length + 1).padStart(4, '0')}`
         ids.push(id)

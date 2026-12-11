@@ -11,6 +11,8 @@ import * as trig from '../math'
 
 /** no building vertex stands within this many m of a beach shore line (lots/index.ts); SETBACK.beach is the setback of the block edge on it */
 export const BEACH_CLEAR = 15
+/** the green verge each side of an open stream's bank: no building within half the stream's width plus this of its centre line */
+export const STREAM_VERGE_M = 8
 export const SETBACK = { street: 7.5, ramp: 7.0, arterial: 12.0, sunken: 19.0, highway: STRIP_HALF, water: 5.0, beach: 25.0, window: 0, ground: 6.0, other: 7.5 }
 
 /** pad: the frame reaches `pad` past [0, sizeM] (a model in window coordinates, overscan); the generator's own frame has none */

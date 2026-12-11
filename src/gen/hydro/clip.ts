@@ -7,7 +7,7 @@ import { refineStretch, estuaryWidths } from './coast'
 import { refineIsland, refineLake } from './lakes'
 import { MARSH_MAX_C } from './waterfront'
 import { bodiesIn } from './bodies'
-import { meanderStream, outsideWater, STREAM_AMP_M } from './streams'
+import { breakAtMouths, meanderStream, openRuns, outsideWater, STREAM_AMP_M } from './streams'
 import { METRO_SIZE, type Hydrography, type Reach, type ShoreType, type WaterBody } from './types'
 
 const MIN_M2 = 1
@@ -176,7 +176,10 @@ function reachesIn(h: Hydrography, rect: Rect): { reaches: ReachSlice[]; streams
     const e = est.get(r.id), widthM = e ? estuaryWidths(r, e) : r.widthM
     if (!meets(box(r.centre, Math.max(...widthM) / 2 + 2 + (r.asLine ? STREAM_AMP_M : 0)), rect)) continue // a stream's meander swings up to STREAM_AMP_M off its grid course
     const kind = r.asLine ? 'stream' : r.programme === 'canalised' ? 'canal' : 'river'
-    for (const p of clipLine(r.asLine ? meanderStream(r.id, h.metroSeed, r.centre) : r.centre, widthM, rect)) (r.asLine ? streams : reaches).push({ id: r.id, kind, order: r.order, centre: p.pts, widthM: p.w, bank: r.bank })
+    if (!r.asLine) { for (const p of clipLine(r.centre, widthM, rect)) reaches.push({ id: r.id, kind, order: r.order, centre: p.pts, widthM: p.w, bank: r.bank }); continue }
+    // open or buried is decided on the whole course (window independent); only the open runs are kept
+    for (const run of openRuns(meanderStream(r.id, h.metroSeed, r.centre), widthM, h.character))
+      for (const p of clipLine(run.pts, run.w, rect)) streams.push({ id: r.id, kind, order: r.order, centre: p.pts, widthM: p.w, bank: r.bank })
   }
   return { reaches, streams }
 }
@@ -270,9 +273,10 @@ function clipTerrain(h: Hydrography, rect: Rect, detailM: number, r: ResolvedTer
   const { reaches, streams } = reachesIn(h, rect)
   const loc = (s: ReachSlice): ReachSlice => ({ ...s, centre: s.centre.map(sh) })
   const shores = keepWaterLand(shoresIn(h, rect, detailM, wet).map(s => ({ ...s, line: s.line.map(sh) })), water)
+  const open = streams.map(loc).flatMap(s => outsideWater(s.centre, s.widthM, water).map(p => ({ ...s, centre: p.pts, widthM: p.w })))
   const t: Terrain = {
     landform: r.landform, river: r.river, lakes: r.lakes, islands: r.islands, metroSeed: h.metroSeed,
-    water, land, bodies, reaches: reaches.map(loc), shores, streams: streams.map(loc).flatMap(s => outsideWater(s.centre, s.widthM, water).map(p => ({ ...s, centre: p.pts, widthM: p.w }))),
+    water, land, bodies, reaches: reaches.map(loc), shores: breakAtMouths(shores, open), streams: open,
   }
   // the metro character field at a window-local point: a closure, so it stays off the wire and out of the cache (structuredClone and v8 serialise own enumerable data only)
   Object.defineProperty(t, 'characterAt', { value: (p: Pt) => h.character({ x: p.x + rect.x, y: p.y + rect.y }) })

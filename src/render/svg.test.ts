@@ -11,6 +11,7 @@ import { getTheme, themes } from './theme'
 import { hiveBuildingIds } from './landmarks'
 import { layoutBox } from '../gen/lots/parking'
 import { mulberry32 } from '../gen/rng'
+import { distToPolyline } from '../gen/geometry'
 import { hydrographyFor } from '../gen/hydro/window'
 import { waterIn } from '../gen/hydro/clip'
 import { getPack } from '../gen/names/packs'
@@ -213,15 +214,26 @@ describe('renderSector', () => {
     expect(sh).toBeLessThan(bank) // the shadow is clipped to water, so it also sits under the lots and roads: harmless
   })
 
-  it('culvert dashes are drawn after the lots and before the roads', () => {
+  it('open streams are drawn after the lots and before the roads, with no dashed culvert', () => {
     for (const id of Object.keys(REF)) {
-      const svg = renderSector(sector(REF[id as keyof typeof REF]), getTheme('neon')), c = svg.indexOf('data-water-kind="culvert"')
+      const svg = renderSector(sector(REF[id as keyof typeof REF]), getTheme('neon')), c = svg.indexOf('data-water-kind="stream"')
+      expect(svg).not.toContain('stroke-dasharray="6 3"')
       if (c < 0) continue
       expect(c).toBeGreaterThan(svg.indexOf('data-lots="yard"'))
       expect(c).toBeLessThan(svg.indexOf(`stroke="${getTheme('neon').road.street}"`))
       return
     }
-    throw new Error('no REF map has a culvert')
+    throw new Error('no REF map has an open stream')
+  })
+
+  it('no building stands in the corridor of an open stream (half its width plus the verge)', () => {
+    for (const id of Object.keys(REF)) {
+      const m = sector(REF[id as keyof typeof REF])
+      for (const s of m.terrain.streams) for (const b of m.buildings) {
+        const c = b.footprint[0]
+        expect(distToPolyline(c, s.centre)).toBeGreaterThan(Math.min(...s.widthM) / 2 + 1)
+      }
+    }
   })
 
   it('a quay wall that ends on another kind of shore is drawn with its return inland', () => {

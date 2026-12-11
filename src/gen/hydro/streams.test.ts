@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { meanderStream, outsideWater } from './streams'
+import { breakAtMouths, meanderStream, openRuns, outsideWater } from './streams'
 import type { Pt } from '../geometry'
 
 const line = (n: number): Pt[] => Array.from({ length: n }, (_, i) => ({ x: i * 5, y: i * 5 })) // 45 degrees, 5 m apart
@@ -32,5 +32,29 @@ describe('stream stops at the water it joins', () => {
     expect(r[0].pts.at(-1)!.x).toBeGreaterThan(99.5); expect(r[0].pts.at(-1)!.x).toBeLessThanOrEqual(100.1)
     expect(r[1].pts[0].x).toBeGreaterThanOrEqual(299.9); expect(r[1].pts[0].x).toBeLessThan(300.5)
     for (const p of r.flatMap(q => q.pts)) expect(p.x <= 100.1 || p.x >= 299.9).toBe(true)
+  })
+})
+
+describe('open or buried, decided on the course', () => {
+  const c = Array.from({ length: 201 }, (_, i) => ({ x: i * 5, y: 0 })), w = c.map(() => 3) // 1 km
+  it('keeps the green stretch, buries the dense one', () => {
+    const r = openRuns(c, w, p => (p.x < 400 ? 0.2 : 0.8))
+    expect(r).toHaveLength(1)
+    expect(r[0].pts[0].x).toBe(0); expect(r[0].pts.at(-1)!.x).toBeLessThan(420)
+  })
+  it('an open bit under 150 m is buried; a run that stays open to the end is kept whole', () => {
+    expect(openRuns(c, w, p => (p.x < 100 ? 0.2 : 0.8))).toHaveLength(0)
+    expect(openRuns(c, w, () => 0.2)[0].pts).toHaveLength(201)
+  })
+})
+
+describe('a mouth breaks the bank line', () => {
+  const bank = [{ line: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }]
+  it('cuts the shore line by the stream width plus bank each side where a stream ends on it', () => {
+    const r = breakAtMouths(bank, [{ centre: [{ x: 50, y: 40 }, { x: 50, y: 0.5 }], widthM: [4, 4] }])
+    expect(r.map(s => [s.line[0].x, s.line.at(-1)!.x])).toEqual([[0, 47], [53, 100]])
+  })
+  it('leaves a shore line alone when no stream ends on it', () => {
+    expect(breakAtMouths(bank, [{ centre: [{ x: 50, y: 40 }, { x: 50, y: 20 }], widthM: [4, 4] }])).toEqual(bank)
   })
 })
