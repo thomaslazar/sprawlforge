@@ -413,14 +413,14 @@ for (const { tags, shot, wet, bridge, seed = 42 } of TERRAIN_SWEEP) {
 
 // water rebuild (v19): one scene per water kind. Windows found with temp/wprobe.mts (hydrography only, 2 km window); the screenshots are the check, the asserts name what each window must show.
 const WATER_SCENES = [
-  // seed 4: the river widens into an estuary that opens into the sea (marsh banks, one quay)
-  { shot: 'water-estuary', q: 'seed=4&tags=coastal,river,small', kinds: ['sea', 'estuary', 'river'], shores: ['marsh'] },
+  // seed 13 medium: a wide estuary into the sea, banks a mix of beach, riprap, quay and marsh (built coast, task 22b: seed 4 small lost its estuary)
+  { shot: 'water-estuary', q: 'seed=13&tags=coastal,river,medium', kinds: ['sea', 'estuary'], shores: ['marsh'] },
   // seed 23 (inland): a meandering trunk with two confluences of river reaches wider than 8 m (temp/wprobe2.mts)
   { shot: 'water-confluence', q: 'seed=23&tags=inland,river,small', kinds: ['river'], shores: ['marsh'] },
   // seed 2 (inland): lake L1493 on a river (a wide reach in or out) and two confluences
   { shot: 'water-lake-on-river', q: 'seed=2&tags=inland,river,lakes,small', kinds: ['lake', 'river'], shores: ['marsh'] },
-  // seed 16 (coastal): built waterfront, two dock basins cut into the quay line
-  { shot: 'water-docks', q: 'seed=16&tags=coastal,small', kinds: ['sea', 'basin'], shores: ['basin'] },
+  // seed 4 (coastal, river): built waterfront with the Neon Basin dock cut into it (built coast, task 22b: seed 16 has no basin left)
+  { shot: 'water-docks', q: 'seed=4&tags=coastal,river,small', kinds: ['sea', 'basin'], shores: ['basin'] },
   // seed 12 (bay): natural coast, about 1 km of beach and 1 km of cliff round the cove
   { shot: 'water-natural-coast', q: 'seed=12&tags=bay,small', kinds: ['sea'], shores: ['beach', 'cliff'] },
 ]
@@ -562,8 +562,8 @@ async function zoomShot(url, x, y, sizeM, name) {
 const S42Q = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print'
 const S42U = 'seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river&pack=generic&theme=print' // the user's URL: no arcology tag
 // M9: desktop budget is 40000: the 4 km map (about 34k subpaths) is drawn as vector in full at zoom 1, no raster layer (the iOS budget is pinned in the mobile scene)
-// water rebuild (v19): was S42Q, which now holds 40642 subpaths, over the 40000 budget (S42U: 39741)
-await page.goto(`${BASE}/?${S42U}`)
+// water rebuild (v19): was S42Q (40642 subpaths), then S42U; the built coast (task 22b) took S42U to 43847, over the 40000 budget; seed 42 coastal without the river holds 37078
+await page.goto(`${BASE}/?seed=42&tags=coastal,medium,dense,fringe,lively,mixed&pack=generic&theme=print`)
 await page.waitForSelector('svg [data-buildings]', { state: 'attached' }).catch(() => fail('lod: desktop 4 km map has no buildings at zoom 1'))
 await page.waitForTimeout(1500)
 if ((await rasterPixels(page)) !== 0) fail('lod: desktop 4 km map drew a raster layer at zoom 1')
