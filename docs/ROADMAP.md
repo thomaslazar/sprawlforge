@@ -355,6 +355,15 @@ are one round of their own, after the building pass:
 
 ## Street generator follow-ups (from tensor-streets, §14)
 
+- **Arterial follows the shore instead of dead-ending at water** (user,
+  2026-12-11, seed 42 coastal+river): an arterial that reaches a river or
+  coast with no bridge stops at the bank. It should turn and run along the
+  waterfront (an embankment road) until it meets the network again; a
+  bridge only where the crossing is real.
+- **Street drawing leaves holes where lines meet** (user, 2026-12-11, seed
+  42 West Docks): at some street ends near the shore the casing lines do
+  not connect, so the street shows a gap. Needs a change to how street
+  casings are joined, not a shore fix.
 - **Perf budget unverified** — target 4 km ≤ 1.5 s, 6 km ≤ 4 s on a laptop
   worker; never measured on real hardware. Devcontainer: 3.5-10 s / 13-28 s.
   `src/gen/sector/perf.test.ts` is red at `PERF_SLACK=1` and skipped on CI.
