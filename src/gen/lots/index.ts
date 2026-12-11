@@ -21,7 +21,7 @@ import { demandOf, farFromGarages, landValue, planFor, poolGarages, strategyFor,
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
 import { drawProgramme, frontChord, programmeFits } from './strip-programmes'
 import { nearestT, stretchOf } from '../streets/highway'
-import { BEACH_CLEAR, SETBACK, STREAM_VERGE_M, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
+import { BEACH_CLEAR, SETBACK, streamClear, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
 import * as trig from '../math'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
@@ -100,7 +100,7 @@ export function fillLots(
   const beaches = (terrain.shores ?? []).filter((s) => s.type === 'beach').map((s) => ({ line: s.line, box: boxOf(s.line) }))
   const onBeach = (fp: Pt[]): boolean => beaches.some((b) => fp.some((v) => v.x > b.box.x0 - BEACH_CLEAR && v.x < b.box.x1 + BEACH_CLEAR && v.y > b.box.y0 - BEACH_CLEAR && v.y < b.box.y1 + BEACH_CLEAR && distToPolyline(v, b.line) < BEACH_CLEAR))
   // an open stream keeps a no-build corridor (water, bank and a green verge): a building within it is dropped, its lot turns to filler
-  const brooks = (terrain.streams ?? []).filter((s) => s.centre.length > 1).map((s) => ({ line: s.centre, clear: Math.max(...s.widthM) / 2 + STREAM_VERGE_M }))
+  const brooks = (terrain.streams ?? []).filter((s) => s.centre.length > 1).map((s) => ({ line: s.centre, clear: streamClear(s) }))
   const onStream = (fp: Pt[]): boolean => brooks.some((b) => ringNearPolyline(fp, b.line, b.clear))
   const neighbourhood = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2)
   const districtById = new Map(districts.map((d) => [d.id, d]))

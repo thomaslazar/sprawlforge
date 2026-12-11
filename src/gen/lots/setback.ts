@@ -13,6 +13,8 @@ import * as trig from '../math'
 export const BEACH_CLEAR = 15
 /** the green verge each side of an open stream's bank: no building within half the stream's width plus this of its centre line */
 export const STREAM_VERGE_M = 8
+/** half-width of an open stream's no-build corridor (water, bank, verge) */
+export const streamClear = (s: { widthM: number[] }): number => Math.max(...s.widthM) / 2 + STREAM_VERGE_M
 export const SETBACK = { street: 7.5, ramp: 7.0, arterial: 12.0, sunken: 19.0, highway: STRIP_HALF, water: 5.0, beach: 25.0, window: 0, ground: 6.0, other: 7.5 }
 
 /** pad: the frame reaches `pad` past [0, sizeM] (a model in window coordinates, overscan); the generator's own frame has none */
@@ -206,6 +208,16 @@ export function roadClearance(piece: Pt[], ctx: SetbackCtx): Pt[][] {
       const l = trig.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
       add(pts[i], pts[i + 1], hw.segments && levelAt(hw.segments, (acc + l / 2) / (total || 1)) === 'sunken' ? SETBACK.sunken : SETBACK.highway)
       acc += l
+    }
+  }
+  // an open stream's corridor is cut out of the piece, so lots lay out on the land beside it
+  for (const st of ctx.terrain.streams ?? []) {
+    const s = streamClear(st)
+    for (let i = 1; i < st.centre.length; i++) {
+      const a = st.centre[i - 1], b = st.centre[i]
+      if (!near(a, b, s)) continue
+      const n = inward(dirOf(a, b))
+      out.push([{ x: a.x - n.x * s, y: a.y - n.y * s }, { x: b.x - n.x * s, y: b.y - n.y * s }, { x: b.x + n.x * s, y: b.y + n.y * s }, { x: a.x + n.x * s, y: a.y + n.y * s }], disc(a, s), disc(b, s))
     }
   }
   return out
