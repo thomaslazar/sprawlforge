@@ -360,6 +360,9 @@ describe('generateSector invariants', () => {
   })
 })
 
+/** a road end this near a shore line was cut back to clear the symbol (shoreclear.ts: half the road + the symbol's land side + SHORE_GAP_M, 2.5 m of slack for the cut's step and bends) */
+const atShoreCut = (terrain: Terrain, p: Pt, width: number) => (terrain.shores ?? []).some((sh) => sh.line.length > 1 && distToPolyline(p, sh.line) <= width / 2 + SYMBOL_LAND_M[sh.type] + SHORE_GAP_M + 2.5)
+
 describe('arterial connectivity', () => {
   const cases = [
     { seed: 4280430344, size: 4, density: 0.5, corpDominance: 0.85, poiDensity: 0.7, irregularity: 0.15,
@@ -1178,7 +1181,7 @@ describe('frontage', () => {
           for (const p of [r.points[0], r.points[r.points.length - 1]]) {
             const edge = p.x < 20 || p.y < 20 || p.x > lim - 20 || p.y > lim - 20 // 10 m sampling stops a piece up to 10 m short, more where the offset line meets the edge obliquely
             const nearSunkenEnd = (() => { const total = polylineLength(hwPts); return sunken.some(([a, b]) => [a, b].some((t) => distToPolyline(p, [pointAtT(hwPts, Math.max(0, t - 40 / total)), pointAtT(hwPts, Math.min(1, t + 40 / total))]) < 60)) })()
-            if (edge || wetNear(p) || nearSunkenEnd || idx.nearestMatching(p, 6, (h) => h.id !== r.id)) continue
+            if (edge || wetNear(p) || atShoreCut(m.terrain, p, r.width) || nearSunkenEnd || idx.nearestMatching(p, 6, (h) => h.id !== r.id)) continue
             bad.push(`${r.id}@${Math.round(p.x)},${Math.round(p.y)}`)
           }
         }
@@ -1201,7 +1204,7 @@ describe('strip frontage ends (T14)', () => {
     // "lands on" = within half the met road's width + 2 m
     const check = (r: Road, e: Pt, frontageEnd: boolean) => {
       if (e.x < 20 || e.y < 20 || e.x > S - 20 || e.y > S - 20) return // the edge tolerance of the frontage test above
-      if ([-15, 0, 15].some((dx) => [-15, 0, 15].some((dy) => inWater(m.terrain, { x: e.x + dx, y: e.y + dy })))) return
+      if ([-15, 0, 15].some((dx) => [-15, 0, 15].some((dy) => inWater(m.terrain, { x: e.x + dx, y: e.y + dy }))) || atShoreCut(m.terrain, e, r.width)) return
       const near = idx.nearestMatching(e, 60, (h) => h.id !== r.id)
       if (!frontageEnd && !(near && near.id.startsWith(FRONTAGE_ID_PREFIX))) return
       if (near && near.dist <= (width.get(near.id) ?? 0) / 2 + 2) return
