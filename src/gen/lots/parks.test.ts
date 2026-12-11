@@ -373,15 +373,15 @@ describe('park ponds (v19)', () => {
     expect(q(lake.map((m) => m.iq), 0.5)).toBeLessThanOrEqual(0.5)
     expect(q(lake.map((m) => m.convexity), 0.5)).toBeLessThanOrEqual(0.8)
   })
-  it('formal basins have only right angles', () => {
+  it('a formal basin is one rectangle with rounded corners (radius 15-25 % of the short side), never an L or a T', () => {
     const formal = ponds().filter((p) => p.kind === 'formal')
     expect(formal.length).toBeGreaterThan(5)
-    for (const { poly } of formal) for (let i = 0; i < poly.length; i++) {
-      const a = poly[i], b = poly[(i + 1) % poly.length], c = poly[(i + 2) % poly.length]
-      const u = { x: b.x - a.x, y: b.y - a.y }, v = { x: c.x - b.x, y: c.y - b.y }
-      if (Math.hypot(u.x, u.y) < 1e-6 || Math.hypot(v.x, v.y) < 1e-6) continue
-      const turn = Math.abs(Math.atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y)) * 180 / Math.PI
-      expect(Math.min(turn, Math.abs(turn - 90), Math.abs(turn - 180))).toBeLessThanOrEqual(1) // straight on, a corner, or a spike back: never an oblique angle
+    for (const { poly } of formal) {
+      const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y), w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys)
+      const cr = poly.map((a, i) => { const b = poly[(i + 1) % poly.length], c = poly[(i + 2) % poly.length]; return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) })
+      expect(cr.every((v) => v >= -1e-9) || cr.every((v) => v <= 1e-9)).toBe(true) // convex: no L or T
+      const r = Math.sqrt((w * d - Math.abs(ringArea(poly))) / (4 - Math.PI)) // the bbox minus four quarter-circle cuts
+      expect(r / Math.min(w, d)).toBeGreaterThanOrEqual(0.14); expect(r / Math.min(w, d)).toBeLessThanOrEqual(0.26)
     }
   })
   it('no pond is within 3 % of an ellipse', () => {

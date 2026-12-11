@@ -97,18 +97,13 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
   const drawLobes = () => {
     for (let n = Math.max(rng.int(2, 4), formal ? 3 : 0), i = 0; i < n; i++) { const lf = i ? 0.6 + rng.next() * 0.35 : 0.7 + rng.next() * 0.3, wf = 0.15 + rng.next() * 0.2, sg = rng.next() < 0.5 ? -1 : 1, da = (i ? 40 + rng.next() * 70 : rng.next() * 30) * (Math.PI / 180), ov = 0.25 + rng.next() * 0.15; lobeDraws.push({ lf, wf, sg, da, ov }) }
   }
-  // the formal basin: one clear figure in the middle of the ring, right angles only, no smoothing. Four figures: a rectangle, a rectangle with a cross arm, an L in one corner, two parallel arms joined at one end (fill 40-60 % of the inside of the ring)
+  // the formal basin: one rectangle with rounded corners (radius 15-25 % of the short side) in the middle of the ring, never an L or a T
   const formalFigure = (f: number): Pt[] | null => {
     const m = h + CLEAR + 0.3, x0 = LOOP_INSET * box.w + m, x1 = box.w - LOOP_INSET * box.w - m, y0 = LOOP_INSET * box.d + m, y1 = box.d - LOOP_INSET * box.d - m
-    const W = (x1 - x0) * f, D = (y1 - y0) * f, k = (lobeDraws[0].sg > 0 ? 2 : 0) + (lobeDraws[1].sg > 0 ? 1 : 0), u = lobeDraws[2].lf // u 0.7..1.0
-    const R = (ax: number, ay: number, bx: number, by: number): Geom => [ring(rect(ax, ay, bx, by))]
-    const X = cx - W / 2, Y = cy - D / 2
-    const parts: Geom[] = k === 0 ? [R(cx - 0.45 * W * u, cy - 0.4 * D * u, cx + 0.45 * W * u, cy + 0.4 * D * u)]
-      : k === 1 ? [R(cx - W / 2, cy - 0.17 * D, cx + W / 2, cy + 0.17 * D), R(cx - 0.17 * W, cy - D / 2, cx + 0.17 * W, cy + D / 2)]
-      : k === 2 ? [R(X, (lobeDraws[0].sg * lobeDraws[2].sg) > 0 ? Y : Y + 0.6 * D, X + W, (lobeDraws[0].sg * lobeDraws[2].sg) > 0 ? Y + 0.4 * D : Y + D), R(lobeDraws[2].sg > 0 ? X : X + 0.6 * W, Y, lobeDraws[2].sg > 0 ? X + 0.4 * W : X + W, Y + D)]
-      : [R(X, Y, X + W, Y + 0.3 * D), R(X, Y + 0.7 * D, X + W, Y + D), R(X, Y, X + 0.3 * W, Y + D)]
-    const rings = solids(parts.reduce((a, b) => union(a, b), parts[0]) as Array<[number, number][][]>)
-    return rings.length ? world(rings.reduce((a, b) => (Math.abs(ringArea(b)) > Math.abs(ringArea(a)) ? b : a))) : null
+    const W = (x1 - x0) * f, D = (y1 - y0) * f
+    const u = lobeDraws[2].lf, v = lobeDraws[1].lf // u 0.7..1.0 sizes the pond, v 0.6..0.95 the corner radius
+    const hw = 0.45 * W * u, hd = 0.4 * D * u, r = (0.15 + 0.1 * ((v - 0.6) / 0.35)) * 2 * Math.min(hw, hd) // 15-25 % of the short side
+    return world(rrect(cx - hw, cy - hd, cx + hw, cy + hd, r))
   }
   // the lobed shore at spot (mx, my), every length scaled by f: rotated rectangles joined end to end, unioned, the largest ring, one corner cut (none for the formal basin: its rectangles turn 90 degrees, so every corner stays right-angled)
   const lobed = (f: number, mx: number, my: number): Pt[] | null => {
