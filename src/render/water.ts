@@ -91,7 +91,7 @@ function bandsOf(t: Terrain): Band[] {
     const parts = [...byId].map(([id, ps]) => ({ id, band: difference(ps, near).filter((p) => area(p) > 1) })).filter((x) => x.band.length)
     if (!parts.length) continue
     const [b0, ...br] = parts.map((x) => x.band), merged = union(b0, ...br).map((p) => p.map((r) => simplifyRing(r, SIMPLIFY_M)))
-    out.push({ id: parts[0].id, inset: d, d: polyD(merged) })
+    out.push({ id: 'all', inset: d, d: polyD(merged) })
   }
   bandMemo.set(t, out)
   return out
@@ -145,10 +145,11 @@ function renderStreams(model: SectorModel, theme: Theme): string[] {
     if (!widths.has(w)) widths.set(w, [])
     widths.get(w)!.push(lineD(s.centre))
   }
-  const out: string[] = [], layer = (kind: string, color: string, grow: number) => { for (const [w, ds] of widths) out.push(`<path data-water-kind="${kind}" d="${ds.join(' ')}" fill="none" stroke="${color}" stroke-width="${w + grow}" stroke-linecap="round" stroke-linejoin="round"/>`) }
-  layer('stream-verge', theme.lot.green, 2 * STREAM_VERGE_M)
-  layer('stream-bank', theme.bank.quay, 2)
-  layer('stream', theme.waterRiver, 0)
+  const out: string[] = [], layer = (kind: string, color: string, grow: number, land: boolean) => { for (const [w, ds] of widths) out.push(`<path data-water-kind="${kind}" d="${ds.join(' ')}" fill="none" stroke="${color}" stroke-width="${w + grow}" stroke-linecap="${land ? 'butt' : 'round'}" stroke-linejoin="round"${land ? ' clip-path="url(#land-clip)"' : ''}/>`) }
+  // verge and bank lie on land only (butt ends: at a mouth the bank stops where breakAtMouths cut the river bank line), the water itself runs on into the river
+  layer('stream-verge', theme.lot.green, 2 * STREAM_VERGE_M, true)
+  layer('stream-bank', theme.bank.quay, 2, true)
+  layer('stream', theme.waterRiver, 0, false)
   return out
 }
 

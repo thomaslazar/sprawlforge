@@ -13,7 +13,7 @@ import { GARAGE_GAP, ROW_FABRICS } from '../lots/parking'
 import { accessPaths, connectedOrStub, detourFaults, distToRing, droppedEnd, extensionFaults, insideOrOn, insideRing, interiorAngles, legAngle, minNonArcEdge, minWidth, nearFacade, obstructedAt, overlapPairs, pairOverlapMax, ringGap, stubDrives, type NetLot } from '../lots/fixtures'
 import { axisOf, drivePoly, edgeContact, entranceFacades, shortEnds } from '../lots/entrance'
 import type { LotOut } from '../lots/layout'
-import { SETBACK, sidesOf, simplifyR1, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
+import { SETBACK, STREAM_VERGE_M, sidesOf, simplifyR1, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 import { CURVED_OR_SLANTED } from '../lots/shapes'
 import { isStripBlock, localOffset } from '../streets/lots'
 import { simplifyFace } from '../streets/graph'
@@ -22,7 +22,7 @@ import { FRONTAGE_ID_PREFIX, RoadIndex } from '../streets/trace'
 import { fractalNoise2D } from '../noise'
 import { R40_KINDS, type Block, type Building, type Lot, type Road, ParkingLayout, SectorModel, SectorParams } from '../types'
 import { distToPolyline } from '../geometry'
-import { difference, intersection, type Geom } from '../clip'
+import { difference, intersection, stroke, type Geom } from '../clip'
 import { depthClass } from '../lots/strip-programmes'
 import { simpleParts } from '../lots/strips'
 import { cutPlazas } from '../lots/index'
@@ -977,7 +977,15 @@ describe('highway strip acceptance', () => {
   it.each(three)('%s every strip, sheds and bigbox block >= 3000 m2 is still built (T13)', (_, p) => {
     const m = gen(p), built = new Set(m.buildings.map((b) => b.blockId))
     // a strip block whose main piece is under 8 m deep is a verge, legitimately unbuilt; so is one an open stream runs through (its corridor is no-build)
-    const brook = (b: { footprint: Pt[] }) => m.terrain.streams.some((s) => s.centre.some((q) => pointInRings(q, [b.footprint])))
+    // (exempt only when the corridor really cuts the block, into pieces or taking 15 % of it: a stream clipping a corner does not excuse an empty block;
+    // the generator drops a building in the corridor instead of laying around it, which can leave a cut block bare)
+    const brook = (b: { footprint: Pt[] }) => {
+      const ss = m.terrain.streams.filter((s) => s.centre.length > 1 && s.centre.some((q) => distToPolyline(q, [...b.footprint, b.footprint[0]]) < 60 || pointInRings(q, [b.footprint])))
+      if (!ss.length) return false
+      const ring: [number, number][] = [...b.footprint, b.footprint[0]].map((q) => [q.x, q.y])
+      const left = difference([ring], ...ss.map((s) => stroke(s.centre.map((q): [number, number] => [q.x, q.y]), Math.max(...s.widthM) / 2 + STREAM_VERGE_M)))
+      return left.length > 1 || left.reduce((t, pg) => t + Math.abs(ringArea(pg[0].map(([x, y]) => ({ x, y })))), 0) < 0.85 * Math.abs(ringArea(b.footprint))
+    }
     none('empty strip/sheds/bigbox blocks', m.blocks.filter((b) => ['strip', 'sheds', 'bigbox'].includes(b.style) && Math.abs(ringArea(b.footprint)) >= 3000 && !built.has(b.id) && !brook(b) && !((b.flags.stripDepths?.[0] ?? 99) < 8)).map((b) => `${b.id} ${b.style}`))
   }, 300000)
   it.each(three)('%s no strip lot touches a road strip, FACE_LAP stays 0 (T13)', (_, p) => {

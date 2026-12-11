@@ -372,3 +372,32 @@ export function nearestOnPolyline(p: Pt, line: Pt[]): { dist: number; t01: numbe
   }
   return { dist: best, t01: bestT }
 }
+
+/** the ring (its interior included) lies within `d` of the polyline: a polyline point inside it, an edge crossing it, or an edge within `d` */
+export function ringNearPolyline(ring: Pt[], line: Pt[], d: number): boolean {
+  if (line.some((p) => pointInRings(p, [ring]))) return true
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length]
+    for (let j = 1; j < line.length; j++) {
+      const c = line[j - 1], e = line[j]
+      if (Math.max(a.x, b.x) < Math.min(c.x, e.x) - d || Math.min(a.x, b.x) > Math.max(c.x, e.x) + d || Math.max(a.y, b.y) < Math.min(c.y, e.y) - d || Math.min(a.y, b.y) > Math.max(c.y, e.y) + d) continue
+      if (segmentsIntersect(a, b, c, e) || distToPolyline(a, [c, e]) < d || distToPolyline(b, [c, e]) < d || distToPolyline(c, [a, b]) < d || distToPolyline(e, [a, b]) < d) return true
+    }
+  }
+  return false
+}
+
+/** the ring's centroid, or when a concave ring leaves it outside, the middle of the horizontal chord through the centroid that lies nearest to it */
+export function interiorCentroid(ring: Pt[]): Pt {
+  const c = ringCentroid(ring)
+  if (pointInRings(c, [ring])) return c
+  const xs: number[] = []
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length]
+    if ((a.y > c.y) !== (b.y > c.y)) xs.push(a.x + ((c.y - a.y) / (b.y - a.y)) * (b.x - a.x))
+  }
+  xs.sort((p, q) => p - q)
+  let best: Pt = ring[0], bd = Infinity
+  for (let i = 0; i + 1 < xs.length; i += 2) { const m = (xs[i] + xs[i + 1]) / 2, d = Math.abs(m - c.x); if (d < bd) { bd = d; best = { x: m, y: c.y } } }
+  return best
+}

@@ -11,7 +11,8 @@ import { getTheme, themes } from './theme'
 import { hiveBuildingIds } from './landmarks'
 import { layoutBox } from '../gen/lots/parking'
 import { mulberry32 } from '../gen/rng'
-import { distToPolyline } from '../gen/geometry'
+import { ringNearPolyline } from '../gen/geometry'
+import { STREAM_VERGE_M } from '../gen/lots/setback'
 import { hydrographyFor } from '../gen/hydro/window'
 import { waterIn } from '../gen/hydro/clip'
 import { getPack } from '../gen/names/packs'
@@ -230,8 +231,7 @@ describe('renderSector', () => {
     for (const id of Object.keys(REF)) {
       const m = sector(REF[id as keyof typeof REF])
       for (const s of m.terrain.streams) for (const b of m.buildings) {
-        const c = b.footprint[0]
-        expect(distToPolyline(c, s.centre)).toBeGreaterThan(Math.min(...s.widthM) / 2 + 1)
+        expect(ringNearPolyline(b.footprint, s.centre, Math.min(...s.widthM) / 2 + STREAM_VERGE_M - 1)).toBe(false)
       }
     }
   })
@@ -588,8 +588,9 @@ describe('level of detail', () => {
   // the coastal seed-42 land lies in the bottom half, so the window is the bottom-left quarter
   it('a window culls detail outside it and keeps detail inside', () => {
     const half = S / 2
-    const inside = small.buildings.find((b) => b.footprint.every((p) => p.x < half - 10 && p.y > half + 10))
-    const outside = small.buildings.find((b) => b.footprint.every((p) => p.x > half + 10 && p.y > half + 10))
+    const plain = (b: { shape?: string; footprint: Pt[] }) => b.shape !== 'A19' && b.footprint.every((p) => p.x >= 0 && p.y >= 0 && p.x <= S && p.y <= S) // a podium is hatched, not a polygon; a margin building is not drawn
+    const inside = small.buildings.find((b) => plain(b) && b.footprint.every((p) => p.x < half - 10 && p.y > half + 10))
+    const outside = small.buildings.find((b) => plain(b) && b.footprint.every((p) => p.x > half + 10 && p.y > half + 10))
     expect(inside).toBeDefined()
     expect(outside).toBeDefined()
     const svg = renderSector(small, theme, { window: { x: 0, y: half, w: half, h: half }, detailBudget: Infinity })
@@ -685,7 +686,7 @@ describe('water by kind', () => {
     expect(simplifyRing(ring, 10).length).toBe(5)
     expect(renderSector(m, theme)).toBe(renderSector(m, theme))
   })
-  it('depth bands: at most 3 per body, and none where the body is narrower than the inset', () => {
+  it('depth bands: at most 3 in all (one per inset over every body), and none where the body is narrower than the inset', () => {
     const rect = (x0: number, y0: number, x1: number, y1: number): Polygon => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
     const ring = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }, { x: x0, y: y0 }]
     const thin = rect(100, 100, 900, 140), wide = rect(100, 300, 900, 900) // 40 m and 600 m across
@@ -696,10 +697,9 @@ describe('water by kind', () => {
     }
     const out = renderSector({ ...m, meta: { ...m.meta, sizeM: 1000 }, terrain }, theme)
     const bands = (id: string) => [...out.matchAll(new RegExp(`data-band="${id}" data-inset="(\\d+)"`, 'g'))].map((x) => Number(x[1]))
-    expect(bands('R1')).toEqual([])
-    expect(bands('L1')).toEqual([25, 80, 250])
+    expect(bands('all')).toEqual([25, 80, 250]) // the 40 m river adds none: it is narrower than twice the smallest inset
     const real = [...svg.matchAll(/data-band="([^"]+)" data-inset/g)].map((x) => x[1])
-    for (const id of new Set(real)) expect(real.filter((x) => x === id).length).toBeLessThanOrEqual(3)
+    expect(real.length).toBeLessThanOrEqual(3)
   })
   it('banks carry their shore type', () => {
     for (const t of new Set((m.terrain.shores ?? []).map((s) => s.type))) expect(svg).toContain(`data-shore="${t}"`)

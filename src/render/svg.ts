@@ -271,6 +271,9 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   // strip blocks (highway strip): programme and piece depths for the uicheck, invisible
   if (detail && interactive) for (const b of model.blocks) if (b.flags.stripDepths && keep(b.footprint)) out.push(`<path data-strip="${b.flags.stripProgramme ?? ''}" data-depths="${b.flags.stripDepths.join(',')}" d="${ringD(b.footprint)}" fill="none" stroke="none"/>`)
 
+  // open streams over the lots, under compounds, buildings and landmarks (the lots stand clear of the corridor; a landmark ground is drawn over it)
+  out.push(...streamEls)
+
   renderCompounds(model, theme, out)
 
   const hive = hiveBuildingIds(model)
@@ -312,8 +315,6 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     out.push(`<path data-details="1" d="${detailD}" fill="none" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
 
   renderLandmarks(model, theme, out, interactive)
-
-  out.push(...streamEls)
 
   // streets → arterials → ramps; the highway itself is drawn per level by
   // renderHighway once it has segments
