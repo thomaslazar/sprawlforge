@@ -178,7 +178,7 @@ function offOnce(roads: Road[], terrain: Terrain, fixed: Pt[][], sizeM: number):
         if (w > 0 && trig.hypot(v.x, v.y) * w > bw) { bw = trig.hypot(v.x, v.y) * w; best = { x: v.x * w, y: v.y * w } }
       })
       // a shift never leaves the frame: an end on the window edge slides along it
-      const q = best && !fixed.some((l) => distToPolyline(p, l) <= JOIN_M) ? { x: Math.max(0, Math.min(sizeM, p.x + (best as Pt).x)), y: Math.max(0, Math.min(sizeM, p.y + (best as Pt).y)) } : p
+      const q = best && !fixed.some((l) => distToPolyline(p, l) <= JOIN_M) ? { x: clampFrame(p.x + (best as Pt).x, sizeM), y: clampFrame(p.y + (best as Pt).y, sizeM) } : p
       // a road end shifted into the band of another shore (the corner of a concave coast) stays: the end would run along that shore instead
       const n2 = q !== p && (i === 0 || i === pts.length - 1) ? grid.nearest(q) : null
       return n2 && n2.d < need(n2.clear) - 1 ? p : q
@@ -211,6 +211,9 @@ function offOnce(roads: Road[], terrain: Terrain, fixed: Pt[][], sizeM: number):
     return (!a && !b) || sharpest(pts) > Math.max(sharpest(m.points), MAX_TURN) ? m : { ...m, points: pts }
   })
 }
+
+/** v kept within [0, sizeM]; no frame (sizeM infinite) keeps it as is */
+const clampFrame = (v: number, sizeM: number) => (Number.isFinite(sizeM) ? Math.max(0, Math.min(sizeM, v)) : v)
 
 /** the polyline with no segment longer than RESAMPLE m (its own vertices kept) */
 function resample(pts: Pt[]): Pt[] {
