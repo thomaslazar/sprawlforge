@@ -107,7 +107,8 @@ export function buildable(footprint: Pt[], setbacks: number[]): Pt[][] {
   }
   return unionPositive(out.map((q) => [q.x, q.y]))
     .map((poly) => poly[0].slice(0, -1).map(([x, y]) => ({ x, y })))
-    .filter((r) => ringArea(r) >= MIN_PIECE)
+    // an inset is never bigger than its footprint: a sliver ring (S42 B6210, a 4-vertex triangle of 0.2 m2) offsets to a big polygon past the land edge, in the water
+    .filter((r) => ringArea(r) >= MIN_PIECE && ringArea(r) <= Math.abs(ringArea(footprint)))
 }
 
 export interface Side { pts: Pt[]; chord: [Pt, Pt]; setback: number }

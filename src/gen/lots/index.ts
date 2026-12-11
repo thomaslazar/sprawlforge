@@ -117,6 +117,15 @@ export function fillLots(
 
   /** numbers the lots, gates their buildings and appends everything */
   const emit = (block: Block, district: District, fabric: BlockStyle, ctx: BlockCtx, out: LotOut[]): void => {
+    // a lot never leaves its block's footprint (the block ∩ land): one with a vertex past it is cut back to it (a yard 72 m out over the sea, S42 B15902)
+    const closed = [...block.footprint, block.footprint[0]]
+    out = out.flatMap((l): LotOut[] => {
+      if (l.parking || l.poly.every((q) => pointInRings(q, [block.footprint]) || distToPolyline(q, closed) <= 0.05)) return [l]
+      return intersection([toRing(ccw(l.poly))], [toRing(ccw(block.footprint))]).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => {
+        const bs = l.buildings.filter((b) => pointInRings(ringCentroid(b.footprint), [poly]))
+        return { ...l, poly, buildings: bs, kind: l.buildings.length && !bs.length ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
+      })
+    })
     // every lot ring made simple; a ring that falls apart keeps its buildings on the part holding their centroid, the other parts become fillers
     const parts = out.flatMap((l): Array<LotOut & { dirty?: boolean }> => {
       const ps = simpleParts(ccw(l.poly))

@@ -96,3 +96,10 @@ describe('setback per side', () => {
     expect(boxOf(rest[0][0].map(([x, y]) => ({ x, y }))).x1).toBeCloseTo(600, 3)
   })
 })
+
+describe('buildable never leaves its footprint', () => {
+  it('a sliver ring (S42 B6210: 4 vertices, 0.2 m2) has no piece', () => {
+    const sliver = [{ x: 3009.18, y: 1293.78 }, { x: 3037.912, y: 1308.074 }, { x: 3003.816, y: 1291.112 }, { x: 3003.817, y: 1291.112 }]
+    expect(buildable(sliver, sliver.map(() => 7.5))).toEqual([])
+  })
+})
