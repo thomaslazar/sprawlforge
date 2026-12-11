@@ -1,5 +1,5 @@
 import { difference, intersection, stroke, union, type Polygon, type Ring } from '../gen/clip'
-import { polylineLength, ringArea, slicePolyline, type Pt } from '../gen/geometry'
+import { polylineLength, ringArea, ringsContainsFn, slicePolyline, type Pt } from '../gen/geometry'
 import * as trig from '../gen/math'
 import { quayReturns } from '../gen/hydro/returns'
 import type { SectorModel, Terrain } from '../gen/types'
@@ -102,6 +102,7 @@ const SYMBOL = {
   marshTuftM: 14, marshTuft: '0.9 1.1 0.9 1.1 0.9 9.8', marshDash: '4 3', marshDashM: 1.2, // grass tufts of three strokes 7 m long on the land, and dashes on the edge
   beachM: 9, beachDots: '0 3.2', beachDotM: 1.4,
   rockM: 2.4, rockDash: '9 4.5',
+  culvertM: 1.2, culvertDash: '6 3',
 } as const
 
 /** bank strokes by shore type (one or two paths per type, drawn over land) and streams (strokes, under the roads that follow) */
@@ -129,13 +130,42 @@ export function renderBanks(model: SectorModel, theme: Theme, out: string[]): vo
   }
   const ret = quayReturns(model.terrain.shores ?? [], model.terrain.land)
   if (ret.length) out.push(`<path data-shore-return="quay" d="${ret.map(lineD).join(' ')}" fill="none" stroke="${b.quay}" stroke-width="${S.quayM}" stroke-linecap="round"/>`)
-  const widths = new Map<number, string[]>()
+  const built = ringsContainsFn(model.lots.filter((l) => l.kind === 'building' || l.kind === 'yard' || l.kind === 'parking').map((l) => l.poly.map((p) => [p.x, p.y] as [number, number])))
+  const open = ringsContainsFn(model.lots.filter((l) => l.kind === 'green' || l.kind === 'plaza' || l.kind === 'pool').map((l) => l.poly.map((p) => [p.x, p.y] as [number, number])))
+  const widths = new Map<number, string[]>(), buried: string[] = []
   for (const s of model.terrain.streams ?? []) {
     if (s.centre.length < 2) continue
     const w = Math.max(1.5, Math.round((s.widthM.reduce((a, b) => a + b, 0) / s.widthM.length) * 2) / 2)
-    widths.set(w, [...(widths.get(w) ?? []), lineD(s.centre)])
+    for (const run of culverts(s.centre, built, open)) (run.buried ? buried : widths.get(w) ?? widths.set(w, []).get(w)!).push(lineD(run.pts))
   }
   for (const [w, ds] of widths) out.push(`<path data-water-kind="stream" d="${ds.join(' ')}" fill="none" stroke="${theme.waterRiver}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`)
+  if (buried.length) out.push(`<path data-water-kind="culvert" d="${buried.join(' ')}" fill="none" stroke="${b.quay}" stroke-width="${S.culvertM}" stroke-dasharray="${S.culvertDash}"/>`)
+}
+
+/** a stream cut into runs that are culverted (under built lots: building, yard, parking; a gap such as a street between two buried stretches is buried too) or open (green, plaza, unbuilt land) */
+export function culverts(centre: Pt[], built: (p: Pt) => boolean, open: (p: Pt) => boolean): { pts: Pt[]; buried: boolean }[] {
+  const pts: Pt[] = [centre[0]]
+  for (let i = 1; i < centre.length; i++) {
+    const a = centre[i - 1], b = centre[i], k = Math.max(1, Math.ceil(trig.hypot(b.x - a.x, b.y - a.y) / 3))
+    for (let j = 1; j <= k; j++) pts.push({ x: a.x + ((b.x - a.x) * j) / k, y: a.y + ((b.y - a.y) * j) / k })
+  }
+  const state = pts.map((p) => (built(p) ? 1 : open(p) ? 0 : -1))
+  for (let i = 0, from = -1; i <= state.length; i++) {
+    if (i < state.length && state[i] === -1) { if (from < 0) from = i; continue }
+    if (from >= 0) {
+      const before = from > 0 ? state[from - 1] : -1, after = i < state.length ? state[i] : -1
+      const v = before === 1 && after === 1 ? 1 : 0
+      for (let k = from; k < i; k++) state[k] = v
+      from = -1
+    }
+  }
+  const runs: { pts: Pt[]; buried: boolean }[] = []
+  for (let i = 0; i < pts.length; i++) {
+    const cur = runs[runs.length - 1], b = state[i] === 1
+    if (cur && cur.buried === b) cur.pts.push(pts[i])
+    else { runs.push({ pts: cur ? [cur.pts[cur.pts.length - 1], pts[i]] : [pts[i]], buried: b }) }
+  }
+  return runs.filter((r) => r.pts.length > 1)
 }
 
 /** pole of inaccessibility of a polygon (even-odd over all rings): the point farthest from every edge, found by a coarse grid and five refinements */
