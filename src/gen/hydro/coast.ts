@@ -45,7 +45,7 @@ export function estuaryWidths(r: Reach, e: Estuary): number[] {
 
 /** The stretch refined to downToM (H from its type, amplitude from the stretch); ends stay put, so neighbours still join. */
 export function refineStretch(s: CoastStretch, seed: number, downToM: number): Pt[] {
-  return s.ampM ? refine(s.line, s.id, seed, { downToM, H: COAST_H[s.type], ampM: s.ampM }) : s.line.slice()
+  return s.ampM ? refine(s.line, s.id, seed, { downToM, H: s.bay ? Math.min(COAST_H[s.type], COAST_H.marsh) : COAST_H[s.type], ampM: s.ampM }) : s.line.slice()
 }
 
 /** marching squares on the padded cell-centre lattice (pad replicates the border): oriented lines with sea (f < 0) on the left of travel */
@@ -302,7 +302,7 @@ export function buildCoast(seed: number, p: MetroWaterParams, elev: ReturnType<t
     const cv = elev.coveAtPt?.(m), inBay = !!elev.natural && part.some(q => elev.natural!(q))
     if (cv && ((elev.bayType === 'lagoon' && cv.sd < 200 && cv.cu > BARRIER_M - 150) || (elev.bayType === 'bight' && cv.sd < 200 && cv.cu > 0.55 * cv.head))) type = 'marsh'
     const segs = part.slice(1).map((q, k) => hyp(q, part[k])).sort((x, y) => x - y), med = segs[segs.length >> 1]
-    coast.push({ id, line: part, type, ampM: Math.max(AMP[type] * med * (0.6 + 0.8 * clamp(z / 20, 0, 1)) * (0.85 + 0.3 * srng.next()), inBay ? BAY_AMP * med : 0) })
+    coast.push({ id, line: part, type, ampM: Math.max(AMP[type] * med * (0.6 + 0.8 * clamp(z / 20, 0, 1)) * (0.85 + 0.3 * srng.next()), inBay ? BAY_AMP * med : 0), ...(inBay ? { bay: true } : {}) })
   }
   settle(coast, seed)
   // --- islands: contour components (land inside) plus rock chains off high-ground stretches
