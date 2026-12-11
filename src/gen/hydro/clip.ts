@@ -6,7 +6,7 @@ import type { ReachSlice, ShoreSlice, Terrain } from '../types'
 import { refineStretch, estuaryWidths } from './coast'
 import { refineIsland, refineLake } from './lakes'
 import { bodiesIn } from './bodies'
-import { meanderStream, outsideWater } from './streams'
+import { meanderStream, outsideWater, STREAM_AMP_M } from './streams'
 import { METRO_SIZE, type Hydrography, type Reach, type ShoreType, type WaterBody } from './types'
 
 const MIN_M2 = 1
@@ -170,7 +170,7 @@ function reachesIn(h: Hydrography, rect: Rect): { reaches: ReachSlice[]; streams
   const est = new Map(h.estuaries.map(e => [e.reachId, e]))
   for (const r of h.reaches) {
     const e = est.get(r.id), widthM = e ? estuaryWidths(r, e) : r.widthM
-    if (!meets(box(r.centre, Math.max(...widthM) / 2 + 2), rect)) continue
+    if (!meets(box(r.centre, Math.max(...widthM) / 2 + 2 + (r.asLine ? STREAM_AMP_M : 0)), rect)) continue // a stream's meander swings up to STREAM_AMP_M off its grid course
     const kind = r.asLine ? 'stream' : r.programme === 'canalised' ? 'canal' : 'river'
     for (const p of clipLine(r.asLine ? meanderStream(r.id, h.metroSeed, r.centre) : r.centre, widthM, rect)) (r.asLine ? streams : reaches).push({ id: r.id, kind, order: r.order, centre: p.pts, widthM: p.w, bank: r.bank })
   }

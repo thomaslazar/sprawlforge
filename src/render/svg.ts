@@ -260,7 +260,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     )
   }
 
-  renderBanks(model, theme, out)
+  const culvertEl = renderBanks(model, theme, out)
 
   if (interactive) out.push(DETAIL_MARK)
   for (const k of detail ? (['yard', 'plaza', 'green', 'pool', 'parking'] as const) : []) {
@@ -312,6 +312,8 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     out.push(`<path data-details="1" d="${detailD}" fill="none" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
 
   renderLandmarks(model, theme, out, interactive)
+
+  if (culvertEl) out.push(culvertEl)
 
   // streets → arterials → ramps; the highway itself is drawn per level by
   // renderHighway once it has segments

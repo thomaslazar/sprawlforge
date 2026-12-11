@@ -3,7 +3,7 @@ import { ringsContainsFn, type Pt } from '../geometry'
 import * as trig from '../math'
 import type { MultiPolygon } from '../clip'
 
-const AMP_M = 42 // lateral swing at most, well inside the 250 m drainage cell
+export const STREAM_AMP_M = 42 // lateral swing at most, well inside the 250 m drainage cell
 const KNOT_M = [130, 340] as const // distance between bend apexes
 const FADE_M = 150 // the ends are pinned: the offset grows in over this length
 
@@ -33,7 +33,7 @@ export function meanderStream(id: string, seed: number, centre: Pt[]): Pt[] {
   const H = 6 // tangent from the vertices 6 either side
   return centre.map((p, i) => {
     const a = centre[Math.max(0, i - H)], b = centre[Math.min(n - 1, i + H)], l = trig.hypot(b.x - a.x, b.y - a.y) || 1
-    const d = AMP_M * at(arc[i]) * Math.min(1, arc[i] / FADE_M, (L - arc[i]) / FADE_M)
+    const d = STREAM_AMP_M * at(arc[i]) * Math.min(1, arc[i] / FADE_M, (L - arc[i]) / FADE_M)
     return { x: p.x - ((b.y - a.y) / l) * d, y: p.y + ((b.x - a.x) / l) * d }
   })
 }

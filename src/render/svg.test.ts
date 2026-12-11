@@ -208,8 +208,20 @@ describe('renderSector', () => {
     const m = sector(REF.arcology)
     const svg = renderSector(m, getTheme('neon'))
     const sh = svg.indexOf('data-bridge-shadow'), bank = svg.indexOf('data-shore=')
-    if (sh < 0 || bank < 0) return // ref map without a bridge over banked water
-    expect(sh).toBeLessThan(bank)
+    expect(sh).toBeGreaterThanOrEqual(0) // REF.arcology has bridge decks over banked water
+    expect(bank).toBeGreaterThanOrEqual(0)
+    expect(sh).toBeLessThan(bank) // the shadow is clipped to water, so it also sits under the lots and roads: harmless
+  })
+
+  it('culvert dashes are drawn after the lots and before the roads', () => {
+    for (const id of Object.keys(REF)) {
+      const svg = renderSector(sector(REF[id as keyof typeof REF]), getTheme('neon')), c = svg.indexOf('data-water-kind="culvert"')
+      if (c < 0) continue
+      expect(c).toBeGreaterThan(svg.indexOf('data-lots="yard"'))
+      expect(c).toBeLessThan(svg.indexOf(`stroke="${getTheme('neon').road.street}"`))
+      return
+    }
+    throw new Error('no REF map has a culvert')
   })
 
   it('a quay wall that ends on another kind of shore is drawn with its return inland', () => {

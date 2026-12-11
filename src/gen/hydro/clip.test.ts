@@ -4,6 +4,7 @@ import type { Polygon } from '../clip'
 import { ringArea, type Pt, type Rect } from '../geometry'
 import { buildHydrography, sectorWater, waterIn } from './index'
 import { outsideConvex } from './clip'
+import { meanderStream } from './streams'
 import type { MetroWaterParams } from './types'
 import type { ResolvedTerrain } from './tags'
 import type { Terrain } from '../types'
@@ -192,5 +193,19 @@ describe('outsideConvex', () => {
   it('keeps a line that never enters, and drops one that is wholly inside', () => {
     expect(outsideConvex([{ x: 0, y: 80 }, { x: 300, y: 80 }], rect)).toHaveLength(1)
     expect(outsideConvex([{ x: 120, y: 10 }, { x: 180, y: 20 }], rect)).toEqual([])
+  })
+})
+
+describe('streams are window independent', () => {
+  it('a window the meander swings into (but the grid course misses) still gets the stream', () => {
+    const h0 = buildHydrography(2, params(2)), proto = h0.reaches.find(q => q.asLine) ?? h0.reaches[0]
+    // a straight grid course: its box is a hairline, so every swing of the meander lies outside it
+    const centre = Array.from({ length: 60 }, (_, i) => ({ x: 6000 + i * 25, y: 6000 }))
+    const r = { ...proto, id: 'RZ', asLine: true, centre, widthM: centre.map(() => 6), banks: [] }
+    const h = { ...h0, reaches: [r], estuaries: [] }
+    const m = meanderStream(r.id, h.metroSeed, centre), at = m.reduce((b, p, i) => (Math.abs(p.y - 6000) > Math.abs(m[b].y - 6000) ? i : b), 0)
+    expect(Math.abs(m[at].y - 6000)).toBeGreaterThan(20)
+    const rect = { x: m[at].x - 5, y: m[at].y - 5, w: 10, h: 10 }
+    expect(waterIn(h, rect).streams?.some(q => q.id === 'RZ')).toBe(true)
   })
 })

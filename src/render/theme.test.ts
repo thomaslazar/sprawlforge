@@ -51,7 +51,9 @@ describe('district tints', () => {
         const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
         expect(b, `${t.id} ${z}`).toBeLessThanOrEqual(Math.max(r, g))
       }
-      expect(new Set(Object.values(t.districtFill)).size, t.id).toBe(6)
+      const rgb = Object.entries(t.districtFill).map(([z, c]) => [z, [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))] as const)
+      for (let i = 0; i < rgb.length; i++) for (let j = i + 1; j < rgb.length; j++)
+        expect(Math.max(...rgb[i][1].map((v, k) => Math.abs(v - rgb[j][1][k]))), `${t.id} ${rgb[i][0]} vs ${rgb[j][0]}`).toBeGreaterThanOrEqual(6) // a visible gap between every pair
     }
   })
 })

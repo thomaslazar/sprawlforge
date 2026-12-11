@@ -105,8 +105,8 @@ const SYMBOL = {
   culvertM: 1.2, culvertDash: '6 3',
 } as const
 
-/** bank strokes by shore type (one or two paths per type, drawn over land) and streams (strokes, under the roads that follow) */
-export function renderBanks(model: SectorModel, theme: Theme, out: string[]): void {
+/** bank strokes by shore type (one or two paths per type, drawn over land) and open streams; returns the culvert path element ('' when none) */
+export function renderBanks(model: SectorModel, theme: Theme, out: string[]): string {
   const by = new Map<string, string[]>()
   for (const s of model.terrain.shores ?? []) if (s.line.length > 1) by.set(s.type, [...(by.get(s.type) ?? []), lineD(s.line)])
   const b = theme.bank, S = SYMBOL, land = 'clip-path="url(#land-clip)"'
@@ -139,7 +139,8 @@ export function renderBanks(model: SectorModel, theme: Theme, out: string[]): vo
     for (const run of culverts(s.centre, built, open)) (run.buried ? buried : widths.get(w) ?? widths.set(w, []).get(w)!).push(lineD(run.pts))
   }
   for (const [w, ds] of widths) out.push(`<path data-water-kind="stream" d="${ds.join(' ')}" fill="none" stroke="${theme.waterRiver}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`)
-  if (buried.length) out.push(`<path data-water-kind="culvert" d="${buried.join(' ')}" fill="none" stroke="${b.quay}" stroke-width="${S.culvertM}" stroke-dasharray="${S.culvertDash}"/>`)
+  // returned, not drawn: the caller puts it after the lots and before the roads (visible over yards and parking, hidden by streets)
+  return buried.length ? `<path data-water-kind="culvert" d="${buried.join(' ')}" fill="none" stroke="${b.quay}" stroke-width="${S.culvertM}" stroke-dasharray="${S.culvertDash}"/>` : ''
 }
 
 /** a stream cut into runs that are culverted (under built lots: building, yard, parking; a gap such as a street between two buried stretches is buried too) or open (green, plaza, unbuilt land) */
