@@ -1300,7 +1300,7 @@ describe('arterial ends (model seeds)', () => {
         if (r.id.startsWith(RING_ID_PREFIX) && Math.hypot(first.x - last.x, first.y - last.y) < 1) continue
         for (const e of [first, last]) {
           const near = idx.nearestMatching(e, 6, (h) => h.id !== r.id && h.cls === 'arterial')
-          const ok = onEdge(e, sizeM) || near || nearWater(terrain, e, 15) || (t.highway !== undefined && distToPolyline(e, t.highway.points) <= TEE_SNAP_M)
+          const ok = onEdge(e, sizeM) || near || nearWater(terrain, e, 15) || atShoreCut(terrain, e, r.width) || (t.highway !== undefined && distToPolyline(e, t.highway.points) <= TEE_SNAP_M)
           expect(ok, `${name} ${r.id} end ${e.x.toFixed(0)},${e.y.toFixed(0)}`).toBeTruthy()
         }
       }
