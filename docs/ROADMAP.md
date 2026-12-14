@@ -462,6 +462,12 @@ are one round of their own, after the building pass:
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never
     joined (`bridges.ts` `markWetSpans`, then `shoreclear.ts`).
+  - R19 shore structure (REF smoke, 2026-12-14): `join` "shore end in the open"
+    (1 hit, REF.water I5630_1) and `over open water` (3 hits, REF.water
+    I5630_0/_1): a 0.2 m sliver island whose shore puts water on both sides;
+    `sliver` "water ring narrower than 1 m" (1 hit each on REF.bay and
+    REF.planned): a hairline water ring left by the river/sea clip. Cause not
+    local (hydro clip + island refine); `spike` has no hits and is an error.
   - R14 "land block street-sized" (1 hit, seed 1668926485 B1702): an untraced
     61 432 m2 face left whole (`generate.ts:134,147-158,321`).
   - R16 "parking entry with no street in reach" (31 hits on 14 maps): entries
