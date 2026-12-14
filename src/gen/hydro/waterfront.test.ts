@@ -55,6 +55,7 @@ describe('waterfront', () => {
       })
       for (const c of wf.coast) if (c.type === 'basin') expect(wf.basins.some(b => b.id === c.id + 'b')).toBe(true)
     }
+    expect(n, 'no basin over the sweep: nothing was checked').toBeGreaterThan(0)
   })
 
   it('a canalised reach keeps its end nodes; streams and estuary reaches never canalise', () => {
@@ -70,6 +71,7 @@ describe('waterfront', () => {
         expect(r.bank).toBe('quay'); expect(new Set(r.widthM).size).toBe(1); expect(r.widthM.length).toBe(r.centre.length)
       })
     }
+    expect(n, 'no canalised reach over the sweep: nothing was checked').toBeGreaterThan(0)
   })
 
   it('canalised chords cross no reach that does not share a node with them', () => {
@@ -144,5 +146,6 @@ describe('coast geometry (task 19b)', () => {
         if (before > 0) expect(after, `seed ${sd} ${r.id}`).toBeGreaterThan(0)
       }
     }
+    expect(basins, 'no basin over the sweep: nothing was checked').toBeGreaterThan(0); expect(mouths, 'no river met the shore: nothing was checked').toBeGreaterThan(0)
   })
 })

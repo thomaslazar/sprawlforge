@@ -408,13 +408,14 @@ describe('lots and details', () => {
 
 describe('landmarks', () => {
   it('landmark details are drawn', { timeout: 300000 }, () => {
-    const m = sector(REF.river)
-    const l = m.landmarks.find((x) => x.details.length > 0)
+    const base0 = sector(REF.river)
+    // a hand-built landmark with details, so the check never depends on what the map holds
+    const l = { id: 'LMKX', kind: 'park', name: 'Fixture', blockId: base0.blocks[0].id, districtId: base0.blocks[0].districtId, center: { x: 130, y: 130 }, angle: 0,
+      ground: [{ x: 100, y: 100 }, { x: 160, y: 100 }, { x: 160, y: 160 }, { x: 100, y: 160 }], details: [[{ x: 111.111, y: 122.222 }, { x: 130, y: 122.222 }]] } as unknown as (typeof base0.landmarks)[number]
+    const m = { ...base0, landmarks: [...base0.landmarks, l] }
     const ia = renderSector(m, getTheme('print'), { interactive: true })
-    if (l) { // whatever map this is: when a landmark carries details they are drawn
-      const d = ia.match(/<path data-details="1" d="([^"]*)"/)![1]
-      expect(d).toContain(`M${Math.round(l.details[0][0].x * 100) / 100},${Math.round(l.details[0][0].y * 100) / 100}L`)
-    }
+    const ds = [...ia.matchAll(/<path data-details="1" d="([^"]*)"/g)].map((x) => x[1]).join(' ')
+    expect(ds).toContain('M111.11,122.22L')
     const sum = [...ia.matchAll(/<path data-buildings="1" data-count="(\d+)"/g)].reduce((a, x) => a + Number(x[1]), 0)
     expect(sum + frontageCount(ia) + podiumCount(ia) + (ia.match(/<polygon points=[^>]*stroke-width="0.5"/g) ?? []).length).toBe(m.buildings.length)
   })

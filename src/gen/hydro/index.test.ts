@@ -12,6 +12,14 @@ const area = (m: clip.MultiPolygon) => m.reduce((t, p) => t + p.reduce((a, r, i)
 const rect = (x: number, y: number, s: number) => ({ x, y, w: s, h: s })
 
 describe('buildHydrography', () => {
+  it('T25: a rebuild after LRU eviction equals the original, character field included', () => {
+    const a = buildHydrography(2, params(2)), pts = Array.from({ length: 20 }, (_, i) => ({ x: i * 1500, y: i * 900 }))
+    for (let s = 11; s < 15; s++) buildHydrography(s, params(s)) // the memo holds 4: push seed 2 out
+    const b = buildHydrography(2, params(2)), strip = ({ character: _c, ...h }: typeof a) => h
+    expect(b).not.toBe(a)
+    expect(strip(b)).toEqual(strip(a))
+    expect(pts.map(b.character)).toEqual(pts.map(a.character))
+  })
   it('is memoised', () => { expect(buildHydrography(4, params(4))).toBe(buildHydrography(4, params(4))) })
 })
 

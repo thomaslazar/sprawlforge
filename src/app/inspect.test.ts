@@ -1,7 +1,7 @@
 import { sector } from '../test/sector.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ringCentroid } from '../gen/geometry'
-import type { Lot, SectorModel } from '../gen/types'
+import type { Landmark, Lot, SectorModel } from '../gen/types'
 import { describeAt, idLine, buildingTitle, landValueLine, parkingLine, buildingParkingLine, ownLotLine } from './inspect'
 import { stateFromSearch } from './params'
 import { materializeTags, resolveTags } from './tags'
@@ -106,11 +106,12 @@ it('a point in a landmark ground picks the landmark', () => {
     expect(r.landmark?.id).toBe(l.id)
     expect(r.arcology).toBeUndefined()
   }
-  const l = model.landmarks.find((x) => x.kind !== 'park' && model.buildings.some((b) => b.blockId === x.blockId && /^F\d/.test(b.shape)))
-  const main = l && model.buildings.find((b) => b.blockId === l.blockId && /^F\d/.test(b.shape))
-  if (l && main) { // the picks below need a landmark with a main building: any map that has one
-    const r = describeAt(model, ringCentroid(main.footprint))!
-    expect(r.landmark?.id).toBe(l.id)
-    expect(r.building?.id).toBe(main.id)
-  }
+  // hand-built: a discounter ground with its main building, and a park ground beside it
+  const lm = (id: string, kind: string, x: number) => ({ id, kind, name: id, blockId: 'BX', districtId: 'DX', center: { x: x + 25, y: -895 }, angle: 0, ground: sq(x, -920, 50), details: [] }) as unknown as Landmark
+  const main = { ...model.buildings[0], id: 'BLDX', blockId: 'BX', footprint: sq(-910, -910, 20) }
+  const m3 = { ...model, blocks: [], lots: [], landmarks: [lm('L1', 'discounter', -920), lm('L2', 'park', -800)], buildings: [main] } as unknown as SectorModel
+  const r = describeAt(m3, ringCentroid(main.footprint))!
+  expect(r.landmark?.id).toBe('L1')
+  expect(r.building?.id).toBe('BLDX')
+  expect(describeAt(m3, { x: -775, y: -895 })?.landmark?.id).toBe('L2')
 })

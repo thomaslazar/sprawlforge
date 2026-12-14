@@ -75,7 +75,7 @@ const survey = (() => {
 describe('buildLakes', () => {
   it('deterministic; ids unique; links point at real reaches; every non-oxbow/quarry lake has an outlet (T14)', () => {
     const v = survey()
-    expect(v.determinism).toBe(true); expect(v.dupIds).toBe(0); expect(v.badLinks).toBe(0); expect(v.badOutlet).toBe(0)
+    expect(v.lakes.length, 'no lake over the sweep: nothing was checked').toBeGreaterThan(0); expect(v.determinism).toBe(true); expect(v.dupIds).toBe(0); expect(v.badLinks).toBe(0); expect(v.badOutlet).toBe(0)
   })
 
   it('outlines are simple at 8 m; natural areas are 0.5-60 ha; quarries are not refined; dam edges stay straight', () => {
