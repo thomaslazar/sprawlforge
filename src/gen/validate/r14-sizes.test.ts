@@ -27,7 +27,8 @@ describe('R14 sizes', () => {
     const m = withBlock(emptyModel(1000), 'B1', sq(300, 300, 100))
     const empty = { ...m, blocks: [{ ...m.blocks[0], style: 'sheds' as const }] }
     expect(run(empty)).toMatchObject([{ rule: 'R14', severity: 'warn' }])
-    expect(run(withBuilding({ ...empty, buildings: [] }, 'b', sq(310, 310, 10)).buildings.length ? { ...withBuilding(empty, 'b', sq(310, 310, 10)), buildings: [{ ...withBuilding(empty, 'b', sq(310, 310, 10)).buildings[0], blockId: 'B1' }] } : empty)).toEqual([])
+    const built = { ...empty, buildings: [{ ...withBuilding(emptyModel(1000), 'b', sq(310, 310, 10)).buildings[0], blockId: 'B1' }] }
+    expect(run(built)).toEqual([])
   })
   it('flags a water ring under 1 m2', () => {
     const m = emptyModel()

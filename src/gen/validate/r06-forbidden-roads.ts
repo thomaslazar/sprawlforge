@@ -64,12 +64,8 @@ export const r06ForbiddenRoads: Rule = {
         const b = bboxOf(r.points)
         if (b.x > rb.x + rb.w || rb.x > b.x + b.w || b.y > rb.y + rb.h || rb.y > b.y + b.h) continue
         let band: Pt | null = null, inside = false, outside = false
-        for (let i = 1; i < r.points.length; i++) {
-          const p0 = r.points[i - 1], p1 = r.points[i], n = Math.max(1, Math.ceil(Math.hypot(p1.x - p0.x, p1.y - p0.y) / 10))
-          for (let k = 0; k <= n; k++) {
-            const q = { x: p0.x + ((p1.x - p0.x) * k) / n, y: p0.y + ((p1.y - p0.y) * k) / n }
-            if (pointInRings(q, [ring.points])) { inside = true; if (!pointInRings(q, [a.plaza])) band ??= q } else outside = true
-          }
+        for (const q of along(r.points, STEP_M)) {
+          if (pointInRings(q, [ring.points])) { inside = true; if (!pointInRings(q, [a.plaza])) band ??= q } else outside = true
         }
         if (band && !(inside && outside)) v(band, [r.id, ring.id], `street ${r.id} enters the ring band of ${ring.id}`)
       }
@@ -113,7 +109,7 @@ export const r06ForbiddenRoads: Rule = {
     const decks = m.roads.filter((r) => r.bridge).map((r) => r.points)
     for (const r of m.roads) {
       if (r.class !== 'arterial' || r.bridge || r.id.startsWith(RING_ID_PREFIX) || !edges.size) continue
-      if (r.points.reduce((n, p, i) => n + (i ? Math.hypot(p.x - r.points[i - 1].x, p.y - r.points[i - 1].y) : 0), 0) < MIN_ALONG_M) continue
+      if (polylineLength(r.points) < MIN_ALONG_M) continue
       let hit: Pt | null = null
       for (let i = 1; i < r.points.length && !hit; i++) {
         const a = r.points[i - 1], b = r.points[i], l = Math.hypot(b.x - a.x, b.y - a.y)

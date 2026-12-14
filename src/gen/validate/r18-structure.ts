@@ -28,7 +28,7 @@ export const r18Structure: Rule = {
       if (ramps.length !== want) v(hw.pts[0], [hw.head.id], `${ramps.length} ramps for crossings that need ${want}`)
     }
     const names = new Map<string, Set<string | null>>()
-    for (const r of m.roads) if (r.id.includes('-b')) names.set(family(r.id), new Set())
+    for (const r of m.roads) if (/-b\d+$/.test(r.id)) names.set(family(r.id), new Set())
     for (const r of m.roads) names.get(family(r.id))?.add(r.name)
     for (const [f, n] of names) if (n.size > 1) v({ x: 0, y: 0 }, [f], `the pieces of ${f} carry ${n.size} names`)
     if (hw) {

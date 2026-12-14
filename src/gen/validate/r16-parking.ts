@@ -1,6 +1,6 @@
 import { pointInRings, ringCentroid, distToPolyline, type Pt } from '../geometry'
 import { fitBox, holds } from '../lots/fitbox'
-import { nearFacade } from '../lots/fixtures'
+import { nearFacade } from '../lots/measure'
 import { SETBACK } from '../lots/setback'
 import type { Lot, ParkingLayout } from '../types'
 import { netOf } from './net'

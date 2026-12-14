@@ -1,6 +1,6 @@
 import { distToPolyline, pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 import { widthOk } from '../lots/fitbox'
-import { minNonArcEdge } from '../lots/fixtures'
+import { minNonArcEdge } from '../lots/measure'
 import { inWater } from '../sector/bridges'
 import type { Rule, Violation } from './types'
 

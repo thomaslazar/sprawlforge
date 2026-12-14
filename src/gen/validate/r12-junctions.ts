@@ -1,7 +1,7 @@
 import { distToPolyline, pointAtT, type Pt } from '../geometry'
 import { inWater } from '../sector/bridges'
 import { courseTangentAt } from '../streets/trace'
-import { endMeetings } from '../streets/testutil'
+import { endMeetings } from '../streets/endmeetings'
 import { highway } from './net'
 import type { Rule, Violation } from './types'
 
