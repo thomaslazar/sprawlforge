@@ -694,6 +694,8 @@ describe('coast-aligned streets', () => {
         const ring = [...b.footprint, b.footprint[0]]
         for (const r of m.roads) {
           if (r.class === 'ramp') continue
+          // a face merged round a shore-cut tip (user 2026-12-14): a road with an end cut back to clear a shore symbol is not a road through it
+          if ([r.points[0], r.points[r.points.length - 1]].some((e) => atShoreCut(m.terrain, e, r.width))) continue
           const pts: Pt[] = [...r.points]
           for (let i = 1; i < r.points.length; i++) pts.push({ x: (r.points[i - 1].x + r.points[i].x) / 2, y: (r.points[i - 1].y + r.points[i].y) / 2 })
           const lim = r.width / 2 + 1
@@ -1379,7 +1381,7 @@ describe('street free ends', () => {
       const stray: string[] = []
       for (const r of m.roads.filter((x) => x.class === 'street')) {
         for (const [i, p] of [r.points[0], r.points[r.points.length - 1]].entries()) {
-          if (onWindowEdge(p, sizeM, 1) || wet(p) || lands.some((poly) => pointInRings(p, [poly]))) continue
+          if (onWindowEdge(p, sizeM, 1) || wet(p) || atShoreCut(m.terrain, p, r.width) || lands.some((poly) => pointInRings(p, [poly]))) continue
           if (idx.nearestMatching(p, 6, (h) => h.id !== r.id)) continue
           const tag = `${r.id}${i ? '>' : '<'}@${Math.round(p.x)},${Math.round(p.y)}`
           free.push(tag)
