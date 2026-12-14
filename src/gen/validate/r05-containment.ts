@@ -1,5 +1,4 @@
-import { pointInRings, ringCentroid } from '../geometry'
-import { footprintTouchPoints } from '../sector/generate'
+import { footprintTouchPoints, pointInRings, ringCentroid } from '../geometry'
 import { insideOrOn, mid } from './poly'
 import type { Rule, Violation } from './types'
 

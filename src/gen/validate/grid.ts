@@ -1,9 +1,13 @@
 import type { Rect } from '../geometry'
 
+const key = (x: number, y: number) => (x + 32768) * 65536 + (y + 32768)
+interface Entry { id: string; b: Rect; stamp: number }
+
 /** uniform grid over bboxes: query returns the ids whose bbox intersects the query box */
 export class GridIndex {
-  private cells = new Map<string, string[]>()
-  private boxes = new Map<string, Rect>()
+  private cells = new Map<number, Entry[]>()
+  private ids = new Set<string>()
+  private stamp = 0
   constructor(private cellM: number) {}
 
   private range(b: Rect) {
@@ -13,25 +17,25 @@ export class GridIndex {
 
   /** ids are shared across rules: prefix them by kind (`water:`, `bld:`, `blk:`, `road:`); a repeated add is a no-op */
   add(id: string, bbox: Rect): void {
-    if (this.boxes.has(id)) return
-    this.boxes.set(id, bbox)
-    const r = this.range(bbox)
+    if (this.ids.has(id)) return
+    this.ids.add(id)
+    const e: Entry = { id, b: bbox, stamp: 0 }, r = this.range(bbox)
     for (let x = r.x0; x <= r.x1; x++)
       for (let y = r.y0; y <= r.y1; y++) {
-        const k = `${x},${y}`
-        const l = this.cells.get(k)
-        if (l) l.push(id); else this.cells.set(k, [id])
+        const k = key(x, y), l = this.cells.get(k)
+        if (l) l.push(e); else this.cells.set(k, [e])
       }
   }
 
   query(bbox: Rect): string[] {
-    const r = this.range(bbox), out = new Set<string>()
+    const r = this.range(bbox), out: string[] = [], s = ++this.stamp
     for (let x = r.x0; x <= r.x1; x++)
       for (let y = r.y0; y <= r.y1; y++)
-        for (const id of this.cells.get(`${x},${y}`) ?? []) {
-          const b = this.boxes.get(id)!
-          if (b.x <= bbox.x + bbox.w && bbox.x <= b.x + b.w && b.y <= bbox.y + bbox.h && bbox.y <= b.y + b.h) out.add(id)
+        for (const e of this.cells.get(key(x, y)) ?? []) {
+          if (e.stamp === s) continue
+          const b = e.b
+          if (b.x <= bbox.x + bbox.w && bbox.x <= b.x + b.w && b.y <= bbox.y + bbox.h && bbox.y <= b.y + b.h) { e.stamp = s; out.push(e.id) }
         }
-    return [...out]
+    return out
   }
 }

@@ -25,4 +25,13 @@ describe('R03 overlap', () => {
     m.landmarks.push(lm('k1', 0), lm('k2', 5))
     expect(run(m)).toHaveLength(1)
   })
+  it('flags two lakes that overlap by more than 1 m2, not pieces of one lake', () => {
+    const lake = (id: string, x: number) => ({ id, kind: 'lake' as const, name: 'n', poly: [sq(x, 0, 10).map((p) => [p.x, p.y] as [number, number])] })
+    const two = (a: string, b: string, dx: number) => { const m = emptyModel(); m.terrain.bodies.push(lake(a, 0), lake(b, dx)); return m }
+    const bad = run(two('L1', 'L2', 5))
+    expect(bad).toHaveLength(1)
+    expect(bad[0]).toMatchObject({ rule: 'R03', severity: 'error', ids: ['L1', 'L2'] })
+    expect(run(two('L1', 'L2', 10))).toEqual([])
+    expect(run(two('L1', 'L1', 5))).toEqual([])
+  })
 })

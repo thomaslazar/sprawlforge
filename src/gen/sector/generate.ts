@@ -1,4 +1,4 @@
-import { bboxOf, boxOf, bspSplit, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
+import { bboxOf, boxOf, footprintTouchPoints, bspSplit, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { generateName, nameLandmarks } from '../names/names'
 import { getPack } from '../names/packs'
@@ -348,11 +348,6 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
 }
 
 /** block -> district by centroid containment, else the first district its footprint touches; a block in no district (a dropped sliver district) is dropped */
-/** Vertices, then edge midpoints: a block can straddle a boundary with every corner outside. */
-export function footprintTouchPoints(footprint: Pt[]): Pt[] {
-  return [...footprint, ...footprint.map((a, i) => { const b = footprint[(i + 1) % footprint.length]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } })]
-}
-
 export function toBlocks(faces: Face[], districts: District[]): Block[] {
   const perDistrict = new Map<string, number>()
   return faces.flatMap((f) => {
