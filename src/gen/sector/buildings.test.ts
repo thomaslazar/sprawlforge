@@ -24,7 +24,7 @@ import { cutPlazas } from '../lots/index'
 import { outset } from '../lots/landmarks'
 
 const P1: SectorParams = REF.arcology
-const SEEDS: Array<[string, SectorParams]> = [['S426', REF.river], ['S2268', REF.planned]]
+const SEEDS: Array<[string, SectorParams]> = [['river', REF.river], ['planned', REF.planned]]
 
 // the highway as the lot stage saw it: a bridge splits the model's into pieces (in order, sharing their ends); stations stay arc-length fractions of the whole
 const wholeHighway = (m: SectorModel): Road | undefined => { const hs = m.roads.filter((r) => r.class === 'highway'); return hs.length ? { ...hs[0], points: hs.flatMap((h, i) => (i ? h.points.slice(1) : h.points)) } : undefined }
@@ -263,7 +263,7 @@ describe('buildings phase A', () => {
       return { bad, ground }
     }
 
-    describe.each([['P1', P1], ...SEEDS])('%s', (_, params) => {
+    describe.each([['arcology', P1], ...SEEDS])('%s', (_, params) => {
       let m: SectorModel
       beforeAll(() => { m = gen(params) }, 300000)
       describe('pooled garages', () => {
@@ -482,7 +482,7 @@ describe('buildings phase B', () => {
   })
   it('ground lots via layoutParking', () => { // T33
     const GROUND = ['mall', 'stadium', 'arena', 'datafort', 'droneport']
-    for (const [name, params] of [['P1', P1] as [string, SectorParams], ...SEEDS]) {
+    for (const [name, params] of [['arcology', P1] as [string, SectorParams], ...SEEDS]) {
       const m = gen(params)
       const gb = new Set([...m.landmarks.filter((l) => GROUND.includes(l.kind)).map((l) => l.blockId), ...m.blocks.filter((b) => b.flags.arcology && (b.style === 'arcology' || b.style === 'plaza')).map((b) => b.id)])
       const mine = m.lots.filter((l) => gb.has(l.blockId) && l.kind === 'parking')
@@ -490,7 +490,7 @@ describe('buildings phase B', () => {
     }
   }, 300000)
   it('no repeated (design, ground)', () => { // T18 on the model
-    for (const [, params] of [['P1', P1] as [string, SectorParams], ...SEEDS]) {
+    for (const [, params] of [['arcology', P1] as [string, SectorParams], ...SEEDS]) {
       const pairs = gen(params).arcologies.filter((a) => !a.groundFallback).map((a) => `${a.design}/${a.ground}`)
       expect(new Set(pairs).size).toBe(pairs.length)
     }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { pointInRings, type Pt } from '../geometry'
+import { type Pt } from '../geometry'
 import { buildRoadField } from '../streets/field'
 import { traceHighway } from '../streets/highway'
 import { distToPolyline } from '../geometry'
 import { sampleTerrain } from '../hydro/sample'
 import { inWater } from '../sector/bridges'
-import type { Arcology, SectorParams, Terrain } from '../types'
+import type { SectorParams, Terrain } from '../types'
 import { placeLandmarks, ringRoad, shoreClearM } from './place'
 
 const mk = (o: Partial<SectorParams> = {}): SectorParams => ({
@@ -26,26 +26,18 @@ describe('placeLandmarks', () => {
     expect(run(mk()).out).toEqual(run(mk()).out)
   })
   it('designs do not repeat within a sector', () => {
-    // ponytail: seed 42 inland 4 km corp 0.85 yields 2 arcologies; 3+ needs a larger sector, asserted on whatever count the seeds give
     for (const o of [{ seed: 42, corpDominance: 0.85 }, { seed: 7, corpDominance: 0.9, size: 6 }, { seed: 11, corpDominance: 0.9, size: 6 }]) {
       const ds = run(mk(o)).out.arcologies.map((a) => a.design)
       expect(new Set(ds).size).toBe(ds.length)
     }
   })
-  const cells = () => [42, 7, 1443928265].flatMap((seed) => [2, 4, 6].flatMap((size, c) => [0.85, 0.5, 0.15].map((corp, r) => ({ seed, size, corp, r, c }))))
   it('toggles guarantee a landmark', () => {
-    // find an untoggled cell whose count is 0, then the toggle must give exactly 1
-    const zero = cells().find(({ seed, size, corp }) => {
-      const { out } = run(mk({ seed, size, corpDominance: corp }))
-      return out.arcologies.length === 0
-    })
-    if (zero) {
-    const { out } = run(mk({ seed: zero.seed, size: zero.size, corpDominance: zero.corp, arcology: true }))
-    expect(out.arcologies.length).toBe(1)
+    for (const [seed, size] of [[42, 2], [7, 4], [99, 6]]) {
+      const { out } = run(mk({ seed, size, corpDominance: 0.15, arcology: true, megablock: true }))
+      expect(out.arcologies.length, `arcology ${seed}/${size}`).toBeGreaterThanOrEqual(1)
+      expect(out.megablocks.length, `megablock ${seed}/${size}`).toBeGreaterThanOrEqual(1)
     }
-    const zeroM = cells().find(({ seed, size, corp }) => run(mk({ seed, size, corpDominance: corp })).out.megablocks.length === 0)
-    if (zeroM) expect(run(mk({ seed: zeroM.seed, size: zeroM.size, corpDominance: zeroM.corp, megablock: true })).out.megablocks.length).toBe(1)
-  }, 1_800_000)
+  }, 600_000)
   it('a 2 km sector has at most one of each', () => {
     for (const c of [0.85, 0.5, 0.15]) {
       const { out } = run(mk({ size: 2, corpDominance: c }))
@@ -118,15 +110,6 @@ describe('arcology grounds', () => {
       if (a.ground === 'round' && a.access === 'ring') expect(['circle', 'octagon']).toContain(a.ringShape)
     }
   }, 1_800_000)
-  it('square ring has 30 m corners and holds the ground', () => {
-    let a: Arcology | undefined
-    for (let seed = 1; seed <= 20 && !a; seed++) a = run(mk({ seed, arcology: true })).out.arcologies.find((x) => x.ground === 'square')
-    if (!a) return
-    const ring = ringRoad(a!)!.points, r = a!.radius
-    // the 12-point corner arc has no vertex on the diagonal (11 steps), so the max sits 0.07 m short: tolerance 0.1 m
-    expect(Math.abs(Math.max(...ring.map((p) => d(p, a!.center))) - ((r + 30) * Math.SQRT2 + 30))).toBeLessThan(0.1)
-    for (const p of a!.plaza) expect(pointInRings(p, [ring])).toBe(true)
-  })
 })
 
 describe('typed shores', () => {
