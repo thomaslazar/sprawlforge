@@ -335,7 +335,9 @@ describe('pruneDangling', () => {
       const S = st('S', [{ x: 500, y: 100 }, { x: 500, y: 390 }, { x: 500, y: 450 }, { x: 500, y: 500 }])
       const out = dryStreetPieces([S], river)
       expect(out).toHaveLength(1)
-      expect(out[0].points.at(-1)).toEqual({ x: 500, y: 390 })
+      // cut at the last dry probe before the bank (y=400), not at the last dry vertex
+      expect(out[0].points.at(-1)!.y).toBeGreaterThan(398)
+      expect(out[0].points.at(-1)!.y).toBeLessThanOrEqual(400)
     })
     it('a 100 m stub to a lake shore is pruned', () => {
       const cross = (y: number) => road('AR', [{ x: 0, y }, { x: 1000, y }])
