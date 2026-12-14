@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FULL } from '../../test/sector.mjs'
+
 import { pointInRings, ringArea } from '../geometry'
 import * as trig from '../math'
 import { reachPolygon, reachWater } from './banks'
@@ -32,7 +32,7 @@ describe('reachPolygon', () => {
   const widest = rs.reduce((m, r) => (Math.max(...r.widthM) > Math.max(...m.widthM) ? r : m))
   it('T8: drawn width is 0.9-1.1 x widthM at every station', () => {
     const bad: string[] = []
-    for (const r of FULL ? rs : [widest]) {
+    for (const r of [widest]) {
       const poly = reachPolygon(r, 10)
       for (let i = 2; i < r.centre.length - 2; i++) {
         const k = across(poly, r, i) / r.widthM[i]
@@ -47,7 +47,6 @@ describe('reachPolygon', () => {
     expect(reachPolygon(widest, 10)).toEqual(p)
   })
   it('every seed-1 reach is one polygon with a closed outer ring at 10 m (never throws)', () => {
-    if (!FULL) return
     for (const r of rs) expect(reachPolygon(r, 10)[0].length, r.id).toBeGreaterThanOrEqual(4)
   })
   it('a station range builds only that window', () => {

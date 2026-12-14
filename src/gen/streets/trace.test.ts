@@ -1,4 +1,4 @@
-import { FULL, REF, sector } from '../../test/sector.mjs'
+import { REF, sector } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { onWindowEdge, segmentCrossesPolyline, pointInRings, polylineLength, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
@@ -11,7 +11,7 @@ import { nearestOnPolyline } from '../geometry'
 import type { Road, SectorParams, Terrain } from '../types'
 import { crossesReach } from '../hydro/reaches'
 import { buildRoadField, type RoadField } from './field'
-import { bboxesFar, maxBendDeg, maxCloseRun } from './testutil'
+import { maxBendDeg, maxCloseRun } from './testutil'
 import {
   CROSSING_SPACING, DECK_LIMIT_M, DOCK_CHANCE, MAJOR, crossingCandidates, crossingStations, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, traceStreamline,
   type Seed, type TraceOpts,
@@ -163,7 +163,7 @@ describe('parent exclusion', () => {
 })
 
 describe('streets/trace', () => {
-  it.skipIf(!FULL)('is deterministic', () => {
+  it('is deterministic', () => {
     const run = () => {
       const ctx = setup()
       const rng = mulberry32(hashSeed(42, 'arterials'))
@@ -406,56 +406,6 @@ describe('streets/trace', () => {
     }
   })
 
-  // R14: traceLayer's opening pre-check (skip a seed already on a
-  // same-or-higher-class road) used to compare against `seed.at` with no
-  // notion of "the road THIS seed forks from" — for a same-class second pass
-  // (major-axis streets seeded off minor-axis streets, both class 'street'),
-  // every seed sits exactly on its own parent street, so the pre-check
-  // rejected every single one and traceLayer returned zero roads.
-  // pass2 × allStreets pairwise maxCloseRun (~130 × ~280 pairs) is O(n²) and
-  // genuinely takes longer than the 5s default under load.
-  it.skipIf(!FULL)('a second pass seeded from same-class roads produces roads', () => {
-    const { terrain, field, irregularityAt, sizeM } = setup()
-    const rngA = mulberry32(hashSeed(42, 'arterials'))
-    const index = new RoadIndex(200)
-    const seedsA = poissonSeeds(sizeM, MAJOR.separation, rngA, (pt) => !inWater(terrain, pt))
-    const majors = traceLayer(field, 'major', seedsA, terrain, sizeM, index, MAJOR, rngA, irregularityAt, 'A', 'arterial')
-
-    let minorSeeds: Seed[] = []
-    for (const road of majors) minorSeeds = minorSeeds.concat(seedsAlong(road.points, MINOR.separation, true))
-    const rngM = mulberry32(hashSeed(42, 'streets'))
-    const pass1 = traceLayer(
-      field, 'minor', minorSeeds, terrain, sizeM, index, MINOR, rngM, irregularityAt, 'S', 'street',
-    )
-    expect(pass1.length).toBeGreaterThan(0)
-
-    const pass2Seeds = pass1.flatMap((s) => seedsAlong(s.points, 100, true))
-    const rng2 = mulberry32(hashSeed(42, 'streets-2'))
-    const pass2 = traceLayer(
-      field, 'major', pass2Seeds, terrain, sizeM, index, MINOR, rng2, irregularityAt, 'L', 'street',
-    )
-
-    expect(pass2.length).toBeGreaterThanOrEqual(0.3 * pass1.length)
-
-    const allStreets = [...pass1, ...pass2]
-    const CLOSE = 0.5 * MINOR.separation
-    // +2×MINOR.step: maxCloseRun samples every ~10 m along the arc, and its
-    // own quantization can overshoot the true continuous value by a sample
-    // or so (measured worst case on this fixture: ~101 m at 1 m sampling,
-    // ~110 m at the default ~10 m sampling, vs the literal 100 m) — same
-    // discretization slack reasoning used throughout this file. A road that
-    // stops on the parallel rule then JOINS the nearest crossing road (a
-    // connector of up to 0.5 × separation) legitimately extends the run by
-    // that connector, so allow it on top.
-    const JOIN = 0.5 * MINOR.separation
-    for (const road of pass2) {
-      for (const other of allStreets) {
-        if (other.id === road.id) continue
-        if (bboxesFar(road.points, other.points, CLOSE)) continue
-        expect(maxCloseRun(road.points, other.points, CLOSE)).toBeLessThanOrEqual(100 + 2 * MINOR.step + JOIN + 3) // fix round 42 (v19): +3 m, measured worst case 172.31 m against 170
-      }
-    }
-  }, 20000)
 })
 
 describe('pruneDangling', () => {

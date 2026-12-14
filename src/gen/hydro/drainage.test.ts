@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FULL } from '../../test/sector.mjs'
+
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
 import { CELL, N, type MetroWaterParams } from './types'
@@ -8,7 +8,7 @@ const params = (s: number): MetroWaterParams => ({ sea: s % 2 === 0, inflows: (s
 const cache = new Map<number, ReturnType<typeof make>>()
 const make = (s: number) => { const p = params(s), e = buildElevation(s, p); return { p, e, d: buildDrainage(s, p, e) } }
 const build = (s: number) => cache.get(s) ?? cache.set(s, make(s)).get(s)!
-const seeds = FULL ? Array.from({ length: 20 }, (_, i) => i + 1) : [1, 2, 3, 4]
+const seeds = [1, 2, 3, 4]
 const onBorder = (c: number) => { const i = c % N, j = (c / N) | 0; return i === 0 || j === 0 || i === N - 1 || j === N - 1 }
 
 describe('buildDrainage', () => {

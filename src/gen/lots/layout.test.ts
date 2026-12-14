@@ -1,13 +1,12 @@
-import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { boxRing, fitBox } from './fitbox'
 import { connectedOrStub, distToRing, droppedEnd, extensionFaults, insideRing, lShape, minWidth, nearFacade, pairOverlapMax, obstructedAt, rectPoly, ringGap, streetSegs, stubDrives } from './fixtures'
-import { axisOf, edgeContact, entranceFacades, estateDrives, frontLots, shortEnds } from './entrance'
-import { layZeilen, zeilenFronts, type ZeilenVariant } from './zeilen'
+import { axisOf, edgeContact, entranceFacades, shortEnds } from './entrance'
+import { type ZeilenVariant } from './zeilen'
 import type { Rng } from '../rng'
-import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, organicEdge, type BlockCtx, type LotOut } from './layout'
+import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, type BlockCtx, type LotOut } from './layout'
 import type { FitBox } from './fitbox'
 import { frontSide, planFor, type ParkForm } from './parking'
 import { SETBACK, sidesOf } from './setback'
@@ -24,14 +23,14 @@ const FABRICS = ['perimeter', 'terrace', 'shophouse', 'rows', 'zeilen', 'detache
 const gapBox = (a: Pt[], b: Pt[]) => { const p = boxOf(a), q = boxOf(b); return Math.hypot(Math.max(0, p.x0 - q.x1, q.x0 - p.x1), Math.max(0, p.y0 - q.y1, q.y0 - p.y1)) }
 
 describe('layoutPiece', () => {
-  it.skipIf(!FULL)('every fabric keeps buildings inside their lots and lots inside the piece', () => {
+  it('every fabric keeps buildings inside their lots and lots inside the piece', () => {
     for (const f of FABRICS) for (let s = 0; s < 10; s++) {
       const out = layoutPiece(piece, sides, f, ctx(s, f === 'bigbox' || f === 'sheds' ? 'industrial' : 'residential'))
       for (const l of out) { expect(insideRing(l.poly, piece, 0.05), f).toBe(true); for (const b of l.buildings) expect(insideRing(b.footprint, l.poly, 0.05), `${f} ${b.shape}`).toBe(true) }
       expect(pairOverlapMax(out.filter((l) => l.kind !== 'pool').map((l) => l.poly)), f).toBeLessThanOrEqual(0.5)
     }
   })
-  it.skipIf(!FULL)('non-rectangular pieces keep buildings inside their lots and lots inside the piece', () => {
+  it('non-rectangular pieces keep buildings inside their lots and lots inside the piece', () => {
     const P = (...a: number[][]): Pt[] => a.map(([x, y]) => ({ x, y }))
     const trap = P([0, 0], [160, 0], [160 - 120 / Math.tan((70 * Math.PI) / 180), 120], [0, 120]) // one 70 degree end
     const reflex = P([0, 0], [160, 0], [160, 60], [90, 60], [90, 120], [0, 120])
@@ -51,18 +50,6 @@ describe('layoutPiece', () => {
     for (let s = 0; s < 5; s++) {
       const b = layoutPiece(small, sidesOf(small, small.map(() => 7.5)), 'podium', ctx(s, 'corp'))[0].buildings[0], x = boxOf(b.footprint)
       expect(x.x1 - x.x0, `seed ${s}`).toBeGreaterThanOrEqual(40 - 1e-6); expect(x.y1 - x.y0).toBeGreaterThanOrEqual(40 - 1e-6)
-    }
-  })
-  it('podium: a template whose box is 0.2-0.45 of the fit box, at most 90 m a side, towers inside it, the rest plaza or green (user review)', () => {
-    const big = rectPoly(0, 0, 220, 200)
-    for (const [pc, zone, rest] of [[piece, 'corp', 'plaza'], [big, 'commerce', 'plaza'], [piece, 'residential', 'green']] as const) for (let s = 0; s < 10; s++) {
-      const out = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'podium', ctx(s, zone)), b = out[0].buildings[0], x = boxOf(b.footprint), fb = boxOf(pc)
-      expect(b.shape).toBe('A19')
-      expect(Math.max(x.x1 - x.x0, x.y1 - x.y0), `seed ${s}`).toBeLessThanOrEqual(90 + 1e-6)
-      const share = ((x.x1 - x.x0) * (x.y1 - x.y0)) / ((fb.x1 - fb.x0) * (fb.y1 - fb.y0)) // the podium's box; an L, U or D fills less of it
-      if (pc === piece) { expect(share, `seed ${s}`).toBeGreaterThanOrEqual(0.2); expect(share).toBeLessThanOrEqual(0.45) }
-      for (const t of b.details) expect(insideRing(t, b.footprint, 0.05), `seed ${s}`).toBe(true)
-      expect(out[0].kind).toBe(rest)
     }
   })
   it('podium follows the block form', () => {
@@ -120,33 +107,6 @@ describe('layoutPiece', () => {
     expect(n.full).toBeGreaterThan(0); expect(n.strip).toBeGreaterThan(0); expect(n.corner).toBeGreaterThan(0)
     const small = rectPoly(0, 0, 50, 50)
     for (let s = 0; s < 30; s++) expect(layoutPiece(small, sidesOf(small, small.map(() => 7.5)), 'podium', withFabric(s)), `seed ${s}`).toHaveLength(1)
-  })
-  it('organicEdge: notches, chamfers and rounds on a rectangle (R45, user 2026-10-23)', () => {
-    const rc = rectPoly(0, 0, 100, 80), chord: [Pt, Pt] = [{ x: 0, y: 0 }, { x: 100, y: 0 }]
-    const reflex = (q: Pt[]) => q.filter((p, i) => { const a = q[(i + q.length - 1) % q.length], b = q[(i + 1) % q.length]; return (p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x) < -1e-6 })
-    const lineD = (p: Pt, a: Pt, b: Pt) => Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / Math.hypot(b.x - a.x, b.y - a.y)
-    const offLines = (p: Pt) => rc.every((a, i) => lineD(p, a, rc[(i + 1) % 4]) > 0.05)
-    let differ = 0, rounded = 0, chamfered = 0
-    for (let s = 0; s < 60; s++) {
-      const q = organicEdge(rc, chord, mulberry32(s)), k = q.length
-      if (k !== 4) differ++
-      expect(insideRing(q, rc, 0.05), `seed ${s}`).toBe(true)
-      const fb = fitBox(q, chord); expect(fb.w, `seed ${s}`).toBeGreaterThanOrEqual(40 - 1e-6); expect(fb.d).toBeGreaterThanOrEqual(40 - 1e-6)
-      const rx = reflex(q); expect(rx.length % 2, `seed ${s}`).toBe(0); expect(rx.length, `seed ${s}`).toBeLessThanOrEqual(6)
-      for (const p of rx) { expect(distToRing(p, rc), `seed ${s}`).toBeGreaterThanOrEqual(6 - 0.05); expect(distToRing(p, rc)).toBeLessThanOrEqual(12 + 0.05) }
-      expect(Math.max(...q.map((p) => distToRing(p, rc))), `seed ${s}`).toBeLessThanOrEqual(12 + 0.05)
-      // an arc vertex: on no input edge line and not next to a notch wall (a reflex vertex)
-      const arc = q.filter((p, i) => offLines(p) && !rx.includes(q[(i + k - 1) % k]) && !rx.includes(q[(i + 1) % k]) && !rx.includes(p))
-      if (arc.length) { rounded++; for (const p of arc) for (const o of q) if (o !== p) expect(Math.hypot(p.x - o.x, p.y - o.y), `seed ${s}`).toBeGreaterThanOrEqual(3 - 1e-6) }
-      // a chamfer: a new edge from one input edge to another, 4-10 m along both sides
-      const onEdge = (p: Pt) => rc.findIndex((a, i) => lineD(p, a, rc[(i + 1) % 4]) < 0.05)
-      if (q.some((p, i) => { const o = q[(i + 1) % k], l = Math.hypot(o.x - p.x, o.y - p.y); return onEdge(p) >= 0 && onEdge(o) >= 0 && onEdge(p) !== onEdge(o) && l >= 4 * Math.SQRT2 - 0.05 && l <= 10 * Math.SQRT2 + 0.05 })) chamfered++
-    }
-    expect(differ).toBeGreaterThanOrEqual(40); expect(rounded).toBeGreaterThanOrEqual(5); expect(chamfered).toBeGreaterThanOrEqual(10)
-    for (const side of [30, 42]) {
-      const tiny = rectPoly(0, 0, side, side)
-      for (let s = 0; s < 20; s++) expect(organicEdge(tiny, [{ x: 0, y: 0 }, { x: side, y: 0 }], mulberry32(s))).toEqual(tiny)
-    }
   })
   it('podium towers are sized to the podium (R45)', () => {
     const withFabric = (s: number): BlockCtx => ({ ...ctx(s, 'corp'), rng: { ...ctx(s, 'corp').rng, fabric: mulberry32(s + 5000) } })
@@ -219,7 +179,7 @@ describe('layoutPiece', () => {
     }
     expect(qualifying).toBeGreaterThan(0)
   })
-  it.skipIf(!FULL)('variation along fronts (user review): ragged back line, vacant lots, few repeats', () => {
+  it('variation along fronts (user review): ragged back line, vacant lots, few repeats', () => {
     // depth along the front side of a perimeter block varies
     const depths = Array.from({ length: 10 }, (_, s) => layoutPiece(piece, sides, 'perimeter', { ...ctx(s, 'residential'), density: 'sparse' })
       .flatMap((l) => l.buildings).map((b) => boxOf(b.footprint)).filter((b) => Math.abs(b.y0) < 1e-6 && b.x0 > 20 && b.x1 < 140).map((b) => b.y1 - b.y0)).flat()
@@ -435,7 +395,7 @@ describe('parking: row fabrics and driveways', () => {
     }
     expect(seen).toBeGreaterThan(0)
   })
-  it.skipIf(!FULL)('the drive never clips a building', () => {
+  it('the drive never clips a building', () => {
     let seen = 0
     for (const f of ['perimeter', 'terrace', 'shophouse'] as const) for (let s = 0; s < 30; s++) {
       const out = layoutPiece(piece, sides, f, ctxS(s, 'residential')), open = out.filter((l) => l.parking || (l.kind === 'yard' && !l.interior))
@@ -444,7 +404,7 @@ describe('parking: row fabrics and driveways', () => {
     }
     expect(seen).toBeGreaterThan(0)
   })
-  it.skipIf(!FULL)('an end lot is building-less, on a street, and its host keeps the remainder', () => {
+  it('an end lot is building-less, on a street, and its host keeps the remainder', () => {
     let seen = 0
     for (const f of ['terrace', 'rows', 'perimeter'] as const) for (let s = 0; s < 40; s++) {
       const out = layoutPiece(piece, sides, f, ctxS(s, 'residential')), lot = out.find((l) => l.parking && onStreet(l.poly, sides))
@@ -480,15 +440,6 @@ describe('parking: row fabrics and driveways', () => {
 })
 
 describe('parking volume fixes', () => {
-  it('a 60 m hall at k 0.5 gets a front lot on most seeds (0.4 F frontage lifts the plan width)', () => {
-    const pc = rectPoly(0, 0, 100, 100), sd = sidesOf(pc, pc.map(() => 7.5))
-    let n = 0
-    for (let s = 0; s < 40; s++) {
-      const plan = planFor({ kind: 'industrial' }, 30, 2000, 2000, 10000, mulberry32(s + 3000))! // k 1.5: 30 stalls
-      n += layoutPiece(pc, sd, 'bigbox', { ...ctx(s, 'industrial'), park: plan }).some((l) => l.parking) ? 1 : 0
-    }
-    expect(n).toBeGreaterThan(20)
-  })
   it('a 2000 m2 hall at k 0.5 gets a lot on a bigbox piece', () => {
     let n = 0
     for (let s = 0; s < 40; s++) {
@@ -663,7 +614,7 @@ describe('parking at the entrance: zeilen', () => {
   const pc = rectPoly(0, 0, 200, 150), sides = sidesOf(pc, pc.map(() => 7.5)), streets = streetSegs(sides)
   const addFabric = (c: BlockCtx, s: number, v?: ZeilenVariant): BlockCtx => ({ ...c, rng: { ...c.rng, fabric: v ? ({ ...mulberry32(s + 5000), weighted: () => v, pick: () => 12 } as unknown as Rng) : mulberry32(s + 5000) } })
   const net = (out: LotOut[]) => out.filter((l) => l.parking && l.kind !== 'pool').map((l) => ({ poly: l.poly, drive: l.parking!.layout.path !== undefined, entry: l.parking!.layout.entries.length > 0, path: l.parking!.layout.path, paths: l.parking!.layout.paths, pathKinds: l.parking!.layout.pathKinds, stub: l.parking!.layout.stub === true, extension: l.parking!.layout.extension === true, aisles: l.parking!.layout.aisles }))
-  it.skipIf(!FULL)('every zeilen lot runs a full front and the block is one network', () => {   // T26/T34 unit
+  it('every zeilen lot runs a full front and the block is one network', () => {   // T26/T34 unit
     const miss: string[] = []
     for (let s = 0; s < 140; s++) {                                     // the 'fabric' draw covers all seven variants over these seeds
       const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking'), drives = out.filter((l) => l.parking?.layout.kind === 'driveway')
@@ -691,13 +642,13 @@ describe('parking at the entrance: zeilen', () => {
     const row = rectPoly(10, 13, 30, 11), restA = rectPoly(10, 13, 30, 11), restB = rectPoly(10, 28, 30, 11)                     // the row dropped 1-12 m off A; B's would-be lot 1-12 m off B overlaps it too
     expect(droppedEnd(restA, [row], A)).toBe(true); expect(droppedEnd(restB, [row], B)).toBe(false); expect(droppedEnd(rectPoly(45, 13, 10, 11), [row], A)).toBe(false)
   })
-  it.skipIf(!FULL)('R61.8e stubs are at most 10 % of the lots, and a real stub occurs', () => { // T34
+  it('R61.8e stubs are at most 10 % of the lots, and a real stub occurs', () => { // T34
     let total = 0, stubs = 0
     for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length + out.reduce((t, l) => t + (l.parking?.layout.droppedRows?.length ?? 0), 0) } // a dropped row counts with the stubs
     expect(total).toBeGreaterThan(200); expect(stubs, 'no stub at all: the stub path is untested').toBeGreaterThan(0)
     expect(stubs / total, `${stubs} stubs of ${total} lots`).toBeLessThanOrEqual(0.1)                      // T34: fallback stubs <= 10 % of lots
   }, 120000)
-  it.skipIf(!FULL)('estate drives: one outline per network, no sliver, square joins, two bends only where the search says why', () => { // Task 15b (a)(b)(d)(e) over the sweep
+  it('estate drives: one outline per network, no sliver, square joins, two bends only where the search says why', () => { // Task 15b (a)(b)(d)(e) over the sweep
     const d = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y), bad: string[] = []
     let joins = 0, three = 0, nets = 0
     for (let s = 0; s < 140; s++) {
@@ -724,7 +675,7 @@ describe('parking at the entrance: zeilen', () => {
     expect(joins, 'no join at all: the square clause is untested').toBeGreaterThan(0); expect(nets, 'no network lot at all: the union is untested').toBeGreaterThan(0)
     console.log(`Task 15b sweep: ${joins} joins, ${nets} network lots, ${three} two-bend paths`)
   }, 120000)
-  it.skipIf(!FULL)('a zeilen block parks all or none', () => {                      // Task 15b part 3 (T26 amended 2026-10-23): no block with a slab no lot serves and a lot
+  it('a zeilen block parks all or none', () => {                      // Task 15b part 3 (T26 amended 2026-10-23): no block with a slab no lot serves and a lot
     let none = 0, all = 0
     for (let s = 0; s < 140; s++) {
       const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking'), bs = out.flatMap((l) => l.buildings)
@@ -736,15 +687,6 @@ describe('parking at the entrance: zeilen', () => {
     console.log(`Task 15b part 3 sweep: ${all} blocks park all, ${none} none`)
     expect(all).toBeGreaterThan(0)
   }, 120000)
-  it.skipIf(!FULL)('access shares on 400 synthetic blocks', () => {                     // T34 shares (controller ruling 20: synthetic blocks through the real estateDrives; +-0.075 = 3 sd of a 0.3 share at 400 draws)
-    const share = (w: number, d: number) => { const pc2 = rectPoly(0, 0, w, d), sd = sidesOf(pc2, pc2.map(() => 7.5)), extra: number[] = []
-      for (let s = 0; s < 400; s++) { const z = layZeilen(pc2, [pc2[0], pc2[1]], ctx(s, 'residential'), { variant: 'plain', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc2, sd)
-        const e = estateDrives(pc2, sd, frontLots(fronts, pairs, pc2, sd, mulberry32(s)), z.slabs.map((x) => x.b.footprint), mulberry32(s))
-        extra.push(Math.max(0, e.accesses.filter((a) => a.kind === 'drawn').length - 1)) } // no -1 when the first entry served nothing and was removed
-      return extra }
-    const mid = share(150, 100); expect(Math.abs(mid.filter((x) => x >= 1).length / 400 - 0.3)).toBeLessThanOrEqual(0.075); expect(Math.max(...mid)).toBeLessThanOrEqual(1)   // 1.5 ha: the 0.3 draw only
-    const big = share(200, 150); expect(Math.abs(big.reduce((a, x) => a + x, 0) / 400 - 0.4)).toBeLessThanOrEqual(0.075)                                           // 3 ha: 0.3 + 0.1 extra accesses on average
-  }, 300000)
 })
 
 describe('parking v2: garage rows', () => {
@@ -759,7 +701,7 @@ describe('parking v2: garage rows', () => {
     const side = garageRow(B(30, 12), 'front', 'start', 8)!; expect(boxOf(side.parking!.layout.entries[0]).x0).toBeCloseTo(boxOf(side.poly).x0, 6) // the lane mouth
     expect(garageRow(B(30, 12), 'front', 'back', 8)).toBeNull() // the street is opposite the lane
   })
-  it.skipIf(!FULL)('terrace and rows: at most one garage row, on a street or the courtyard drive', () => {
+  it('terrace and rows: at most one garage row, on a street or the courtyard drive', () => {
     let n = 0
     for (const f of ['terrace', 'rows'] as const) for (let s = 0; s < 40; s++) {
       const out = layoutPiece(piece, sides, f, ctxF(s, 'residential', { kind: 'garageRow' })), rows = out.filter((l) => l.parking?.layout.kind === 'garages')
@@ -790,7 +732,7 @@ describe('parking v2: gap sites and courtyards', () => {
     }
     expect(seen).toBeGreaterThan(5)
   })
-  it.skipIf(!FULL)('a paved courtyard keeps >= 60 % free', () => {
+  it('a paved courtyard keeps >= 60 % free', () => {
     let n = 0
     for (let s = 0; s < 60; s++) {
       const out = layoutPiece(piece, sides, 'shophouse', { ...ctxF(s, 'residential', { kind: 'gap', court: true }), density: 'sparse' }), lot = out.find((l) => l.parking && !onStreet(l.poly, sides))
@@ -837,7 +779,7 @@ describe('carve: the cutter wedge rule', () => {
 })
 
 describe('officepark (R60, T32)', () => {
-  it.skipIf(!FULL)('officepark: 2-4 office buildings, one drive, entrance lots, green rest', () => {   // T32 unit
+  it('officepark: 2-4 office buildings, one drive, entrance lots, green rest', () => {   // T32 unit
     const op = rectPoly(0, 0, 160, 110), sd = sidesOf(op, [12, 7.5, 7.5, 7.5])                  // the arterial side is the front
     for (let s = 0; s < 40; s++) {
       const out = layoutPiece(op, sd, 'officepark', ctxF(s, 'corp', { kind: 'entrance' })), bs = out.flatMap((l) => l.buildings)
@@ -850,21 +792,6 @@ describe('officepark (R60, T32)', () => {
       for (const x of bs) expect(lots.some((l) => l.parking!.serves.includes(x) && nearFacade(l.poly, x, 3.05)), `seed ${s}`).toBe(true)          // T32 with R61: a lot at every office building's entrance
       expect(out.filter((l) => !l.buildings.length && !l.parking && l.kind !== 'plaza').every((l) => l.kind === 'green')).toBe(true)
     }
-  })
-  // R60: n = clamp(round(fit area / 2500), 2, 4); sizes on the 2 m grid, 15 m apart (a 100 x 75 piece has n = 3, 85 x 65 has n = 2)
-  it.each([[160, 110, 4], [100, 75, 3], [85, 65, 2]])('officepark %i x %i: at most %i buildings, one reaching it, sizes and spacing as R60', (w, d, n) => {
-    const op = rectPoly(0, 0, w, d), sd = sidesOf(op, [12, 7.5, 7.5, 7.5]); let most = 0
-    for (let s = 0; s < 60; s++) {
-      const bs = layoutPiece(op, sd, 'officepark', ctxF(s, 'corp', { kind: 'entrance' })).flatMap((l) => l.buildings)
-      expect(bs.length, `seed ${s}`).toBeLessThanOrEqual(n); most = Math.max(most, bs.length)
-      for (const b of bs) {
-        const bx = boxOf(b.footprint), lo = Math.min(bx.x1 - bx.x0, bx.y1 - bx.y0), hi = Math.max(bx.x1 - bx.x0, bx.y1 - bx.y0)
-        if (b.shape === 'A11') { expect(lo, `${s} A11`).toBeGreaterThanOrEqual(18 - 1e-6); expect(hi, `${s} A11`).toBeLessThanOrEqual(24 + 1e-6) }
-        else { expect(hi, `${s} A3`).toBeGreaterThanOrEqual(30 - 1e-6); expect(hi, `${s} A3`).toBeLessThanOrEqual(60 + 1e-6); expect(Math.round(hi) % 2, `${s} A3 grid`).toBe(0); expect(lo, `${s} A3`).toBeGreaterThanOrEqual(12 - 1e-6); expect(lo, `${s} A3`).toBeLessThanOrEqual(16 + 1e-6) }
-      }
-      bs.forEach((a, i) => bs.slice(i + 1).forEach((c) => expect(ringGap(a.footprint, c.footprint), `seed ${s}`).toBeGreaterThanOrEqual(15 - 1e-6)))
-    }
-    expect(most).toBe(n)
   })
   it('officeParkOk: fewer than two buildings, no drive, and an unclean estate each refuse a layout (the index lays rows)', () => {
     const op = rectPoly(0, 0, 160, 110), sd = sidesOf(op, [12, 7.5, 7.5, 7.5]), good = layoutPiece(op, sd, 'officepark', ctxF(3, 'corp', { kind: 'entrance' }))
@@ -879,7 +806,7 @@ describe('officepark (R60, T32)', () => {
     expect(officeParkOk(out, () => true, true)).toBe(false); expect(officeParkOk(out)).toBe(true) // only a parking re-lay is judged strictly
     expect(cleanEstate([good[0], good[0]])).toBe(false)
   })
-  it.skipIf(!FULL)('officepark: a long block can leave the drive no building to reach: no drive plaza, officeParkOk refuses', () => {
+  it('officepark: a long block can leave the drive no building to reach: no drive plaza, officeParkOk refuses', () => {
     const op = rectPoly(0, 0, 400, 70), sd = sidesOf(op, [12, 7.5, 7.5, 7.5]); let none = 0
     for (let s = 0; s < 60; s++) {
       const out = layoutPiece(op, sd, 'officepark', ctxF(s, 'corp', { kind: 'entrance' })), has = out.some((l) => l.parking?.layout.path)

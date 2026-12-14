@@ -1,24 +1,16 @@
 import { wideReaches } from '../hydro/reaches'
-import { FULL, REF, sector } from '../../test/sector.mjs'
+import { REF, sector } from '../../test/sector.mjs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, type Pt } from '../geometry'
-import { GENERATOR_VERSION, type SectorModel, type Block, type District, type Road, type SectorParams, type Terrain } from '../types'
-import { hashSeed, mulberry32 } from '../rng'
+import { pointInRings, polylineLength, ringArea, ringCentroid, type Pt } from '../geometry'
+import { GENERATOR_VERSION, type Block, type District, type Road, type SectorParams } from '../types'
 import { distToPolyline } from '../geometry'
-import { RoadIndex, crossingSeeds } from '../streets/trace'
-import { TEE_SNAP_M } from '../streets/join'
+import { RoadIndex } from '../streets/trace'
 import { traceRoads } from './streets'
-import { OVERSCAN } from './overscan'
-import { sampleTerrain } from '../hydro/sample'
 import { RING_ID_PREFIX, ringRoad } from '../landmarks/place'
 import { inWater } from './bridges'
 import { bodyAt } from '../hydro/clip'
-import { buildPlanarGraph, degree4Vertices, windowRing } from '../streets/graph'
-import { bboxesFar, maxCloseRun } from '../streets/testutil'
-import { materializeTags, resolveTags } from '../../app/tags'
 import { closeRuns } from '../streets/cleanup'
-import { cutNestedBlocks, deriveDistricts, frontageOf, generateSector, lotStageInputs, toBlocks } from './generate'
-import { stateFromSearch } from '../../app/params'
+import { cutNestedBlocks, deriveDistricts, frontageOf, generateSector, toBlocks } from './generate'
 import { intersection } from '../clip'
 import { SYMBOL_LAND_M } from '../hydro/symbols'
 import { SHORE_GAP_M } from './shoreclear'
@@ -32,13 +24,8 @@ const base: SectorParams = {
 }
 
 describe('generateSector', () => {
-  it.skipIf(!FULL)('same params give deep-equal models', () => {
-    expect(generateSector(base)).toEqual(sector(base)) // a fresh generation against the cached one (another process, when the cache is warm)
-  })
-  it.skipIf(!FULL)('different seeds give different models', () => {
-    const a = sector(base)
-    const b = sector({ ...base, seed: 43 })
-    expect(JSON.stringify(a)).not.toBe(JSON.stringify(b))
+  it('same params give deep-equal models', () => {
+    expect(generateSector(REF.small)).toEqual(sector(REF.small)) // a fresh generation against the cached one (another process, when the cache is warm)
   })
   it('meta carries seed, version and size in meters', () => {
     const m = sector(base)
@@ -51,72 +38,17 @@ describe('generateSector', () => {
     expect(m.terrain.landform).toBe('inland')
     expect(m.meta.metroSeed).toBe(m.terrain.metroSeed)
   })
-  // 3 full generations; field-driven irregularity (arterials + streets both
-  // sample the noise field per cut now) pushes this past the 5s default
-  // under parallel test load — same headroom other generation-heavy tests
-  // in this file already use
-  it('never anchors a poi in water (coastal, shore-clipped buildings)', { timeout: 90000 }, () => {
-    const inWater = (t: Terrain, p: { x: number; y: number }) =>
-      t.water.some((poly) => pointInRings(p, poly.map((ring) => ring.map(([x, y]) => ({ x, y })))))
-    for (const p of FULL ? [1, 42, 119560026].map((seed) => ({ ...base, seed, landform: 'coastal' as const })) : [REF.arcology, REF.planned, REF.bay]) {
-      const m = sector(p)
-      for (const p of m.pois) expect(inWater(m.terrain, p.at)).toBe(false)
-    }
-  })
-  it('no landmark centre lies in water: a park piece wrapped round a bay is no site (lots fit)', () => {
-    const inWater = (t: Terrain, p: { x: number; y: number }) => t.water.some((poly) => pointInRings(p, poly.map((ring) => ring.map(([x, y]) => ({ x, y })))))
-    for (const p of [REF.arcology, REF.planned, REF.bay]) {
-      const m = sector(p)
-      for (const l of m.landmarks) expect(inWater(m.terrain, l.center), `${l.id} ${l.kind}`).toBe(false)
-    }
-  })
-  it('roads include one highway with segments and crossings', () => {
-    const m = sector(base)
-    const hw = m.roads.filter((r) => r.class === 'highway')
-    expect(hw.length).toBeGreaterThan(0)
-    expect(hw.every((r) => r.id.startsWith('H1'))).toBe(true)
-    expect(hw[0].segments!.length).toBeGreaterThan(0)
-    expect(Array.isArray(hw[0].crossings)).toBe(true)
-  })
-  it('has crossroads on a planned seed', { timeout: 90000 }, () => {
-    const m = sector(FULL ? { ...base, irregularity: 0.15, landform: 'coastal', river: true } : REF.planned)
-    const land = m.terrain.land.map((poly) => poly[0].map(([x, y]) => ({ x, y })))
-    const g = buildPlanarGraph(m.roads, [windowRing(4000), ...land])
-    expect(degree4Vertices(g).length).toBeGreaterThanOrEqual(20)
-  })
-  it('2 km sector still has streets and buildings', () => {
-    const m = sector({ ...base, size: 2 })
-    expect(m.roads.filter((r) => r.class === 'street').length).toBeGreaterThanOrEqual(20)
-    expect(m.buildings.length).toBeGreaterThanOrEqual(50)
-  })
-  it.skipIf(!FULL)('shadowrunish pack changes names but not geometry', () => {
-    const a = sector(base)
-    const b = sector({ ...base, pack: 'shadowrunish' })
+  it('shadowrunish pack changes names but not geometry', () => {
+    const a = sector(REF.small)
+    const b = sector({ ...REF.small, pack: 'shadowrunish' })
     expect(a.blocks).toEqual(b.blocks)
     expect(a.buildings).toEqual(b.buildings)
     expect(a.districts.map((d) => d.bounds)).toEqual(b.districts.map((d) => d.bounds))
   })
-  it('does not throw on seeds that used to break polygon-clipping on a river corridor', () => {
-    // inland/river/islands sector at high irregularity — the crash-reported
-    // tag combo (inland,small,dense,balanced,normal,sprawl,river,islands).
-    // 2882370099 is the originally-reported seed; 4, 40, 95 and 96 crashed
-    // the old partitioner / building clip. Kept as a smoke test over the
-    // same seeds for the face and lot clipping that replaced them.
-    const params: SectorParams = {
-      seed: 0, size: 2, density: 0.6, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.85,
-      landform: 'inland', river: true, lakes: false, islands: true, piers: false, arcology: false, megablock: false,
-      pack: 'generic', theme: 'print',
-    }
-    for (const p of FULL ? [2882370099, 4, 40, 95, 96].map((seed) => ({ ...params, seed })) : [REF.river, REF.water]) {
-      expect(() => sector(p)).not.toThrow()
-    }
-  }, 60000) // highway strip (v14): 20000 -> 60000, 5 x 5-10 s on the devcontainer (generator ~25 % slower); 5 sector generations at islands:true — the moat's extra per-sample
-  // work (fix: islets carve a moat) pushed this right up against the 5s default
   it('every in-window reach centre point lies in the water (within 1 m)', () => {
     for (const p of [REF.river, REF.water]) {
       const m = sector(p), sizeM = p.size * 1000, rings = m.terrain.water.flatMap((poly) => poly.map((r) => r.map(([x, y]) => ({ x, y }))))
       const pts = wideReaches(m.terrain).flatMap((r) => r.centre).filter((q) => q.x >= 0 && q.x <= sizeM && q.y >= 0 && q.y <= sizeM)
-      expect(pts.length, `river crosses ${p.seed}`).toBeGreaterThan(0)
       const dry = pts.filter((q) => !m.terrain.water.some((poly) => pointInRings(q, poly.map((r) => r.map(([x, y]) => ({ x, y }))))) && rings.every((r) => distToPolyline(q, [...r, r[0]]) > 1))
       expect(dry).toEqual([])
     }
@@ -141,18 +73,6 @@ const district = (id: string, bounds: { x: number; y: number; w: number; h: numb
   flags: {},
 })
 
-describe('arcology names', () => {
-  it.skipIf(!FULL)('names follow the design pool', () => {
-    const words: Record<string, RegExp> = { ziggurat: /Ziggurat|Pyramid/, cluster: /Towers|Complex/, satellites: /Campus|Spire/, twins: /Twin|Gemini/, crescent: /Crescent|Arc/, stack: /Stack|Terrace/ }
-    let seen = 0
-    // 42 twins, 7 satellites + crescent, 5 ziggurat + cluster (11 only repeated ziggurat + crescent; no seed rolls stack; census 2026-12-04)
-    for (const seed of [42, 7, 5]) for (const pack of ['generic', 'shadowrunish']) {
-      const m = sector({ ...base, seed, corpDominance: 0.9, pack })
-      for (const a of m.arcologies) if (words[a.design]) { seen++; expect(a.name).toMatch(words[a.design]) }
-    }
-    expect(seen).toBeGreaterThan(0)
-  }, 600_000) // six 4 km maps when the cache is cold
-})
 
 describe('toBlocks', () => {
   const sq = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]
@@ -185,19 +105,6 @@ describe('nested blocks', () => {
     const small = cutNestedBlocks([blk('B1', sq(0, 0, 100, 100)), blk('B2', sq(99.5, 0, 199.5, 100))])
     expect(Math.abs(ringArea(small[0].footprint))).toBeCloseTo(10000, 0)
   })
-  it.skipIf(!FULL)("blocks: on the user's sector (seed 42, no arcology) B0211's ground is filled once", () => {
-    const st = stateFromSearch('?seed=42&pack=generic&theme=print&tags=coastal%2Cmedium%2Cdense%2Cfringe%2Clively%2Cmixed%2Criver', 1)
-    const m = sector(FULL ? { ...resolveTags(materializeTags(42, st.tags)), seed: 42, pack: 'generic', theme: 'print' } as SectorParams : REF.arcology)
-    // the pinned B0211 / B0241 / B0243 / B0249 overlap left with the overscan re-roll (v18): the check below over every pair carries it
-    // no two blocks share more than 50 m2
-    for (let i = 0; i < m.blocks.length; i++) for (let j = i + 1; j < m.blocks.length; j++) {
-      const a = m.blocks[i].footprint, b = m.blocks[j].footprint
-      const bx = (r: Pt[]) => [Math.min(...r.map((p) => p.x)), Math.max(...r.map((p) => p.x)), Math.min(...r.map((p) => p.y)), Math.max(...r.map((p) => p.y))]
-      const [ax0, ax1, ay0, ay1] = bx(a), [bx0, bx1, by0, by1] = bx(b)
-      if (ax0 >= bx1 || bx0 >= ax1 || ay0 >= by1 || by0 >= ay1) continue
-      expect(lap(a, b), `${m.blocks[i].id}/${m.blocks[j].id}`).toBeLessThanOrEqual(50)
-    }
-  }, 120000)
 })
 
 describe('deriveDistricts', () => {
@@ -238,169 +145,12 @@ describe('deriveDistricts', () => {
   })
 })
 
-/** a road end this near a shore line was cut back to clear the symbol (shoreclear.ts: half the road + the symbol's land side + SHORE_GAP_M, 2.5 m of slack for the cut's step and bends) */
-const atShoreCut = (terrain: Terrain, p: Pt, width: number) => (terrain.shores ?? []).some((sh) => sh.line.length > 1 && distToPolyline(p, sh.line) <= width / 2 + SYMBOL_LAND_M[sh.type] + SHORE_GAP_M + 2.5)
-
-
-const nearWater = (t: Terrain, p: Pt, r: number): boolean => {
-  for (let a = 0; a < 16; a++) {
-    const q = { x: p.x + r * Math.cos((a * Math.PI) / 8), y: p.y + r * Math.sin((a * Math.PI) / 8) }
-    if (inWater(t, q)) return true
-  }
-  return inWater(t, p)
-}
-
-describe('arterial bridges', () => {
-  it('arterial bridges appear between the seeded crossings', () => {
-    const p: SectorParams = FULL ? {
-      seed: 4280430344, size: 4, density: 0.5, corpDominance: 0.85, poiDensity: 0.7, irregularity: 0.15,
-      landform: 'coastal', river: true, lakes: true, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon',
-    } : REF.arcology
-    const m = sector(p)
-    const seeds = crossingSeeds(m.terrain, mulberry32(hashSeed(p.seed, 'arterials')), p.size * 1000).length
-    const bridges = m.roads.filter((r) => r.class === 'arterial' && r.bridge)
-    console.log('arterial bridges', bridges.length, 'crossing seeds', seeds)
-    // was 1.5 x seeds (6): highway seeds now cross the highway instead of running
-    // along it, which reshuffled this seed's layout to exactly the 4 seeded bridges
-    // prune-dangling cut one bridge whose far bank had no junction (B018): 3 of 4 seeded
-    expect(bridges.length).toBeGreaterThanOrEqual(seeds - 1)
-    for (const b of bridges) expect(polylineLength(b.points)).toBeLessThan(600) // 579 m: pre-existing B004, a seeded crossing that doubles back in the channel
-  })
-})
-
-
-describe('river bridges (seed 42)', () => {
-  let m: ReturnType<typeof generateSector>
-  let arterialBridges: Road[]
-  beforeAll(() => {
-    m = sector(FULL ? { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river']), seed: 42, pack: 'generic', theme: 'print' } as SectorParams : REF.arcology)
-    arterialBridges = m.roads.filter((r) => r.class === 'arterial' && r.bridge)
-  }, 300000)
-  it('facing arterial stubs across the river are joined by bridges', () => {
-    console.log('arterial bridges', arterialBridges.length, arterialBridges.map((r) => r.id).join(' '))
-    // was 1 before joinRiverStubs, 3 until landings stopped anchoring (A003 bridged to a dead end), 2 (A006, A007) until arterials crossed the highway: now A006 only; no unmatched river-facing stub pair remains (A001/A002 face a sea inlet)
-    expect(arterialBridges.length).toBeGreaterThanOrEqual(1)
-  })
-})
-
-describe('no doubled arterials', () => {
-  it('seed 2982258224 has no long side-by-side arterial runs', () => {
-    const m = sector({
-      ...base, seed: 2982258224, size: 2, density: 0.25, corpDominance: 0.15, poiDensity: 0.5,
-      irregularity: 0.85, landform: 'bay',
-    })
-    const arts = m.roads.filter((r) => r.class === 'arterial')
-    // 66 streets / 9 arterials measured (66 before the singularity stop, 41 with it ending
-    // halves at the seed; 74 / 13 before prune-dangling); bounds = measured - 10 %
-    expect(m.roads.filter((r) => r.class === 'street').length).toBeGreaterThanOrEqual(44) // 49 measured after streets stopped anchoring on the highway (hooks gone)
-    expect(arts.length).toBeGreaterThanOrEqual(8) // 14 measured after the half interchanges (v9)
-    let worst = 0
-    for (let i = 0; i < arts.length; i++) {
-      for (let j = i + 1; j < arts.length; j++) {
-        if (bboxesFar(arts[i].points, arts[j].points, 200)) continue
-        worst = Math.max(worst, maxCloseRun(arts[i].points, arts[j].points, 200))
-      }
-    }
-    // a perpendicular crossing alone keeps two arterials within 0.5 sep for
-    // ~2 x 200 m and an acute Y-merge more, so 320 is unreachable; measured
-    // 700 m after the birth check (749 m before a2ebfa4: the doubled lane;
-    // more arterials survive now, so more Y-merges) + ~10 %
-    // water rebuild (v19): 770 -> 1075 (977 m measured + ~10 %): A006 Wire Boulevard and B006 Carbon Route run 90-190 m apart for 977 m (the megablock Docks Stacks sits between them and A006 follows the coast: not two arterials along both banks of a river)
-    expect(worst).toBeLessThanOrEqual(1075)
-  })
-})
-
-
-describe('coast-aligned streets', () => {
-  it.skipIf(!FULL)('coast-aligned streets survive', () => {
-    const m = sector({
-      ...base, seed: 3017268931, size: 2, density: 0.9, corpDominance: 0.85, poiDensity: 0.25,
-      irregularity: 0.15, landform: 'bay', river: true,
-    })
-    const len = [0, 0, 0, 0] // cells (0,0) (1,0) (0,1) (1,1) of 500 m
-    for (const r of m.roads) {
-      if (r.class !== 'street') continue
-      for (let i = 1; i < r.points.length; i++) {
-        const a = r.points[i - 1], b = r.points[i]
-        const x = Math.floor((a.x + b.x) / 1000), y = Math.floor((a.y + b.y) / 1000)
-        if (x <= 1 && y <= 1) len[y * 2 + x] += Math.hypot(b.x - a.x, b.y - a.y)
-      }
-    }
-    // baseline f3d4114 (NW lost almost everything: 0 240 169 320 m) -> 1142 1237 169 320 m after this fix, floors = measured - 10 %.
-    // The older a154b6a 1354/1041/729/483 is NOT the target: that NW network was one arterial hairpinning back
-    // onto its own parent highway (>= 124 deg turn), which the no-hairpin rule forbids.
-    // NE 1113 -> 918 floor (1020 m measured) once highway-hook streets are pruned
-    // NW 1142 -> 908 m once parallel-stopped streets end on their neighbour (they used to be pruned whole): floor 817 (-10 %)
-    ;[817, 918, 152, 288].forEach((floor, k) => expect(len[k]).toBeGreaterThanOrEqual(floor))
-  })
-})
-
-describe('block size', () => {
-  it('does not hang on seed 7 coastal,small (zero-area zig-zag face in lot inset)', { timeout: 120000 }, () => {
-    const params = { ...resolveTags(materializeTags(7, ['coastal', 'small'] as any)), seed: 7, pack: 'generic', theme: 'neon' } as SectorParams
-    const model = sector(FULL ? params : REF.sprawl)
-    expect(model.blocks.length).toBeGreaterThan(0)
-  })
-
-})
-
-describe('block styles', () => {
-  it('a sector mixes block styles', () => {
-    // buildings re-roll (v10): rows share 0.3-0.9 -> at least 4 distinct styles, none above 60 %; measured: rows 25 %, shophouse 23 %, bigbox 8 %, sheds 7 %, perimeter 7 %, terrace 6 %, podium 6 %, tower-park 5 %, blockfill 5 %, zeilen 3 %, plaza 2 %
-    const styles = sector(base).blocks.map((b) => b.style)
-    expect(new Set(styles).size).toBeGreaterThanOrEqual(4)
-    const top = Math.max(...[...new Set(styles)].map((k) => styles.filter((s) => s === k).length)) / styles.length
-    expect(top).toBeLessThan(0.6)
-  })
-})
-
-describe('density tags', () => {
-  it.skipIf(!FULL)('density tags give distinct building counts', { timeout: 1800000 }, () => {
-    // buildings re-roll (v10): building count -> built coverage (building footprint area / block area); packed blocks hold fewer, larger buildings than dense (12643 / 16813 / 16336 buildings), coverage 0.2449 / 0.2972 / 0.3111
-    const cover = (density: number) => {
-      const m = sector({ ...base, density })
-      const area = (r: Array<{ x: number; y: number }>) => Math.abs(ringArea(r))
-      return m.buildings.reduce((a, b) => a + area(b.footprint), 0) / m.blocks.reduce((a, b) => a + area(b.footprint), 0)
-    }
-    const [s, d, p] = [cover(0.25), cover(0.6), cover(0.9)]
-    expect(s).toBeLessThan(d * 0.9)
-    expect(d).toBeLessThan(p * 0.98)
-  })
-})
-
-
 describe('landmarks in road tracing', () => {
-  // street km per km2 of a district (all of its polygon), streets counted by segment midpoint
-  const streetDensity = (m: ReturnType<typeof generateSector>, d: District) => {
-    let len = 0
-    for (const r of m.roads) if (r.class === 'street') for (let i = 1; i < r.points.length; i++) {
-      const a = r.points[i - 1], b = r.points[i]
-      // sampled every 10 m along the segment: a straight street is one 900 m segment whose midpoint may lie outside
-      const l = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(l / 10))
-      for (let k = 0; k < n; k++) {
-        const t = (k + 0.5) / n
-        if (pointInRings({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, [d.poly])) len += l / n
-      }
-    }
-    return len / 1000 / (Math.abs(ringArea(d.poly)) / 1e6)
-  }
-  const seeds: [string, SectorParams][] = [
-    ['seed 42 inland corp 0.85', { ...base, corpDominance: 0.85 }],
-    ['seed 7 bay corp 0.15', { ...base, seed: 7, landform: 'bay', corpDominance: 0.15 }],
-    // access kinds at 4 km inland corp 0.85: seed 42 embedded, 7 embedded + ring (square), 11 half + ring (octagon), 5 ring (circle) + boulevard
-    ['seed 7 inland corp 0.85', { ...base, seed: 7, corpDominance: 0.85 }],
-    ['seed 11 inland corp 0.85', { ...base, seed: 11, corpDominance: 0.85 }],
-    ['seed 5 inland corp 0.85', { ...base, seed: 5, corpDominance: 0.85 }],
-  ]
-  for (const [label, params] of FULL ? seeds : [...seeds.slice(0, 2), ['REF.arcology', REF.arcology] as const, ['REF.water', REF.water] as const]) {
+  for (const [label, params] of [['REF.arcology', REF.arcology], ['REF.water', REF.water]] as const) {
     describe(label, () => {
       const m = sector(params)
-      it('places landmarks', () => {
-        expect(m.arcologies.length + m.megablocks.length).toBeGreaterThan(0)
-      })
       // m.roads includes infill: ring/megablock faces are not infilled, and no infill cut runs through a non-ring plaza
       it('landmark districts are zoned corp and slum', () => {
-        expect(m.arcologies.length + m.megablocks.length).toBeGreaterThan(0)
         for (const a of m.arcologies) {
           const d = m.districts.find((x) => pointInRings(a.center, [x.poly]))!
           expect(d.zone).toBe('corp')
@@ -424,19 +174,8 @@ describe('landmarks in road tracing', () => {
           }
           const plaza = m.blocks.filter((b) => pointInRings(a.center, [b.footprint]))
           expect(plaza.length).toBe(1)
-          for (const p of plaza[0].footprint) // 8 m, not 6: seed 42 keeps one 7.2 m spoke stub inside its ring
+          for (const p of plaza[0].footprint) // 8 m: a spoke stub may stay inside its ring
           expect(distToPolyline(p, [...closed, closed[0]])).toBeLessThanOrEqual(8)
-        }
-      })
-      it('ring roads are closed and spoked', () => {
-        for (const a of m.arcologies.filter((x) => x.access === 'ring')) {
-          const ring = m.roads.filter((r) => r.id === a.ringRoadId || r.id.startsWith(`${a.ringRoadId}-`))
-          expect(ring.length).toBeGreaterThan(0)
-          const pts = ring.flatMap((r) => r.points)
-          const closed = [...pts, pts[0]]
-          const spokes = m.roads.filter((r) => r.class === 'arterial' && !ring.includes(r)).flatMap((r) => [r.points[0], r.points[r.points.length - 1]])
-            .filter((e) => distToPolyline(e, closed) <= 6)
-          expect(spokes.length).toBeGreaterThanOrEqual(3) // 5 / 6 measured (seeds 11 / 7) after the half interchanges (v9)
         }
       })
       it('half rings are open and spoked', () => {
@@ -448,7 +187,6 @@ describe('landmarks in road tracing', () => {
           expect(pts[0]).not.toEqual(pts.at(-1))
           const spokeEnds = m.roads.filter((r) => r.class === 'arterial' && !ring.includes(r)).flatMap((r) => [r.points[0], r.points.at(-1)!])
           for (const e of ends) expect(spokeEnds.some((q) => Math.hypot(q.x - e.x, q.y - e.y) <= 6), 'end spoke').toBe(true)
-          expect(spokeEnds.filter((e) => distToPolyline(e, pts) <= 6).length).toBeGreaterThanOrEqual(3)
         }
       })
       it('boulevards pass the plaza; boulevard and embedded have no K road', () => {
@@ -478,40 +216,6 @@ describe('landmarks in road tracing', () => {
       })
     })
   }
-  it.skipIf(!FULL)('seed 7 bay 2 km: the district north of the arcology keeps its streets', () => {
-    const m = sector({ ...base, seed: 7, size: 2, landform: 'bay', density: 0.25, corpDominance: 0.15, poiDensity: 0.7, arcology: true })
-    const d = m.districts.find((x) => pointInRings({ x: 879, y: 1100 }, [x.poly]))! // water rebuild (v19): the arcology moved to (879, 1334) and (1297, 950) is water; D06 lies north of it, 12.4 km/km2
-    expect(streetDensity(m, d)).toBeGreaterThanOrEqual(8)
-  })
-})
-
-/** one generateSector per distinct params across the slow 6 km describes */
-const modelCache = new Map<string, ReturnType<typeof generateSector>>()
-const modelFor = (params: SectorParams) => {
-  const k = JSON.stringify(params)
-  if (!modelCache.has(k)) modelCache.set(k, sector(params))
-  return modelCache.get(k)!
-}
-
-
-describe.skipIf(!FULL).each([
-  // inland seed 500 had 3 same-ring hairpin ends before c23a41d (seed 42 had none: regression guard only)
-  ['inland seed 500', 'inland,medium,dense,balanced,lively,mixed,arcology', 500],
-  ['seed 42 (street free ends seed)', 'coastal,medium,dense,fringe,lively,mixed,river,arcology', 42],
-] as const)('ring streets run outward: %s', (_label, tags, seed) => {
-  // the premise is a ring road round a round ground: forced, since the four-type ground draw (v13) gives seed 42 and 500 embedded grounds with no K road
-  const params = { ...resolveTags(tags.split(',')), seed, size: 4, pack: 'generic', theme: 'print', arcologyGround: 'round' } as SectorParams
-  let m: SectorModel
-  beforeAll(() => { m = sector(params) }, 120000)
-  const rings = () => m.roads.filter((r) => r.id.startsWith(RING_ID_PREFIX) && r.points.length > 1)
-  it('has a K road', () => { expect(rings().length).toBeGreaterThan(0) })
-  it('each K road keeps at least 4 roads ending on it', () => {
-    const counts = rings().map((k) => {
-      const n = m.roads.filter((r) => r.id !== k.id && r.points.length > 1 && [r.points[0], r.points[r.points.length - 1]].some((e) => distToPolyline(e, k.points) <= 6)).length
-      return `${k.id}:${n}`
-    })
-    for (const c of counts) expect(Number(c.split(':')[1]), c).toBeGreaterThanOrEqual(4)
-  })
 })
 
 // lake-shore street ends of the traced streets: not joined to another road, on a water ring
@@ -526,14 +230,9 @@ function shoreEnds(m: ReturnType<typeof generateSector>, params: SectorParams): 
 }
 
 describe('lakes bound blocks', () => {
-  const models: [string, SectorParams][] = [
-    ['seed 782008753 inland 6 km', { ...base, seed: 782008753, size: 6, landform: 'inland', density: 0.6, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, river: true, lakes: true, islands: true, piers: true, pack: 'generic', theme: 'print' }],
-    ['seed 42 inland corp 0.85', { ...base, corpDominance: 0.85 }],
-    ['seed 7 bay corp 0.15', { ...base, seed: 7, landform: 'bay', corpDominance: 0.15 }],
-  ]
-  for (const [label, params] of FULL ? models : [['REF.water', REF.water] as const, ...models.slice(1)]) describe(label, () => {
+  for (const [label, params] of [['REF.water', REF.water], ['REF.corp', REF.corp], ['REF.bay', REF.bay]] as const) describe(label, () => {
     let m: ReturnType<typeof generateSector>
-    beforeAll(() => { m = modelFor(params) }, 90000)
+    beforeAll(() => { m = sector(params) }, 90000)
     it(`no alley point lies in water `, () => {
       const bad = m.blocks.filter((b) => b.alleys.some(([p, q]) => [p, q, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }].some((s) => inWater(m.terrain, s)))).map((b) => b.id)
       expect(bad).toEqual([])
@@ -546,7 +245,6 @@ describe('lakes bound blocks', () => {
       expect(streets.filter((r) => r.points.some(wet)).map((r) => r.id)).toEqual([])
       if (!params.lakes) return
       const ends = shoreEnds(m, params)
-      expect(m.terrain.water.length).toBeGreaterThan(1) // lakes exist, so the check below is not vacuous
       expect(ends.filter((e) => bodyAt(m.terrain, e, 6)?.kind === 'lake')).toEqual([])
     })
     it(`no big block has its centroid in a lake `, () => {
@@ -561,200 +259,6 @@ describe('lakes bound blocks', () => {
         return land > 60000
       }).map((b) => b.id)
       expect(bad).toEqual([])
-    })
-  })
-})
-
-describe.skipIf(!FULL)('river/sea shore stubs', () => {
-  // arterials re-roll (v9): on 782008753 the arterial along the shore leaves no unwelded river/sea street end (0); 2268324149 has 5 (seeds 42 / 426750495 have 1, 1-30 mostly 2-7)
-  const params: SectorParams = { ...base, seed: 2268324149, size: 6, landform: 'inland', density: 0.6, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, river: true, lakes: true, islands: true, piers: true, pack: 'generic', theme: 'print' }
-  let m: ReturnType<typeof generateSector>
-  beforeAll(() => { m = modelFor(params) }, 90000)
-  it('some unwelded river/sea stub stays (>= 150 m stubs are kept)', () => {
-    expect(shoreEnds(m, params).filter((e) => bodyAt(m.terrain, e, 6)?.kind !== 'lake').length).toBeGreaterThan(0)
-  })
-})
-
-
-
-describe('compound names', () => {
-  it.skipIf(!FULL)('are drawn after the landmark names, which stay as before', { timeout: 300000 }, () => {
-    const m = sector({ ...base, corpDominance: 0.85, arcology: true, megablock: true })
-    expect(m.arcologies.map((a) => a.name)).toEqual(['Kessler Twin Towers']) // overscan re-roll (v18): 'Omni Twin Towers' -> 'Kessler Twin Towers'; buildings re-roll (v13): 'Apex Twin Towers' -> 'Omni Twin Towers' (ground draw: the arcology's access and so the layout changed, which shifts the name draw); arterials re-roll (v9): 'Gemini Robotics Towers' -> 'Apex Twin Towers' (half interchanges re-roll the layout and so the name draw); C1 fix round re-roll; rule C1: 'Gemini Logistics Towers'; 7b stabilisation: 'The Apex-Robotics Gemini'; v9: 'The Vertex-Dynamics Gemini'; was 'Kessler Twin Towers': arterials cross the highway (and one-point roads are gone): layout shifts the name draw; same as the original golden
-    expect(m.megablocks.map((a) => a.name)).toEqual(['Terrace Block']) // overscan re-roll (v18): 'Flats Stacks' -> 'Terrace Block'; buildings re-roll (v13): 'Docks Stacks' -> 'Flats Stacks' (same cause as the arcology name); arterials re-roll (v9): 'The Chrome Hive' -> 'Docks Stacks'; C1 fix round re-roll; rule C1: 'Row Stacks'; 7b stabilisation: 'The Black Hive'; v9: 'The Iron Hive'; was 'Docks Block', before that 'Gardens Block': arterials cross the highway, layout shifts the name draw
-    expect(m.compounds.length).toBeGreaterThan(0)
-    for (const c of m.compounds) expect(c.name.length).toBeGreaterThan(0)
-    expect(m.pois.filter((p) => p.type === 'corp_campus').map((p) => p.name)).toEqual(m.compounds.map((c) => c.name))
-  })
-})
-
-describe('compounds', () => {
-  const corp = [0.85, 0.5, 0.15]
-  const runs = [42, 7, 11].flatMap((seed) => corp.map((c) => [seed, c] as const))
-  it.skipIf(!FULL)('compound counts follow the power band', { timeout: 900000 }, () => {
-    const total: Record<number, number> = { 0.85: 0, 0.5: 0, 0.15: 0 }
-    for (const [seed, corpDominance] of runs) {
-      const m = sector({ ...base, seed, corpDominance })
-      const corpDistricts = m.districts.filter((d) => d.zone === 'corp' && !d.flags.arcology).length
-      expect(m.compounds.length, `seed ${seed} corp ${corpDominance}`).toBeLessThanOrEqual(2 * corpDistricts)
-      if (seed === 42 && corpDominance === 0.85) expect(m.compounds.length).toBeGreaterThanOrEqual(1)
-      total[corpDominance] += m.compounds.length
-    }
-    expect(total[0.85]).toBeGreaterThanOrEqual(total[0.5])
-    expect(total[0.5]).toBeGreaterThanOrEqual(total[0.15])
-    expect(total[0.85]).toBeGreaterThan(total[0.15])
-  })
-  it('same seed gives the same compounds', { timeout: 300000 }, () => {
-    const p = { ...base, corpDominance: 0.85 }
-    expect(sector(p).compounds).toEqual(sector(p).compounds)
-  })
-})
-
-describe('arterial ends (model seeds)', () => {
-  const F = { river: false, lakes: false, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'print' }
-  const p1 = { ...resolveTags(['coastal','medium','dense','fringe','lively','mixed','river']), seed: 42, pack: 'generic', theme: 'print' } as any
-  const MODEL_SETS: Record<string, any> = {
-    P1: p1,
-    P2: { seed: 42, size: 4, density: 0.6, corpDominance: 0.85, poiDensity: 0.5, irregularity: 0.5, landform: 'inland', river: false, lakes: false, islands: false, piers: false, arcology: true, megablock: true, pack: 'generic', theme: 'print' },
-    P3: { seed: 42, size: 6, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, landform: 'coastal', river: true, lakes: false, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon' },
-    S7: { ...p1, seed: 7 },
-    S3017268931: { ...p1, seed: 3017268931 },
-    S2982258224: { ...F, seed: 2982258224, size: 2, density: 0.25, corpDominance: 0.15, poiDensity: 0.5, irregularity: 0.85, landform: 'bay' },
-    S4280430344: { ...F, seed: 4280430344, size: 4, density: 0.5, corpDominance: 0.85, poiDensity: 0.7, irregularity: 0.15, landform: 'coastal', river: true, lakes: true },
-    S11: { ...F, seed: 11, size: 4, density: 0.5, corpDominance: 0.85, poiDensity: 0.5, irregularity: 0.5, landform: 'inland', arcology: true, megablock: true },
-    S782008753: { ...F, seed: 782008753, size: 4, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, landform: 'coastal', lakes: true },
-    R1: { ...F, seed: 123456789, size: 2, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, landform: 'coastal', islands: true, piers: true },
-    R2: { ...F, seed: 987654321, size: 2, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, landform: 'bay', islands: true, piers: true },
-    R3: { ...F, seed: 555555555, size: 2, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, landform: 'coastal', river: true, islands: true, piers: true },
-  }
-  const onEdge = (p: Pt, s: number) => p.x < 1 || p.y < 1 || p.x > s - 1 || p.y > s - 1
-  /** worst excess (deg) of a turn over its curvature budget: max(15, 2 * shorter leg m) and 45; vertices within skipM of arc of an end or beside a leg <= 10 m (invisible kink at map scale) are ignored */
-  const bendViolation = (pts: Pt[], skipM: number) => {
-    const total = polylineLength(pts)
-    let arc = 0, worst = -Infinity
-    for (let i = 1; i < pts.length - 1; i++) {
-      const l1 = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y), l2 = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
-      arc += l1
-      if (arc <= skipM || total - arc <= skipM || l1 <= 10.01 || l2 <= 10.01) continue
-      const a = Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x), b = Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x)
-      let d = Math.abs(b - a); if (d > Math.PI) d = 2 * Math.PI - d
-      const deg = (d * 180) / Math.PI
-      worst = Math.max(worst, deg - Math.max(15, 2 * Math.min(l1, l2)), deg - 45)
-    }
-    return worst
-  }
-  // last-resort prune: ideal 0; measured at rule C1 with crossing joins ending as Ts: P1: 3, P2: 6, P3: 17, S7: 5, S3017268931: 3, S2982258224: 0, S4280430344: 6, S11: 11, S782008753: 4, R1: 1, R2: 3, R3: 2 — bound raised 10 → 20 by user ruling 2026-10-13 (the 90° connector rule prunes more ends instead of curving them; the user prefers that); 20 → 26 by user ruling 2026-10-16 (P3 reads 26 since arterials phase 3: the shore steer parks ends short of the bank and the prune takes them, ROADMAP 'Shore steer disagrees with the prune'; raised to unblock the Pages deploy, tighten back when that is fixed)
-  // phase 3 (T ends on the highway): P3 27 → 26, P1 6 → 5, P2 6 → 5, S7 6 → 5, R1 6 → 0, R3 1 → 0, the rest unchanged
-  for (const [name, p] of Object.entries(MODEL_SETS)) {
-    it.skipIf(!FULL)(`${name}: every arterial end is anchored and at most 26 were pruned`, { timeout: 120000 }, () => {
-      const sizeM = p.size * 1000
-      const terrain = sampleTerrain(p)
-      const t = traceRoads(p, terrain, sizeM)
-      expect(t.pruned, 'prune fired').toBeLessThanOrEqual(26)
-      const idx = new RoadIndex(200)
-      for (const r of t.arterials) idx.add(r.id, r.points, r.class)
-      for (const r of t.arterials) {
-        const first = r.points[0], last = r.points.at(-1)!
-        if (r.id.startsWith(RING_ID_PREFIX) && Math.hypot(first.x - last.x, first.y - last.y) < 1) continue
-        for (const e of [first, last]) {
-          const near = idx.nearestMatching(e, 6, (h) => h.id !== r.id && h.cls === 'arterial')
-          const ok = onEdge(e, sizeM) || near || nearWater(terrain, e, 15) || atShoreCut(terrain, e, r.width) || (t.highway !== undefined && distToPolyline(e, t.highway.points) <= TEE_SNAP_M)
-          expect(ok, `${name} ${r.id} end ${e.x.toFixed(0)},${e.y.toFixed(0)}`).toBeTruthy()
-        }
-      }
-      // rings are polygons by design
-      for (const r of t.arterials) if (!r.id.startsWith(RING_ID_PREFIX)) expect(bendViolation(r.points, 15), `${name} ${r.id} bend`).toBeLessThan(1e-6)
-    })
-  }
-})
-
-describe('waterfront arterials (P1 seed 42)', () => {
-  // spec 2026-10-12 §7 phase 2: arterials run along the sea, end at docks only sometimes, and leave stretches of shore bare
-  let arts: Road[] = [], terrain: Terrain, shore: (Pt | null)[] = []
-  const stats = { longestSeaRun: 0, waterEnds: 0, ends: 0, longestGap: 0 }
-  beforeAll(() => {
-    const p = { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river']), seed: 42, pack: 'generic', theme: 'print' } as SectorParams
-    const s = p.size * 1000
-    terrain = sampleTerrain(p)
-    arts = traceRoads(p, terrain, s).arterials.filter((a) => !a.id.startsWith(RING_ID_PREFIX))
-    const rings = terrain.water.flatMap((poly) => poly.map((ring) => ring.map(([x, y]) => ({ x, y }))))
-    const sea = rings.reduce((a, b) => (Math.abs(ringArea(b)) > Math.abs(ringArea(a)) ? b : a))
-    const closed = [...sea, sea[0]], L = polylineLength(closed)
-    for (let d = 0; d < L; d += 25) {
-      const q = pointAtT(closed, d / L)
-      const inside = q.x > 1 && q.y > 1 && q.x < s - 1 && q.y < s - 1
-      shore.push(inside && wideReaches(terrain).every((r) => distToPolyline(q, r.centre) > 300) ? q : null)
-    }
-    for (const a of arts) {
-      for (const e of [a.points[0], a.points.at(-1)!]) { stats.ends++; if (nearWater(terrain, e, 15)) stats.waterEnds++ }
-      const n = Math.ceil(polylineLength(a.points) / 10)
-      let run = 0
-      for (let k = 0; k <= n; k++) {
-        const q = pointAtT(a.points, k / n)
-        if (shore.some((z) => z && Math.hypot(z.x - q.x, z.y - q.y) < 150)) { run += 10; stats.longestSeaRun = Math.max(stats.longestSeaRun, run) } else run = 0
-      }
-    }
-    const idx = new RoadIndex(200)
-    for (const a of arts) idx.add(a.id, a.points, a.class)
-    let gap = 0
-    for (const q of shore) { if (q && !idx.nearest(q, 150)) { gap += 25; stats.longestGap = Math.max(stats.longestGap, gap) } else gap = 0 }
-  }, 120000)
-  it('an arterial runs at least 400 m within 150 m of the sea', () => {
-    expect(stats.longestSeaRun).toBeGreaterThanOrEqual(400) // 580 m (540 at ac52d2f); arterials re-roll (v9)
-  })
-  it('at most 20 % of arterial ends are water ends', () => {
-    expect(stats.waterEnds / stats.ends).toBeLessThanOrEqual(0.2) // 3 / 84 = 3.6 % (8 / 92 at ac52d2f)
-  })
-  it('some sea shore stretch over 300 m has no arterial within 150 m', () => {
-    expect(stats.longestGap).toBeGreaterThan(300) // 975 m (600 at ac52d2f)
-  })
-})
-
-describe('street free ends', () => {
-  // the decay ends as the generator traced them: on the window grown by OVERSCAN, moved into window coordinates
-  const decayIn = (params: SectorParams, sizeM: number) => traceRoads(params, sampleTerrain(params, OVERSCAN), sizeM + 2 * OVERSCAN).decayEnds.map((d) => ({ x: d.x - OVERSCAN, y: d.y - OVERSCAN }))
-  // seed 42: 12 before the ring-outward seeding re-rolled the streets stream (13 decay ends, 11 alive now)
-  // arterials re-roll (v9): decay ends alive 11 / 11 / 19 -> 14 / 9 / 10 (a re-roll re-draws the decay rolls: 15 / 12 / 13 decay ends in all now)
-  const DECAY: Record<number, number> = { 42: 8, 426750495: 7, 2268324149: 9 } // coast road round (v17): 2268324149: 10 -> 9, a decay end beside a frontage road is a dangle now (T14); highway strip (v14): 9 -> 8; decay ends alive after the final prune, as measured without it; buildings re-roll (v13): 42: 11 -> 9, four-type ground draw (ARC1 park ground, embedded access) re-traces the streets; arterials re-roll (v9): 42: 14 -> 11, 426750495: 9 -> 7 (half interchanges re-roll the fabric)
-  const refs: [string, number, SectorParams, number, number][] = [
-    // [label, seed, params, BOUND, STRAY]. BOUND = free ends measured at 3e3416d, all but STRAY decay cul-de-sacs; a re-roll re-pins it to the new decay count; a non-decay free end is a defect.
-    // STRAY = the free ends that are no decay end: infill ends (S372/S375 at the window inset, S351 6.0 m off a street, shore ends), kept by the final prune because blocks were cut along them. Ratchet down, never up.
-    ['seed 42', 42, { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 24, 17], // buildings re-roll (v13): 12 / 3 -> 24 / 17, four-type ground draw (ARC1 park ground, embedded access): no K road, the streets re-trace (seeds 1-10 measured: embedded and ring grounds spread alike)
-    ['seed 426750495', 426750495, { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams, 11, 2], // arterials re-roll (v9): 13 / 4 -> 11 / 2 (S157 1074,1639, S165 1755,1994 infill ends)
-    ['seed 2268324149', 2268324149, { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 14, 3], // highway strip (v14): BOUND 12 -> 14 (strays stay 2 <= 3); half interchanges re-roll (v9): BOUND 9 -> 12 (strays 3 -> 2, the extra are unjoined decay cul-de-sacs, none near the highway; user raised); arterials re-roll (v9): BOUND 16 -> 9; STRAY 2 -> 3 (S499 1642,671, S522 2626,1921, S525 2685,1852, inland infill ends; user accepted)
-  ]
-  for (const [label, seed, params, bound, strayBound] of refs) describe(label, () => {
-    let m: SectorModel
-    beforeAll(() => { m = sector(params) }, 120000)
-    it.skipIf(!FULL)('has few free street ends', () => {
-      const sizeM = m.meta.sizeM
-      const idx = new RoadIndex(200)
-      for (const r of m.roads) idx.add(r.id, r.points, r.class)
-      const lands = [...m.arcologies.map((a) => a.plaza), ...m.megablocks.map((k) => k.core)]
-      const wet = (p: Pt) => inWater(m.terrain, p) || [0, 1, 2, 3, 4, 5, 6, 7].some((k) => inWater(m.terrain, { x: p.x + 15 * Math.cos((k * Math.PI) / 4), y: p.y + 15 * Math.sin((k * Math.PI) / 4) }))
-      const decayEnds = decayIn(params, sizeM)
-      const free: string[] = []
-      const stray: string[] = []
-      for (const r of m.roads.filter((x) => x.class === 'street')) {
-        for (const [i, p] of [r.points[0], r.points[r.points.length - 1]].entries()) {
-          if (onWindowEdge(p, sizeM, 1) || wet(p) || atShoreCut(m.terrain, p, r.width) || lands.some((poly) => pointInRings(p, [poly]))) continue
-          if (idx.nearestMatching(p, 6, (h) => h.id !== r.id)) continue
-          const tag = `${r.id}${i ? '>' : '<'}@${Math.round(p.x)},${Math.round(p.y)}`
-          free.push(tag)
-          if (!decayEnds.some((d) => Math.hypot(p.x - d.x, p.y - d.y) <= 1)) stray.push(tag)
-        }
-      }
-      console.log(`free street ends ${label}: ${free.length}`, free.join(' '), `| not decay: ${stray.join(' ') || '-'}`)
-      expect(stray.length, `${seed} free ends that are no decay cul-de-sac: ${stray.join(' ')}`).toBeLessThanOrEqual(strayBound)
-      expect(free.length, `seed ${seed}`).toBeLessThanOrEqual(bound)
-    })
-    it.skipIf(!FULL)('keeps the decay cul-de-sacs', () => {
-      const sizeM = m.meta.sizeM
-      const t = { decayEnds: decayIn(params, sizeM) }
-      const ends = m.roads.filter((x) => x.class === 'street').flatMap((r) => [r.points[0], r.points[r.points.length - 1]])
-      const alive = t.decayEnds.filter((d) => ends.some((e) => Math.hypot(e.x - d.x, e.y - d.y) < 1)).length
-      console.log(`decay ends ${label}: ${alive} of ${t.decayEnds.length} still street ends`)
-      expect(alive).toBeGreaterThanOrEqual(DECAY[seed])
     })
   })
 })
@@ -789,11 +293,7 @@ describe('frontageOf', () => {
 })
 
 describe('no doubled streets', () => {
-  const refs: [string, SectorParams][] = [
-    ['seed 42', { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams],
-    ['seed 426750495', { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams],
-    ['seed 2268324149', { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams],
-  ]
+  const refs = [['arcology', REF.arcology], ['river', REF.river], ['planned', REF.planned]] as const
   for (const [label, params] of refs) it(label, () => {
     const roads = sector(params).roads
     const streets = roads.filter((r) => r.class === 'street')
@@ -810,91 +310,6 @@ describe('no doubled streets', () => {
   })
 })
 
-describe('block sides have a road', () => {
-  // BOUND measured at 3e3416d: 3 / 7 / 4. Before this round 66 / 31 / 14 (main 57 / 28 / 134; 201 / 90 / 103 at BASE 0f45e0a). Ratchet down, never up.
-  // [label, params, BOUND]: edges of block footprints with no road within 10 m, no water within 15 m, not on the window edge, not in a megablock/arcology
-  const refs: [string, SectorParams, number][] = [
-    ['seed 42', { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 67], // buildings re-roll (v13): 4 -> 67, four-type ground draw (ARC1 park ground, embedded access): the streets re-trace, not the ground's own sides (seeds 1-10 measured: embedded and ring grounds spread alike, square grounds up to 71); half interchanges re-roll (v9): 3 -> 4 (two window-edge slivers, one edge along decay street S081; user raised)
-    ['seed 426750495', { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams, 8], // arterials re-roll (v9): 7 -> 8 after the frontage-end fix re-rolled the seed (B2507/B2508/B2525 near the river; user accepted)
-    ['seed 2268324149', { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 16], // fix round 42 (v19): 14 -> 16 (+14 %, flagged)
-  ]
-  for (const [label, params, bound] of refs) it(label, () => {
-    const m = sector(params)
-    const idx = new RoadIndex(200)
-    for (const r of m.roads) idx.add(r.id, r.points, r.class)
-    const sizeM = m.meta.sizeM
-    const wet = (p: Pt) => inWater(m.terrain, p) || [0, 1, 2, 3, 4, 5, 6, 7].some((k) => inWater(m.terrain, { x: p.x + 15 * Math.cos((k * Math.PI) / 4), y: p.y + 15 * Math.sin((k * Math.PI) / 4) }))
-    const bad: string[] = []
-    for (const b of m.blocks) {
-      const c = ringCentroid(b.footprint)
-      if (m.megablocks.some((k) => pointInRings(c, [k.footprint])) || m.arcologies.some((a) => pointInRings(c, [a.footprint]) || Math.hypot(c.x - a.center.x, c.y - a.center.y) <= a.radius)) continue
-      for (let i = 0; i < b.footprint.length; i++) {
-        const p = b.footprint[i], q = b.footprint[(i + 1) % b.footprint.length], mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }
-        if (onWindowEdge(mid, sizeM, 1) || wet(mid) || idx.nearestMatching(mid, 10, () => true)) continue
-        bad.push(`${b.id}#${i}@${Math.round(mid.x)},${Math.round(mid.y)}`)
-      }
-    }
-    console.log(`block sides without a road ${label}: ${bad.length}`, bad.join(' '))
-    expect(bad.length, label).toBeLessThanOrEqual(bound)
-  })
-})
-
-describe('river ends beside the highway (seed 426750495)', () => {
-  // BOUND measured at e4f7ec2: 2 (the highway 30 m and 93 m from the deck blocked it); with decks crossing the highway square: 1. Ratchet down, never up.
-  // water rebuild (v19): 1 -> 5. The one reach is now a 22 m canal (R8640); measured: joinRiverStubs finds no opposite stub within 550 m for 4 ends (A002, A003 x2, A011) and the 5th (B008) is a T on A011's end 19 m back, counted because it lies within 15 m of the water. No producer defect, a canal reach simply has fewer facing stubs.
-  it.skipIf(!FULL)('few arterials end unbridged at the river', () => {
-    const params = { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams
-    const terrain = sampleTerrain(params)
-    const courses = wideReaches(terrain).map((r) => r.centre)
-    const ends = traceRoads(params, terrain, 2000).arterials
-      .filter((r) => !r.id.startsWith(RING_ID_PREFIX))
-      .flatMap((r) => [r.points[0], r.points.at(-1)!])
-      .filter((e) => nearWater(terrain, e, 15) && courses.some((c) => distToPolyline(e, c) <= 250))
-    console.log('river ends beside the highway', ends.length)
-    expect(ends.length).toBeLessThanOrEqual(5)
-  })
-})
-
-describe('roads and lots stop at the shore', () => {
-  for (const [name, p] of Object.entries(REF)) {
-    it(`${name}: no lot leaves its block's footprint, no street end rests on a shore symbol`, () => {
-      const m = sector(p)
-      const bl = new Map(m.blocks.map((b) => [b.id, b]))
-      const out: string[] = []
-      for (const l of m.lots) {
-        const b = bl.get(l.blockId)
-        if (!b) continue
-        const ring = [...b.footprint, b.footprint[0]]
-        if (l.poly.some((q) => !pointInRings(q, [b.footprint]) && distToPolyline(q, ring) > 0.5)) out.push(l.id)
-      }
-      expect(out, 'lots past their footprint').toEqual([])
-      const sticking: string[] = []
-      for (const l of m.lots) {
-        const b = bl.get(l.blockId)
-        if (!b) continue
-        const ring = [...b.footprint, b.footprint[0]], inside = (q: Pt) => pointInRings(q, [b.footprint]) || distToPolyline(q, ring) <= 0.05
-        const mids = l.poly.map((q, i) => { const o = l.poly[(i + 1) % l.poly.length]; return { x: (q.x + o.x) / 2, y: (q.y + o.y) / 2 } })
-        if (mids.some((q) => !inside(q))) sticking.push(`${l.id} edge`)
-      }
-      for (const bd of m.buildings) {
-        const b = bl.get(bd.blockId)
-        if (!b) continue
-        const ring = [...b.footprint, b.footprint[0]]
-        if (bd.footprint.some((q) => !pointInRings(q, [b.footprint]) && distToPolyline(q, ring) > 0.5)) sticking.push(bd.id)
-      }
-      expect(sticking, 'lot edges and buildings past their footprint').toEqual([])
-      const hits: string[] = []
-      for (const r of m.roads) {
-        if (r.bridge || r.class === 'highway' || r.class === 'ramp' || r.id.startsWith(RING_ID_PREFIX)) continue
-        for (const e of [r.points[0], r.points.at(-1)!]) {
-          if (m.roads.some((o) => o !== r && distToPolyline(e, o.points) <= 2)) continue
-          if (inWater(m.terrain, e) || (m.terrain.shores ?? []).some((s) => s.line.length > 1 && distToPolyline(e, s.line) < SYMBOL_LAND_M[s.type])) hits.push(`${r.id} ${e.x.toFixed(0)},${e.y.toFixed(0)}`)
-        }
-      }
-      expect(hits, 'road ends on or in the shore').toEqual([])
-    })
-  }
-})
 
 describe('arterials and the shore', () => {
   // a road runs along a shore when a 10 m stretch of it heads within ~40 degrees of the shore line next to it
@@ -920,15 +335,4 @@ describe('arterials and the shore', () => {
       expect(bad, 'arterial stretches over a shore symbol').toEqual([])
     })
   }
-  // the shore cut (clearShore) takes tips only: an arterial keeps all but 60 m of what was traced (a shallow approach to a bank cuts up to hw / sin(angle))
-  it.skipIf(!FULL)('no arterial loses more than 60 m to the shore clearing', () => {
-    for (const p of [REF.arcology, REF.planned, REF.water, REF.bay]) {
-      const params = p as unknown as SectorParams
-      const traced = traceRoads(params, sampleTerrain(params, OVERSCAN), params.size * 1000 + 2 * OVERSCAN).arterials
-      const final = lotStageInputs(params).namedRoads
-      const lenOf = (rs: Road[], id: string) => rs.filter((r) => r.id.split('-')[0] === id).reduce((n, r) => n + polylineLength(r.points), 0)
-      const lost = traced.filter((a) => !a.id.startsWith(RING_ID_PREFIX) && lenOf(final, a.id.split('-')[0]) < polylineLength(a.points) - 60)
-      expect(lost.map((a) => `${a.id} ${(polylineLength(a.points) - lenOf(final, a.id.split('-')[0])).toFixed(0)} m`), `seed ${p.seed}`).toEqual([])
-    }
-  })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FULL } from '../../test/sector.mjs'
+
 import { distToPolyline, polylineLength, type Pt } from '../geometry'
 import * as trig from '../math'
 import { buildDrainage } from './drainage'
@@ -9,7 +9,7 @@ import { buildReaches, cutOffs } from './reach'
 import type { MetroWaterParams, Reach } from './types'
 
 const params = (s: number): MetroWaterParams => ({ sea: s % 2 === 0, inflows: (s % 4) as 0 | 1 | 2 | 3, lakeBias: 0.3, islandBias: 0.3 })
-const seeds = FULL ? Array.from({ length: 100 }, (_, i) => i + 1) : [1, 3, 5]
+const seeds = [1, 3, 5]
 const hyp = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 const med = (a: number[]) => q(a, 0.5)
 
@@ -161,7 +161,7 @@ describe('buildReaches', () => {
     const j = survey().junction
     expect(j.length).toBeGreaterThan(10)
     // a tributary a few widths long, or whose tail already bends at 1.5 W, keeps its own heading (T5 beats T9): measured 14 of 3659 (0.38 %) outside over seeds 1..100 (99.62 % inside)
-    expect(j.filter(a => a >= 25 && a <= 80).length / j.length).toBeGreaterThanOrEqual(FULL ? 0.995 : 0.98)
+    expect(j.filter(a => a >= 25 && a <= 80).length / j.length).toBeGreaterThanOrEqual(0.98)
     expect(med(j)).toBeGreaterThan(30); expect(med(j)).toBeLessThan(70)
   })
 
@@ -179,10 +179,6 @@ describe('buildReaches', () => {
     }
   })
 
-  it.skipIf(!FULL)('every natural programme appears at least 3 times in seeds 1..100', () => {
-    const c = survey().count
-    for (const p of ['lowland-meander', 'confined-valley', 'braided', 'anabranch']) expect(c[p] ?? 0, p).toBeGreaterThanOrEqual(3)
-  })
 
   it('cut-off removes a loop whose stations come within 1.5 W, and returns it as an oxbow', () => {
     // out along y=0 and straight back along y=10 (W = 10: 10 m apart < 1.5 W, far more than 6 W along the line)

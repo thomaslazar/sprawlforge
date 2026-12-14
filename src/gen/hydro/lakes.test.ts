@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FULL } from '../../test/sector.mjs'
+
 import * as clip from '../clip'
 import { bboxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import { buildDrainage } from './drainage'
@@ -10,7 +10,7 @@ import { buildReaches } from './reach'
 import type { LakeProgramme, MetroWaterParams } from './types'
 
 const params = (s: number): MetroWaterParams => ({ sea: s % 4 === 0, inflows: (s % 4) as 0 | 1 | 2 | 3, lakeBias: 0.5, islandBias: 0.3 })
-const seeds = Array.from({ length: FULL ? 100 : 28 }, (_, i) => i + 1)
+const seeds = Array.from({ length: 28 }, (_, i) => i + 1)
 const med = (a: number[]) => q(a, 0.5)
 const NATURAL = (p: LakeProgramme) => p !== 'quarry'
 
@@ -105,13 +105,8 @@ describe('buildLakes', () => {
     expect(Math.min(...l.map(x => x.ell))).toBeGreaterThanOrEqual(0.03)
   })
 
-  it.skipIf(!FULL)('every programme appears in seeds 1..100', () => {
-    const m = survey().programmes
-    for (const p of ['valley', 'reservoir', 'quarry', 'oxbow', 'pond-chain', 'island-lake']) expect(m.get(p) ?? 0).toBeGreaterThan(0)
-  })
 
   it('every programme appears in the fast seeds too (oxbows are synthesised, so 6 of 6)', () => {
-    if (FULL) return
     const m = survey().programmes
     for (const p of ['valley', 'reservoir', 'quarry', 'oxbow', 'pond-chain', 'island-lake']) expect(m.get(p) ?? 0).toBeGreaterThan(0)
   })

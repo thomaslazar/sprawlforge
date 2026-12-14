@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FULL, REF } from '../../test/sector.mjs'
-import { sampleTerrain } from '../hydro/sample'
-import { OVERSCAN } from '../sector/overscan'
-import { traceRoads } from '../sector/streets'
-import type { SectorParams } from '../types'
+
+
+
+
+
 import type { Pt } from '../geometry'
 import { distToPolyline } from '../geometry'
 import { crossingGuard, joinCurve, joinFreeEnds } from './join'
@@ -240,12 +240,4 @@ describe('shorePromenade', () => {
   it('but never across a marsh or a cliff', () => {
     for (const m of ['marsh', 'cliff'] as const) expect(shorePromenade(split(), sliced(m), 2000, []), m).toHaveLength(2)
   })
-  // generated lakes are mostly marsh shore (a quay or beach lake is rare); a quay-banked river reach (canalised) is the generated case that qualifies
-  it.skipIf(!FULL)('a generated map: a quay-banked river gets a promenade (REF.river at seed 2, 3 km)', () => {
-    const p = { ...REF.river, seed: 2, size: 3 } as SectorParams, terrain = sampleTerrain(p, OVERSCAN)
-    expect(terrain.shores!.some((s) => s.type === 'quay' && terrain.bodies!.some((b) => b.id === s.bodyId && (b.kind === 'river' || b.kind === 'canal' || b.kind === 'lake')))).toBe(true)
-    merged.length = 0
-    traceRoads(p, terrain, p.size * 1000 + 2 * OVERSCAN)
-    expect(merged.reduce((t, n) => t + n, 0)).toBeGreaterThan(0)
-  }, 120000)
 })

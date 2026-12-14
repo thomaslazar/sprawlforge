@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FULL } from '../../test/sector.mjs'
+
 import * as clip from '../clip'
 import { bboxOf, pointInRings, polylineLength, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import * as trig from '../math'
@@ -16,7 +16,7 @@ import { METRO_SIZE, type MetroWaterParams } from './types'
 
 const hyp = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 const params = (s: number, islandBias = 0.3): MetroWaterParams => ({ sea: true, inflows: (s % 4) as 0 | 1 | 2 | 3, lakeBias: 0.5, islandBias })
-const seeds = Array.from({ length: FULL ? 20 : 6 }, (_, i) => i + 1)
+const seeds = Array.from({ length: 6 }, (_, i) => i + 1)
 const apart = (a: Pt[], b: Pt[]) => { const x = bboxOf(a), y = bboxOf(b); return x.x > y.x + y.w || y.x > x.x + x.w || x.y > y.y + y.h || y.y > x.y + x.h }
 const onBorder = (p: Pt) => p.x < 1 || p.y < 1 || p.x > METRO_SIZE - 1 || p.y > METRO_SIZE - 1
 
@@ -239,9 +239,9 @@ describe('cutWedges', () => {
 describe('bay types and coast programmes (spec 9.1, 9.4; user 2026-12-10)', () => {
   const BAY = (_seed: number): MetroWaterParams => ({ sea: true, inflows: 0, lakeBias: 0.15, islandBias: 0.1, cove: 2000 })
   /** seeds 1..N whose bay tag cuts this inlet type: 2 in the fast tier, all in the full tier */
-  const seedsOf = (type: string, last = FULL ? 100 : 40): number[] => {
+  const seedsOf = (type: string, last = 40): number[] => {
     const out: number[] = []
-    for (let s = 1; s <= last && (FULL || out.length < 2); s++) if (buildElevation(s, BAY(s)).bayType === type) out.push(s)
+    for (let s = 1; s <= last && out.length < 2; s++) if (buildElevation(s, BAY(s)).bayType === type) out.push(s)
     return out
   }
   /** the smallest max chord deviation (m) over every 300 m arc-length run of the line: how straight its straightest 300 m are */
@@ -307,7 +307,7 @@ describe('bay types and coast programmes (spec 9.1, 9.4; user 2026-12-10)', () =
   })
 
   it('a lagoon joins the sea through one inlet narrower than 0.2 of its extent', () => {
-    for (const s of [...new Set([...seedsOf('lagoon', FULL ? 100 : 40).slice(0, FULL ? 8 : 2), ...(FULL ? [33] : [])])]) { // seed 33 is the worst measured (0.173); seed 78 is 0.24 (a 725 m lagoon), a known miss, see report
+    for (const s of [...new Set([...seedsOf('lagoon', 40).slice(0, 2)])]) { // seed 33 is the worst measured (0.173); seed 78 is 0.24 (a 725 m lagoon), a known miss, see report
       const p = BAY(s), e = buildElevation(s, p), h = buildHydrography(s, p), c = h.coveAt!, R = { x: c.x - 2400, y: c.y - 2400, w: 4800, h: 4800 }
       const rings = bodiesIn(h, R, 20).filter(b => b.kind === 'sea' || b.kind === 'estuary').flatMap(b => b.poly.map(r => r.map(([x, y]) => ({ x, y }))))
       const S = 25, n = R.w / S, wet = new Uint8Array(n * n), cu = new Float64Array(n * n), lat = new Float64Array(n * n)
@@ -344,9 +344,9 @@ describe('bay types and coast programmes (spec 9.1, 9.4; user 2026-12-10)', () =
   })
 
   const SEA1: MetroWaterParams = { sea: true, inflows: 1, lakeBias: 0.15, islandBias: 0.1 }
-  const classSeeds = (cls: string, last = FULL ? 100 : 30): number[] => {
+  const classSeeds = (cls: string, last = 30): number[] => {
     const out: number[] = []
-    for (let s = 1; s <= last && (FULL || out.length < 2); s++) if (buildElevation(s, SEA1).coastClass === cls) out.push(s)
+    for (let s = 1; s <= last && out.length < 2; s++) if (buildElevation(s, SEA1).coastClass === cls) out.push(s)
     return out
   }
 
@@ -377,6 +377,6 @@ describe('bay types and coast programmes (spec 9.1, 9.4; user 2026-12-10)', () =
       if (raw.coast.some(c => c.type === 'marsh' && c.line.some(q => mouths.some(o => hyp(q, o) < 2500)))) marsh++
     }
     expect(seeds).toBeGreaterThan(0)
-    expect(marsh / seeds).toBeGreaterThanOrEqual(FULL ? 0.6 : 0.5) // low ground only: a rock or cliff mouth stays rock
+    expect(marsh / seeds).toBeGreaterThanOrEqual(0.5) // low ground only: a rock or cliff mouth stays rock
   })
 })

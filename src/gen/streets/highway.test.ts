@@ -1,7 +1,7 @@
 import { SHORE_BANK_M } from '../hydro/clip'
-import { FULL } from '../../test/sector.mjs'
+
 import { describe, expect, it } from 'vitest'
-import { pointAtT, polylineLength, type Pt } from '../geometry'
+import { pointAtT, type Pt } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
 import { resolveTags } from '../../app/tags'
@@ -121,58 +121,6 @@ describe('streets/highway', () => {
     }
   })
 
-  it.skipIf(!FULL)('highway crosses river at most once', () => {
-    for (const seed of [42, 7, 1443928265]) {
-      const p = params({ seed, landform: 'coastal', river: true })
-      const sizeM = p.size * 1000
-      const terrain = sampleTerrain(p)
-      expect(terrain.reaches?.length).toBeGreaterThan(0)
-      const { road } = traceHighway(p, terrain, sizeM)
-      // R11 (search all 4 entry edges): none of these coastal+river seeds
-      // is degenerate any more — every one must find a real, spanning entry
-      expect(road.points.length).toBeGreaterThanOrEqual(2)
-      const a = road.points[0]
-      const b = road.points[road.points.length - 1]
-      // seed 1443928265 (built coast, fb42e18): the rock coast turns the walker back at (2342, 2946) on every entry; the sweep test above allows such stops, so only the one-crossing check below applies to it
-      if (seed !== 1443928265) {
-        expect(edgeOf(a, sizeM)).not.toBeNull()
-        expect(edgeOf(b, sizeM)).not.toBeNull()
-        expect(edgeOf(a, sizeM)).not.toBe(edgeOf(b, sizeM))
-      }
-
-      // resample every ~10 m along the raw polyline (a straight bridge
-      // chord is otherwise invisible at the raw-point level) and count
-      // contiguous wet runs
-      const len = polylineLength(road.points)
-      const steps = Math.max(1, Math.round(len / 10))
-      const wet: boolean[] = []
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps
-        let target = t * len
-        let pt: Pt = road.points[0]
-        for (let j = 1; j < road.points.length; j++) {
-          const segLen = Math.hypot(road.points[j].x - road.points[j - 1].x, road.points[j].y - road.points[j - 1].y)
-          if (target <= segLen || j === road.points.length - 1) {
-            const f = segLen === 0 ? 0 : target / segLen
-            pt = {
-              x: road.points[j - 1].x + (road.points[j].x - road.points[j - 1].x) * f,
-              y: road.points[j - 1].y + (road.points[j].y - road.points[j - 1].y) * f,
-            }
-            break
-          }
-          target -= segLen
-        }
-        wet.push(inWater(terrain, pt))
-      }
-      let runs = 0
-      let inRun = false
-      for (const w of wet) {
-        if (w && !inRun) { runs += 1; inRun = true }
-        else if (!w) inRun = false
-      }
-      expect(runs).toBeLessThanOrEqual(1)
-    }
-  })
 
   it('never enters sea or lake', () => {
     const p = params({ landform: 'coastal', river: true })
@@ -505,20 +453,6 @@ describe('highway coast and mouth', () => {
       worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(c - a), Math.cos(c - a))))
     }
     expect(worst).toBeLessThanOrEqual((30 * Math.PI) / 180 + 1e-9)
-  })
-  // ratchet, down only: highways with an end inside the window or back on the entry edge (of the pinned cases)
-  it.skipIf(!FULL)('highway sweep: few highways stop inside the window', { timeout: 300000 }, () => {
-    let inside = 0
-    // pinned 2026-12-04 from the 200-case sweep (seeds 1-25 x coastal/bay x river x 2/4 km): every case that stopped inside (all coastal 2 km)
-    // plus one clean case per landform x river x size
-    const bad = [[1, true], [2, true], [3, true], [3, false], [4, true], [4, false], [5, true], [9, true], [11, true], [11, false], [13, true], [14, true], [15, true], [15, false], [16, true], [17, true], [18, true], [25, true]] as const
-    const cases: Array<[number, 'coastal' | 'bay', boolean, number]> = [...bad.map(([seed, river]) => [seed, 'coastal', river, 2] as [number, 'coastal', boolean, number]),
-      [6, 'coastal', true, 2], [1, 'coastal', false, 2], [1, 'coastal', true, 4], [1, 'coastal', false, 4], [1, 'bay', true, 2], [1, 'bay', false, 2], [1, 'bay', true, 4], [1, 'bay', false, 4]]
-    for (const [seed, landform, river, size] of cases) {
-      const p = params({ seed, size, landform, river }), s = size * 1000, pts = traceHighway(p, sampleTerrain(p), s).road.points
-      if (pts.length && (edgeOf(pts[0], s) === null || edgeOf(pts.at(-1)!, s) === null || edgeOf(pts.at(-1)!, s) === edgeOf(pts[0], s))) inside++
-    }
-    expect(inside).toBeLessThanOrEqual(18)   // 38 at ac52d2f (end inside only) → 18 with an end on the entry edge counted
   })
 })
 

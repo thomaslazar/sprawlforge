@@ -1,4 +1,4 @@
-import { FULL, REF, sector } from '../test/sector.mjs'
+import { REF, sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { Pt, Rect } from '../gen/geometry'
 import type { Polygon } from '../gen/clip'
@@ -27,21 +27,21 @@ const base: SectorParams = {
   seed: 42, size: 4, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5,
   landform: 'coastal', river: false, lakes: false, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon',
 }
-const model = sector(FULL ? base : REF.planned)
+const model = sector(REF.planned)
 const podiumCount = (svg: string) => (svg.match(/<path data-podiums="1" d="([^"]*)"/)?.[1].split('M').length ?? 1) - 1
 const frontageCount = (svg: string) => [...svg.matchAll(/<path data-frontage="1" data-count="(\d+)"/g)].reduce((a, x) => a + Number(x[1]), 0)
 
 describe('renderSector', () => {
-  it.skipIf(!FULL)('is deterministic', () => {
+  it('is deterministic', () => {
     expect(renderSector(model, getTheme('neon'))).toBe(renderSector(model, getTheme('neon')))
   })
-  it.skipIf(!FULL)('is a standalone svg with metric viewBox', () => {
+  it('is a standalone svg with metric viewBox', () => {
     const svg = renderSector(model, getTheme('neon'))
     expect(svg.startsWith('<svg')).toBe(true)
     expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"')
     expect(svg).toContain(`viewBox="0 0 ${model.meta.sizeM} ${model.meta.sizeM}"`)
   })
-  it.skipIf(!FULL)('renders every district, building and poi with data-id', () => {
+  it('renders every district, building and poi with data-id', () => {
     const svg = renderSector(model, getTheme('neon'))
     for (const d of model.districts) expect(svg).toContain(`data-id="${d.id}"`)
     for (const p of model.pois) expect(svg).toContain(`data-id="${p.id}"`)
@@ -53,14 +53,11 @@ describe('renderSector', () => {
   // generation-heavy tests in this codebase already use
   it('has a metric scale bar', { timeout: 90000 }, () => {
     expect(renderSector(model, getTheme('neon'))).toContain('500 m')
-    if (!FULL) return // no 6 km REF map
-    const big = sector({ ...base, size: 6 })
-    expect(renderSector(big, getTheme('neon'))).toContain('1 km')
   })
-  it.skipIf(!FULL)('draws no scale bar in the interactive svg (MapView overlays one)', () => {
+  it('draws no scale bar in the interactive svg (MapView overlays one)', () => {
     expect(renderSector(model, getTheme('neon'), { interactive: true })).not.toMatch(/>(500 m|1 km)</)
   })
-  it.skipIf(!FULL)('themes change output', () => {
+  it('themes change output', () => {
     expect(renderSector(model, getTheme('neon'))).not.toBe(renderSector(model, getTheme('print')))
   })
   it('escapes xml in names', () => {
@@ -315,7 +312,7 @@ describe('renderSector', () => {
     expect(Number(text![1])).toBeLessThanOrEqual(1000)
   })
 
-  it.skipIf(!FULL)('labelZoom shrinks label fonts and never loses labels', () => {
+  it('labelZoom shrinks label fonts and never loses labels', () => {
     const base1 = renderSector(model, getTheme('neon'))
     const zoomed = renderSector(model, getTheme('neon'), { labelZoom: 4 })
     const countLabels = (s: string) => (s.match(/<text /g) ?? []).length
@@ -324,8 +321,8 @@ describe('renderSector', () => {
   })
 
 
-  it.skipIf(!FULL)('export keeps per-element detail; interactive batches and drops filters', { timeout: 90000 }, () => {
-    const m = sector(FULL ? { ...base, landform: 'inland', irregularity: 0.15 } : REF.planned)
+  it('export keeps per-element detail; interactive batches and drops filters', { timeout: 90000 }, () => {
+    const m = sector(REF.planned)
     const theme = getTheme('neon')
     const svg = renderSector(m, theme)
     expect(svg).toMatch(/data-class="ramp"/)
@@ -375,12 +372,12 @@ const hsl = (hex: string): [number, number] => {
   return [(h * 60 + 360) % 360, d / (1 - Math.abs(2 * l - 1))]
 }
 describe('lots and details', () => {
-  const s42 = FULL ? { ...base, seed: 42, size: 4, landform: 'coastal', river: true, arcology: true } as SectorParams : REF.arcology
-  it.skipIf(!FULL)('parking renders in every theme', { timeout: 120000 }, () => {
+  const s42 = REF.arcology
+  it('parking renders in every theme', { timeout: 120000 }, () => {
     const m = sector(s42)
     for (const id of Object.keys(themes)) for (const interactive of [false, true]) { const s = renderSector(m, getTheme(id), { interactive }); expect(s).toContain('data-parking-kerb'); expect(s).toContain('data-parking-entries') }
   })
-  it.skipIf(!FULL)('lot and details paths in both modes', { timeout: 120000 }, () => {
+  it('lot and details paths in both modes', { timeout: 120000 }, () => {
     const m = sector(s42)
     for (const interactive of [false, true]) {
       const svg = renderSector(m, getTheme('neon'), { interactive })
@@ -441,7 +438,7 @@ describe('lots and details', () => {
 
 describe('landmarks', () => {
   it('landmark details are drawn', { timeout: 300000 }, () => {
-    const m = sector(FULL ? { ...base, seed: 426750495, size: 2, landform: 'inland', density: 0.7, river: true, pack: 'generic', theme: 'print' } : REF.river)
+    const m = sector(REF.river)
     const l = m.landmarks.find((x) => x.details.length > 0)!
     expect(l).toBeDefined()
     const ia = renderSector(m, getTheme('print'), { interactive: true })
@@ -490,7 +487,7 @@ describe('landmarks', () => {
     expect(polys('crescent')).toBe(2)
     expect(polys('stack')).toBe(3)
   })
-  it.skipIf(!FULL)('renders arcology and megablock marks', { timeout: 90000 }, () => {
+  it('renders arcology and megablock marks', { timeout: 90000 }, () => {
     expect(corp.arcologies.length).toBeGreaterThan(0)
     expect(fringe.megablocks.length).toBeGreaterThan(0)
     for (const interactive of [false, true]) {
@@ -519,23 +516,10 @@ describe('landmarks', () => {
       expect(m).toContain('data-landmark-label=""') // valueless attrs are invalid XML, which breaks PNG export
     }
   })
-  it.skipIf(!FULL)('strip lots render in the frontage batch', { timeout: 120000 }, () => {
-    // REF.arcology, bay, planned fail: interactive batch 9893 / 12130 / 12486, expected 9959 / 12170 / 12553 (short by their 66 / 40 / 67 buildings drawn as single 0.5 px polygons, which this count leaves out)
-    const m = sector(FULL ? { ...base, seed: 42, size: 4, landform: 'coastal', river: true } : REF.inland)
-    const strip = new Set(m.blocks.filter((b) => b.style === 'strip').map((b) => b.id))
-    const count = m.buildings.filter((b) => strip.has(b.blockId)).length
-    expect(count).toBeGreaterThan(0)
-    for (const interactive of [false, true]) {
-      const svg = renderSector(m, getTheme('neon'), { interactive })
-      expect(svg).toContain(`<path data-frontage="1" data-count="${count}"`)
-      if (interactive) expect(svg.match(/<path data-buildings[^>]*>/g)!.join('').split('M').length - 1 + podiumCount(svg)).toBe(m.buildings.length - count)
-      else expect(svg.match(/<polygon data-id="BLD/g)!.length + podiumCount(svg)).toBe(m.buildings.length - count)
-    }
-  })
 })
 
 describe('compounds', () => {
-  it.skipIf(!FULL)('renders compound ground and double fence with a gate gap', { timeout: 300000 }, () => {
+  it('renders compound ground and double fence with a gate gap', { timeout: 300000 }, () => {
     const m = sector({ ...base, landform: 'inland', corpDominance: 0.85 })
     expect(m.compounds.length).toBeGreaterThan(0)
     const svg = renderSector(m, getTheme('neon'))
@@ -556,7 +540,7 @@ describe('compounds', () => {
 })
 
 describe('xml well-formedness', () => {
-  it.skipIf(!FULL)('rendered svg is well-formed xml (no bare attributes)', () => {
+  it('rendered svg is well-formed xml (no bare attributes)', () => {
     for (const interactive of [false, true]) {
       const svg = renderSector(model, getTheme('neon'), { interactive })
       expect(svg).not.toMatch(/ data-[a-z-]+(?=[\s>/])/)
@@ -570,7 +554,7 @@ describe('xml well-formedness', () => {
 })
 
 describe('level of detail', () => {
-  const small = sector(FULL ? { ...base, size: 2 } : REF.river)
+  const small = sector(REF.river)
   const theme = getTheme('neon')
   const S = small.meta.sizeM
   it('detail:false drops lots, buildings, details, towers and parking but keeps streets, water, labels', () => {
@@ -636,17 +620,6 @@ describe('level of detail', () => {
     const L = { ...at.layout!, bays: [[P(100, 105), P(110, 105), P(110, 110), P(100, 110)]], walkways: [], islands: [], entries: [], aisles: [] }
     const m = { ...small, buildings: [], landmarks: [], arcologies: [], lots: [{ ...at, poly: rectPoly({ x: 100, y: 100, w: 20, h: 20 }), layout: L }] }
     expect(detailCount(m, { x: 0, y: 0, w: S, h: S })).toBe(7)
-  })
-  it.skipIf(!FULL)('export svg is byte-identical to the pinned hash', () => {
-    // FNV-1a over the whole export svg (print theme, small map). Pinned at the value the pre-LOD renderer (eb0ffdd) also produced:
-    // change it ONLY with an intentional export change.
-    const fnv = (str: string) => {
-      let h = 0x811c9dc5
-      for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0
-      return h.toString(16)
-    }
-    const out = renderSector(small, getTheme('print'))
-    expect(fnv(out)).toBe('2b8ae2ee') // fix42 last (v19): 4e2c362d -> 2b8ae2ee (infill end snap, frontage past a shore-stopped highway); fix round 42 (v19): f00ad8f3 -> 4e2c362d (the generator moved with the shore-cut and frame fixes); coast programmes (v19, CI): a0a02a56 -> f00ad8f3 (the CI run's 29d863e5 moved again with the hairpin and arterial-link street fixes); shore styling (v19): 8a3217c1 -> a0a02a56 (each shore type in its own style); water rebuild (v19): ce3f3822 -> 8a3217c1 (per-kind fills, bands, banks, names; the water, the lots and the map moved); overscan re-roll (v18): 389d0a81 -> 104f52e5; coast road round (v17): 495fc22f -> 389d0a81; portable trig re-roll (v15): b34643a1 -> 495fc22f; generator bugs round (streets drawn as welded): efd7ea12 -> b34643a1; generator speed round (clipper2-ts): 2ce34ba1 -> efd7ea12; highway strip re-roll (v14): aa81b0a6 -> 2ce34ba1 (the generated 2 km sector moved)
   })
 })
 

@@ -1,15 +1,10 @@
-import { FULL, REF, sector } from '../test/sector.mjs'
+import { REF, sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
-import type { SectorParams } from '../gen/types'
+
 import type { Pt } from '../gen/geometry'
 import { drawDetail, meets } from './canvas'
 import { hiveBuildingIds, stripBuildingIds } from './landmarks'
 import { getTheme } from './theme'
-
-const base: SectorParams = {
-  seed: 42, size: 4, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5,
-  landform: 'coastal', river: false, lakes: false, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon',
-}
 
 function fakeCtx() {
   const c = { fills: [] as string[], strokes: 0, fillStyle: '' as string, strokeStyle: '' as string, lineWidth: 0 }
@@ -22,7 +17,7 @@ function fakeCtx() {
 }
 
 describe('raster detail', () => {
-  const model = sector(FULL ? { ...base, size: 2 } : REF.river)
+  const model = sector(REF.river)
   const theme = getTheme('neon')
   const S = model.meta.sizeM
   const draw = (box: { x: number; y: number; w: number; h: number }, w: number) => {

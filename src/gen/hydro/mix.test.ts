@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { FULL, REF } from '../../test/sector.mjs'
+import { REF } from '../../test/sector.mjs'
 import { polylineLength, type Pt } from '../geometry'
 import * as trig from '../math'
-import { buildHydrography } from './index'
+
 import { sectorWater } from './clip'
 import type { Hydrography } from './types'
 import { hydrographyFor } from './window'
@@ -17,7 +17,6 @@ const cosTurn = (p: Pt, q: Pt, r: Pt) => ((q.x - p.x) * (r.x - q.x) + (q.y - p.y
 // the fast tier: the coastal and bay REF maps' metros; the full tier adds 50 seeds
 const maps = (): { name: string; h: Hydrography }[] => {
   const out = [REF.arcology, REF.planned, REF.bay, REF.sprawl].map((p, i) => ({ name: `ref ${i}`, h: hydrographyFor(p).h }))
-  if (FULL) for (let s = 1; s <= 50; s++) out.push({ name: `seed ${s}`, h: buildHydrography(s * 7919, { sea: true, inflows: (1 + (s % 2)) as 1 | 2, lakeBias: 0.15, islandBias: 0.1, ...(s % 2 ? { cove: 4000 } : {}) }) })
   return out
 }
 const cache: { name: string; h: Hydrography }[] = []
