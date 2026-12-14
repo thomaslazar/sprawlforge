@@ -459,6 +459,11 @@ are one round of their own, after the building pass:
   - R06 "arterial flank on a shore symbol" (9 of 16 hits on 9 maps): the
     `offShore` fold guard refuses a shift that bends the road over 100 deg
     (`shoreclear.ts:187`); 4 more are the unbridged thin crossing, 3 left over.
+  - R03 "lots overlap" (REF clean; sweep2: 3 of 30 maps, 1-30 pairs each,
+    124-777 m2): filler `plaza`/`yard` lots overlap a neighbouring filler or
+    green lot in the same block (B1901, B3302, B3203 on the sweep2 seeds); the
+    filler pass in `lots/index.ts` does not clip against the other pieces.
+    Pools are exempt (drawn over their host lot). Overlaps up to 5 m2 pass.
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never
     joined (`bridges.ts` `markWetSpans`, then `shoreclear.ts`).

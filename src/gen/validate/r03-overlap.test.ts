@@ -16,7 +16,7 @@ describe('R03 overlap', () => {
   })
   it('flags overlapping lots, not touching ones', () => {
     const two = (dx: number) => withLot(withLot(emptyModel(), 'a', sq(0, 0, 10)), 'b', sq(dx, 0, 10))
-    expect(run(two(8))).toHaveLength(1)
+    expect(run(two(8))).toMatchObject([{ severity: 'warn' }])
     expect(run(two(9.6))).toEqual([]) // 4 m2
     expect(run(two(10))).toEqual([])
   })
