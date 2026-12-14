@@ -53,7 +53,7 @@ export function cropToWindow(m: SectorModel, sizeM: number, pad: number): Sector
   // a highway crossing names a road: one that went goes with it
   const roadBase = new Set(kept.map((r) => r.id.split('-')[0]))
   const roads = kept.map((r) => (r.crossings ? { ...r, crossings: r.crossings.filter((c) => roadBase.has(c.roadId.split('-')[0])) } : r))
-  const districts = s.districts.filter((d) => hits(d.poly, sizeM)).map((d) => {
+  const districts = s.districts.filter((d) => hits(d.poly, sizeM) || blocks.some((b) => b.districtId === d.id)).map((d) => {
     let sx = 0, sy = 0, a = 0
     for (const b of blocks) {
       if (b.districtId !== d.id) continue
