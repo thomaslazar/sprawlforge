@@ -270,6 +270,12 @@ describe('sparse guard perimeter step (gap-fix class 6, review I3)', () => {
     const arc = { id: 'ARC1', name: '', design: 'spire', angle: 0, center: { x: 3530, y: 2830 }, radius: 5, footprint: [], plaza: rectPoly(3000, 2000, 1, 1), ringRoadId: '', access: 'half', ground: 'round', towerAt: { x: 3530, y: 2830 } } as unknown as Arcology
     expect(fillLots([slum], [block], p, land, roads, { arcologies: [arc], megablocks: [] }, undefined, [], [], undefined, false).blocks[0].style).not.toBe('perimeter')
   })
+  it('a pond inside the face is no lot ground', () => {
+    const pond = [[[ [560, 560], [640, 560], [640, 640], [560, 640], [560, 560] ]]]
+    const out = fillLots([resDistrict], [bigBlock('D04')], base, { ...dryTerrain, water: pond } as typeof dryTerrain, [street(0, 500, 900, 500)])
+    expect(out.lots.length).toBeGreaterThan(0)
+    for (const l of out.lots) expect(intersection([l.poly.map((q) => [q.x, q.y] as [number, number])], pond[0] as never).length).toBe(0)
+  })
 })
 
 

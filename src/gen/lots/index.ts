@@ -133,6 +133,16 @@ export function fillLots(
         return { ...rest, poly, buildings: bs, kind: l.parking || (l.buildings.length && !bs.length) ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
       })
     })
+    // a lake or pond inside the face is no hole in the footprint: each lot is cut back to the dry part (a lot swallowing the water whole is dropped, its ring has no hole to carry)
+    const fb = boxOf(block.footprint), wet = terrain.water.filter((w) => boxesMeet(boxOf(w[0].map(([x, y]) => ({ x, y }))), fb)).map((w) => w as Geom)
+    if (wet.length) out = out.flatMap((l): LotOut[] => {
+      if (!boxesMeet(boxOf(l.poly), fb) || !intersection([toRing(ccw(l.poly))], ...wet).length) return [l]
+      return difference([toRing(ccw(l.poly))], ...wet).filter((pg) => pg.length === 1).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => {
+        const ring = [...poly, poly[0]], bs = l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, ring) <= 0.05))
+        const { parking: _p, ...rest } = l
+        return { ...rest, poly, buildings: bs, kind: l.parking || (l.buildings.length && !bs.length) ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
+      })
+    })
     // every lot ring made simple; a ring that falls apart keeps its buildings on the part holding their centroid, the other parts become fillers
     const parts = out.flatMap((l): Array<LotOut & { dirty?: boolean }> => {
       const ps = simpleParts(ccw(l.poly))
