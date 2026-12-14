@@ -31,3 +31,13 @@ export const within = (p: Pt, ring: Pt[], lim: number): boolean => ring.some((a,
 export const insideOrOn = (p: Pt, ring: Pt[], tol: number): boolean => pointInRings(p, [ring]) || within(p, ring, tol)
 
 export const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+
+/** the vertices plus a point every stepM m along each segment, so a long segment cannot jump a small ring */
+export function along(pts: Pt[], stepM: number): Pt[] {
+  const out = pts.slice(0, 1)
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / stepM))
+    for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n })
+  }
+  return out
+}

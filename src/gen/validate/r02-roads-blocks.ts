@@ -1,7 +1,6 @@
-import { bboxOf, distToPolyline, pointInRings, type Pt } from '../geometry'
-import { SHORE_GAP_M } from '../sector/shoreclear'
-import { SYMBOL_LAND_M } from '../hydro/symbols'
+import { bboxOf, pointInRings, type Pt } from '../geometry'
 import { GridIndex } from './grid'
+import { shoreCutter } from './net'
 import { mid, segDist, within } from './poly'
 import type { Rule, Violation } from './types'
 
@@ -9,8 +8,6 @@ import type { Rule, Violation } from './types'
 const PAVED_SLACK_M = 0.5
 /** a road point inside a block may sit this far (m) beyond half the road width from the block outline */
 const BLOCK_SLACK_M = 1
-/** a road end this close to a shore symbol was cut back on purpose (m), as in sector/shoreclear.ts */
-const CUT_SLACK_M = 2.5
 
 /** distance test with an early exit: most road points sit on a block edge */
 const box = (pts: Pt[], pad: number) => { const b = bboxOf(pts); return { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad } }
@@ -37,13 +34,7 @@ export const r02RoadsBlocks: Rule = {
       const hit = b.footprint.find((p) => grid.query({ x: p.x, y: p.y, w: 0, h: 0 }).some((k) => { const s = seg.get(k); return s && segDist(p, s.a, s.b) < s.half - PAVED_SLACK_M }))
       if (hit) out.push({ rule: 'R02', severity: 'error', at: hit, ids: [b.id], msg: `building ${b.id} stands on a road's paved width` })
     }
-    // shore lines with their bbox grown by the widest reach: most road ends are nowhere near one
-    const maxW = Math.max(...m.roads.map((r) => r.width))
-    const shores = m.terrain.shores.filter((s) => s.line.length > 1).map((s) => {
-      const b = bboxOf(s.line), pad = maxW / 2 + SYMBOL_LAND_M[s.type] + SHORE_GAP_M + CUT_SLACK_M
-      return { s, x0: b.x - pad, y0: b.y - pad, x1: b.x + b.w + pad, y1: b.y + b.h + pad }
-    })
-    const shoreCut = (p: Pt, w: number) => shores.some((q) => p.x >= q.x0 && p.x <= q.x1 && p.y >= q.y0 && p.y <= q.y1 && distToPolyline(p, q.s.line) <= w / 2 + SYMBOL_LAND_M[q.s.type] + SHORE_GAP_M + CUT_SLACK_M)
+    const shoreCut = shoreCutter(m)
     for (const b of m.blocks) grid.add(`blk:${b.id}`, bboxOf(b.footprint))
     const blocks = new Map(m.blocks.map((b) => [b.id, b]))
     const seen = new Set<string>()
