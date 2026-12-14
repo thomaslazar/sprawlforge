@@ -1,4 +1,4 @@
-import { inWindow, onWindowEdge, pointAtT, pointInRings, polylineLength, segHit, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
+import { inWindow, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, segHit, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
 import { effectiveIrregularity } from '../sector/zoning'
 import { inWater } from '../sector/bridges'
@@ -713,9 +713,8 @@ export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, ob
   const n0 = Math.max(1, Math.ceil(polylineLength(hp) / SAMPLE_M))
   const core = Array.from({ length: n0 + 1 }, (_, i) => pointAtT(hp, i / n0))
   // run the end tangents on past the window so the offset lines reach the edge instead of stopping short of it
-  // (only at an end on the window edge: past a highway that stops at the shore there is nothing to line)
+  // (at a highway end that stops at the shore too: the offset lines run on to the water instead of dangling beside the end; a piece that only lies past the water is dropped below)
   const ext = (a: Pt, b: Pt) => {
-    if (!onWindowEdge(b, sizeM, SPAN_TOL)) return []
     const u = normalize({ x: b.x - a.x, y: b.y - a.y })
     return Array.from({ length: EXTEND_N }, (_, k) => ({ x: b.x + u.x * SAMPLE_M * (k + 1), y: b.y + u.y * SAMPLE_M * (k + 1) }))
   }
@@ -747,7 +746,8 @@ export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, ob
     const ok = (q: Pt) => inWindow(q, sizeM) && !inWater(terrain, q) && bodyAt(terrain, q, SHORE_BANK_M)?.kind !== 'lake' && !pointInRings(q, obstacles)
       && distToPolyline(q, hp) >= (own.get(q) ?? FRONTAGE_OFF) - 2
     const line = off.filter((q, i) => !((folded.has(q) || folded.has(off[i - 1])) && exit(i)))
-    return cutPieces(line, (q) => ok(q) && !folded.has(q)).map((points, i): Road => ({
+    const alongHw = (q: Pt) => { const t = nearestOnPolyline(q, hp).t01; return t > 0.001 && t < 0.999 } // the foot on the highway is not clamped to its end: not an extension past it
+    return cutPieces(line, (q) => ok(q) && !folded.has(q)).filter((pts) => pts.some(alongHw)).map((points, i): Road => ({
       id: `${FRONTAGE_ID_PREFIX}${i + 1}${tag}`, class: 'street', width: FRONTAGE_WIDTH, name: null, points,
     }))
   })
