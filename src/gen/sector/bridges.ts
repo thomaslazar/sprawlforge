@@ -56,9 +56,9 @@ export function dryStreetPieces(roads: Road[], terrain: Terrain): Road[] {
     const runs: Pt[][] = [[]]
     let lastDry: Pt | undefined
     r.points.forEach((q, i) => {
-      const p = r.points[i - 1], n = i ? Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / SAMPLE) : 1
+      const p = r.points[i - 1], n = i ? Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / SAMPLE) : 0
       for (let k = i ? 1 : 0; k <= n; k++) {
-        const m = k === n || !i ? q : { x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n }, run = runs.at(-1)!
+        const m = k === n ? q : { x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n }, run = runs.at(-1)!
         if (inWater(terrain, m)) {
           if (!run.length) continue
           if (run.at(-1) !== lastDry) run.push(lastDry!)

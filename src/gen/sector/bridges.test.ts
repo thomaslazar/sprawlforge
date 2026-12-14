@@ -47,6 +47,7 @@ describe('a thin wet span between two probes', () => {
     expect(out).toHaveLength(2)
     for (const r of out) for (const q of r.points) expect(inWater(thin, q)).toBe(false)
     expect(out[0].points.at(-1)!.x).toBeGreaterThan(498)
+    expect(out[0].points).toHaveLength(2) // vertices kept, none doubled
   })
 })
 
