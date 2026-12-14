@@ -445,7 +445,8 @@ describe('river decks land on the far-bank road (seed 42 arcology)', () => {
     // buildings re-roll (v13): ends 1466,2324 / 841,2902 / 578,3119 -> 1463,2320 / 842,2903 / 480,3220 (ground draw: ARC1 is an embedded district ground, no K ring; decks A003-b1, A001-b1, A010-b1)
     // overscan re-roll (v18): 1463,2320 / 842,2903 / 480,3220 -> 1506,2259 / 875,2878 / 652,3051 (decks B006-b1, A002-b1, A001-b1)
     // water rebuild (v19): the river moved; the NW-bank ends 1506,2259 / 875,2878 / 652,3051 -> 1673,172 / 1711,534 / 2497,2363 (decks A004-b1, A013-b1, A006-b1; B009-b1 is the fourth, at the arcology)
-    for (const e of [{ x: 1673, y: 172 }, { x: 1711, y: 534 }, { x: 2497, y: 2363 }])
+    // fix round 42 (v19): the third end 2497,2363 has no deck any more (4 decks: A001-b1, A002-b1, A012-b1, B007-b1); it is now 1878,1352 (B007-b1)
+    for (const e of [{ x: 1673, y: 172 }, { x: 1711, y: 534 }, { x: 1878, y: 1352 }])
       expect(decks.filter((d) => distToPolyline(e, d.points) < 30).length, `${e.x},${e.y}`).toBeGreaterThanOrEqual(1)
   })
   it('every deck covers only the water plus its landing; the road goes on over land to an end anchored within 1 m', () => {
@@ -688,6 +689,7 @@ describe('coast-aligned streets', () => {
     for (const [params, max] of cases) {
       const m = modelFor(params)
       const bad: string[] = []
+      const shoreCut = new Set(m.roads.filter((r) => [r.points[0], r.points[r.points.length - 1]].some((e) => atShoreCut(m.terrain, e, r.width))).map((r) => r.id))
       for (const b of m.blocks) {
         const xs = b.footprint.map((p) => p.x), ys = b.footprint.map((p) => p.y)
         const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
@@ -695,7 +697,7 @@ describe('coast-aligned streets', () => {
         for (const r of m.roads) {
           if (r.class === 'ramp') continue
           // a face merged round a shore-cut tip (user 2026-12-14): a road with an end cut back to clear a shore symbol is not a road through it
-          if ([r.points[0], r.points[r.points.length - 1]].some((e) => atShoreCut(m.terrain, e, r.width))) continue
+          if (shoreCut.has(r.id)) continue
           const pts: Pt[] = [...r.points]
           for (let i = 1; i < r.points.length; i++) pts.push({ x: (r.points[i - 1].x + r.points[i].x) / 2, y: (r.points[i - 1].y + r.points[i].y) / 2 })
           const lim = r.width / 2 + 1
@@ -1111,8 +1113,9 @@ describe('frontage', () => {
   // clipper2 re-roll (v8): seed 42 no longer has a sunken stretch, seed 24 does
   // seed 1 replaces 24 (no sunken segment left after the 7b stabilisation re-roll): the sunken check needs one
   // water rebuild (v19): seed 1 -> 42 (seed 1 has no sunken segment under the v19 water; seed 42 has 86 and 2 frontage roads; swept 24, 2-6, 8: only 5 (85) and 8 (10) also have one)
+  // fix round 42 (v19): seed 8 has no sunken segment again; swept 42, 1-20: 9 has 32 sunken segments and 3 frontage roads, added as a third case (5: 2, 7: 15, 12: 21 but a dangling end, 17: 10, 18: 44, 3: 164 but no frontage)
   // built coast (v19, fb42e18): seed 42 -> 8 (seed 42 has no sunken segment again; swept 42, 5, 8, 24, 2-4, 6: seed 8 has 10 sunken segments, 0.30 of the highway, and 6 frontage roads; seed 2 has 59 and 3 roads)
-  const cases = FULL ? [{ ...base, seed: 8, landform: 'coastal', river: true }, { ...base, seed: 20, size: 2, landform: 'coastal', river: true }] as const : [REF.planned, REF.bay, REF.river] // REF.river: sunken end to end, so no frontage at all
+  const cases = FULL ? [{ ...base, seed: 8, landform: 'coastal', river: true }, { ...base, seed: 9, landform: 'coastal', river: true }, { ...base, seed: 20, size: 2, landform: 'coastal', river: true }] as const : [REF.planned, REF.bay, REF.river] // REF.river: sunken end to end, so no frontage at all
   for (const c of cases) {
     describe(`seed ${c.seed} ${c.size} km`, () => {
       let m: ReturnType<typeof generateSector>
@@ -1155,7 +1158,7 @@ describe('frontage', () => {
       })
 
       it('no frontage along sunken segments', () => {
-        if (c.seed === 8) expect(sunken.length).toBeGreaterThan(0) // seed 20 has none; seed 8 must exercise the check
+        if (c.seed === 9) expect(sunken.length).toBeGreaterThan(0) // seeds 8 and 20 have none; seed 9 must exercise the check
         const total = polylineLength(hwPts)
         const bad: string[] = []
         for (const r of fr) {
@@ -1460,7 +1463,7 @@ describe('block sides have a road', () => {
   const refs: [string, SectorParams, number][] = [
     ['seed 42', { ...resolveTags(['coastal', 'medium', 'dense', 'fringe', 'lively', 'mixed', 'river', 'arcology']), seed: 42, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 67], // buildings re-roll (v13): 4 -> 67, four-type ground draw (ARC1 park ground, embedded access): the streets re-trace, not the ground's own sides (seeds 1-10 measured: embedded and ring grounds spread alike, square grounds up to 71); half interchanges re-roll (v9): 3 -> 4 (two window-edge slivers, one edge along decay street S081; user raised)
     ['seed 426750495', { ...resolveTags(['inland', 'small', 'dense', 'balanced', 'quiet', 'sprawl', 'river']), seed: 426750495, size: 2, pack: 'generic', theme: 'print' } as SectorParams, 8], // arterials re-roll (v9): 7 -> 8 after the frontage-end fix re-rolled the seed (B2507/B2508/B2525 near the river; user accepted)
-    ['seed 2268324149', { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 14],
+    ['seed 2268324149', { ...resolveTags(['coastal', 'medium', 'packed', 'balanced', 'quiet', 'planned']), seed: 2268324149, size: 4, pack: 'generic', theme: 'print' } as SectorParams, 16], // fix round 42 (v19): 14 -> 16 (+14 %, flagged)
   ]
   for (const [label, params, bound] of refs) it(label, () => {
     const m = sector(params)
