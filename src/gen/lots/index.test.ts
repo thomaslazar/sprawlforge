@@ -5,7 +5,7 @@ import { buildable } from './setback'
 import { dryTerrain, pairOverlapMax, rectPoly, circleRing, distToRing } from './fixtures'
 import { ringArea, pointInRings } from '../geometry'
 import { difference, intersection, type Geom } from '../clip'
-import { cutGround, fillLots, inPiece } from './index'
+import { cutGround, fillLots, holdsFootprint, inPiece } from './index'
 import { hashSeed, mulberry32 } from '../rng'
 import type { ParkForm } from './parking'
 
@@ -275,6 +275,12 @@ describe('sparse guard perimeter step (gap-fix class 6, review I3)', () => {
     const out = fillLots([resDistrict], [bigBlock('D04')], base, { ...dryTerrain, water: pond } as typeof dryTerrain, [street(0, 500, 900, 500)])
     expect(out.lots.length).toBeGreaterThan(0)
     for (const l of out.lots) expect(intersection([l.poly.map((q) => [q.x, q.y] as [number, number])], pond[0] as never).length).toBe(0)
+  })
+  it('a building across an inlet of its lot is not held by it, though every corner lies on the ring', () => {
+    // a 20 x 20 lot with a 4 m wedge bitten out of its south edge; the 10 x 10 building stands on that edge, wedge inside it
+    const lot = [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 10, y: 5 }, { x: 12, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }]
+    expect(holdsFootprint(lot, rectPoly(5, 0, 10, 10))).toBe(false)
+    expect(holdsFootprint(lot, rectPoly(5, 8, 10, 10))).toBe(true)
   })
 })
 

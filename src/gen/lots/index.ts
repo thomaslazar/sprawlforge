@@ -25,6 +25,12 @@ import { BEACH_CLEAR, SETBACK, streamClear, buildable, edgeSetbacks, pieceSetbac
 import * as trig from '../math'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+/** the lot holds the footprint: corners on it or in it, and no inlet of the ring biting into the footprint between them (seed 21206494 BLD0169: water under a building) */
+export function holdsFootprint(poly: Pt[], fp: Pt[]): boolean {
+  const ring = [...poly, poly[0]]
+  return fp.every((v) => pointInRings(v, [poly]) || distToPolyline(v, ring) <= 0.05)
+    && difference([toRing(ccw(fp))], [toRing(poly)]).reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0) <= 0.5
+}
 const toRing = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const fromRing = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
@@ -122,7 +128,7 @@ export function fillLots(
   const emit = (block: Block, district: District, fabric: BlockStyle, ctx: BlockCtx, out: LotOut[]): void => {
     // a building stays only if its whole footprint lies in the cut lot; a cut parking lot loses its layout (stalls were laid on the whole) and becomes filler
     const cutLot = (l: LotOut, poly: Pt[]): LotOut => {
-      const ring = [...poly, poly[0]], bs = l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, ring) <= 0.05))
+      const bs = l.buildings.filter((b) => holdsFootprint(poly, b.footprint))
       const { parking: _p, ...rest } = l
       return { ...rest, poly, buildings: bs, kind: l.parking || (l.buildings.length && !bs.length) ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
     }
