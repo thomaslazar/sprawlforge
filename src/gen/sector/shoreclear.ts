@@ -54,13 +54,14 @@ function shoreGrid(terrain: Terrain) {
   return Object.assign(near, { nearest })
 }
 
+/** clearShore passes at most (the last cut can free another end, rarely more than one deep) */
+const MAX_PASSES = 4
+
 /**
  * Roads stop on land with their flanks clear of the shore symbol: an arterial or street end whose end edge (the centre and both corners at
  * half the road width) is in the water or inside a shore's symbol is cut back, metre by metre, to where it is clear. A tail that runs along the
  * shore goes the same way. A junction (another road's end within JOIN_M) stops the cut; decks, highways, ramps and K rings are not touched.
  */
-/** clearShore passes at most (the last cut can free another end, rarely more than one deep) */
-const MAX_PASSES = 4
 export function clearShore(roads: Road[], terrain: Terrain, only: (r: Road) => boolean = () => true): Road[] {
   // a road cut or dropped in a pass may have anchored another end ("rests on another road"): look again until nothing changes (bounded)
   let cur = roads

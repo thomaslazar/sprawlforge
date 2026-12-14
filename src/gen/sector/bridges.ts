@@ -106,9 +106,14 @@ export function waterIntervals(terrain: Terrain, pts: Pt[]): Array<[number, numb
   const spans: Array<[number, number]> = []
   let start = -1
   let lastDry = 0
+  // walk the segments once with a running arc length (pointAtT would rescan from the start at every step)
+  let seg = 1, done = 0, segLen = pts.length > 1 ? trig.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) : 0
   for (let s = 0; s <= steps; s++) {
-    const t = s / steps
-    const wet = inWater(terrain, pointAtT(pts, t))
+    const t = s / steps, target = t * len
+    while (seg < pts.length - 1 && target > done + segLen) { done += segLen; seg++; segLen = trig.hypot(pts[seg].x - pts[seg - 1].x, pts[seg].y - pts[seg - 1].y) }
+    const f = pts.length < 2 ? 0 : segLen === 0 ? 0 : Math.min(1, Math.max(0, (target - done) / segLen))
+    const p = pts.length < 2 ? pts[0] : { x: pts[seg - 1].x + (pts[seg].x - pts[seg - 1].x) * f, y: pts[seg - 1].y + (pts[seg].y - pts[seg - 1].y) * f }
+    const wet = inWater(terrain, p)
     if (wet) {
       if (start < 0) start = lastDry
     } else {

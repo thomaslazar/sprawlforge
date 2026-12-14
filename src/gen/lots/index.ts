@@ -120,28 +120,25 @@ export function fillLots(
 
   /** numbers the lots, gates their buildings and appends everything */
   const emit = (block: Block, district: District, fabric: BlockStyle, ctx: BlockCtx, out: LotOut[]): void => {
+    // a building stays only if its whole footprint lies in the cut lot; a cut parking lot loses its layout (stalls were laid on the whole) and becomes filler
+    const cutLot = (l: LotOut, poly: Pt[]): LotOut => {
+      const ring = [...poly, poly[0]], bs = l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, ring) <= 0.05))
+      const { parking: _p, ...rest } = l
+      return { ...rest, poly, buildings: bs, kind: l.parking || (l.buildings.length && !bs.length) ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
+    }
     // a lot never leaves its block's footprint (the block ∩ land): one with a vertex past it is cut back to it (a yard 72 m out over the sea, S42 B15902)
     const closed = [...block.footprint, block.footprint[0]]
     const within = (q: Pt) => pointInRings(q, [block.footprint]) || distToPolyline(q, closed) <= 0.05
     out = out.flatMap((l): LotOut[] => {
       // vertices and edge midpoints: an edge can cross a concave inlet of the footprint with both ends inside
       if (l.poly.every((q, i) => within(q) && within({ x: (q.x + l.poly[(i + 1) % l.poly.length].x) / 2, y: (q.y + l.poly[(i + 1) % l.poly.length].y) / 2 }))) return [l]
-      return intersection([toRing(ccw(l.poly))], [toRing(ccw(block.footprint))]).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => {
-        // a building stays only if its whole footprint lies in the cut lot; a cut parking lot loses its layout (stalls were laid on the whole) and becomes filler
-        const ring = [...poly, poly[0]], bs = l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, ring) <= 0.05))
-        const { parking: _p, ...rest } = l
-        return { ...rest, poly, buildings: bs, kind: l.parking || (l.buildings.length && !bs.length) ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
-      })
+      return intersection([toRing(ccw(l.poly))], [toRing(ccw(block.footprint))]).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => cutLot(l, poly))
     })
     // a lake or pond inside the face is no hole in the footprint: each lot is cut back to the dry part (a lot swallowing the water whole is dropped, its ring has no hole to carry)
     const fb = boxOf(block.footprint), wet = terrain.water.filter((w) => boxesMeet(boxOf(w[0].map(([x, y]) => ({ x, y }))), fb)).map((w) => w as Geom)
     if (wet.length) out = out.flatMap((l): LotOut[] => {
       if (!boxesMeet(boxOf(l.poly), fb) || !intersection([toRing(ccw(l.poly))], ...wet).length) return [l]
-      return difference([toRing(ccw(l.poly))], ...wet).filter((pg) => pg.length === 1).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => {
-        const ring = [...poly, poly[0]], bs = l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, ring) <= 0.05))
-        const { parking: _p, ...rest } = l
-        return { ...rest, poly, buildings: bs, kind: l.parking || (l.buildings.length && !bs.length) ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
-      })
+      return difference([toRing(ccw(l.poly))], ...wet).filter((pg) => pg.length === 1).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => cutLot(l, poly))
     })
     // every lot ring made simple; a ring that falls apart keeps its buildings on the part holding their centroid, the other parts become fillers
     const parts = out.flatMap((l): Array<LotOut & { dirty?: boolean }> => {
