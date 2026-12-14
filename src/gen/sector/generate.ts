@@ -1,4 +1,4 @@
-import { bboxOf, boxOf, bspSplit, onWindowEdge, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
+import { bboxOf, boxOf, bspSplit, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { generateName, nameLandmarks } from '../names/names'
 import { getPack } from '../names/packs'
@@ -132,6 +132,8 @@ export function frontageOf(f: { footprint: Pt[] }, highway: Road): Pt[][] {
 }
 
 const MAX_BLOCK_M2 = 60000
+/** an infill end on a face ring rests this far (m) off the road's centre line: the road's half width + SIDEWALK, what the junction tests (6 m) call joined */
+const RING_OFFSET_M = 6
 const INFILL_PASSES = 3
 
 /**
@@ -318,7 +320,23 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
       const sub: Face[] = pieces.length ? clipFacesToLand(dropSlivers(facesOf(pruneDanglers(buildPlanarGraph([...pieces, ...kept], [f.footprint, ...gaps])))), terrain) : []
       if (sub.length < 2) { out.push(f); continue }
       // the pieces as that graph welds them to the face ring (snapStreets): an end it moved 4 m would run inside its sub-face (P1 B0202)
-      infill.push(...snapStreets([...pieces, ...kept], [f.footprint, ...gaps]).slice(0, pieces.length))
+      const welded = snapStreets([...pieces, ...kept], [f.footprint, ...gaps]).slice(0, pieces.length)
+      // the face ring lies SIDEWALK + half a road off the centre line: the polygon offset leaves an end resting on it a hair over that, which the junction tests (6 m) read as free; it rests 1 mm inside
+      for (const r of welded) {
+        for (const end of [0, r.points.length - 1]) {
+          const e = r.points[end]
+          let best: { c: Pt; d: number } | null = null
+          for (const o of [...others, ...roads, ...(highway ? [highway] : [])]) {
+            if (o.id === r.id || dropped.has(o.id)) continue
+            const n = nearestOnPolyline(e, o.points), d = n.dist
+            if (!(d > RING_OFFSET_M && d < RING_OFFSET_M + 0.01)) continue
+            const c = pointAtT(o.points, n.t01)
+            if (!best || d < best.d) best = { c, d }
+          }
+          if (best) { const k = (RING_OFFSET_M - 0.001) / best.d; r.points[end] = { x: best.c.x + (e.x - best.c.x) * k, y: best.c.y + (e.y - best.c.y) * k } }
+        }
+      }
+      infill.push(...welded)
       for (const id of gone) dropped.add(id)
       out.push(...sub)
       split = true
