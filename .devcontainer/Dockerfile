@@ -25,3 +25,8 @@ RUN export REMOTE_CONTAINERS=true \
     && curl -fsSL https://peonping.com/install | bash \
     && rm -rf /home/node/.claude/hooks/peon-ping/packs
 USER root
+
+# TokenEconomizer state dir; a named volume is mounted here (devcontainer.json).
+USER node
+RUN mkdir -p /home/node/.tokeneconomizer
+USER root

@@ -49,3 +49,15 @@ claude plugin install ponytail@ponytail 2>/dev/null || true
 # --- answer-first: output-style skill (lead with the answer, cut preamble) ---
 claude plugin marketplace add thomaslazar/answer-first 2>/dev/null || true
 claude plugin install answer-first@razal-skills 2>/dev/null || true
+
+# --- TokenEconomizer: per-repo tool pruning + loop guard ---
+# Learned state is in the sprawlforge-tokeneconomizer volume. Reinstalled on
+# every rebuild, which is also how updates arrive (upstream never bumps the version).
+claude plugin marketplace add microsoft/TokenEconomizer 2>/dev/null || true
+claude plugin install tokeneconomizer@tokeneconomizer 2>/dev/null || true
+TE=$(ls -d ~/.claude/plugins/cache/tokeneconomizer/tokeneconomizer/*/scripts/te 2>/dev/null | tail -1)
+if [ -n "$TE" ]; then
+  "$TE" --host claude config set toolprune=propose --global
+  "$TE" --host claude config set history_import=on --global
+  "$TE" --host claude toolprune refresh-catalog >/dev/null || true
+fi
