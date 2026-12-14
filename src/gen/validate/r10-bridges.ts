@@ -3,6 +3,7 @@ import { inWater } from '../sector/bridges'
 import { HIGHWAY_WIDTH } from '../streets/highway'
 import { highway, netOf } from './net'
 import { along } from './poly'
+import type { Road } from '../types'
 import type { Rule, Violation } from './types'
 
 /** a deck's dry stretch at either end: the 15 m landing plus the 10 m water sampling step (m) */
@@ -15,6 +16,8 @@ const MAX_DECK_M = 600
 const NEAR_M = 100
 /** a road end on the window edge runs on beyond it (m) */
 const EDGE_M = 1
+
+const family = (id: string) => id.replace(/-(b?\d+)$/, '')
 
 /** R10: an arterial deck covers the water plus a short landing, ends on a road (warn), is short, and every highway crossing deck crosses */
 export const r10Bridges: Rule = {
@@ -34,7 +37,11 @@ export const r10Bridges: Rule = {
         let walked = 0
         while (walked <= LANDING_M + 14 && !inWater(m.terrain, pointAtT(pts, Math.min(1, walked / len)))) walked++
         if (walked > LANDING_M) v(e, [d.id], `deck ${d.id} has ${walked} m of dry road before the water`)
-        if (!edge(e) && !net.near(e, JOIN_M, (r) => r !== d)) v(e, [d.id], `deck ${d.id} has no landing road`, 'warn')
+        // landed: a road of another family within JOIN_M, or the deck's own dry stub whose far end reaches one
+        const other = (r: Road) => family(r.id) !== family(d.id)
+        const stub = m.roads.find((r) => !r.bridge && r.points.length > 1 && family(r.id) === family(d.id) && r !== d && [r.points[0], r.points[r.points.length - 1]].some((q) => Math.hypot(q.x - e.x, q.y - e.y) < JOIN_M))
+        const far = stub && [stub.points[0], stub.points[stub.points.length - 1]].sort((a, b) => Math.hypot(b.x - e.x, b.y - e.y) - Math.hypot(a.x - e.x, a.y - e.y))[0]
+        if (!edge(e) && !net.near(e, JOIN_M, other) && !(far && (edge(far) || net.near(far, JOIN_M, other)))) v(e, [d.id], `deck ${d.id} has no landing road`, 'warn')
       }
     }
     // every deck of a highway crossing belongs to a road that reaches both sides (a tee: one side)
@@ -55,6 +62,7 @@ export const r10Bridges: Rule = {
         const rs = m.roads.filter((r) => r.id === c.roadId || r.id.startsWith(c.roadId + '-'))
         const at = pointAtT(hw.pts, c.at)
         if (!rs.length) { v(at, [c.roadId], `crossing of ${c.roadId} has no road`); continue }
+        // an empty `sides` (no road point within NEAR_M) is reported as a crossing violation on purpose
         const sides = new Set(rs.flatMap((r) => along(r.points, 10).filter((p) => Math.hypot(p.x - at.x, p.y - at.y) <= NEAR_M).map(side)))
         if (c.tee) sides.delete(0)
         if (c.tee ? sides.has(-1) === sides.has(1) : !(sides.has(-1) && sides.has(1))) v(at, [c.roadId], `${c.roadId} does not ${c.tee ? 'end on' : 'cross'} the highway`)
