@@ -12,6 +12,18 @@ const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
 
+/** a ring without its needles: a vertex (or a near-duplicate of the one before it) where the ring runs out and back within NEEDLE_M of itself goes, until none is left */
+const NEEDLE_M = 0.01
+function dropNeedles(r0: Pt[]): Pt[] {
+  const r = r0.slice()
+  for (let i = 0, quiet = 0; r.length > 3 && quiet < r.length; i = (i + 1) % r.length) {
+    const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length], ux = b.x - a.x, uy = b.y - a.y, l = dist(a, b)
+    const back = ux * (c.x - b.x) + uy * (c.y - b.y) < 0 && Math.abs(ux * (c.y - a.y) - uy * (c.x - a.x)) / (l || 1) < NEEDLE_M // c lies back along ab
+    if (l < NEEDLE_M || back) { r.splice(i, 1); i = Math.max(-1, i - 2); quiet = 0 } else quiet++
+  }
+  return r
+}
+
 /** the point of `ring` nearest `p` */
 function nearestOnRing(p: Pt, ring: Pt[]): Pt {
   let best = ring[0], bd = Infinity
@@ -60,9 +72,11 @@ export function claimGround(a: Arcology, blocks: Block[], districts: District[],
   if (!near.length) return fallback
   const merged = union([ring(near[0].footprint)], ...near.slice(1).map((b) => [ring(b.footprint)] as [number, number][][]))
   const rings = merged.map((pg) => pg[0].slice(0, -1).map(([x, y]) => ({ x, y }))).sort((p, q) => Math.abs(ringArea(q)) - Math.abs(ringArea(p)))
-  const ground = rings[0] && (ringArea(rings[0]) < 0 ? [...rings[0]].reverse() : rings[0])
+  // the union can keep a zero-width slit where two blocks meet along a street (seed 382792872): a street along it would count as outside the ground
+  const ground = rings[0] && dropNeedles(ringArea(rings[0]) < 0 ? [...rings[0]].reverse() : rings[0])
   if (!ground || !pointInRings(a.center, [ground])) return fallback
-  const claimed = own.filter((b) => pointInRings(ringCentroid(b.footprint), [ground]))
+  // a merged block is claimed whatever its centroid says: a concave block's centroid may lie outside its own ring (seed 992816913 B5301)
+  const claimed = own.filter((b) => near.includes(b) || pointInRings(ringCentroid(b.footprint), [ground]))
   if (!claimed.length) return fallback
   const first = claimed.map((b) => b.id).sort()[0], gone = new Set(claimed.map((b) => b.id))
   const out: Block[] = []

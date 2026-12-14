@@ -37,6 +37,20 @@ describe('district ground claim', () => {
     expect(r.streets.length).toBe(2)
     for (const s of r.streets) { expect(s.id).toMatch(/^X-g\d$/); expect(s.points.some((p) => distToRing(p, g.footprint) < 1e-6)).toBe(true) }
   })
+  it('a merged block whose centroid lies outside its ring is claimed too', () => {
+    // a C block east of the centre block, open to the east: its centroid falls in the bite, outside the ground
+    const sq = rectPoly(250, 250, 100, 100), c = [[350, 250], [450, 250], [450, 265], [360, 265], [360, 335], [450, 335], [450, 350], [350, 350]].map(([x, y]) => ({ x, y }))
+    const bl = [sq, c].map((fp, k) => ({ id: `B${k}`, districtId: 'D1', poly: fp, footprint: fp, style: 'rows', alleys: [], flags: {} }) as Block)
+    const r = claimGround({ ...arc, radius: 0 }, bl, [district], [])
+    expect(r.blocks).toHaveLength(1)
+  })
+  it('a slit between two merged blocks is not part of the ground ring', () => {
+    // A and B face each other across a 1 mm gap open to the south, C joins them: the union ring runs up the slit and back
+    const rs = [rectPoly(200, 250, 100, 100), rectPoly(300.001, 250, 100, 100), rectPoly(200, 350, 200, 100)]
+    const bl = rs.map((fp, k) => ({ id: `B${k}`, districtId: 'D1', poly: fp, footprint: fp, style: 'rows', alleys: [], flags: {} }) as Block)
+    const g = claimGround({ ...arc, radius: 0, center: { x: 300, y: 400 } }, bl, [district], []).arcology.plaza
+    for (let i = 0; i < g.length; i++) for (let j = i + 2; j < g.length; j++) if (!(i === 0 && j === g.length - 1)) expect(Math.hypot(g[i].x - g[j].x, g[i].y - g[j].y)).toBeGreaterThan(0.01)
+  })
   it('a park ground claims like a district ground', () => {
     const r = claimGround({ ...arc, ground: 'park' }, blocks, [district], streets)
     expect(r.arcology.ground).toBe('park'); expect(r.blocks.filter((b) => b.style === 'arcology')).toHaveLength(1)

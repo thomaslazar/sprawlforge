@@ -463,8 +463,9 @@ are one round of their own, after the building pass:
     sweep2: 3 of 30 maps with filler `plaza`/`yard` lots overlapping a
     neighbouring filler or green lot, 124-777 m2; cause suspected, not traced:
     the filler pass in `lots/index.ts` may not clip against the other pieces).
-    On seed 992816913 the lot overlaps are a symptom of two overlapping blocks
-    (a rows block under an arcology block, also an R03 error). Pools are exempt
+    On seed 992816913 the lot overlaps were a symptom of an arcology ground
+    laid over a rows block (fixed in `claimGround`: 33 lot warns gone), so the
+    other two maps may share a cause; re-check them first. Pools are exempt
     (drawn over their host lot).
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never
