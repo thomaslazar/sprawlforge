@@ -6,9 +6,11 @@
 
   // Mount sessions so they're visible inside and outside the container.
   // Mount sound packs so the relay can resolve the same file paths.
+  // Keep TokenEconomizer's learned state in a named volume across rebuilds.
   "mounts": [
     "source=${localEnv:HOME}/.claude/projects,target=/home/node/.claude/projects,type=bind,consistency=cached",
-    "source=${localEnv:HOME}/.openpeon/packs,target=/home/node/.claude/hooks/peon-ping/packs,type=bind,consistency=cached"
+    "source=${localEnv:HOME}/.openpeon/packs,target=/home/node/.claude/hooks/peon-ping/packs,type=bind,consistency=cached",
+    "source=sprawlforge-tokeneconomizer,target=/home/node/.tokeneconomizer,type=volume"
   ],
 
   // Docker outside of Docker: run docker against the host daemon from inside
