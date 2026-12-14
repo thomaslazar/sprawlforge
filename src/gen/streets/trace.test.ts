@@ -12,7 +12,7 @@ import { crossesReach } from '../hydro/reaches'
 import { buildRoadField, type RoadField } from './field'
 import { maxBendDeg } from './testutil'
 import {
-  CROSSING_SPACING, DECK_LIMIT_M, DOCK_CHANCE, MAJOR, crossingCandidates, crossingStations, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, traceStreamline,
+  CROSSING_SPACING, DECK_LIMIT_M, DOCK_CHANCE, MAJOR, crossingCandidates, crossingStations, MINOR, RoadIndex, endKey, isHook, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, traceStreamline,
   type Seed, type TraceOpts,
 } from './trace'
 
@@ -276,6 +276,13 @@ describe('pruneDangling', () => {
     const last = out.points[out.points.length - 1]
     expect(out.points[0]).toEqual({ x: 0, y: 500 })
     expect(Math.abs(last.x - 300)).toBeLessThan(1)
+  })
+  it('isHook: a vertex 2.4 m past the foot that turns the road back over 100 degrees is a hook, a bend or a far vertex is not', () => {
+    const foot = { x: 0, y: 0 }
+    expect(isHook(foot, [{ x: 2.4, y: 0 }, { x: -50, y: 10 }])).toBe(true) // B024: 2.4 m, turns back
+    expect(isHook(foot, [{ x: 2.4, y: 0 }, { x: 50, y: 10 }])).toBe(false) // runs on
+    expect(isHook(foot, [{ x: 8, y: 0 }, { x: -50, y: 10 }])).toBe(false) // too far
+    expect(isHook(foot, [{ x: 1.5, y: 0 }, { x: 50, y: 10 }])).toBe(true) // the measured B004 range
   })
   it('pruneDangling drops a road left shorter than minLength', () => {
     const A = road('A', [{ x: 200, y: 500 }, { x: 600, y: 500 }])
