@@ -443,6 +443,16 @@ are one round of their own, after the building pass:
 
 ## Cross-cutting
 
+- **NEXT after the water rebuild — test rework, one round (user, 2026-12-14).**
+  Tests pinned to one generated map (block/lot ids, exact counts, the svg
+  hash) go red on every generator change and cost a re-pin round each time
+  without catching anything. Convert them: each bug gets a fixture test
+  (a hand-built minimal input to the one stage, e.g. one block with a
+  stream, one shore stretch with an arterial; runs in ms), map-wide rules
+  stay as invariants over any map, needed counts become ranges, exact id
+  and hash pins go (keep one svg hash as a deliberate "output changed"
+  alarm). Starts with buildings.test pins, the river-bridge and trace pins.
+
 - **Compound draw lost to highway** — highway-hugging largest corp block can waste a compound draw (falls back to normal lots); fix sketch: try up to 3 candidates per draw in a `fillLots` pre-pass without consuming rng.
 
 - **Single tag-cloud UI** — present all tags as one cloud (as popular
