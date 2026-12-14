@@ -453,6 +453,23 @@ are one round of their own, after the building pass:
   and hash pins go (keep one svg hash as a deliberate "output changed"
   alarm). Starts with buildings.test pins, the river-bridge and trace pins.
 
+- **validate warn rules (test rework, 2026-12-14).** `validate` ships these
+  sub-checks as `warn` because the generator cause is not local; each becomes
+  an `error` once fixed (sweep1: 30 maps, `temp/test-rework/`).
+  - R06 "arterial flank on a shore symbol" (9 of 16 hits on 9 maps): the
+    `offShore` fold guard refuses a shift that bends the road over 100 deg
+    (`shoreclear.ts:187`); 4 more are the unbridged thin crossing, 3 left over.
+  - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
+    with no landing road, the gap to the neighbouring arterial end never
+    joined (`bridges.ts` `markWetSpans`, then `shoreclear.ts`).
+  - R14 "land block street-sized" (1 hit, seed 1668926485 B1702): an untraced
+    61 432 m2 face left whole (`generate.ts:134,147-158,321`).
+  - R16 "parking entry with no street in reach" (31 hits on 14 maps): entries
+    on highway-strip (13 of 27) and beach setback (9 of 27) block sides, which
+    the lot stage counts as street sides (`layout.ts:404,858,1007`); 5 more
+    untraced.
+  - Warn by design: R02 block part, R11, R12, R14 empty big blocks, R15.
+
 - **Compound draw lost to highway** — highway-hugging largest corp block can waste a compound draw (falls back to normal lots); fix sketch: try up to 3 candidates per draw in a `fillLots` pre-pass without consuming rng.
 
 - **Single tag-cloud UI** — present all tags as one cloud (as popular

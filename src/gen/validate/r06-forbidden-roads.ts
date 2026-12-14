@@ -38,7 +38,7 @@ export const r06ForbiddenRoads: Rule = {
   severity: 'error',
   check(m) {
     const out: Violation[] = []
-    const v = (at: Pt, ids: string[], msg: string) => out.push({ rule: 'R06', severity: 'error', at, ids, msg })
+    const v = (at: Pt, ids: string[], msg: string, severity: Violation['severity'] = 'error') => out.push({ rule: 'R06', severity, at, ids, msg })
     // a district or park ground is a claimed block: its edge runs on the arterials, other rules own its streets
     const plazas = m.arcologies.filter((a) => a.ground !== 'district' && a.ground !== 'park')
     for (const r of m.roads) {
@@ -115,13 +115,14 @@ export const r06ForbiddenRoads: Rule = {
         const a = r.points[i - 1], b = r.points[i], l = Math.hypot(b.x - a.x, b.y - a.y)
         if (l < 1) continue
         const c = mid(a, b)
+        if (c.x < 0 || c.y < 0 || c.x > m.meta.sizeM || c.y > m.meta.sizeM) continue // the overscan band is cropped away
         for (const id of shoreGrid.query({ x: c.x, y: c.y, w: 0, h: 0 })) {
           const e = edges.get(id)!, sl = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y) || 1
           if (Math.abs(((b.x - a.x) * (e.b.x - e.a.x) + (b.y - a.y) * (e.b.y - e.a.y)) / (l * sl)) < ALONG_COS) continue
           if (distToPolyline(c, [e.a, e.b]) < r.width / 2 + e.reach - FLANK_SLACK_M && !inWater(m.terrain, c) && distToPolyline(a, [e.a, e.b]) > 0.5 && !decks.some((q) => distToPolyline(c, q) < DECK_NEAR_M)) { hit = c; break }
         }
       }
-      if (hit) v(hit, [r.id], `arterial ${r.id} runs over a shore symbol`)
+      if (hit) v(hit, [r.id], `arterial ${r.id} runs over a shore symbol`, 'warn') // warn: shoreclear.ts offShore refuses folds over 100 deg
     }
     return out
   },

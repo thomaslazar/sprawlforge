@@ -21,7 +21,11 @@ describe('R16 parking', () => {
     expect(bad).toHaveLength(1)
     expect(bad[0]).toMatchObject({ rule: 'R16', severity: 'error', ids: ['L1'] })
   })
-  it('flags a lot with no entry near any road', () => expect(run(withParked(lot(4), 600))).toHaveLength(1))
+  it('warns on a lot with no entry near any road', () => {
+    const bad = run(withParked(lot(4), 600))
+    expect(bad).toHaveLength(1)
+    expect(bad[0].severity).toBe('warn')
+  })
   it('flags an underground building in a block that draws a lot', () => {
     const m = withParked(lot(4), 95)
     const b = { id: 'b', blockId: 'B', districtId: 'D', footprint: poly, shape: 'A1', lotId: 'x', parking: 'underground' as const }

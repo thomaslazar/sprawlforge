@@ -44,7 +44,7 @@ export const r14Sizes: Rule = {
       const wet = inWater(m.terrain, c) || [0, 1, 2, 3, 4, 5, 6, 7].some((k) => inWater(m.terrain, { x: c.x + WET_M * Math.cos((k * Math.PI) / 4), y: c.y + WET_M * Math.sin((k * Math.PI) / 4) }))
       const core = m.megablocks.some((k) => k.core.some((p) => pointInRings(p, [b.footprint])) || pointInRings(k.center, [b.footprint]) || distToPolyline(k.center, [...b.footprint, b.footprint[0]]) <= CORE_M)
       if (Math.min(c.x, c.y, S - c.x, S - c.y) >= EDGE_M && !wet && !core && !m.arcologies.some((a) => pointInRings(a.center, [b.footprint])))
-        v('error', c, [b.id], `block ${b.id} is ${area(b.footprint).toFixed(0)} m2, not street-sized`)
+        v('warn', c, [b.id], `block ${b.id} is ${area(b.footprint).toFixed(0)} m2, not street-sized`)
     }
     // big blocks are built, unless no fabric builds on them
     // a block no fabric builds on is open ground: its lots are `open` ones

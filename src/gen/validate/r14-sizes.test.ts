@@ -19,7 +19,7 @@ describe('R14 sizes', () => {
   })
   it('flags a land block over 60 000 m2 away from the edge, not a small one or a strip', () => {
     const big = (style: string) => ({ ...withBlock(emptyModel(1000), 'B1', sq(300, 300, 300)), blocks: [{ ...withBlock(emptyModel(1000), 'B1', sq(300, 300, 300)).blocks[0], style }] }) as SectorModel
-    expect(run(big('rows'))).toHaveLength(1)
+    expect(run(big('rows'))).toMatchObject([{ rule: 'R14', severity: 'warn' }])
     expect(errors(big('strip'))).toEqual([])
     expect(run(withBlock(emptyModel(1000), 'B2', sq(300, 300, 200)))).toEqual([])
   })

@@ -37,4 +37,18 @@ describe('R06 forbidden roads', () => {
     expect(run(withRoad(m, 'A1-b1', [{ x: 250, y: 100 }, { x: 250, y: 400 }], { class: 'arterial', bridge: true, name: 'A' }))).toHaveLength(1)
     expect(run(withRoad(m, 'A1-b1', [{ x: 250, y: 100 }, { x: 250, y: 200 }], { class: 'arterial', bridge: true, name: 'A' }))).toEqual([])
   })
+  describe('arterial flank on a shore symbol', () => {
+    const shore = (y: number) => ({ id: 'SH', bodyId: 'W', line: [{ x: -100, y }, { x: 1100, y }], type: 'beach' as const })
+    const on = (y: number, ry: number) => {
+      const m = emptyModel(1000)
+      return run(withRoad({ ...m, terrain: { ...m.terrain, shores: [shore(y)] } }, 'A1', [{ x: 0, y: ry }, { x: 1000, y: ry }], { class: 'arterial', name: 'A' }))
+    }
+    it('warns on a long arterial along a beach symbol', () => {
+      const bad = on(500, 502)
+      expect(bad).toHaveLength(1)
+      expect(bad[0].severity).toBe('warn')
+    })
+    it('passes an arterial well clear of the shore', () => expect(on(500, 600)).toEqual([]))
+    it('skips a hit outside the window', () => expect(on(-50, -48)).toEqual([]))
+  })
 })

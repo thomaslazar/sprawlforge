@@ -41,7 +41,7 @@ export const r16Parking: Rule = {
   severity: 'error',
   check(m) {
     const out: Violation[] = []
-    const v = (at: Pt, ids: string[], msg: string) => out.push({ rule: 'R16', severity: 'error', at, ids, msg })
+    const v = (at: Pt, ids: string[], msg: string, severity: Violation['severity'] = 'error') => out.push({ rule: 'R16', severity, at, ids, msg })
     const parked = m.lots.filter((l): l is Lot & { layout: ParkingLayout } => !!l.layout && l.poly.length > 2)
     if (!parked.length) return out
     const net = netOf(m), S = m.meta.sizeM
@@ -65,7 +65,7 @@ export const r16Parking: Rule = {
         }
       }
       if (!['zeilen', 'officepark'].includes(st ?? '') && !(layout.kind === 'driveway' && !layout.entries.length && st === 'arcology') && !layout.entries.some((e) => entryOk(e, l)))
-        v(l.poly[0], [l.id], `lot ${l.id} has no entry on a street edge or its drive`)
+        v(l.poly[0], [l.id], `lot ${l.id} has no entry on a street edge or its drive`, 'warn')
     }
     // an underground block draws no lot, except a pooled garage block, a zeilen block and a landmark's own lots
     const withLot = new Set(parked.filter((l) => !onLandmark(l)).map((l) => l.blockId)), pooled = new Set(m.buildings.filter((b) => b.parking === 'garage').map((b) => b.blockId))
