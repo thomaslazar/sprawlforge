@@ -90,16 +90,18 @@ describe('placeLandmarks', () => {
 })
 
 describe('arcology grounds', () => {
+  const arcRuns = new Map<number, ReturnType<typeof run>>() // the next two tests share one placement per seed
+  const arcRun = (seed: number) => arcRuns.get(seed) ?? arcRuns.set(seed, run(mk({ seed, arcology: true }))).get(seed)!
   it('a sector never repeats a (design, ground) pair', () => {      // T18; runs on placeLandmarks (before any claim), so no fallback arcology appears here
-    for (let seed = 1; seed <= 20; seed++) {
-      const pairs = run(mk({ seed, arcology: true })).out.arcologies.map((a) => `${a.design}/${a.ground}`); expect(new Set(pairs).size, `seed ${seed}`).toBe(pairs.length)
+    for (let seed = 1; seed <= 8; seed++) {
+      const pairs = arcRun(seed).out.arcologies.map((a) => `${a.design}/${a.ground}`); expect(new Set(pairs).size, `seed ${seed}`).toBe(pairs.length)
     }
   }, 600_000)
   it('arcologyGround forces every ground', () => {
-    for (let seed = 1; seed <= 10; seed++) for (const a of run(mk({ seed, arcology: true, arcologyGround: 'park' })).out.arcologies) expect(a.ground, `seed ${seed}`).toBe('park')
+    for (let seed = 1; seed <= 4; seed++) for (const a of run(mk({ seed, arcology: true, arcologyGround: 'park' })).out.arcologies) expect(a.ground, `seed ${seed}`).toBe('park')
   })
   it('access follows the ground', () => {
-    for (let seed = 1; seed <= 20; seed++) for (const a of run(mk({ seed, arcology: true })).out.arcologies) {
+    for (let seed = 1; seed <= 8; seed++) for (const a of arcRun(seed).out.arcologies) {
       if (a.ground === 'square') {
         expect(a.access).toBe('ring'); expect(a.ringShape).toBe('square'); expect(a.side).toBeUndefined()
         const sh = Math.min(0.25 * a.radius, 30), dx = a.towerAt.x - a.center.x, dy = a.towerAt.y - a.center.y

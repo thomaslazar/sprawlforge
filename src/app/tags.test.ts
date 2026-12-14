@@ -146,7 +146,7 @@ describe('materialized tags drive generation honestly', () => {
       expect(tags.includes('lakes')).toBe(model.terrain.lakes)
       expect(tags.includes('islands')).toBe(model.terrain.islands)
     }
-  }, 60000)
+  }, 180000)
 })
 
 describe('streets tags', () => {

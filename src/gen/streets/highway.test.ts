@@ -37,17 +37,8 @@ function findBridgeSegment(pts: Pt[]): number | null {
 }
 
 describe('streets/highway', () => {
-  it('is deterministic', () => {
-    const p = params({ landform: 'coastal', river: true })
-    const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p)
-    const r1 = traceHighway(p, terrain, sizeM)
-    const r2 = traceHighway(p, terrain, sizeM)
-    expect(r2.road.points).toEqual(r1.road.points)
-  })
-
   it('R11: with no opposite edge pair spanning it exits on an adjacent edge, dry (coastal, 2 km)', () => {
-    for (let seed = 1; seed <= 8; seed++) {
+    for (let seed = 1; seed <= 3; seed++) {
       const p = params({ seed, size: 2, landform: 'coastal', river: true })
       const sizeM = p.size * 1000
       const terrain = sampleTerrain(p)

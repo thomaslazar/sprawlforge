@@ -20,11 +20,11 @@ describe('randomParams / replayLine', () => {
   })
 })
 
-// A fresh random map per run; default 0 until the error rules pass real maps (then 2).
+// A fresh random 2 km map per run (default 1: two maps pushed npm test over its time budget; VALIDATE_MAPS=N for more).
 const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env
 const randomInt = (n: number) => crypto.getRandomValues(new Uint32Array(1))[0] % n
 const seeds = env.VALIDATE_SEEDS ? env.VALIDATE_SEEDS.split(',').map(Number)
-  : Array.from({ length: Number(env.VALIDATE_MAPS ?? 0) }, () => randomInt(2 ** 31))
+  : Array.from({ length: Number(env.VALIDATE_MAPS ?? 1) }, () => randomInt(2 ** 31))
 const sizes = (env.VALIDATE_SIZES ?? '2').split(',').map(Number) as (2 | 4)[]
 
 describe('validate on random maps', () => {

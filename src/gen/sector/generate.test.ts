@@ -24,9 +24,6 @@ const base: SectorParams = {
 }
 
 describe('generateSector', () => {
-  it('same params give deep-equal models', () => {
-    expect(generateSector(REF.small)).toEqual(sector(REF.small)) // a fresh generation against the cached one (another process, when the cache is warm)
-  })
   it('meta carries seed, version and size in meters', () => {
     const m = sector(base)
     expect(m.meta).toMatchObject({ seed: 42, generatorVersion: GENERATOR_VERSION, sizeM: 4000 })

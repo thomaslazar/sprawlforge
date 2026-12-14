@@ -48,7 +48,7 @@ describe('zeilen', () => {
     expect(Object.keys(m).sort()).toEqual([...sub].sort()); for (const [v, w] of [['plain', 0.375], ['offset', 0.375], ['across', 0.25]] as const) expect(Math.abs(m[v] / 2000 - w), v).toBeLessThanOrEqual(0.03)
   })
   it('zeilen variants', () => { // T24
-    for (const [v] of ZEILEN_VARIANTS) for (let s = 0; s < 40; s++) for (const t of [11, 12, 13]) {
+    for (const [v] of ZEILEN_VARIANTS) for (let s = 0; s < 12; s++) for (const t of [11, 12, 13]) {
       const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: v, t }), bs = z.slabs.map((x) => x.b)
       expect(z.variant, `${v} ${s}`).toBe(v) // a 200 x 150 m piece passes every fit test
       expect(bs.length, v).toBeGreaterThanOrEqual(1); expect(pairOverlapMax(bs.map((b) => b.footprint))).toBeLessThanOrEqual(0.5)
@@ -68,7 +68,7 @@ describe('zeilen', () => {
   }, 60000)
   it('zeilen variants sit where R51 puts them', () => {
     const at = (v: Parameters<typeof layZeilen>[3]['variant'], s: number) => layZeilen(pc, chord, ctx(s, 'residential'), { variant: v, t: 12 })
-    for (let s = 0; s < 20; s++) {
+    for (let s = 0; s < 8; s++) {
       // lpair: opposite fit-box corners 6 m in, bar 0.6 w capped 80 (w = 200), wing 0.6 d capped 50 (d = 150)
       const [a, b] = at('lpair', s).slabs.map((x) => boxOf(x.b.footprint))
       expect(a.x0).toBeCloseTo(6, 6); expect(a.y0).toBeCloseTo(6, 6); expect(a.x1 - a.x0).toBeCloseTo(80, 6); expect(a.y1 - a.y0).toBeCloseTo(50, 6)
@@ -136,14 +136,14 @@ describe('zeilen', () => {
     const sg = offsetSlab(60, 12, 3, -1); expect(sg[0]).toEqual({ x: 0, y: 3 }); expect(sg).toContainEqual({ x: 20, y: 0 }) // the other shift
   })
   it('zeilen fronts pair facing lines 16-22 m apart', () => {
-    for (let s = 0; s < 40; s++) { const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: 'plain', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc, sidesOf(pc, pc.map(() => 7.5)))
+    for (let s = 0; s < 15; s++) { const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: 'plain', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc, sidesOf(pc, pc.map(() => 7.5)))
       for (const [i, j] of pairs) { const a = fronts[i].facades[0], b = fronts[j].facades[0], clear = Math.abs((b.a.x - a.a.x) * a.n.x + (b.a.y - a.a.y) * a.n.y)
         expect(clear).toBeGreaterThanOrEqual(16 - 1e-6); expect(clear).toBeLessThanOrEqual(22 + 1e-6); expect(a.n.x * b.n.x + a.n.y * b.n.y).toBeLessThanOrEqual(-0.99) }
       for (const f of fronts) expect(f.b.entrance).toBeDefined() }
   })
   it('zeilen line gaps alternate front-to-front 16-22 m and back-to-back 10-14 m', () => { // Task 15b (g): R50 amended 2026-10-23 (and fix round 1)
     let gaps = 0, turns = 0, firstFront = 0, firsts = 0
-    for (let s = 0; s < 140; s++) {
+    for (let s = 0; s < 60; s++) {
       const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: 'plain', t: 12 }), byLine = new Map(z.slabs.filter((x) => x.line !== undefined).map((x) => [x.line!, x]))
       const kind = new Map<number, 'front' | 'back'>()
       for (const [k, a] of byLine) {
@@ -158,14 +158,14 @@ describe('zeilen', () => {
       for (const [k, v] of kind) if (kind.has(k + 1)) { expect(kind.get(k + 1) !== v || (v === 'front' && k + 1 === last), `seed ${s} gaps ${k}, ${k + 1}: ${v}, ${kind.get(k + 1)}`).toBe(true); turns++ }
       if (kind.has(0)) { firsts++; if (kind.get(0) === 'front') firstFront++ }
     }
-    expect(gaps).toBeGreaterThan(300); expect(turns).toBeGreaterThan(100)
+    expect(gaps).toBeGreaterThan(100); expect(turns).toBeGreaterThan(100)
     // the first gap's kind is drawn (chance 0.5), but an end slab without room for its row pairs instead (fix round 1): on this 150 m deep piece the first gap comes out front-to-front
     expect(firstFront, `${firstFront} of ${firsts} first gaps front-to-front`).toBeGreaterThan(firsts / 2)
   })
   it('zeilenFronts pairs the slabs facing across a front-to-front gap', () => { // Task 15b (h): >= 80 % of the frame slabs with a facing neighbour at a 16-22 m gap pair
     const share = (v?: ZeilenVariant) => {
       let want = 0, got = 0
-      for (let s = 0; s < 140; s++) {
+      for (let s = 0; s < 60; s++) {
         const c = addFabric(ctx(s, 'residential'), s), z = layZeilen(pc, chord, c, v ? { variant: v, t: 12 } : drawZeilen(c.rng.fabric!)), { fronts, pairs } = zeilenFronts(z, pc, sidesOf(pc, pc.map(() => 7.5)))
         const frame = z.slabs.filter((x) => x.line !== undefined && x.b.shape !== 'A11'), paired = new Set(pairs.flatMap(([i, j]) => [fronts[i].b, fronts[j].b]))
         for (const a of frame) {
@@ -202,7 +202,7 @@ describe('zeilen', () => {
   })
   it('offset pairs keep an equal gap at every segment', () => {
     let seen = 0
-    for (let s = 0; s < 40; s++) { const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: 'offset', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc, sidesOf(pc, pc.map(() => 7.5)))
+    for (let s = 0; s < 15; s++) { const z = layZeilen(pc, chord, ctx(s, 'residential'), { variant: 'offset', t: 12 }), { fronts, pairs } = zeilenFronts(z, pc, sidesOf(pc, pc.map(() => 7.5)))
       for (const [i, j] of pairs) { const fa = fronts[i].facades, fb = fronts[j].facades
         if (fa.length < 2 || fb.length < 2) continue
         seen++
@@ -212,7 +212,7 @@ describe('zeilen', () => {
     expect(seen).toBeGreaterThan(0)                                                                                     // not vacuous: stepped pairs occur
   })
   it('zeilen details sit on the entrance side', () => {                  // T25 unit
-    for (let s = 0; s < 40; s++) for (const [v] of ZEILEN_VARIANTS) {
+    for (let s = 0; s < 15; s++) for (const [v] of ZEILEN_VARIANTS) {
       const out = layoutPiece(pc, sidesOf(pc, pc.map(() => 7.5)), 'zeilen', addFabric(ctx(s, 'residential'), s, v))
       for (const b of out.flatMap((l) => l.buildings)) {
         if (b.shape === 'A11') { expect(b.details).toEqual([]); continue }

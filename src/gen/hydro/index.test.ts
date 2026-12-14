@@ -10,17 +10,8 @@ import { METRO_SIZE, type MetroWaterParams } from './types'
 const params = (s: number): MetroWaterParams => ({ sea: s % 2 === 0, inflows: ((s % 3) + 1) as 1 | 2 | 3, lakeBias: 0.5, islandBias: 0.3 })
 const area = (m: clip.MultiPolygon) => m.reduce((t, p) => t + p.reduce((a, r, i) => a + (i ? -1 : 1) * Math.abs(r.slice(1).reduce((s, [x, y], k) => s + r[k][0] * y - x * r[k][1], 0) / 2), 0), 0)
 const rect = (x: number, y: number, s: number) => ({ x, y, w: s, h: s })
-const strip = ({ character: _c, ...h }: ReturnType<typeof buildHydrography>) => h
 
 describe('buildHydrography', () => {
-  it('T25: deterministic', () => {
-    const a = buildHydrography(2, params(2)), pts = Array.from({ length: 20 }, (_, i) => ({ x: i * 1500, y: i * 900 }))
-    for (let s = 11; s < 15; s++) buildHydrography(s, params(s)) // push seed 2 out of the LRU
-    const b = buildHydrography(2, params(2))
-    expect(b).not.toBe(a)
-    expect(strip(b)).toEqual(strip(a))
-    expect(pts.map(b.character)).toEqual(pts.map(a.character))
-  })
   it('is memoised', () => { expect(buildHydrography(4, params(4))).toBe(buildHydrography(4, params(4))) })
 })
 

@@ -12,8 +12,25 @@ export function mayOverlap(a: Pt[], b: Pt[]): boolean {
   return a.some((p, i) => { const q = a[(i + 1) % a.length]; return b.some((r, j) => { const s = b[(j + 1) % b.length]; return side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0 }) })
 }
 
+/** an edge normal of a or b separates them to within eps m: the shared area is at most eps x the ring extent (a sliver), so no rule threshold can be crossed. Neighbours sharing an edge end here, not in the clipper. Rings over 64 vertices skip the test (it is quadratic). */
+const SLIVER_EPS = 5e-4
+function separated(a: Pt[], b: Pt[]): boolean {
+  if (a.length > 64 || b.length > 64) return false
+  for (const r of [a, b])
+    for (let i = 0; i < r.length; i++) {
+      const p = r[i], q = r[(i + 1) % r.length], nx = p.y - q.y, ny = q.x - p.x, l = Math.hypot(nx, ny)
+      if (l < 1e-9) continue
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity
+      for (const v of a) { const d = v.x * nx + v.y * ny; if (d < a0) a0 = d; if (d > a1) a1 = d }
+      for (const v of b) { const d = v.x * nx + v.y * ny; if (d < b0) b0 = d; if (d > b1) b1 = d }
+      if (Math.min(a1, b1) - Math.max(a0, b0) <= SLIVER_EPS * l) return true
+    }
+  return false
+}
+
 /** area (m2) shared by two simple rings */
 export function overlapArea(a: Pt[], b: Pt[]): number {
+  if (separated(a, b)) return 0
   if (!mayOverlap(a, b)) return 0
   return intersection([tuple(a)], [tuple(b)]).reduce((s, poly) => s + Math.abs(ringArea(poly[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0)
 }

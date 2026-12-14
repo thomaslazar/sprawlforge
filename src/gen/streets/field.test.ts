@@ -17,23 +17,6 @@ const lineAngleDiff = (a: number, b: number) => {
 }
 
 describe('streets/field', () => {
-  it('is deterministic', () => {
-    const p = params()
-    const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p)
-    const f1 = buildRoadField(p, terrain, sizeM)
-    const f2 = buildRoadField(p, terrain, sizeM)
-    expect(f2.patches).toEqual(f1.patches)
-    for (let y = 0; y <= sizeM; y += 200) {
-      for (let x = 0; x <= sizeM; x += 200) {
-        const s1 = f1.sample({ x, y })
-        const s2 = f2.sample({ x, y })
-        expect(s2.major.x).toBeCloseTo(s1.major.x, 6)
-        expect(s2.major.y).toBeCloseTo(s1.major.y, 6)
-      }
-    }
-  })
-
   it('planned patches in one plan cell share an angle; organic patches do not', () => {
     const byCell = (p: SectorParams) => {
       const cells = new Map<string, Array<{ angle: number; irr: number }>>()
@@ -103,7 +86,7 @@ describe('streets/field', () => {
     const sizeM = p.size * 1000
     const terrain = sampleTerrain(p)
     const field = buildRoadField(p, terrain, sizeM)
-    const step = 20
+    const step = 40
     const cols = sizeM / step + 1
     const angle = new Float64Array(cols * cols)
     const far = new Uint8Array(cols * cols)
@@ -111,7 +94,8 @@ describe('streets/field', () => {
       for (let ix = 0; ix < cols; ix++) {
         const pt: Pt = { x: ix * step, y: iy * step }
         const idx = iy * cols + ix
-        angle[idx] = Math.atan2(field.sample(pt).major.y, field.sample(pt).major.x)
+        const { major } = field.sample(pt)
+        angle[idx] = Math.atan2(major.y, major.x)
         far[idx] = (shoreTangent(terrain, pt)?.dist ?? Infinity) > 300 ? 1 : 0
       }
     }

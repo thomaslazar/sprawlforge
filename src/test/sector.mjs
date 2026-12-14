@@ -37,7 +37,7 @@ const genHash = (skip) => {
   const h = createHash('md5')
   const walk = (d) => readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).forEach((e) => {
     const p = join(d, e.name)
-    if (e.isDirectory()) { if (p !== skip) walk(p) }
+    if (e.isDirectory()) { if (p !== skip && p !== join(ROOT, 'src/gen/validate')) walk(p) } // validate only reads a map: editing a rule keeps the cached maps
     else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)) h.update(p.slice(ROOT.length)).update(readFileSync(p))
   })
   walk(join(ROOT, 'src/gen'))

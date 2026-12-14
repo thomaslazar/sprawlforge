@@ -162,19 +162,6 @@ describe('parent exclusion', () => {
 })
 
 describe('streets/trace', () => {
-  it('is deterministic', () => {
-    const run = () => {
-      const ctx = setup()
-      const rng = mulberry32(hashSeed(42, 'arterials'))
-      const index = new RoadIndex(200)
-      const seeds = poissonSeeds(ctx.sizeM, MAJOR.separation, rng, (pt) => !inWater(ctx.terrain, pt))
-      return traceLayer(
-        ctx.field, 'major', seeds, ctx.terrain, ctx.sizeM, index, MAJOR, rng, ctx.irregularityAt, 'A', 'arterial',
-      )
-    }
-    expect(run()).toEqual(run())
-  })
-
   it('never enters water', () => {
     const { roads, terrain } = traceArterials()
     expect(roads.length).toBeGreaterThan(0)

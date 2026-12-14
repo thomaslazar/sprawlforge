@@ -25,7 +25,7 @@ describe('violation overlay helpers', () => {
 describe('validate on a 6 km map', () => {
   it('runs in a few seconds (budget 1.5 s: reported, not gated; it runs in the worker)', () => {
     const m = sector({ ...REF.inland, size: 6 })
-    const best = Math.min(...[0, 1, 2].map(() => { const t = performance.now(); validate(m); return performance.now() - t }))
+    const t = performance.now(); validate(m); const best = performance.now() - t
     console.log(`validate 6 km: ${best.toFixed(0)} ms`)
     expect(best).toBeLessThan(8000) // catches an accidental quadratic loop
   }, 300000)

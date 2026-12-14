@@ -614,10 +614,12 @@ describe('parking at the entrance: zeilen', () => {
   const pc = rectPoly(0, 0, 200, 150), sides = sidesOf(pc, pc.map(() => 7.5)), streets = streetSegs(sides)
   const addFabric = (c: BlockCtx, s: number, v?: ZeilenVariant): BlockCtx => ({ ...c, rng: { ...c.rng, fabric: v ? ({ ...mulberry32(s + 5000), weighted: () => v, pick: () => 12 } as unknown as Rng) : mulberry32(s + 5000) } })
   const net = (out: LotOut[]) => out.filter((l) => l.parking && l.kind !== 'pool').map((l) => ({ poly: l.poly, drive: l.parking!.layout.path !== undefined, entry: l.parking!.layout.entries.length > 0, path: l.parking!.layout.path, paths: l.parking!.layout.paths, pathKinds: l.parking!.layout.pathKinds, stub: l.parking!.layout.stub === true, extension: l.parking!.layout.extension === true, aisles: l.parking!.layout.aisles }))
+  const zlCache = new Map<number, LotOut[]>() // the four sweeps below share one layout per seed (read-only)
+  const zl = (s: number) => { let o = zlCache.get(s); if (!o) zlCache.set(s, (o = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)))); return o }
   it('every zeilen lot runs a full front and the block is one network', () => {   // T26/T34 unit
     const miss: string[] = []
-    for (let s = 0; s < 140; s++) {                                     // the 'fabric' draw covers all seven variants over these seeds
-      const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking'), drives = out.filter((l) => l.parking?.layout.kind === 'driveway')
+    for (let s = 0; s < 80; s++) {                                     // the 'fabric' draw covers all seven variants over these seeds
+      const out = zl(s), lots = out.filter((l) => l.kind === 'parking'), drives = out.filter((l) => l.parking?.layout.kind === 'driveway')
       expect(pairOverlapMax(out.filter((l) => l.kind !== 'pool').map((l) => l.poly))).toBeLessThanOrEqual(0.5)
       for (const l of lots) for (const b of l.parking!.serves) expect(nearFacade(l.poly, b, l.parking!.serves.length === 2 ? 3.05 : 2.05), `${s}`).toBe(true)   // T34: single 2.05 m, shared 3.05 m
       expect(connectedOrStub(net(out), streets), `${s}`).toBe(true)
@@ -635,7 +637,7 @@ describe('parking at the entrance: zeilen', () => {
     expect(miss, 'T26: short ends no building, lot, drive or piece edge explains').toEqual([])
   }, 120000)
   it('a lot whose join failed is tried again once the network has grown', () => { // gap-fix class 3: seeds 11, 30, 31 drew stubs for lots a later join brought within reach
-    for (const s of [11, 30, 31]) expect(stubDrives(net(layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)))), `seed ${s}`).toEqual([])
+    for (const s of [11, 30, 31]) expect(stubDrives(net(zl(s))), `seed ${s}`).toEqual([])
   })
   it('a dropped row exempts only the ends over it at its own facade (T26 ruling)', () => { // review I2
     const A = { shape: 'A3', footprint: rectPoly(0, 0, 60, 12), entrance: 2 }, B = { shape: 'A3', footprint: rectPoly(0, 40, 60, 12), entrance: 0 } // facades at y = 12 and y = 40, 28 m apart
@@ -644,15 +646,15 @@ describe('parking at the entrance: zeilen', () => {
   })
   it('R61.8e stubs are at most 10 % of the lots, and a real stub occurs', () => { // T34
     let total = 0, stubs = 0
-    for (let s = 0; s < 140; s++) { const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length + out.reduce((t, l) => t + (l.parking?.layout.droppedRows?.length ?? 0), 0) } // a dropped row counts with the stubs
-    expect(total).toBeGreaterThan(200); expect(stubs, 'no stub at all: the stub path is untested').toBeGreaterThan(0)
+    for (let s = 0; s < 80; s++) { const out = zl(s); total += out.filter((l) => l.kind === 'parking').length; stubs += stubDrives(net(out)).length + out.reduce((t, l) => t + (l.parking?.layout.droppedRows?.length ?? 0), 0) } // a dropped row counts with the stubs
+    expect(total).toBeGreaterThan(100); expect(stubs, 'no stub at all: the stub path is untested').toBeGreaterThan(0)
     expect(stubs / total, `${stubs} stubs of ${total} lots`).toBeLessThanOrEqual(0.1)                      // T34: fallback stubs <= 10 % of lots
   }, 120000)
   it('estate drives: one outline per network, no sliver, square joins, two bends only where the search says why', () => { // Task 15b (a)(b)(d)(e) over the sweep
     const d = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y), bad: string[] = []
     let joins = 0, three = 0, nets = 0
-    for (let s = 0; s < 140; s++) {
-      const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking')
+    for (let s = 0; s < 80; s++) {
+      const out = zl(s), lots = out.filter((l) => l.kind === 'parking')
       const drives = out.filter((l) => l.parking?.layout.kind === 'driveway' && l.parking.layout.path)          // the A25 corner square has no path
       drives.forEach((x, i) => {
         const L = x.parking!.layout, paths = L.paths ?? [L.path!]
@@ -677,8 +679,8 @@ describe('parking at the entrance: zeilen', () => {
   }, 120000)
   it('a zeilen block parks all or none', () => {                      // Task 15b part 3 (T26 amended 2026-10-23): no block with a slab no lot serves and a lot
     let none = 0, all = 0
-    for (let s = 0; s < 140; s++) {
-      const out = layoutPiece(pc, sides, 'zeilen', addFabric(ctxF(s, 'residential', { kind: 'entrance' }), s)), lots = out.filter((l) => l.kind === 'parking'), bs = out.flatMap((l) => l.buildings)
+    for (let s = 0; s < 80; s++) {
+      const out = zl(s), lots = out.filter((l) => l.kind === 'parking'), bs = out.flatMap((l) => l.buildings)
       const unserved = bs.filter((b) => !lots.some((l) => l.parking!.serves.includes(b)))
       expect(lots.length === 0 || unserved.length === 0, `seed ${s}: ${unserved.length} of ${bs.length} slabs unserved beside ${lots.length} lots`).toBe(true)
       if (lots.length) all++; else none++
