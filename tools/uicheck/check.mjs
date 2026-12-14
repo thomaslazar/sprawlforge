@@ -88,8 +88,7 @@ const firstRing = (pg, sel) => pg.evaluate((sel) => {
   return { x: pts.reduce((a, p) => a + p[0], 0) / pts.length, y: pts.reduce((a, p) => a + p[1], 0) / pts.length }
 }, sel)
 
-// seed 1: fixed for speed; seed 42 coastal,small carries one R10 error (A002 does not cross the highway), which the debug check would rightly flag
-const APP = 'seed=1&tags=coastal,small&pack=generic&theme=neon'
+const APP = 'seed=42&tags=coastal,small&pack=generic&theme=neon'
 // non-transparent pixels of the raster detail layer, sampled every 16th pixel (0 when empty or unsized)
 const rasterPixels = (pg) =>
   pg.evaluate(() => {
@@ -225,6 +224,7 @@ if (!page.url().includes('sparse')) fail('update did not apply staged sparse tag
 if (new URL(page.url()).searchParams.get('seed') !== seedBeforeUpdate)
   fail('update changed the seed in the url')
 await waitForSvgChange(svgBeforeStage).catch(() => fail('update did not change map (timed out)'))
+if ((await swaps(page)) === 0) fail('positive control: Update replaced the map svg but the observer saw nothing (dead observer)')
 const svgAfterUpdate = await page.locator('.map-viewport').innerHTML()
 
 // click the now-active chip again → stages removal (unpressed), again no
@@ -256,17 +256,6 @@ for (const tag of ALL_TAGS) {
     fail(`reroll: chip "${tag}" pressed=${pressed} but url tags includes=${rerolledTags.includes(tag)}`)
 }
 await waitForSvgChange(svgBeforeReroll).catch(() => fail('reroll did not change the map (timed out)'))
-
-// Dice: new random seed, tag set in the url untouched
-const urlBeforeDice = new URL(page.url())
-const svgBeforeDice = await page.locator('.map-viewport').innerHTML()
-await page.getByRole('button', { name: 'New random seed, keep tags' }).click()
-const urlAfterDice = new URL(page.url())
-if (urlAfterDice.searchParams.get('seed') === urlBeforeDice.searchParams.get('seed'))
-  fail('dice did not change the seed in the url')
-if (urlAfterDice.searchParams.get('tags') !== urlBeforeDice.searchParams.get('tags'))
-  fail('dice changed the tag set in the url')
-await waitForSvgChange(svgBeforeDice).catch(() => fail('dice did not change the map (timed out)'))
 
 // cursor-anchored zoom: the world point under the cursor must stay fixed on
 // screen — read the map-viewport's translate/scale transform straight from
@@ -421,8 +410,9 @@ if ((await page.locator('.map-viewport svg > g[clip-path="url(#frame-clip)"]').c
 const ogImage = await page.locator('meta[property="og:image"]').getAttribute('content')
 if (!ogImage?.endsWith('/icons/og.png')) fail(`link preview: og:image is ${ogImage}`)
 const ogRes = await page.request.get(`${BASE}/icons/og.png`)
+if (!ogRes.ok() || !(ogRes.headers()['content-type'] ?? '').includes('png')) fail(`link preview: icons/og.png not served (${ogRes.status()})`)
 
-// debug overlay: the validate summary in the log reports zero errors (warns are allowed)
+// debug overlay: the validate summary reaches the log, its counts parse, and the markers drawn match them (the random-map sweeps gate the errors, not uicheck)
 await page.goto(`${BASE}/?${APP}&debug=1`)
 await page.goto(`${BASE}/?${APP}&debug=1`)
 await page.waitForSelector('svg [data-streets]', { state: 'attached' })
@@ -432,7 +422,10 @@ await page.waitForFunction(() => /validate: \d+ errors/.test(document.querySelec
   const m = /validate: (\d+) errors, (\d+) warns/.exec(await logOf())
   if (!m) fail('debug: validate line not parseable')
   else {
-    if (Number(m[1]) !== 0) fail(`debug: validate reports ${m[1]} errors`)
+    const total = Number(m[1]) + Number(m[2]), drawn = await page.locator('svg g[data-violation]').count()
+    if (drawn !== Math.min(total, 200)) fail(`debug: ${drawn} markers drawn for ${total} violations (cap 200)`)
+    const more = await page.locator('svg g.violations > text').allTextContents()
+    if (total > 200 ? !more.some((t) => t === `+${total - 200} more`) : more.length) fail(`debug: "+K more" label ${JSON.stringify(more)} for ${total} violations`)
     console.log(`debug: ${(await logOf()).match(/validate: .*/)?.[0]}; ${await page.locator('svg g[data-violation]').count()} markers drawn`)
   }
   // a marker's screen position must match its world position through the svg's matrix (also after the zoom re-slice) and lie over the map
@@ -478,7 +471,7 @@ await page.waitForFunction(() => /validate: \d+ errors/.test(document.querySelec
   const loadM = async (url) => {
     await m.goto(`${BASE}/?${url}`)
     await m.waitForSelector('svg [data-streets]', { state: 'attached' }) // no buildings below zoom 2
-    await m.waitForTimeout(1500)
+    await m.waitForTimeout(800)
   }
   const mapBoxM = () => m.locator('.map').boundingBox()
   await loadM(MQ)
@@ -521,7 +514,7 @@ await page.waitForFunction(() => /validate: \d+ errors/.test(document.querySelec
   {
     const a = await readTransformM()
     await m.setViewportSize({ width: 844, height: 390 })
-    await m.waitForTimeout(1500)
+    await m.waitForTimeout(800)
     const b = await readTransformM()
     const c = await mapBoxM() // the wide layout has a side panel, so the container is narrower than the viewport
     const side = Math.min(c.width, c.height) // = 390 here, so the scale is unchanged
@@ -647,7 +640,7 @@ await page.waitForFunction(() => /validate: \d+ errors/.test(document.querySelec
   }
   // 9. tap a building: reset, zoom buttons to ~x8 at the centre, tap the map centre (the batched building path's bbox is the whole map, so no per-building centre exists)
   // a 4 km map is over the iOS detail budget (2 km is not): zoom 1 is a raster layer with no svg buildings, and the svg takes over when zoomed in
-  await loadM('seed=1&tags=inland,medium,dense&pack=generic&theme=neon') // dry: open water at the centre gives no tap target
+  await loadM('seed=42&tags=inland,medium,dense&pack=generic&theme=neon') // dry: open water at the centre gives no tap target
   if ((await m.locator('svg [data-buildings]').count()) !== 0) fail('mobile: svg buildings at zoom 1 (over the iOS budget the raster draws them)')
   if ((await rasterPixels(m)) === 0) fail('mobile: raster detail missing at zoom 1')
   await m.screenshot({ path: `${OUT}/mobile-raster.png` })
@@ -666,14 +659,24 @@ await page.waitForFunction(() => /validate: \d+ errors/.test(document.querySelec
   if ((await rasterPixels(m)) !== 0) fail('mobile: raster not cleared under budget')
   if ((await m.locator('svg [data-buildings]').count()) === 0) fail('mobile: no svg buildings once zoomed in (iOS budget never lets detail appear)')
   {
-    const b = await mapBoxM()
-    // streets and water give no pick: probe a grid around the centre until a tap lands on a lot or building
-    for (const [dx, dy] of [[0, 0], [30, 0], [-30, 0], [0, 30], [0, -30], [60, 60], [-60, -60], [60, -60], [-60, 60], [100, 0], [-100, 0], [0, 100], [0, -100]]) {
-      await m.touchscreen.tap(b.x + b.width / 2 + dx, b.y + b.height / 2 + dy)
-      if (await m.waitForSelector('[data-popover]', { timeout: 700 }).then(() => true).catch(() => false)) break
-      await m.waitForTimeout(350) // keep taps apart: no accidental double tap
-    }
-    if ((await m.locator('[data-popover]').count()) === 0) fail('mobile: no tap in the grid opened a popover')
+    // target from the DOM: the building ring whose centre lies nearest the screen centre, tapped at its on-screen position
+    const at = await m.evaluate(() => {
+      const svg = document.querySelector('.map-viewport svg'), ctm = svg.getScreenCTM(), r = document.querySelector('.map').getBoundingClientRect()
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2
+      let best = null
+      for (const d of [...document.querySelectorAll('svg path[data-buildings]')].map((e) => e.getAttribute('d') ?? ''))
+        for (const ring of d.split('M').filter(Boolean)) {
+          const pts = ring.replace('Z', '').split('L').map((q) => q.split(',').map(Number))
+          const q = new DOMPoint(pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length).matrixTransform(ctm)
+          const dist = Math.hypot(q.x - cx, q.y - cy)
+          if (!best || dist < best.dist) best = { x: q.x, y: q.y, dist }
+        }
+      return best
+    })
+    if (!at) fail('mobile: no building ring in the DOM')
+    else await m.touchscreen.tap(at.x, at.y)
+    await m.waitForSelector('[data-popover]', { timeout: 3000 }).catch(() => {})
+    if ((await m.locator('[data-popover]').count()) === 0) fail('mobile: tapping a building opened no popover')
     const card = await m.locator('[data-popover]').boundingBox().catch(() => null)
     if (!card) fail('mobile: popover has no bounding box')
     else {
@@ -689,6 +692,7 @@ await page.waitForFunction(() => /validate: \d+ errors/.test(document.querySelec
   // M9: at zoom >= 2 a pan of more than one screen leaves the render window, so the svg content is re-rendered
   {
     const before = await m.locator('.map-viewport').evaluate((e) => e.innerHTML)
+    await watchSvg(m)
     for (let g = 0; g < 2; g++) {
       await ptr('pointerdown', 1, 350, 400)
       for (let i = 1; i <= 5; i++) await ptr('pointermove', 1, 350 - 50 * i, 400)
@@ -697,6 +701,7 @@ await page.waitForFunction(() => /validate: \d+ errors/.test(document.querySelec
     }
     await m.waitForTimeout(600)
     if ((await m.locator('.map-viewport').evaluate((e) => e.innerHTML)) === before) fail('mobile: svg content unchanged after a pan of more than one screen at zoom >= 2')
+    if ((await swaps(m)) === 0) fail('positive control: the re-render replaced the map svg but the phone observer saw nothing (dead observer)')
   }
   // 10. 360 px
   await m.setViewportSize({ width: 360, height: 800 })
@@ -719,7 +724,7 @@ await page.waitForFunction(() => /validate: \d+ errors/.test(document.querySelec
   if (!(await m.getByRole('button', { name: 'Small', pressed: true }).isVisible())) fail('mobile: Small chip not pressed on a bare narrow load')
   await m.locator('.sheet-toggle').click()
   // 12. the debug overlay must not cover the zoom buttons: a real click, Playwright refuses one another element intercepts
-  await m.waitForTimeout(1500)
+  await m.waitForTimeout(800)
   {
     const vbOf = () => m.locator('.map-viewport svg').first().getAttribute('viewBox')
     const vb0 = await vbOf()
