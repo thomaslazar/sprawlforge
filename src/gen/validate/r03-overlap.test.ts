@@ -20,6 +20,11 @@ describe('R03 overlap', () => {
     expect(run(two(9.6))).toEqual([]) // 4 m2
     expect(run(two(10))).toEqual([])
   })
+  it('lets a pool lie over its host lot', () => {
+    const m = withLot(withLot(emptyModel(), 'a', sq(0, 0, 20)), 'p', sq(5, 5, 8))
+    m.lots[1].kind = 'pool'
+    expect(run(m)).toEqual([])
+  })
   it('lets blocks share up to 50 m2', () => {
     const two = (dx: number) => withBlock(withBlock(emptyModel(), 'A', sq(0, 0, 100)), 'B', sq(dx, 0, 100))
     expect(run(two(99.6))).toEqual([]) // 40 m2

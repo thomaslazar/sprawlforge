@@ -1,4 +1,4 @@
-import { bboxOf, distToPolyline, pointInRings, ringArea, ringCentroid, segmentsIntersect, type Pt } from '../geometry'
+import { bboxOf, distToPolyline, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
 import { intersection, type Ring } from '../clip'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { SHORE_GAP_M } from '../sector/shoreclear'
@@ -6,6 +6,8 @@ import { inWater } from '../sector/bridges'
 import { SYMBOL_LAND_M } from '../hydro/symbols'
 import type { Rule, Violation } from './types'
 
+/** a block is on water above this share of its footprint under water */
+const BLOCK_WET_SHARE = 0.25
 /** a footprint counts as on water above this overlap (m2) */
 const OVERLAP_M2 = 1
 /** a road end resting on another road's centreline within this is a junction and may sit in the gap (m), as in sector/shoreclear.ts */
@@ -42,16 +44,17 @@ export const r01Water: Rule = {
       }))
     })
     const area = (ring: Pt[]) => Math.abs(ringArea(ring))
-    const wet = (ring: Pt[]): boolean => {
+    const wetM2 = (ring: Pt[]): number => {
       const box = bboxOf(ring), near = ctx.grid.query(box), wedges = near.filter((id) => id.startsWith('wedge:')).map((id) => edges.get(id)!)
       const wetV = ring.filter((p) => inWater(t, p)).length
-      if (wetV === 0 && !wedges.length) return false
+      if (wetV === 0 && !wedges.length) return 0
       // clipping against a sea polygon is slow: only clip when a water edge touches the ring or a water vertex lies in it
       const crossed = wedges.some(([a, b]) => pointInRings(a, [ring]) || ring.some((p, i) => segmentsIntersect(p, ring[(i + 1) % ring.length], a, b)))
-      if (!crossed) return wetV === ring.length && area(ring) > OVERLAP_M2
+      if (!crossed) return wetV === ring.length ? area(ring) : 0
       const fp = [tuple(ring)]
-      return near.filter((id) => id.startsWith('water:')).some((id) => intersection(fp, t.water[+id.slice(6)]).reduce((a, p) => a + p.reduce((s, r, k) => s + (k ? -1 : 1) * Math.abs(ringArea(r.map(([x, y]) => ({ x, y })))), 0), 0) > OVERLAP_M2)
+      return Math.max(0, ...near.filter((id) => id.startsWith('water:')).map((id) => intersection(fp, t.water[+id.slice(6)]).reduce((a, p) => a + p.reduce((s, r, k) => s + (k ? -1 : 1) * Math.abs(ringArea(r.map(([x, y]) => ({ x, y })))), 0), 0)))
     }
+    const wet = (ring: Pt[]): boolean => wetM2(ring) > OVERLAP_M2
     const point = (kind: string, id: string, p: Pt) => { if (inWater(t, p)) out.push(v(p, [id], `${kind} ${id} stands in water`)) }
     if (t.water.length) {
       for (const b of m.buildings) if (wet(b.footprint)) out.push(v(b.footprint[0], [b.id], `building ${b.id} overlaps water`))
@@ -59,10 +62,10 @@ export const r01Water: Rule = {
       for (const p of m.pois) point('poi', p.id, p.at)
       for (const l of m.landmarks) point('landmark', l.id, l.center)
     }
-    // a block whose centre is in a lake or whose alley runs in water
+    // a block mostly under water (blocks touch shores and the clip is coarse: REF blocks lose up to a few percent), or an alley running in it
     for (const b of m.blocks) {
-      const c = ringCentroid(b.footprint)
-      if (pointInRings(c, [b.footprint])) point('block', b.id, c) // the centroid of a crescent lies off the block
+      const w = wetM2(b.footprint)
+      if (w > BLOCK_WET_SHARE * area(b.footprint)) out.push(v(b.footprint[0], [b.id], `block ${b.id} is ${Math.round((100 * w) / area(b.footprint))} % water`))
       for (const [a, z] of b.alleys) point('alley of block', b.id, { x: (a.x + z.x) / 2, y: (a.y + z.y) / 2 })
     }
     // shore lines with their bbox grown by the symbol reach: most road ends are nowhere near one

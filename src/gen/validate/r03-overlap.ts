@@ -5,7 +5,7 @@ import type { Rule, Violation } from './types'
 
 /** buildings and landmark grounds may share this much (m2) */
 const OVERLAP_M2 = 0.5
-/** lots may share this much (m2): they meet along cut edges, and a sliver plaza lot may graze its neighbour (2.5 m2 on REF water B4303); a pool is drawn over its host lot, so it is no pair */
+/** lots may share this much (m2): they meet along cut edges, and a sliver plaza lot may graze its neighbour; a pool is drawn over its host lot, so it is no pair */
 const LOT_OVERLAP_M2 = 5
 /** lakes may share this much (m2), the outlines being coarse */
 const LAKE_OVERLAP_M2 = 1

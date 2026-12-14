@@ -23,9 +23,19 @@ describe('R01 water', () => {
     m.landmarks.push({ id: 'k1', kind: 'church', name: 'n', blockId: 'B', districtId: 'D', center: { x: 250, y: 300 }, angle: 0, ground: [], details: [] })
     expect(r01(m).map((x) => x.ids[0]).sort()).toEqual(['k1', 'l1', 'p1'])
   })
-  it('flags a block centred on water, not one beside it', () => {
+  it('flags a block mostly on water, not one beside it or a crescent around it', () => {
     expect(r01(withBlock(wet(), 'B1', sq(220, 100, 40)))).toHaveLength(1)
     expect(r01(withBlock(wet(), 'B2', sq(50, 100, 40)))).toEqual([])
+    // touches the shore: 5 % wet
+    expect(r01(withBlock(wet(), 'B3', sq(160, 100, 42)))).toEqual([])
+    // a C-shaped block whose arms reach 10 m into the water (7 % wet)
+    const c = [{ x: 100, y: 100 }, { x: 210, y: 100 }, { x: 210, y: 120 }, { x: 120, y: 120 }, { x: 120, y: 180 }, { x: 210, y: 180 }, { x: 210, y: 200 }, { x: 100, y: 200 }]
+    expect(r01(withBlock(wet(), 'B4', c))).toEqual([])
+  })
+  it('flags a block alley running in water', () => {
+    const m = withBlock(wet(), 'B5', sq(50, 100, 40))
+    m.blocks[0].alleys.push([{ x: 220, y: 50 }, { x: 280, y: 50 }])
+    expect(r01(m)).toHaveLength(1)
   })
   it('lets a bridge cross water, flags a street through it', () => {
     const line = [{ x: 100, y: 250 }, { x: 400, y: 250 }]
