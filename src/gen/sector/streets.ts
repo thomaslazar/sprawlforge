@@ -4,14 +4,16 @@ import { placeLandmarks, ringRoad } from '../landmarks/place'
 import { buildRoadField, radialBasis, type RoadField } from '../streets/field'
 import { frontageRoads, traceHighway } from '../streets/highway'
 import {
-  MAJOR, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, riverCrossingSeeds, seedsAlong, traceLayer, trimStubs, type Seed,
+  MAJOR, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, trimStubs, type Seed,
 } from '../streets/trace'
 import type { Arcology, Megablock, Road, SectorParams, Terrain } from '../types'
-import { dryStreetPieces, inWater, isLakeShore, joinRiverStubs, truncateUnlandableRoads } from './bridges'
+import { bodyAt, SHORE_BANK_M } from '../hydro/clip'
+import { dryStreetPieces, inWater, joinRiverStubs, truncateUnlandableRoads } from './bridges'
 import { joinFreeEnds } from '../streets/join'
 import { shorePromenade } from '../streets/promenade'
+import { offShore } from './shoreclear'
 import { dropStreetHairpins } from '../streets/cleanup'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { effectiveIrregularity } from './zoning'
 import * as trig from '../math'
 
@@ -48,7 +50,7 @@ const dropHairpins = (roads: Road[], rings: (Road | null)[], arcologies: Arcolog
   k && (distToPolyline(r.points[0], k.points) <= 6 && distToPolyline(r.points[r.points.length - 1], k.points) <= 6
     && polylineLength(r.points) < Math.PI * (arcologies[i].radius + 60))))
 /** a street stub may end at a river/sea shore (never a lake) and only if >= 150 m long, so it reads as a street to the water */
-export const streetWaterAnchor = (terrain: Terrain, sizeM: number) => (p: Pt, stub: number) => stub >= 150 && !isLakeShore(terrain, p, sizeM)
+export const streetWaterAnchor = (terrain: Terrain) => (p: Pt, stub: number) => stub >= 150 && bodyAt(terrain, p, SHORE_BANK_M)?.kind !== 'lake'
 const ARTERIAL_STUB_M = 0.3 * MAJOR.separation
 
 /** field → highway → arterials → queue-grown streets, in spec §4 order; every polyline simplified */
@@ -108,7 +110,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
     [
       ...spokeSeeds,
       ...(highway ? crossing(field, seedsAlong(highway.points, 400, false)) : []),
-      ...riverCrossingSeeds(terrain, arterialRng),
+      ...crossingSeeds(terrain, arterialRng, sizeM),
       ...poissonSeeds(sizeM, 400, arterialRng, (p: Pt) => !inWater(terrain, p) && !pointInRings(p, plazas)),
     ],
     terrain, sizeM, index, MAJOR_OPTS, arterialRng, irregularityAt, 'A', 'arterial',
@@ -143,6 +145,8 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
   const promenaded = shorePromenade(arterials, terrain, sizeM, [...(highway ? [highway.points] : []), ...frontage.map((r) => r.points)])
   if (promenaded !== arterials) arterials = pruneDangling(promenaded, indexOf(promenaded), terrain, sizeM, { accept: (c) => c === 'arterial', minLength: 0, anchorEnd: (p) => !!highway && distToPolyline(p, highway.points) <= 1 })
   const pruned = beforePrune.length - arterials.length + arterials.filter((r) => { const b = beforePrune.find((x) => x.id === r.id); return b && b.points !== r.points }).length
+  // an arterial running along a shore keeps its flank off the shore symbol: moved inland here, before streets are traced onto it
+  arterials = offShore(arterials, terrain, [...(highway ? [highway.points] : []), ...frontage.map((r) => r.points)], sizeM)
   index = indexOf(arterials)
   const decayEnds: Pt[] = []
   // FIFO seed queue: arterial seeds first, then every kept street seeds its own
@@ -166,7 +170,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
   // streets may keep genuine decay cul-de-sacs; every other dangling end is pruned (the highway never anchors a street)
   const all = indexOf([...arterials, ...streets])
   const prunedStreets = pruneDangling(streets, all, terrain, sizeM, { accept: (c) => c !== 'highway', interiorOnly: true, minLength: 60, keep: new Set(decayEnds.filter((p) => !frontage.some((f) => distToPolyline(p, f.points) < 60)).map(endKey)), // a decay end beside a frontage road is a dangle (T14)
-    waterAnchor: streetWaterAnchor(terrain, sizeM),
+    waterAnchor: streetWaterAnchor(terrain),
   })
   const keptStreets = dropStreetHairpins(prunedStreets, all)
   return {

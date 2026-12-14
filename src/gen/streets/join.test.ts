@@ -1,10 +1,24 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { FULL, REF } from '../../test/sector.mjs'
+import { sampleTerrain } from '../hydro/sample'
+import { OVERSCAN } from '../sector/overscan'
+import { traceRoads } from '../sector/streets'
+import type { SectorParams } from '../types'
 import type { Pt } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { crossingGuard, joinCurve, joinFreeEnds } from './join'
 import { maxBendDeg } from './testutil'
 import { MAJOR, RoadIndex } from './trace'
 import type { Road, Terrain } from '../types'
+import type { ShoreType } from '../hydro/types'
+import { shorePromenade } from './promenade'
+
+// a transparent spy: the tracer's promenade call keeps its result, the merges are counted
+const merged = vi.hoisted(() => [] as number[])
+vi.mock('./promenade', async (orig) => {
+  const m = await orig<typeof import('./promenade')>()
+  return { ...m, shorePromenade: (...a: Parameters<typeof m.shorePromenade>) => { const out = m.shorePromenade(...a); merged.push(a[0].length - out.length); return out } }
+})
 
 describe('joinCurve', () => {
   it('leaves along dir and ends on target', () => {
@@ -40,7 +54,7 @@ describe('joinCurve', () => {
   })
 })
 
-const dry = { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [], riverSlice: null } as Terrain
+const dry = { landform: 'inland', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 1, water: [], land: [] } as Terrain
 const lake = { ...dry, water: [[[[600, -100], [700, -100], [700, 600], [600, 600]]]] } as Terrain
 const road = (id: string, pts: Pt[]): Road => ({ id, class: 'arterial', points: pts, width: 18, name: null })
 const idx = (rs: Road[]) => { const i = new RoadIndex(200); rs.forEach((r) => i.add(r.id, r.points, 'arterial')); return i }
@@ -175,4 +189,63 @@ describe('T ends on the highway', () => {
     const r = runH([A, B])
     expect(r.joined).toBeGreaterThanOrEqual(1); expect(near(r.roads[0].points.at(-1)!, B.points)).toBeLessThan(1)
   })
+})
+
+describe('shorePromenade', () => {
+  // two arterials run down x = 1470, 30 m off a shore at x = 1500, 400 m apart along it
+  const shoreTerrain = (kind: 'lake' | 'sea' | 'river', type: ShoreType): Terrain => ({
+    ...dry, landform: 'inland',
+    water: [[[[1500, -10], [2100, -10], [2100, 2010], [1500, 2010], [1500, -10]]]],
+    bodies: [{ id: 'B1', kind, name: 'W', poly: [[[1500, -10], [2100, -10], [2100, 2010], [1500, 2010], [1500, -10]]] }],
+    shores: [{ id: 'S1', bodyId: 'B1', line: [{ x: 1500, y: -10 }, { x: 1500, y: 2010 }], type }],
+  })
+  const pair = () => [road('A', line(1470, 0, 1470, 800)), road('B', line(1470, 1200, 1470, 2000))]
+  it('an inland map with a lake on a quay stretch gets a promenade between the coast roads', () => {
+    const out = shorePromenade(pair(), shoreTerrain('lake', 'quay'), 2000, [])
+    expect(out).toHaveLength(1)
+    const pts = out[0].points
+    expect(pts[0].y).toBeLessThan(100); expect(pts.at(-1)!.y).toBeGreaterThan(1900) // both roads in one
+    for (const p of pts) expect(1500 - p.x).toBeGreaterThanOrEqual(14.9)
+    for (const p of pts.filter((q) => q.y > 740 && q.y < 1260)) expect(1500 - p.x).toBeLessThanOrEqual(40.1)
+  })
+  it('a promenade is pulled in to 40 m off the water from roads further out', () => {
+    const far = [road('A', line(1430, 0, 1430, 800)), road('B', line(1430, 1200, 1430, 2000))], out = shorePromenade(far, shoreTerrain('lake', 'quay'), 2000, [])
+    expect(out).toHaveLength(1)
+    const pts = out[0].points, i = pts.findIndex((q, k) => k > 0 && pts[k - 1].y <= 1000 && q.y >= 1000), t = (1000 - pts[i - 1].y) / (pts[i].y - pts[i - 1].y)
+    expect(1500 - (pts[i - 1].x + t * (pts[i].x - pts[i - 1].x))).toBeLessThanOrEqual(40.1) // the road runs 70 m off; the walk is drawn in
+  })
+  it('a beach gets one too, a river quay as well', () => {
+    expect(shorePromenade(pair(), shoreTerrain('lake', 'beach'), 2000, [])).toHaveLength(1)
+    expect(shorePromenade(pair(), shoreTerrain('river', 'quay'), 2000, [])).toHaveLength(1)
+  })
+  it('none on a marsh, cliff or rock shore', () => {
+    for (const type of ['marsh', 'cliff', 'rock'] as const) expect(shorePromenade(pair(), shoreTerrain('lake', type), 2000, []), type).toHaveLength(2)
+  })
+  it('a coast-road end 110 m off the shore still joins (the offset tapers in)', () => {
+    const far = [road('A', line(1390, 0, 1390, 800)), road('B', line(1390, 1200, 1390, 2000))]
+    const out = shorePromenade(far, shoreTerrain('lake', 'quay'), 2000, [])
+    expect(out).toHaveLength(1)
+    const pts = out[0].points, i = pts.findIndex((q, k) => k > 0 && pts[k - 1].y <= 1000 && q.y >= 1000), t = (1000 - pts[i - 1].y) / (pts[i].y - pts[i - 1].y)
+    expect(1500 - (pts[i - 1].x + t * (pts[i].x - pts[i - 1].x))).toBeLessThanOrEqual(40.1)
+  })
+  // the shore in three contiguous slices (as the hydrography splits it at a type change); the two roads end on the outer ones, 400 m apart
+  const sliced = (mid: ShoreType): Terrain => {
+    const t = shoreTerrain('sea', 'quay'), at = (y0: number, y1: number, type: ShoreType) => ({ id: `S${y0}`, bodyId: 'B1', line: [{ x: 1500, y: y0 }, { x: 1500, y: y1 }], type })
+    return { ...t, shores: [at(-10, 700, 'quay'), at(700, 900, mid), at(900, 2010, 'quay')] }
+  }
+  const split = () => [road('A', line(1470, 0, 1470, 640)), road('B', line(1470, 960, 1470, 2000))]
+  it('a promenade bridges a quay-beach-quay change as one stretch', () => {
+    expect(shorePromenade(split(), sliced('beach'), 2000, [])).toHaveLength(1)
+  })
+  it('but never across a marsh or a cliff', () => {
+    for (const m of ['marsh', 'cliff'] as const) expect(shorePromenade(split(), sliced(m), 2000, []), m).toHaveLength(2)
+  })
+  // generated lakes are mostly marsh shore (a quay or beach lake is rare); a quay-banked river reach (canalised) is the generated case that qualifies
+  it.skipIf(!FULL)('a generated map: a quay-banked river gets a promenade (REF.river at seed 2, 3 km)', () => {
+    const p = { ...REF.river, seed: 2, size: 3 } as SectorParams, terrain = sampleTerrain(p, OVERSCAN)
+    expect(terrain.shores!.some((s) => s.type === 'quay' && terrain.bodies!.some((b) => b.id === s.bodyId && (b.kind === 'river' || b.kind === 'canal' || b.kind === 'lake')))).toBe(true)
+    merged.length = 0
+    traceRoads(p, terrain, p.size * 1000 + 2 * OVERSCAN)
+    expect(merged.reduce((t, n) => t + n, 0)).toBeGreaterThan(0)
+  }, 120000)
 })

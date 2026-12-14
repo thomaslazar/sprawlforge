@@ -1,5 +1,6 @@
 import { pointInRings, ringArea, type Pt } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
+import { shoreNear } from '../hydro/clip'
 import type { District, Pier, SectorParams, Terrain } from '../types'
 import * as trig from '../math'
 
@@ -82,6 +83,9 @@ export function placePiers(districts: District[], terrain: Terrain, params: Sect
     for (const root of perimeterSamples(district.poly, EDGE_STEP)) {
       if (placedHere >= MAX_PIERS_PER_DISTRICT) break
       if (!isLand(root) || distToWater(root) > ROOT_WATER_TOL) continue
+      // piers stand on built shores of the sea, an estuary or a dock basin: a quay or a basin edge, never marsh, cliff, rock, beach or a lake
+      const shore = shoreNear(terrain, root, ROOT_WATER_TOL)
+      if (!shore || !['sea', 'estuary', 'basin'].includes(shore.kind) || !['quay', 'basin'].includes(shore.shore.type)) continue
 
       const dir = COMPASS.find((d) => waterIndexAt({ x: root.x + d.x * PROBE_DIST, y: root.y + d.y * PROBE_DIST }) >= 0)
       if (!dir) continue

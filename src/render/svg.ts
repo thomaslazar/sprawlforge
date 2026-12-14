@@ -2,6 +2,7 @@ import type { SectorModel } from '../gen/types'
 import type { Pt } from '../gen/geometry'
 import type { Theme } from './theme'
 import { renderHighway, renderJunctionMarkers } from './highway'
+import { renderBanks, renderWaterKinds, renderWaterLabels } from './water'
 import { renderCompounds, hiveBuildingIds, stripBuildingIds, renderLandmarks, isTower } from './landmarks'
 
 const esc = (s: string) =>
@@ -203,38 +204,6 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     .map((poly) => poly.map((ring) => `M${ring.map(([x, y]) => `${n(x)},${n(y)}`).join('L')}Z`).join(' '))
     .join(' ')
 
-  // Shoreline-only path for the band/glow strokes: water rings close along
-  // the window border where water leaves the frame, and stroking those
-  // border segments paints a phantom "waterline" along the map edge in open
-  // ocean. Emit open subpaths that skip any segment lying on the border.
-  const EDGE = 1
-  const onBorder = ([x, y]: [number, number]) =>
-    x <= EDGE || y <= EDGE || x >= S - EDGE || y >= S - EDGE
-  const shoreSegments: string[] = []
-  for (const poly of model.terrain.water) {
-    for (const ring of poly) {
-      let run: Array<[number, number]> = []
-      const flush = () => {
-        if (run.length >= 2)
-          shoreSegments.push(`M${run.map(([x, y]) => `${n(x)},${n(y)}`).join('L')}`)
-        run = []
-      }
-      for (let i = 0; i <= ring.length; i++) {
-        const a = ring[i % ring.length]
-        const b = ring[(i + 1) % ring.length]
-        if (onBorder(a) && onBorder(b)) {
-          if (run.length) run.push(a)
-          flush()
-        } else {
-          if (run.length === 0) run.push(a)
-          run.push(b)
-        }
-      }
-      flush()
-    }
-  }
-  const shoreD = shoreSegments.join(' ')
-
   out.push('<defs>')
   out.push(`<pattern id="podium-hatch" patternUnits="userSpaceOnUse" width="2" height="2" patternTransform="rotate(45)"><rect width="2" height="2" fill="${theme.building.podiumBase}"/><rect width="2" height="0.3" fill="${theme.building.podium}"/></pattern>`)
   out.push(`<path id="water-shape" d="${waterD}" fill-rule="evenodd"/>`)
@@ -243,9 +212,6 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   // the [0,S]² viewport itself — clips features (river) that would
   // otherwise overrun the frame edge (I3)
   out.push(`<clipPath id="frame-clip"><rect x="0" y="0" width="${n(S)}" height="${n(S)}"/></clipPath>`)
-  // interactive: no blur filter (its device-px radius grows with zoom and iOS repaints the whole shoreline buffer)
-  if (!interactive) out.push(`<filter id="shoreblur"><feGaussianBlur stdDeviation="${n(S * 0.004)}"/></filter>`)
-
   if (theme.glow && !interactive) {
     out.push(
       '<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">',
@@ -271,35 +237,8 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   // above instead of re-serializing the same rings a second time
   out.push(`<use href="#water-shape" fill="${theme.water}" fill-rule="evenodd" data-water=""/>`)
 
-  // Shallow band
-  out.push(
-    `<path d="${shoreD}" fill="none" stroke="${theme.waterShallow}" stroke-width="${n(S * 0.02)}" clip-path="url(#water-clip)"/>`,
-  )
-
-  // Shore glow
-  if (interactive) {
-    // stepped halo instead of the blur: widest faintest first
-    out.push('<g clip-path="url(#land-clip)" data-shore-halo="1">')
-    for (const [k, o] of [[1.5, 0.15], [1, 0.25], [0.5, 0.4]])
-      out.push(`<path d="${shoreD}" fill="none" stroke="${theme.shoreGlow}" stroke-width="${n(S * 0.015 * k)}" stroke-opacity="${o}"/>`)
-    out.push('</g>')
-  } else out.push(
-    `<path d="${shoreD}" fill="none" stroke="${theme.shoreGlow}" stroke-width="${n(S * 0.015)}" filter="url(#shoreblur)" clip-path="url(#land-clip)"/>`,
-  )
-
-  if (model.terrain.riverSlice) {
-    const pts = model.terrain.riverSlice.course.map((p) => `${n(p.x)},${n(p.y)}`).join(' ')
-    // clipped to BOTH the viewport (I3, overrun at the frame edge) and the
-    // water shape — an islet can now sit mid-channel (the moat carves a
-    // ring of water around it, but the island's own core is still land),
-    // so without the water clip this decorative stroke would paint a water
-    // stripe straight across the island
-    out.push(`<g clip-path="url(#frame-clip)"><g clip-path="url(#water-clip)">`)
-    out.push(
-      `<polyline points="${pts}" fill="none" stroke="${theme.water}" stroke-width="${n(model.terrain.riverSlice.width)}" stroke-linecap="round"/>`,
-    )
-    out.push('</g></g>')
-  }
+  // per-kind fills and depth bands over the merged fill
+  renderWaterKinds(model, theme, out)
 
   // district polys include filled lakes and the river corridor (districts
   // are faces cut from the land domain), so the land
@@ -312,6 +251,17 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   }
   out.push('</g>')
 
+  // Bridge shadows go under the bank symbols (the deck still crosses them)
+  for (const road of model.roads) {
+    if (!road.bridge) continue
+    const shadowPts = road.points.map((p) => `${n(p.x)},${n(p.y + S * 0.002)}`).join(' ')
+    out.push(
+      `<polyline data-bridge-shadow="" points="${shadowPts}" fill="none" stroke="${theme.bridge.shadow}" stroke-width="${n(road.width * 1.3)}" clip-path="url(#water-clip)"/>`,
+    )
+  }
+
+  const streamEls = renderBanks(model, theme, out)
+
   if (interactive) out.push(DETAIL_MARK)
   for (const k of detail ? (['yard', 'plaza', 'green', 'pool', 'parking'] as const) : []) {
     const ls = model.lots.filter((l) => l.kind === k && keep(l.poly))
@@ -320,6 +270,9 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   if (detail) renderParking(model, theme, out, keep)
   // strip blocks (highway strip): programme and piece depths for the uicheck, invisible
   if (detail && interactive) for (const b of model.blocks) if (b.flags.stripDepths && keep(b.footprint)) out.push(`<path data-strip="${b.flags.stripProgramme ?? ''}" data-depths="${b.flags.stripDepths.join(',')}" d="${ringD(b.footprint)}" fill="none" stroke="none"/>`)
+
+  // open streams over the lots, under compounds, buildings and landmarks (the lots stand clear of the corridor; a landmark ground is drawn over it)
+  out.push(...streamEls)
 
   renderCompounds(model, theme, out)
 
@@ -415,11 +368,6 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   for (const road of model.roads) {
     if (!road.bridge) continue
     const pts = road.points.map((p) => `${n(p.x)},${n(p.y)}`).join(' ')
-    // Shadow (offset +S*0.002 in y)
-    const shadowPts = road.points.map((p) => `${n(p.x)},${n(p.y + S * 0.002)}`).join(' ')
-    out.push(
-      `<polyline points="${shadowPts}" fill="none" stroke="${theme.bridge.shadow}" stroke-width="${n(road.width * 1.3)}" clip-path="url(#water-clip)"/>`,
-    )
     // Deck (square caps)
     out.push(
       `<polyline data-bridge="" points="${pts}" fill="none" stroke="${theme.bridge.deck}" stroke-width="${road.width}" stroke-linecap="square"/>`,
@@ -464,6 +412,8 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
       `<text data-landmark-label="" x="${n(l.center.x + dx)}" y="${n(l.center.y + dy)}" fill="${theme.districtLabel}" font-size="${n(fs)}" text-anchor="middle" opacity="0.85">${esc(l.name)}</text>`,
     )
   }
+
+  renderWaterLabels(model, theme, fontP, placedLabels, out)
 
   // markers first (all pois, model order, hover tooltip carries the name even
   // when the visible label loses the placement contest)

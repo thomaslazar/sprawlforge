@@ -1,9 +1,9 @@
-import { angleGapLines, bboxOf, inWindow, onWindowEdge, PARALLEL_ANGLE, pointAtT, pointInRings, polylineLength, segHit, segmentCrossesPolyline, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
+import { angleGapLines, bboxOf, inWindow, onWindowEdge, PARALLEL_ANGLE, pointAtT, pointInRings, polylineLength, segHit, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import { RING_ID_PREFIX } from '../landmarks/place'
+import { confluences, crossesReach, wideReaches } from '../hydro/reaches'
 import { highwayBlocksDeck, inWater, nearWater } from '../sector/bridges'
-import { distToPolyline, nearestOnPolyline } from '../terrain/rivers'
-import type { Road, RoadClass, Terrain } from '../types'
+import type { ReachSlice, Road, RoadClass, Terrain } from '../types'
 import { shoreTangent, type RoadField } from './field'
 import { crossingGuard, HOOK_MIN_WALK, joinCurve, JOIN_AHEAD } from './join'
 import { smoothBends } from './smooth'
@@ -17,7 +17,7 @@ export interface Seed {
   crossWater?: boolean
   /** overrides the caller's axis for this seed only (river/highway crossings: 'minor') */
   axis?: 'major' | 'minor'
-  /** overrides riverSlice.width for this seed's crossWater band (see riverCrossingSeeds) */
+  /** overrides the station width for this seed's crossWater band (see crossingSeeds) */
   corridorWidth?: number
   /** trace along dir only (a spoke leaves its ring outward; inward is the plaza) */
   oneWay?: boolean
@@ -292,16 +292,39 @@ function clampTurn(prevDir: Pt, rawDir: Pt, maxTurn: number): Pt {
   return { x: trig.cos(a), y: trig.sin(a) }
 }
 
+
+export interface ReachHit { slice: ReachSlice; at: Pt; dist: number; /** full width interpolated at `at` */ widthM: number; /** unit flow direction at `at` */ tangent: Pt }
+
+/** the reach centre nearest to p, with the width and tangent there; null with no reach in the window */
+export function nearestReach(terrain: Terrain, p: Pt): ReachHit | null {
+  let best: ReachHit | null = null
+  for (const slice of wideReaches(terrain)) {
+    const c = slice.centre
+    for (let i = 0; i < c.length - 1; i++) {
+      const a = c[i], b = c[i + 1]
+      const abx = b.x - a.x, aby = b.y - a.y
+      const len2 = abx * abx + aby * aby || 1
+      const f = clamp(0, 1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2)
+      const at = { x: a.x + f * abx, y: a.y + f * aby }
+      const dist = trig.hypot(p.x - at.x, p.y - at.y)
+      if (best && dist >= best.dist) continue
+      const l = trig.hypot(abx, aby) || 1
+      best = { slice, at, dist, widthM: slice.widthM[i] + (slice.widthM[i + 1] - slice.widthM[i]) * f, tangent: { x: abx / l, y: aby / l } }
+    }
+  }
+  return best
+}
+
+
 /**
  * a crossWater seed may wet-cross the river corridor only; sea/lake still
- * stop it. `corridorWidth` (from a Seed measured by riverCrossingSeeds)
- * overrides the river's average `width` — the actual carved channel varies
- * well past that single scalar at any given point (see riverCrossingSeeds).
+ * stop it. `corridorWidth` (from a Seed measured by crossingSeeds)
+ * overrides the station width — the actual carved channel varies
+ * past it at any given point (see crossingSeeds).
  */
 function inRiverBand(terrain: Terrain, p: Pt, margin: number, corridorWidth?: number): boolean {
-  const river = terrain.riverSlice
-  if (!river) return false
-  return distToPolyline(p, river.course) <= (corridorWidth ?? river.width) + margin
+  const hit = nearestReach(terrain, p)
+  return !!hit && hit.dist <= (corridorWidth ?? hit.widthM) + margin
 }
 
 /** water at q is a river the walker may bridge, so it is not steered around */
@@ -338,9 +361,9 @@ export function courseTangentAt(line: Pt[], p: Pt): Pt {
 
 /** wet length through q along the course normal at q, both ways; Infinity with no river or when a side is still wet at the full reach */
 export function riverSpanAt(terrain: Terrain, q: Pt): number {
-  const river = terrain.riverSlice
-  if (!river) return Infinity
-  const t = courseTangentAt(river.course, q)
+  const hit = nearestReach(terrain, q)
+  if (!hit) return Infinity
+  const t = hit.tangent
   let span = 0
   for (const sign of [1, -1]) {
     let d = CROSSING_SAMPLE_STEP
@@ -420,14 +443,14 @@ function traceHalf(
         const far = { x: p.x + v.x * opts.shoreLookahead!, y: p.y + v.y * opts.shoreLookahead! }
         return opts.deckMax === undefined ? (inWater(terrain, far) ? far : null) : firstWet(terrain, p, v, opts.shoreLookahead!, opts.step, sizeM)
       }).find((q) => q)
-      const river = terrain.riverSlice
       const hw = opts.deckMax !== undefined
+      const wetReach = hw && wet ? nearestReach(terrain, wet) : null
       if (wet && !riverAhead(terrain, wet, opts.deckMax)) {
         if (opts.bridgeRivers && !dockDecided) { dockDecided = true; dock = rng.chance(DOCK_CHANCE) }
-        if (dock) { /* walks on to the bank */ } else if (hw && river && distToPolyline(wet, river.course) <= river.width + RIVER_SIGN_SLACK) {
+        if (dock) { /* walks on to the bank */ } else if (wetReach && wetReach.dist <= wetReach.widthM + RIVER_SIGN_SLACK) {
           // a river too wide to deck: turn toward the narrower reach (tie: the side nearer the heading)
-          const tg = courseTangentAt(river.course, wet)
-          const spanOn = (sign: number) => riverSpanAt(terrain, pointAtT(river.course, nearestOnPolyline({ x: p.x + sign * tg.x * 200, y: p.y + sign * tg.y * 200 }, river.course).t01))
+          const tg = wetReach.tangent
+          const spanOn = (sign: number) => { const n = nearestReach(terrain, { x: p.x + sign * tg.x * 200, y: p.y + sign * tg.y * 200 }); return n ? riverSpanAt(terrain, n.at) : Infinity }
           const [up, down] = [spanOn(1), spanOn(-1)]
           const sign = up === down ? (tg.x * dir.x + tg.y * dir.y >= 0 ? 1 : -1) : up < down ? 1 : -1
           want = { x: sign * tg.x, y: sign * tg.y }
@@ -438,7 +461,8 @@ function traceHalf(
       } else if (hw && steering && opts.steerHold && !dock) {
         // hold the shore heading until the field's own ray is clear
         const hit = firstWet(terrain, p, rawDir, opts.steerHold, opts.step, sizeM)
-        const clear = !hit || (!!river && distToPolyline(hit, river.course) <= river.width + RIVER_SIGN_SLACK && riverSpanAt(terrain, hit) <= opts.deckMax!)
+        const hitReach = hit ? nearestReach(terrain, hit) : null
+        const clear = !hit || (!!hitReach && hitReach.dist <= hitReach.widthM + RIVER_SIGN_SLACK && riverSpanAt(terrain, hit) <= opts.deckMax!)
         const t = clear ? null : shoreTangent(terrain, p, opts.steerHold)
         if (t) want = towards({ x: trig.cos(t.angle), y: trig.sin(t.angle) }, dir)
       }
@@ -456,14 +480,13 @@ function traceHalf(
     if (inObstacle(next)) break
     if (inWater(terrain, next) && !(crossWater && inRiverBand(terrain, next, opts.step, corridorWidth))) {
       // arterials bridge a narrow river along their current heading (at most 2 per half)
-      const river = terrain.riverSlice
-      if (!opts.bridgeRivers || crossWater || bridges >= 2 || !river) break
+      if (!opts.bridgeRivers || crossWater || bridges >= 2 || !wideReaches(terrain).length) break
       let d = opts.step
       while (d <= CROSSING_MAX_REACH && inWater(terrain, { x: p.x + dir.x * d, y: p.y + dir.y * d })) d += CROSSING_SAMPLE_STEP
       const land = { x: p.x + dir.x * d, y: p.y + dir.y * d }
       if (d > CROSSING_MAX_REACH || !inWindow(land, sizeM)) break
       // the deck must cross the river course (not a sea inlet / lake) and clear every road of its own rank or higher
-      if (!segmentCrossesPolyline(p, land, river.course)) break
+      if (!crossesReach(terrain, p, land)) break
       // except the arterial it lands on: met by the deck's straight dry extension within DECK_LANDING, at 45° or more
       const reach = { x: land.x + dir.x * DECK_LANDING, y: land.y + dir.y * DECK_LANDING }
       let onto = index.firstCrossing(land, reach, (_id, cls) => cls === 'arterial')
@@ -564,8 +587,8 @@ export function traceStreamline(
   field: RoadField, axis: 'major' | 'minor', seed: Seed, terrain: Terrain, sizeM: number,
   index: RoadIndex, opts: TraceOpts, rng: Rng, irregularityAt: (p: Pt) => number, decayEnds?: Pt[],
 ): Pt[] | null {
-  // riverSlice.course (and so riverCrossingSeeds) carries a margin past the
-  // window edge (Terrain's own doc comment) — a seed out there would put an
+  // reach centres (and so crossingSeeds) are clipped to the overscanned
+  // rect, which reaches past the window edge — a seed out there would put an
   // out-of-window point straight into the result, breaking window
   // containment. No road for a seed that isn't even on the map.
   if (!inWindow(seed.at, sizeM)) return null
@@ -681,9 +704,15 @@ export function seedsAlong(points: Pt[], every: number, alternate: boolean, reje
   return seeds
 }
 
-const RIVER_CROSSING_SPACING = 1000
-const RIVER_CROSSING_JITTER = 200
-const CROSSING_RETRY_OFFSETS = [0, 100, -100, 200, -200]
+/** spacing (m) between crossings: the highest order in the window is the trunk, every lower order a tributary */
+export const CROSSING_SPACING = { trunk: [600, 1200], tributary: [200, 400] } as const
+/** longest span (m) a deck bridges; a station wider than this (an estuary seaward) gets no crossing */
+export const DECK_LIMIT_M = 350
+const STATION_STEP = 10
+/** a crossing station is straight when the centre turns at most this much over 40 m either side */
+const STRAIGHT_RAD = (20 * Math.PI) / 180
+/** a crossing keeps this many widths clear of a confluence */
+const CONFLUENCE_CLEAR = 2
 
 /**
  * Wet extent from `at` along ±normal, sampled every 10 m up to 450 m each
@@ -703,41 +732,95 @@ export function measureCorridorWidth(terrain: Terrain, at: Pt, normal: Pt): numb
   return maxWet + CROSSING_SAMPLE_STEP
 }
 
+export interface CrossingStation { slice: ReachSlice; /** arc length along the slice */ s: number; at: Pt; /** unit flow direction */ tangent: Pt; widthM: number; corridorWidth: number }
+
+/** the straight-run local width minima of the slice, resampled every STATION_STEP m of arc, with width and flow direction */
+function stationsOf(slice: ReachSlice): Omit<CrossingStation, 'corridorWidth'>[] {
+  const c = slice.centre
+  const cum = [0]
+  for (let i = 1; i < c.length; i++) cum.push(cum[i - 1] + trig.hypot(c[i].x - c[i - 1].x, c[i].y - c[i - 1].y))
+  const raw: { s: number; at: Pt; widthM: number }[] = []
+  let k = 0
+  for (let s = 0; s <= cum[cum.length - 1]; s += STATION_STEP) {
+    while (k < c.length - 2 && cum[k + 1] < s) k++
+    const f = cum[k + 1] > cum[k] ? (s - cum[k]) / (cum[k + 1] - cum[k]) : 0
+    raw.push({ s, at: { x: c[k].x + (c[k + 1].x - c[k].x) * f, y: c[k].y + (c[k + 1].y - c[k].y) * f }, widthM: slice.widthM[k] + (slice.widthM[k + 1] - slice.widthM[k]) * f })
+  }
+  const run = 40 / STATION_STEP
+  const out: Omit<CrossingStation, 'corridorWidth'>[] = []
+  for (let i = run; i < raw.length - run; i++) {
+    const [a, m, b] = [raw[i - run].at, raw[i].at, raw[i + run].at]
+    const turn = trig.atan2((m.x - a.x) * (b.y - m.y) - (m.y - a.y) * (b.x - m.x), (m.x - a.x) * (b.x - m.x) + (m.y - a.y) * (b.y - m.y))
+    if (Math.abs(turn) > STRAIGHT_RAD) continue
+    // a local width minimum: nothing within one width along the centre is narrower
+    const reach = Math.max(1, Math.round(raw[i].widthM / STATION_STEP))
+    if (raw.slice(Math.max(0, i - reach), i + reach + 1).some((r) => r.widthM < raw[i].widthM)) continue
+    out.push({ slice, s: raw[i].s, at: m, widthM: raw[i].widthM, tangent: normalize({ x: raw[i + 1].at.x - raw[i - 1].at.x, y: raw[i + 1].at.y - raw[i - 1].at.y }) })
+  }
+  return out
+}
+
 /**
- * Seeds mid-river, perpendicular to flow, every ~1000±200m, tagged
- * `axis: 'minor'` — near a river the field's `boundary` basis (field.ts)
- * aligns `major` WITH the river's own tangent (full weight at distance 0),
- * so a crossing must walk the `minor` axis (⟂ major) to actually cross
- * rather than ride downstream. `riverSlice.width` is a single scalar
- * average; the real carved width varies well past it at any given point
- * (rivers.ts widthMultiplier + carve falloff), so each candidate's actual
- * wet extent is measured and carried as `corridorWidth`. A candidate whose
- * extent still runs the full 450 m reach is retried at ±100/±200 m along
- * the course before that crossing slot is skipped.
+ * Crossing stations per river and canal slice (spec 8.2): straight runs at
+ * a width no larger than the slice's median, narrowest within each spacing
+ * window (trunk 600-1200 m, tributary 200-400 m), at least 2 widths from a
+ * confluence and never wider than the deck limit. Streams get none.
+ * A station is on a straight run, so `tangent` rotated 90 degrees is the deck.
+ * `corridorWidth` is the measured wet extent along that normal; a station
+ * still wet at the full reach is skipped. With `sizeM`, stations outside the window do not count.
  */
-export function riverCrossingSeeds(terrain: Terrain, rng: Rng): Seed[] {
-  const river = terrain.riverSlice
-  if (!river) return []
-  const len = polylineLength(river.course)
-  const seeds: Seed[] = []
-  let dist = RIVER_CROSSING_SPACING / 2
-  while (dist < len) {
-    for (const offset of CROSSING_RETRY_OFFSETS) {
-      const d = dist + offset
-      if (d <= 0 || d >= len) continue
-      const t = d / len
-      const at = pointAtT(river.course, t)
-      const tangent = tangentAt(river.course, t)
-      const normal = { x: -tangent.y, y: tangent.x }
-      const corridorWidth = measureCorridorWidth(terrain, at, normal)
-      if (corridorWidth !== null) {
-        seeds.push({ at, dir: normal, crossWater: true, axis: 'minor', corridorWidth })
+/** straight-run stations of every slice that may carry a crossing: at the slice's median width or narrower, within the deck limit, clear of confluences (and inside the window when `sizeM` is given) */
+export function crossingCandidates(terrain: Terrain, sizeM?: number): Omit<CrossingStation, 'corridorWidth'>[] {
+  const slices = wideReaches(terrain)
+  const joins = confluences(slices)
+  return slices.flatMap((slice) => narrowStations(slice).filter((q) => (sizeM === undefined || inWindow(q.at, sizeM)) &&
+    !joins.some((j) => trig.hypot(j.x - q.at.x, j.y - q.at.y) < CONFLUENCE_CLEAR * q.widthM)))
+}
+
+/** the straight-run local width minima of a slice that are at or under its median width and within the deck limit: where a deck may go */
+export function narrowStations(slice: ReachSlice): Omit<CrossingStation, 'corridorWidth'>[] {
+  const med = [...slice.widthM].sort((a, b) => a - b)[slice.widthM.length >> 1]
+  return stationsOf(slice).filter((q) => q.widthM <= med && q.widthM <= DECK_LIMIT_M)
+}
+
+export function crossingStations(terrain: Terrain, rng: Rng, sizeM?: number): CrossingStation[] {
+  const slices = wideReaches(terrain)
+  if (!slices.length) return []
+  const top = Math.max(...slices.map((r) => r.order))
+  const all = crossingCandidates(terrain, sizeM)
+  const measured = (q: Omit<CrossingStation, 'corridorWidth'>): CrossingStation | null => {
+    const corridorWidth = measureCorridorWidth(terrain, q.at, { x: -q.tangent.y, y: q.tangent.x })
+    return corridorWidth === null ? null : { ...q, corridorWidth }
+  }
+  const out: CrossingStation[] = []
+  for (const slice of slices) {
+    const [lo, hi] = slice.order === top ? CROSSING_SPACING.trunk : CROSSING_SPACING.tributary
+    const ok = all.filter((q) => q.slice === slice)
+    const total = polylineLength(slice.centre)
+    const narrowest = (a: typeof ok) => [...a].sort((x, y) => x.widthM - y.widthM || x.s - y.s)
+    if (total < lo) { // a short slice (a stub, a window-clipped end) gets one crossing if it is longer than 4 widths
+      for (const q of narrowest(ok.filter((q) => total > 4 * q.widthM))) { const m = measured(q); if (m) { out.push(m); break } }
+      continue
+    }
+    // ponytail: a window with no candidate leaves a gap longer than hi (the next window opens right after it)
+    let cursor = lo / 2 + (rng.next() * lo) / 2 - lo // first window opens between lo/2 and lo
+    for (; cursor + lo <= total; cursor += hi - lo) {
+      const win = narrowest(ok.filter((q) => q.s >= cursor + lo && q.s <= cursor + hi))
+      for (const q of win) {
+        const m = measured(q)
+        if (!m) continue
+        out.push(m)
+        cursor = q.s - (hi - lo) // the loop step then opens the next window lo m past this crossing
         break
       }
     }
-    dist += RIVER_CROSSING_SPACING + (rng.next() * 2 - 1) * RIVER_CROSSING_JITTER
   }
-  return seeds
+  return out
+}
+
+/** one crossWater seed per crossing station, perpendicular to flow on the minor axis (near a river the field's major axis runs along it) */
+export function crossingSeeds(terrain: Terrain, rng: Rng, sizeM?: number): Seed[] {
+  return crossingStations(terrain, rng, sizeM).map((q) => ({ at: q.at, dir: { x: -q.tangent.y, y: q.tangent.x }, crossWater: true, axis: 'minor', corridorWidth: q.corridorWidth }))
 }
 
 // a seed can sit exactly on the road it forked from (seedsAlong places it
@@ -802,6 +885,9 @@ export interface PruneOpts {
   anchorEnd?: (p: Pt) => boolean
 }
 
+const PRUNE_MEET_M = 1 // an end this near (m) a road it meets is on it
+const PRUNE_HOOK_M: [number, number] = [1, 2.2] // a cut foot this far (m) from a vertex that rests on the same road is a hook, not noise: pruneDangling ends the road on the vertex (measured: B004 1.99 m; shorter feet are sub-metre noise, longer ones moved the S782 lots and stay)
+
 /**
  * Prune, never invent: a road end that is not on the window edge, near water,
  * or welded to the interior (>= weld m from both ends) of an accepted road is cut back along the polyline to the first
@@ -841,7 +927,18 @@ export function pruneDangling(roads: Road[], index: RoadIndex, terrain: Terrain,
       for (const fromEnd of [false, true]) {
         const seq = fromEnd ? pts.slice().reverse() : pts
         const end = seq[0]
-        if (seq.length < 2 || onWindowEdge(end, sizeM, 1) || opts.keep?.has(endKey(end)) || near(end) || opts.anchorEnd?.(end)) continue
+        if (seq.length < 2 || onWindowEdge(end, sizeM, 1) || opts.keep?.has(endKey(end)) || opts.anchorEnd?.(end)) continue
+        // an end within weld of a road counts as met, but an arterial that rule 4 stopped just past a junction (A012 on A013, 3.8 m, seed 42 arcology) ends free there: it ends on the road
+        const met = near(end)
+        if (met) {
+          if (!opts.interiorOnly && met.dist > PRUNE_MEET_M) {
+            // cut back along the last leg, never sideways (a move onto the road's foot kinks the end: S2982258224): the leg point nearest the foot, when it is on the road
+            const [ax, ay] = [seq[1].x - end.x, seq[1].y - end.y], t = clamp(0, 1, ((met.at.x - end.x) * ax + (met.at.y - end.y) * ay) / ((ax * ax + ay * ay) || 1))
+            const cut = { x: end.x + ax * t, y: end.y + ay * t }, back = index.nearestMatching(cut, PRUNE_MEET_M, (h) => h.id === met.id)
+            if (back && trig.hypot(cut.x - seq[1].x, cut.y - seq[1].y) > PRUNE_MEET_M) { const moved = [back.at, ...seq.slice(1)]; pts = fromEnd ? moved.reverse() : moved }
+          }
+          continue
+        }
         const dx = end.x - seq[1].x
         const dy = end.y - seq[1].y
         const len = trig.hypot(dx, dy) || 1
@@ -864,7 +961,7 @@ export function pruneDangling(roads: Road[], index: RoadIndex, terrain: Terrain,
             // any end counts here: a trunk cut back to the foot of a side street it carries keeps that street; interiorOnly would drop the whole trunk and cascade
             const hit = near(q, true)
             // a wet end that only touches another road's end is a chain, not an anchor: both tails go
-            if (hit && !(opts.interiorOnly && wet && stub <= weld && hit.edge < weld)) { kept = [hit.at, ...seq.slice(k === n ? i + 1 : i)]; break }
+            if (hit && !(opts.interiorOnly && wet && stub <= weld && hit.edge < weld)) { const rest = seq.slice(k === n ? i + 1 : i), tip = rest.length > 0 && (hook => hook >= PRUNE_HOOK_M[0] && hook < PRUNE_HOOK_M[1])(trig.hypot(hit.at.x - rest[0].x, hit.at.y - rest[0].y)) && near(rest[0], true)?.id === hit.id; kept = tip ? rest : [hit.at, ...rest].filter((c, j, all) => !j || c.x !== all[j - 1].x || c.y !== all[j - 1].y); break } // the foot may be the next vertex itself: no zero-length segment (A001 on S2982258224); a vertex a hook's length (PRUNE_HOOK_M) from the foot that already rests on the same road is where the road ends: no short hook along it (B004 on A013)
           }
           done += seg
         }

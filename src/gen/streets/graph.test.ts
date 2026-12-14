@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { ringArea, type Pt } from '../geometry'
-import { sampleTerrain } from '../terrain'
+import { sampleTerrain } from '../hydro/sample'
 import type { Road, SectorParams } from '../types'
 import {
+  dropOutAndBack,
   buildPlanarGraph, clipFacesToLand, degree4Vertices, snapStreets, facesOf, dropSlivers, pruneDanglers, simplifyFace, repeatSpans, isPalindromeSpan, windowRing,
 } from './graph'
 
@@ -98,10 +99,11 @@ describe('streets/graph', () => {
 
   it('faces close against window and land boundary', () => {
     const sizeM = coastalParams.size * 1000
-    const terrain = sampleTerrain(coastalParams, sizeM)
+    const terrain = sampleTerrain(coastalParams)
     const boundaries: Pt[][] = terrain.land.flatMap((poly) => poly.map((ring) => ring.map(([x, y]) => ({ x, y }))))
     const landArea = boundaries.reduce((s, ring) => s + ringArea(ring), 0)
-    const roads = [road('r1', [{ x: 0, y: sizeM / 2 }, { x: sizeM, y: sizeM / 2 }])]
+    // regression (v19 coast): a road at y 0.4 x sizeM welded onto a coast jag; the cut point moved off the line and the edge still crossed a ring edge, so facesOf kept 13 % of the land. Needs the re-cut after the vertex snap
+    const roads = [road('r1', [{ x: 0, y: sizeM * 0.4 }, { x: sizeM, y: sizeM * 0.4 }])]
     const g = pruneDanglers(buildPlanarGraph(roads, boundaries))
     const faces = facesOf(g)
     expect(faces.length).toBeGreaterThanOrEqual(2)
@@ -140,7 +142,7 @@ describe('streets/graph', () => {
 
   it('is deterministic', () => {
     const sizeM = coastalParams.size * 1000
-    const terrain = sampleTerrain(coastalParams, sizeM)
+    const terrain = sampleTerrain(coastalParams)
     const boundaries: Pt[][] = terrain.land.flatMap((poly) => poly.map((ring) => ring.map(([x, y]) => ({ x, y }))))
     const roads = [
       road('r1', [{ x: 0, y: sizeM / 2 }, { x: sizeM, y: sizeM / 2 }]),
@@ -185,7 +187,7 @@ describe('streets/graph', () => {
 
   it('clipFacesToLand keeps only the land footprint', () => {
     const sizeM = coastalParams.size * 1000
-    const terrain = sampleTerrain(coastalParams, sizeM)
+    const terrain = sampleTerrain(coastalParams)
     const g = buildPlanarGraph([], [windowRing(sizeM)])
     const faces = facesOf(g)
     const clipped = clipFacesToLand(faces, terrain)
@@ -194,5 +196,16 @@ describe('streets/graph', () => {
       expect(Math.abs(ringArea(footprint))).toBeGreaterThan(0)
       for (const ring of [poly, footprint]) expect(ring[0]).not.toEqual(ring[ring.length - 1])
     }
+  })
+})
+
+describe('dropOutAndBack', () => {
+  const P = (...c: number[][]) => c.map(([x, y]) => ({ x, y }))
+  it('drops a-b-a to a and a-b-c-b-a to a, keeps the rest of the line', () => {
+    expect(dropOutAndBack(P([0, 0], [5, 0], [0, 0], [3, 4]))).toEqual(P([0, 0], [3, 4]))
+    expect(dropOutAndBack(P([0, 50], [0, 0], [5, 0], [6, 1], [5, 0], [0, 0], [40, -30]))).toEqual(P([0, 50], [0, 0], [40, -30]))
+    // a turn over 100 degrees on a leg under 15 m is cut at its base (S136 on S3017268931: 31 m out, 12 m back, 161 degrees)
+    expect(dropOutAndBack(P([0, 0], [31, 8], [19, 9], [40, 40]))).toEqual(P([0, 0], [19, 9], [40, 40]))
+    expect(dropOutAndBack(P([0, 0], [1, 0], [2, 1]))).toEqual(P([0, 0], [1, 0], [2, 1]))
   })
 })

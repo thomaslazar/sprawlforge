@@ -1,6 +1,6 @@
 import { difference, intersection, type Geom } from '../clip'
 import { ringArea, ringCentroid, type Pt } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Rng } from '../rng'
 import { boxRing, fitBox, subBox, type FitBox } from './fitbox'
 import type { Bld, BlockCtx, LotOut } from './layout'

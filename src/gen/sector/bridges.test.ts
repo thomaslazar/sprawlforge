@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Road, Terrain } from '../types'
 import { RoadIndex } from '../streets/trace'
+import { streetWaterAnchor } from './streets'
+import { bodyAt } from '../hydro/clip'
+import type { Polygon } from '../clip'
 import { inWater, joinRiverStubs, markWetSpans, truncateUnlandableRoads, waterIntervals } from './bridges'
 
 // hand terrain: vertical river band x∈[450,550] in a 1000² window
@@ -11,7 +14,9 @@ const banded: Terrain = {
     [[[0, 0], [450, 0], [450, 1000], [0, 1000]]],
     [[[550, 0], [1000, 0], [1000, 1000], [550, 1000]]],
   ],
-  riverSlice: { course: [{ x: 500, y: -100 }, { x: 500, y: 1100 }], width: 100 },
+  bodies: [{ id: 'R1', kind: 'river', name: 'R', poly: [[[450, 0], [550, 0], [550, 1000], [450, 1000], [450, 0]]] }],
+  reaches: [{ id: 'R1', kind: 'river', order: 1, centre: [{ x: 500, y: -100 }, { x: 500, y: 1100 }], widthM: [100, 100], bank: 'marsh' }],
+  shores: [], streams: [],
 }
 const road = (id: string, cls: Road['class'], y: number): Road => ({
   id, class: cls, points: [{ x: 0, y }, { x: 1000, y }], width: cls === 'street' ? 9 : 18, name: null,
@@ -65,11 +70,10 @@ describe('markWetSpans', () => {
 // so any "landing" beyond the water's start is still in open water (the
 // coastal/diagonal-corner case from the bug report, simplified to a band).
 const edgeWater: Terrain = {
-  landform: 'coastal', river: false, lakes: false, islands: false,
+  landform: 'coastal', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [],
   metroSeed: 1,
   water: [[[[805, 0], [1500, 0], [1500, 1000], [805, 1000]]]],
   land: [[[[0, 0], [805, 0], [805, 1000], [0, 1000]]]],
-  riverSlice: null,
 }
 
 // hand terrain: a diagonal water "finger" whose shoreline (long edges) runs
@@ -87,10 +91,9 @@ const fingerCorner = (alongSign: number, acrossSign: number): [number, number] =
   fingerCenter.y + shoreDir.y * fingerHalfLen * alongSign + shoreNormal.y * fingerHalfWidth * acrossSign,
 ]
 const diagonalFinger: Terrain = {
-  landform: 'coastal', river: false, lakes: false, islands: false, metroSeed: 1,
+  landform: 'coastal', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 1,
   water: [[[fingerCorner(1, 1), fingerCorner(1, -1), fingerCorner(-1, -1), fingerCorner(-1, 1)]]],
   land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]], // placeholder — bridges.ts never reads terrain.land
-  riverSlice: null,
 }
 const diagRoad = (id: string, angleDeg: number): Road => {
   const rad = (angleDeg * Math.PI) / 180
@@ -173,7 +176,10 @@ describe('joinRiverStubs', () => {
     const two: Terrain = {
       ...banded,
       water: [[[[450, 0], [550, 0], [550, 1000], [450, 1000]]], [[[950, 0], [1050, 0], [1050, 1000], [950, 1000]]]],
-      riverSlice: { course: [{ x: 500, y: -100 }, { x: 500, y: 1100 }, { x: 1000, y: 1100 }, { x: 1000, y: -100 }], width: 100 },
+      reaches: [
+        banded.reaches![0],
+        { id: 'R2', kind: 'river', order: 1, centre: [{ x: 1000, y: -100 }, { x: 1000, y: 1100 }], widthM: [100, 100], bank: 'marsh' },
+      ],
     }
     const b = stub('A002', [[560, 500], [940, 500]]), c = stub('A003', [[1060, 500], [1400, 500]])
     const roads = [A, b, c]
@@ -181,8 +187,60 @@ describe('joinRiverStubs', () => {
     expect(out.map((r) => r.id)).toEqual(['A001'])
     expect(out[0].points).toEqual([...A.points, ...b.points, ...c.points])
   })
+  it('joins only stubs at matching stations along the reach (|ds| <= width)', () => {
+    const near = stub('A002', [[560, 560], [900, 560]]) // 60 m down the reach, width 100
+    const far = stub('A003', [[560, 700], [900, 700]]) // 200 m down
+    expect(joinRiverStubs([A, near], banded, 1000, indexOf([A, near]))).toHaveLength(1)
+    expect(joinRiverStubs([A, far], banded, 1000, indexOf([A, far]))).toHaveLength(2)
+  })
+  it('lays no bridge within 2 widths of a confluence', () => {
+    // a tributary ends on the main stem at y=500: stubs facing each other there stay apart, 300 m down they join
+    const trib = { id: 'R3', kind: 'river' as const, order: 1, centre: [{ x: 500, y: 500 }, { x: 900, y: 500 }], widthM: [40, 40], bank: 'marsh' as const }
+    const t: Terrain = { ...banded, reaches: [...banded.reaches!, trib] }
+    const lo = (y: number) => [stub('A001', [[100, y], [440, y]]), stub('A002', [[560, y], [900, y]])]
+    expect(joinRiverStubs(lo(560), t, 1000, indexOf(lo(560)))).toHaveLength(2)
+    expect(joinRiverStubs(lo(800), t, 1000, indexOf(lo(800)))).toHaveLength(1)
+  })
   it('returns the same array when there is no river', () => {
     const roads = [A, B]
-    expect(joinRiverStubs(roads, { ...banded, riverSlice: null }, 1000, indexOf(roads))).toBe(roads)
+    expect(joinRiverStubs(roads, { ...banded, reaches: [] }, 1000, indexOf(roads))).toBe(roads)
+  })
+})
+
+describe('joinRiverStubs across two reaches', () => {
+  const stub = (id: string, pts: Array<[number, number]>): Road => ({ id, class: 'arterial', points: pts.map(([x, y]) => ({ x, y })), width: 18, name: null })
+  const indexOf = (rs: Road[]) => { const i = new RoadIndex(200); rs.forEach((r) => i.add(r.id, r.points, r.class)); return i }
+  it('judges every crossed reach: a stream-kind slice never stands in for the river, a mismatched second reach refuses', () => {
+    const stream = { id: 'S1', kind: 'stream' as const, order: 1, centre: [{ x: 300, y: 0 }, { x: 300, y: 1000 }], widthM: [4, 4], bank: 'marsh' as const }
+    const skew = { id: 'R9', kind: 'river' as const, order: 1, centre: [{ x: 400, y: 400 }, { x: 600, y: 600 }], widthM: [20, 20], bank: 'marsh' as const }
+    const A = stub('A001', [[100, 500], [440, 500]]), B = stub('A002', [[560, 500], [900, 500]])
+    expect(joinRiverStubs([A, B], { ...banded, reaches: [stream, ...banded.reaches!] }, 1000, indexOf([A, B]))).toHaveLength(1)
+    expect(joinRiverStubs([A, B], { ...banded, reaches: [...banded.reaches!, skew] }, 1000, indexOf([A, B]))).toHaveLength(2)
+  })
+})
+
+describe('streetWaterAnchor', () => {
+  it('refuses a lake touching the window edge (a cut lake is still a lake)', () => {
+    const t: Terrain = { ...banded, bodies: [{ id: 'L1', kind: 'lake', name: 'L', poly: [[[800, 400], [1000, 400], [1000, 600], [800, 600], [800, 400]]] }], reaches: [] }
+    expect(streetWaterAnchor(t)({ x: 795, y: 500 }, 300)).toBe(false)
+    expect(streetWaterAnchor({ ...t, bodies: [{ ...t.bodies![0], kind: 'river' }] })({ x: 795, y: 500 }, 300)).toBe(true)
+  })
+})
+
+describe('bodyAt', () => {
+  const lakeT = (poly: Polygon): Terrain => ({ ...banded, bodies: [{ id: 'L1', kind: 'lake', name: 'L', poly }], reaches: [] })
+  it('classes a point inside, and one on the shore, by the body kind', () => {
+    const t = lakeT([[[400, 400], [600, 400], [600, 600], [400, 600], [400, 400]]])
+    expect(bodyAt(t, { x: 500, y: 500 })?.kind).toBe('lake')
+    expect(bodyAt(t, { x: 500, y: 399 })?.kind).toBe('lake') // 1 m outside
+    expect(bodyAt(t, { x: 500, y: 390 })).toBeNull()
+  })
+  it('classes a lake cut by the window edge as lake', () => {
+    const t = lakeT([[[800, 400], [1000, 400], [1000, 600], [800, 600], [800, 400]]]) // window ends at x=1000
+    expect(bodyAt(t, { x: 1000, y: 500 })?.kind).toBe('lake')
+    expect(bodyAt(t, { x: 799, y: 500 })?.kind).toBe('lake')
+  })
+  it('no bodies means no body', () => {
+    expect(bodyAt({ ...banded, bodies: [] }, { x: 500, y: 500 })).toBeNull()
   })
 })

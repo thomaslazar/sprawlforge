@@ -62,6 +62,20 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
   return weldGraph(roads, boundaries, snapTol).graph
 }
 
+const HAIRPIN_COS = -0.1736 // cos 100 deg: a sharper turn than the no-hairpin bound
+
+/** removes, in place, every vertex between two equal ones (the walk out to a dead-end graph vertex and back: S216 on S2982258224, v19) and a short near-reversal; chains a-b-c-b-a collapse to a */
+export function dropOutAndBack(all: Pt[]): Pt[] {
+  for (let i = 1; i + 1 < all.length;) {
+    const a = all[i - 1], b = all[i], c = all[i + 1]
+    if (a.x === c.x && a.y === c.y) { all.splice(i, 2); i = Math.max(1, i - 1); continue }
+    // a short stub that turns back on itself (a turn over 100 deg, the no-hairpin bound, with one leg under 15 m: S195 on S2982258224, S136 on S3017268931, S047 on S2982258224 beside A013) is cut off at its base
+    const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y, lu = trig.hypot(ux, uy), lv = trig.hypot(vx, vy)
+    if (Math.min(lu, lv) < 15 && ux * vx + uy * vy < HAIRPIN_COS * lu * lv) { all.splice(i, 1); i = Math.max(1, i - 1) } else i++
+  }
+  return all
+}
+
 /**
  * The streets as the planar graph laid them: every point moved to the vertex it welded to, an edge split
  * or cut on the way (another road's end, a crossing) as a vertex of its own, a free end extended to the
@@ -90,6 +104,8 @@ export function snapStreets(roads: Road[], boundaries: Pt[][], snapTol = 5): Roa
     const n = pts.length
     const all = [...ext(link.get(seq[0]), pts[0], pts[1] ?? pts[0]), ...pts, ...ext(link.get(seq[seq.length - 1]), pts[n - 1], pts[n - 2] ?? pts[n - 1])]
       .filter((q, i, a) => i === 0 || q.x !== a[i - 1].x || q.y !== a[i - 1].y)
+    if (all.length < 2) return r
+    dropOutAndBack(all)
     if (all.length < 2) return r
     const points = all.map((q) => ({ x: q.x, y: q.y }))
     return points.length === r.points.length && points.every((q, i) => q.x === r.points[i].x && q.y === r.points[i].y) ? r : { ...r, points }
@@ -261,14 +277,16 @@ function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
   // splits it (this also folds collinear overlaps onto shared edges). Left
   // alone, pruneDanglers eats the street / a spur lives inside a face and the
   // lots ignore it.
-  const degree = new Map<number, number>()
+  const degree = new Map<number, number>(), cls = new Map(roads.map((r) => [r.id, r.class]))
   for (const e of edges.values()) for (const v of [e.a, e.b]) degree.set(v, (degree.get(v) ?? 0) + 1)
   for (const v of [...degree.keys()].sort((x, y) => x - y)) {
     const free = degree.get(v) === 1
     const own = free ? [...edges.values()].find((e) => e.a === v || e.b === v) : undefined
     const [cx, cy] = cellOf(vertices[v])
     let bestId = -1
-    let bestD = free ? 2 * snapTol : 0.5
+    // an arterial stops up to a trace step short of the water and the smoothing moves its end a little: its link to the land ring reaches 3 x snapTol (A005 on S3017268931 ended 10.4 m off the shore and cut no block)
+    const arterialEnd = free && own!.roadId !== null && cls.get(own!.roadId) === 'arterial'
+    let bestD = free ? (arterialEnd ? 3 : 2) * snapTol : 0.5
     let bestPt: Pt | null = null
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
@@ -276,7 +294,7 @@ function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
           const e = edges.get(id)
           if (!e || e.a === v || e.b === v) continue
           const { pt, d } = nearestOnSegment(vertices[v], vertices[e.a], vertices[e.b])
-          if (d < bestD) { bestD = d; bestId = id; bestPt = pt }
+          if (d < bestD && (!arterialEnd || d < 2 * snapTol || e.roadId === null)) { bestD = d; bestId = id; bestPt = pt }
         }
       }
     }
@@ -300,53 +318,62 @@ function weldGraph(roads: Road[], boundaries: Pt[][], snapTol: number) {
 
   // --- intersection pass over the welded snapshot: gather every crossing, then
   // cut each edge once at all of its crossings (sorted along its length) ---
-  const snapshot = [...edges.entries()]
-  const grid = new Map<string, number[]>()
-  snapshot.forEach(([, e], i) => {
-    for (const [cx, cy] of bboxCells(vertices[e.a], vertices[e.b])) {
-      const k = cellKey(cx, cy)
-      let arr = grid.get(k)
-      if (!arr) { arr = []; grid.set(k, arr) }
-      arr.push(i)
-    }
-  })
-
-  const cuts: Array<Array<{ t: number; pt: Pt; ring: boolean }>> = snapshot.map(() => [])
-  const tested = new Set<number>()
-  for (const key of [...grid.keys()].sort()) {
-    const ids = grid.get(key)!
-    for (let x = 0; x < ids.length; x++) {
-      for (let y = x + 1; y < ids.length; y++) {
-        const i = ids[x]
-        const j = ids[y]
-        const pk = i < j ? i * snapshot.length + j : j * snapshot.length + i
-        if (tested.has(pk)) continue
-        tested.add(pk)
-        const ei = snapshot[i][1]
-        const ej = snapshot[j][1]
-        if (ei.a === ej.a || ei.a === ej.b || ei.b === ej.a || ei.b === ej.b) continue
-        const hit = segIntersect(vertices[ei.a], vertices[ei.b], vertices[ej.a], vertices[ej.b])
-        if (!hit) continue
-        cuts[i].push({ t: hit.t, pt: hit.pt, ring: ej.roadId === null })
-        cuts[j].push({ t: hit.u, pt: hit.pt, ring: ei.roadId === null })
-      }
-    }
-  }
-
   const wNear = (p: Pt): number => {
     const hit = vNear(p)
     return hit >= 0 ? hit : vAdd(p)
   }
+  // a crossing welded onto a vertex within snapTol moves the cut point off the line, so an edge can still cross another after the cut: cut again, on the new edges
+  let mark = 0
+  for (let pass = 0; pass < 4; pass++) {
+    const snapshot = [...edges.entries()]
+    const passStart = nextId
+    const grid = new Map<string, number[]>()
+    snapshot.forEach(([, e], i) => {
+      for (const [cx, cy] of bboxCells(vertices[e.a], vertices[e.b])) {
+        const k = cellKey(cx, cy)
+        let arr = grid.get(k)
+        if (!arr) { arr = []; grid.set(k, arr) }
+        arr.push(i)
+      }
+    })
 
-  for (let i = 0; i < snapshot.length; i++) {
-    if (cuts[i].length === 0) continue
-    const [id, e] = snapshot[i]
-    removeEdge(id)
-    const sorted = cuts[i].slice().sort((p, q) => p.t - q.t), chain = sorted.map((c) => wNear(c.pt))
-    sorted.forEach((c, k) => { if (c.ring || e.roadId === null) onRing.add(chain[k]) })
-    const seq = [e.a, ...chain, e.b]
-    subdivide(e.a, e.b, chain)
-    for (let k = 0; k < seq.length - 1; k++) addEdge(seq[k], seq[k + 1], e.roadId)
+    const cuts: Array<Array<{ t: number; pt: Pt; ring: boolean }>> = snapshot.map(() => [])
+    const tested = new Set<number>()
+    for (const key of [...grid.keys()].sort()) {
+      const ids = grid.get(key)!
+      for (let x = 0; x < ids.length; x++) {
+        for (let y = x + 1; y < ids.length; y++) {
+          const i = ids[x]
+          const j = ids[y]
+          const pk = i < j ? i * snapshot.length + j : j * snapshot.length + i
+          if (pass > 0 && snapshot[i][0] < mark && snapshot[j][0] < mark) continue // only the edges the last pass cut can cross anything new
+          if (tested.has(pk)) continue
+          tested.add(pk)
+          const ei = snapshot[i][1]
+          const ej = snapshot[j][1]
+          if (ei.a === ej.a || ei.a === ej.b || ei.b === ej.a || ei.b === ej.b) continue
+          const hit = segIntersect(vertices[ei.a], vertices[ei.b], vertices[ej.a], vertices[ej.b])
+          if (!hit) continue
+          cuts[i].push({ t: hit.t, pt: hit.pt, ring: ej.roadId === null })
+          cuts[j].push({ t: hit.u, pt: hit.pt, ring: ei.roadId === null })
+        }
+      }
+    }
+
+    let cut = false
+    for (let i = 0; i < snapshot.length; i++) {
+      if (cuts[i].length === 0) continue
+      cut = true
+      const [id, e] = snapshot[i]
+      removeEdge(id)
+      const sorted = cuts[i].slice().sort((p, q) => p.t - q.t), chain = sorted.map((c) => wNear(c.pt))
+      sorted.forEach((c, k) => { if (c.ring || e.roadId === null) onRing.add(chain[k]) })
+      const seq = [e.a, ...chain, e.b]
+      subdivide(e.a, e.b, chain)
+      for (let k = 0; k < seq.length - 1; k++) addEdge(seq[k], seq[k + 1], e.roadId)
+    }
+    if (!cut) break
+    mark = passStart
   }
 
   const finalEdges = [...edges.values()].sort((p, q) => p.a - q.a || p.b - q.b)

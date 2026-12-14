@@ -33,7 +33,14 @@ const hits = (pts: Pt[], s: number): boolean => { const b = box(pts, 0); return 
 export function cropToWindow(m: SectorModel, sizeM: number, pad: number): SectorModel {
   const s = shiftBy(m, pad)
   const ring = (r: Array<[number, number]>) => r.map(([x, y]) => [x - pad, y - pad] as [number, number])
-  const terrain = { ...s.terrain, water: m.terrain.water.map((p) => p.map(ring)), land: m.terrain.land.map((p) => p.map(ring)) }
+  const t = m.terrain, pts = (l: Pt[]) => l.map((p) => ({ x: p.x - pad, y: p.y - pad }))
+  const terrain = {
+    ...s.terrain, water: t.water.map((p) => p.map(ring)), land: t.land.map((p) => p.map(ring)),
+    bodies: t.bodies.map((b) => ({ ...b, poly: b.poly.map(ring) })),
+    reaches: t.reaches.map((r) => ({ ...r, centre: pts(r.centre) })),
+    streams: t.streams.map((r) => ({ ...r, centre: pts(r.centre) })),
+    shores: t.shores.map((r) => ({ ...r, line: pts(r.line) })),
+  }
   const blocks = s.blocks.filter((b) => hits(b.footprint, sizeM))
   const blockIds = new Set(blocks.map((b) => b.id))
   const buildings = s.buildings.filter((b) => blockIds.has(b.blockId))
@@ -58,7 +65,8 @@ export function cropToWindow(m: SectorModel, sizeM: number, pad: number): Sector
   return {
     ...s, terrain, blocks, buildings, districts, roads,
     lots: s.lots.filter((l) => blockIds.has(l.blockId)),
-    pois: s.pois.filter((p) => buildingIds.has(p.buildingId) || (!allIds.has(p.buildingId) && hits([p.at], sizeM))), // a landmark's POI names no building
+    // a landmark's POI names no building: it stays with a kept landmark even where the centre lies just off the window (S2268 LMK27, v19), else it stays by position
+    pois: s.pois.filter((p) => buildingIds.has(p.buildingId) || (!allIds.has(p.buildingId) && (hits([p.at], sizeM) || s.landmarks.some((l) => blockIds.has(l.blockId) && l.kind === p.type && l.name === p.name)))),
     piers: s.piers.filter((p) => hits(p.points, sizeM)),
     compounds: s.compounds.filter((c) => blockIds.has(c.blockId)),
     landmarks: s.landmarks.filter((l) => blockIds.has(l.blockId)),

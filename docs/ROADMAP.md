@@ -67,6 +67,49 @@ core (clipping, insetting, filling non-rectangular shapes).
 
 ## Water rework from the ground up (user, 2026-10-15)
 
+✅ **Done** on `feat/water-rebuild` (v19): `docs/specs/2026-12-09-water-rebuild-design.md`
+(metroplex hydrography, sectors clip their water; built waterfront as a
+mix of stretches). Kept out of that v1, do not forget:
+- **Metroplex link for sectors**: URL parameters (`metro`, position) that
+  open a sector at its place in a real metroplex, skipping the window
+  search. Lands with the metroplex generator.
+- **Battlemap water**: the battlemap generator calling `waterIn` at 1 m.
+- **Deltas** with distributaries, **tidal states**, **flow animation**,
+  **elevation shading** on the map.
+- **Wetlands as a zone type** (marsh exists only as a shore type in v1).
+- Maritime content on shore blocks, ships, buildable islets: the entries
+  under Deferred below, now able to read shore types.
+
+**Water rebuild follow-ups (known misses, v19):**
+- *Lakes tag variety*: ~89 % of lakes in lakes-tag metros are pond
+  chains (the stringing passes in `hydro/lakes.ts` `buildLakes` outnumber
+  the weighted lakes); the window check ignores chains, but the largest
+  lake sits a median 2.1 km off the window centre, often at the frame edge.
+- *Coastal reach programmes*: coastal metros draw only confined-valley
+  (66 %) and canalised (34 %) reaches — no lowland meander, braided or
+  anabranch; narrow inland rivers repeat one fixed-wavelength wave.
+- *Highway on a jagged built coast*: seed 1443928265 stops every highway
+  entry on its rock coast; also steer a highway toward a river narrow from
+  ~1 km out (today it crosses at ordinary width).
+- *Built quays*: no octilinear quay module (quays follow the contour with
+  wedge cuts); ~15 % of built pieces are under 50 m; Task 21's 3.06 m
+  straightness margin.
+- *Lagoon seed 78*: inlet ratio 0.24 reads as a bay (1 of ~20 lagoons).
+- *2 km bay + river*: tag constraints met for below 99 % of seeds.
+- *Canal stub*: seed 58 2 km keeps a 203 m² yard (LOT00390) inside a 9 m
+  wide, 830 m canal stub R12375 at the window edge.
+- *River ends*: `joinRiverStubs` allows up to 5 unlanded ends on a canal.
+- *Megablocks*: doubled arterials around a megablock (A006/B006 pin
+  770 → 1075 m) need a routing round.
+- *Pinned exceptions*: S42 B4207 T26, S782 B0328 office-park parking,
+  T34 S782 B19205 + seed 4 B3501, S42 B6816 supermarket rest.
+- *Fallback water cap*: the last DROP scan in `hydrographyFor`
+  (`hydro/window.ts`) keeps the window with the most met names, which can
+  still break the land cap (at most 50 % water); prefer windows that meet it.
+- *Zoning shore perf*: `isShore` in `sector/zoning.ts` scans every shore
+  segment per call (~0.35 ms, software hypot); compare squared distances
+  or reuse the field's shore grid.
+
 The current water (terrain v2 coast + river + lakes) is boring and looks the
 same every time: one curved coast, one meandering band, round lakes. Redo
 it as its own round with a brainstorm first — estuaries and deltas, bays
@@ -86,14 +129,14 @@ lots on the waterline) reattaches to the new waterline model.
 - **Structural editing** — moving walls/roads/buildings by hand. v1 is
   generate + knobs + light annotation only.
 - **Elevation / terrain height** on sector maps.
-- **Tributaries and confluences** — branch networks and river merges.
-- **Shallow-water bands option** — rendering distinct shallow zones on water.
+- **Tributaries and confluences** — branch networks and river merges. *In scope of the water rebuild (2026-12-09).*
+- **Shallow-water bands option** — rendering distinct shallow zones on water. *In scope of the water rebuild (depth bands at fixed distances).*
 - **Buildable islets + causeways** — v1 `islands` water modifier islets get
   no dedicated settlement logic (an occasional small district landing on
   one via the generic BSP/clipping pipeline is tolerated, not designed
   for). Deliberately settling an islet, connected back to the mainland by a
   causeway/bridge, is a follow-up.
-- **Coastal & water character v2** — one follow-up spec, all in
+- **Coastal & water character v2** — *superseded by the water rebuild spec (2026-12-09).* One follow-up spec, all in
   `src/gen/terrain/` (same-seed water shifts → `GENERATOR_VERSION` bump).
   Reference case: seed 2908896298 large/bay/river/lakes/islands.
   - *Coastal detail band*: bare coastlines are one smooth low-frequency
@@ -312,6 +355,15 @@ are one round of their own, after the building pass:
 
 ## Street generator follow-ups (from tensor-streets, §14)
 
+- **Arterial follows the shore instead of dead-ending at water** (user,
+  2026-12-11, seed 42 coastal+river): an arterial that reaches a river or
+  coast with no bridge stops at the bank. It should turn and run along the
+  waterfront (an embankment road) until it meets the network again; a
+  bridge only where the crossing is real.
+- **Street drawing leaves holes where lines meet** (user, 2026-12-11, seed
+  42 West Docks): at some street ends near the shore the casing lines do
+  not connect, so the street shows a gap. Needs a change to how street
+  casings are joined, not a shore fix.
 - **Perf budget unverified** — target 4 km ≤ 1.5 s, 6 km ≤ 4 s on a laptop
   worker; never measured on real hardware. Devcontainer: 3.5-10 s / 13-28 s.
   `src/gen/sector/perf.test.ts` is red at `PERF_SLACK=1` and skipped on CI.
@@ -390,6 +442,16 @@ are one round of their own, after the building pass:
   near its plaza); seed 20 2 km coastal frontage has a gap at 1946,1317.
 
 ## Cross-cutting
+
+- **NEXT after the water rebuild — test rework, one round (user, 2026-12-14).**
+  Tests pinned to one generated map (block/lot ids, exact counts, the svg
+  hash) go red on every generator change and cost a re-pin round each time
+  without catching anything. Convert them: each bug gets a fixture test
+  (a hand-built minimal input to the one stage, e.g. one block with a
+  stream, one shore stretch with an arterial; runs in ms), map-wide rules
+  stay as invariants over any map, needed counts become ranges, exact id
+  and hash pins go (keep one svg hash as a deliberate "output changed"
+  alarm). Starts with buildings.test pins, the river-bridge and trace pins.
 
 - **Compound draw lost to highway** — highway-hugging largest corp block can waste a compound draw (falls back to normal lots); fix sketch: try up to 3 candidates per draw in a `fillLots` pre-pass without consuming rng.
 

@@ -1,8 +1,10 @@
-import { angleGapLines, bboxOf, onWindowEdge, pointAtT, pointInRings, polylineLength, ringsContainsFn, segmentCrossesPolyline, slicePolyline, type Pt } from '../geometry'
+import { angleGapLines, bboxOf, onWindowEdge, pointAtT, pointInRings, polylineLength, ringsContainsFn, slicePolyline, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import type { RoadIndex } from '../streets/trace'
 import { PIN_SLACK, smoothBends } from '../streets/smooth'
-import { distToPolyline, nearestOnPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
+import { bodyAt, SHORE_CUT_M } from '../hydro/clip'
+import { confluences, crossedReaches, stationOf } from '../hydro/reaches'
 import type { Road, Terrain } from '../types'
 import * as trig from '../math'
 
@@ -46,35 +48,6 @@ export const nearWater = (terrain: Terrain, p: Pt, r: number): boolean => {
   return false
 }
 
-// water polygons as closed polylines, flagged `open` when one touches the window edge (sea, or the river where it leaves the window)
-const shoreCache = new WeakMap<Terrain, Array<{ rings: Pt[][]; open: boolean }>>()
-const RIVER_SLACK = 60 // the contoured river edge sits up to ~a grid cell (47 m at 6 km) off width/2
-
-/**
- * A lake shore: the nearest water polygon is closed (touches no window edge) and p is not
- * within the river's band. Sea and river shores are the rest. ponytail: the river is told apart
- * by distance to its course, so a lake merged into the river's polygon counts as river.
- */
-export function isLakeShore(terrain: Terrain, p: Pt, sizeM: number, weld = 6): boolean {
-  const r = terrain.riverSlice
-  if (r && distToPolyline(p, r.course) <= r.width / 2 + RIVER_SLACK + weld) return false
-  let polys = shoreCache.get(terrain)
-  if (!polys) {
-    const edge = (q: [number, number]) => q[0] < 2 || q[1] < 2 || q[0] > sizeM - 2 || q[1] > sizeM - 2
-    polys = terrain.water.map((poly) => ({
-      rings: poly.map((ring) => [...ring, ring[0]].map(([x, y]) => ({ x, y }))),
-      open: poly.some((ring) => ring.some(edge)),
-    }))
-    shoreCache.set(terrain, polys)
-  }
-  let best: { d: number; open: boolean } | null = null
-  for (const poly of polys) for (const ring of poly.rings) {
-    const d = nearestOnPolyline(p, ring).dist
-    if (!best || d < best.d) best = { d, open: poly.open }
-  }
-  return !!best && !best.open
-}
-
 /** the dry runs of a street's points as separate pieces: wet points are cut, streets never bridge (ponytail: a thin stream crossed between two dry points is missed) */
 export function dryStreetPieces(roads: Road[], terrain: Terrain): Road[] {
   if (terrain.water.length === 0) return roads
@@ -94,7 +67,7 @@ export function dryStreetPieces(roads: Road[], terrain: Terrain): Road[] {
  * 10 m short of the shore. ponytail: 10 m sampling, a pond narrower than that is missed.
  */
 export function dryRuns(terrain: Terrain, p: Pt, q: Pt, skip?: (pt: Pt) => boolean): Array<[Pt, Pt]> {
-  const n = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / 10))
+  const n = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / SHORE_CUT_M))
   const at = (i: number) => ({ x: p.x + ((q.x - p.x) * i) / n, y: p.y + ((q.y - p.y) * i) / n })
   const out: Array<[Pt, Pt]> = []
   let start = -1
@@ -231,11 +204,6 @@ function lineAngle(u: Pt, v: Pt): number {
   return diff
 }
 
-function isRiverCrossing(mid: Pt, terrain: Terrain): boolean {
-  const river = terrain.riverSlice
-  return !!river && distToPolyline(mid, river.course) < 2 * river.width
-}
-
 /**
  * Compute a crossing's landing points: perpendicular-to-flow across a river,
  * or straight along the road direction otherwise. Endpoints extend ONLY
@@ -272,7 +240,7 @@ function crossingBridgeable(pts: Pt[], t0: number, t1: number, len: number, terr
   const { p, q } = landingFor(pts, t0, t1, len, terrain)
   if (inWater(terrain, p) || inWater(terrain, q)) return false
   const mid = pointAtT(pts, (t0 + t1) / 2)
-  if (isRiverCrossing(mid, terrain)) return true
+  if (['river', 'estuary', 'canal'].includes(bodyAt(terrain, mid)?.kind ?? '')) return true
   const tangent = nearestShorelineTangent(mid, terrain)
   // no reliable tangent (cusp, degenerate ring): conservative — don't bridge
   if (!tangent) return false
@@ -393,6 +361,20 @@ export function highwayBlocksDeck(index: RoadIndex, terrain: Terrain, a: Pt, b: 
   return false
 }
 
+/**
+ * a->b crosses river or canal reaches, and for every one both ends sit at matching stations (|ds| <= the
+ * reach width there, so the deck runs square, not slanted down the river) and the crossing is 2 widths
+ * clear of every confluence
+ */
+function crossesAtStation(terrain: Terrain, a: Pt, b: Pt, joins: Pt[]): boolean {
+  const crossed = crossedReaches(terrain, a, b)
+  const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  return crossed.length > 0 && crossed.every((slice) => {
+    const fa = stationOf(slice, a), fb = stationOf(slice, b), mid = stationOf(slice, m)
+    return Math.abs(fa.s - fb.s) <= Math.max(fa.widthM, fb.widthM) && !joins.some((j) => trig.hypot(j.x - mid.at.x, j.y - mid.at.y) < 2 * mid.widthM)
+  })
+}
+
 interface StubEnd { road: Road; atStart: boolean; pt: Pt; dir: Pt }
 
 /**
@@ -405,8 +387,9 @@ interface StubEnd { road: Road; atStart: boolean; pt: Pt; dir: Pt }
  * a road's far end are allowed).
  */
 export function joinRiverStubs(roads: Road[], terrain: Terrain, sizeM: number, index: RoadIndex): Road[] {
-  const river = terrain.riverSlice
-  if (!river || terrain.water.length === 0) return roads
+  const reaches = terrain.reaches ?? []
+  if (reaches.length === 0 || terrain.water.length === 0) return roads
+  const joins = confluences(reaches)
   const ends: StubEnd[] = []
   for (const road of roads) {
     const n = road.points.length
@@ -426,7 +409,7 @@ export function joinRiverStubs(roads: Road[], terrain: Terrain, sizeM: number, i
     const dx = b.pt.x - a.pt.x, dy = b.pt.y - a.pt.y, span = trig.hypot(dx, dy)
     if (span === 0 || span > JOIN_MAX_SPAN) continue
     if ((a.dir.x * dx + a.dir.y * dy) / span < JOIN_MAX_TURN_COS || -(b.dir.x * dx + b.dir.y * dy) / span < JOIN_MAX_TURN_COS) continue
-    if (!segmentCrossesPolyline(a.pt, b.pt, river.course)) continue
+    if (!crossesAtStation(terrain, a.pt, b.pt, joins)) continue
     pairs.push({ a, b, span })
   }
   pairs.sort((u, v) => u.span - v.span)

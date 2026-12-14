@@ -1,14 +1,16 @@
-import { inWindow, onWindowEdge, pointAtT, pointInRings, polylineLength, segHit, segmentCrossesPolyline, simplifyPolyline, type Pt } from '../geometry'
+import { inWindow, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, segHit, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
 import { effectiveIrregularity } from '../sector/zoning'
 import { inWater } from '../sector/bridges'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type {
   District, HighwayCrossing, HighwayLevel, HighwaySegment, Road, SectorParams, Terrain, ZoneType,
 } from '../types'
 import { TEE_SNAP_M } from './join'
 import { buildRoadField, type BasisField, type RoadField } from './field'
-import { FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
+import { crossesReach } from '../hydro/reaches'
+import { bodyAt, SHORE_BANK_M } from '../hydro/clip'
+import { DECK_LIMIT_M, FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, narrowStations, nearestReach, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
 import * as trig from '../math'
 
 export const HIGHWAY_WIDTH = 32
@@ -83,7 +85,7 @@ const EDGES: EdgeSpec[] = [
  * river-following behavior); when the trace stops dry at the river's edge,
  * bridge straight across — the course normal, oriented toward the recent
  * approach heading and clamped to at most 45° off it (R12) — to the first
- * dry point measured the way riverCrossingSeeds does, then resume from there
+ * dry point measured the way crossingSeeds does, then resume from there
  * with dir = the bridge direction (so the splice OUT of the bridge stays
  * turn-continuous with the resumed trace; the splice INTO the bridge is a
  * one-off engineered transition, not subject to the tracer's own curvature
@@ -117,27 +119,62 @@ function traceFromEdge(
     const onSide = last[edge.perpCoord] > 1e-6 && last[edge.perpCoord] < sizeM - 1e-6
     if (!onSide || bridged) return points // exited a side edge, or already used our one bridge (R12)
 
-    const river = terrain.riverSlice
-    if (!river) return points // no river: the stop was the sea or a lake
+    const reach = nearestReach(terrain, last)
+    if (!reach) return points // no river: the stop was the sea or a lake
 
     // R12: the recent approach heading is the last ~50 m (a single step jitters on a bend)
     let back = points.length - 1
     for (let run = 0; back > 0 && run < APPROACH_M; back--) run += trig.hypot(points[back].x - points[back - 1].x, points[back].y - points[back - 1].y)
     const prev = back < points.length - 1 ? points[back] : last
     const heading = normalize({ x: last.x - prev.x, y: last.y - prev.y })
-    const tangent = courseTangentAt(river.course, last)
-    let normal = { x: -tangent.y, y: tangent.x }
-    if (normal.x * heading.x + normal.y * heading.y < 0) normal = { x: -normal.x, y: -normal.y }
-    normal = clampAngleTo(heading, normal, BRIDGE_MAX_TURN_FROM_HEADING) // R12
+    // the crossing moves along the bank to the narrowest straight local width minimum within NARROW_SEARCH_M, when the dog-leg there is dry
+    const narrow = narrowStations(reach.slice)
+      .filter((q) => trig.hypot(q.at.x - last.x, q.at.y - last.y) <= NARROW_SEARCH_M && q.widthM < reach.widthM)
+      .sort((a, b) => a.widthM - b.widthM)[0]
+    // the deck direction for a station: its normal, toward the approach heading, at most 45 deg off it (R12)
+    const normalAt = (tangent: Pt): Pt => {
+      let n = { x: -tangent.y, y: tangent.x }
+      if (n.x * heading.x + n.y * heading.y < 0) n = { x: -n.x, y: -n.y }
+      return clampAngleTo(heading, n, BRIDGE_MAX_TURN_FROM_HEADING)
+    }
+    const options: Array<{ from: Pt; tangent: Pt; walk: Pt[] }> = []
+    if (narrow) {
+      // the bank point abreast of the narrow on this bank, reached by a dry dog-leg that ends with a run along the deck direction (so the approach heading stays the deck's)
+      const side = reach.tangent.x * (last.y - reach.at.y) - reach.tangent.y * (last.x - reach.at.x) >= 0 ? 1 : -1
+      const off = narrow.widthM / 2 + Math.max(1, reach.dist - reach.widthM / 2)
+      const from = { x: narrow.at.x - side * narrow.tangent.y * off, y: narrow.at.y + side * narrow.tangent.x * off }
+      const n = normalAt(narrow.tangent)
+      const corner = { x: from.x - n.x * NARROW_RUN_M, y: from.y - n.y * NARROW_RUN_M }
+      const walk: Pt[] = []
+      for (const [p, q] of [[last, corner], [corner, from]]) {
+        const k = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / opts.step))
+        for (let i = 1; i <= k; i++) walk.push({ x: p.x + ((q.x - p.x) * i) / k, y: p.y + ((q.y - p.y) * i) / k })
+      }
+      // gentle: every heading change along heading -> leg 1 -> leg 2 -> deck is at most NARROW_MAX_TURN, and the walk never crosses the highway's own earlier path
+      const legs = [[last, corner], [corner, from]].map(([p, q]) => normalize({ x: q.x - p.x, y: q.y - p.y }))
+      const turn = (u: Pt, v: Pt) => trig.acos(clamp(-1, 1, u.x * v.x + u.y * v.y))
+      const gentle = [heading, ...legs, n].every((u, i, a) => i === 0 || turn(a[i - 1], u) <= NARROW_MAX_TURN)
+      const clear = [last, ...walk].every((q, i, a) => i === 0 || (points ?? []).every((c, j) => j < 1 || j > (points?.length ?? 0) - 1 - SELF_SKIP || !segmentsIntersect(a[i - 1], q, points![j - 1], c)))
+      if (gentle && clear && !walk.some((q) => !inWindow(q, sizeM) || inWater(terrain, q))) options.push({ from, tangent: narrow.tangent, walk })
+    }
+    options.push({ from: last, tangent: reach.tangent, walk: [] })
+    let deck: { from: Pt; normal: Pt; width: number; walk: Pt[] } | null = null
+    for (const o of options) {
+      const normal = normalAt(o.tangent)
+      const width = measureCorridorWidth(terrain, o.from, normal)
+      if (width === null || width > HIGHWAY_DECK_MAX) continue
+      // the chord must cross the river course itself (not a sea inlet or a lake beside it), as an arterial deck must
+      if (!crossesReach(terrain, o.from, clampToWindow({ x: o.from.x + normal.x * width, y: o.from.y + normal.y * width }, sizeM))) continue
+      deck = { from: o.from, normal, width, walk: o.walk }
+      break
+    }
+    if (!deck) return points // too wide to bridge, or no course under the chord — this trace is done
+    const { normal, width } = deck
+    points.push(...deck.walk)
 
-    const width = measureCorridorWidth(terrain, last, normal)
-    if (width === null || width > HIGHWAY_DECK_MAX) return points // too wide to bridge — this trace is done
-
-    // R1: a far-bank point computed from an in-window `last` plus a bounded
+    // R1: a far-bank point computed from an in-window bank point plus a bounded
     // offset can still land fractionally outside — clamp before pushing.
-    const farBank = clampToWindow({ x: last.x + normal.x * width, y: last.y + normal.y * width }, sizeM)
-    // the chord must cross the river course itself (not a sea inlet or a lake beside it), as an arterial deck must
-    if (!segmentCrossesPolyline(last, farBank, river.course)) return points
+    const farBank = clampToWindow({ x: deck.from.x + normal.x * width, y: deck.from.y + normal.y * width }, sizeM)
     points.push(farBank)
     at = farBank
     dir = normal
@@ -145,8 +182,16 @@ function traceFromEdge(
   }
 }
 
+/** how far (m) along the bank the highway looks for a narrower place to cross */
+const NARROW_SEARCH_M = 250
+/** the dry run (m) along the deck direction before a shifted crossing */
+const NARROW_RUN_M = 60
+/** no heading change along the shifted crossing's approach may exceed this (rad) */
+const NARROW_MAX_TURN = (30 * Math.PI) / 180
+/** the last this many highway points are the walker's own tail: the approach starts on them */
+const SELF_SKIP = 5
 /** longest river span (m) the highway deck bridges; a wider one is steered along until it narrows */
-export const HIGHWAY_DECK_MAX = 350
+export const HIGHWAY_DECK_MAX = DECK_LIMIT_M
 /** once steering along a shore the highway holds it until the field's ray is dry this far (m) */
 export const HIGHWAY_STEER_HOLD = 600
 
@@ -668,9 +713,8 @@ export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, ob
   const n0 = Math.max(1, Math.ceil(polylineLength(hp) / SAMPLE_M))
   const core = Array.from({ length: n0 + 1 }, (_, i) => pointAtT(hp, i / n0))
   // run the end tangents on past the window so the offset lines reach the edge instead of stopping short of it
-  // (only at an end on the window edge: past a highway that stops at the shore there is nothing to line)
+  // (at a highway end that stops at the shore too: the offset lines run on to the water instead of dangling beside the end; a piece that only lies past the water is dropped below)
   const ext = (a: Pt, b: Pt) => {
-    if (!onWindowEdge(b, sizeM, SPAN_TOL)) return []
     const u = normalize({ x: b.x - a.x, y: b.y - a.y })
     return Array.from({ length: EXTEND_N }, (_, k) => ({ x: b.x + u.x * SAMPLE_M * (k + 1), y: b.y + u.y * SAMPLE_M * (k + 1) }))
   }
@@ -699,10 +743,11 @@ export function frontageRoads(highway: Road, terrain: Terrain, sizeM: number, ob
     const own = new Map(off.map((q, i) => [q, exit(i) ? STRIP_HALF + FRONTAGE_WIDTH / 2 + 2 : offAt[i]]))
     // distToPolyline: an offset point folded in on the inside of a sharp highway bend sits closer than its own offset
     // (the sample's own offset, not the nearest sample's: a ramp changes it 17 m per sample); a bisected cut point keeps FRONTAGE_OFF
-    const ok = (q: Pt) => inWindow(q, sizeM) && !inWater(terrain, q) && !pointInRings(q, obstacles)
+    const ok = (q: Pt) => inWindow(q, sizeM) && !inWater(terrain, q) && bodyAt(terrain, q, SHORE_BANK_M)?.kind !== 'lake' && !pointInRings(q, obstacles)
       && distToPolyline(q, hp) >= (own.get(q) ?? FRONTAGE_OFF) - 2
     const line = off.filter((q, i) => !((folded.has(q) || folded.has(off[i - 1])) && exit(i)))
-    return cutPieces(line, (q) => ok(q) && !folded.has(q)).map((points, i): Road => ({
+    const alongHw = (q: Pt) => { const t = nearestOnPolyline(q, hp).t01; return t > 0.001 && t < 0.999 } // the foot on the highway is not clamped to its end: not an extension past it
+    return cutPieces(line, (q) => ok(q) && !folded.has(q)).filter((pts) => pts.some(alongHw)).map((points, i): Road => ({
       id: `${FRONTAGE_ID_PREFIX}${i + 1}${tag}`, class: 'street', width: FRONTAGE_WIDTH, name: null, points,
     }))
   })

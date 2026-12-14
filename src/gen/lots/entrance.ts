@@ -1,9 +1,9 @@
 import { difference, intersection, union, type MultiPolygon } from '../clip'
 import { boxOf, pointInRings, ringArea, ringCentroid, segHit, segmentsIntersect, type Box, type Pt } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Rng } from '../rng'
 import type { ParkingLayout } from '../types'
-import { boxRing, type FitBox } from './fitbox'
+import { boxRing, fitBox, holds, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import { cleanRing } from './shapes'
 import { PARK, nearestEdge, ringGap, type BoxEdge } from './parking'
@@ -227,6 +227,7 @@ export function frontLots(fs: Fronted[], pairs: Array<[number, number]>, piece: 
     let s0 = Math.min(...s), d = Math.max(...s) - s0
     const dbl = group.find((l) => { const v = span(l, S); return v[1] - v[0] > SINGLE + 0.01 })
     if (dbl) { s0 = span(dbl, S)[0]; d = DOUBLE } // a double row where the shared lot lies (centred in the gap; single rows may sit nearer their facade)
+    else if (d > DOUBLE + 0.01) continue // the pieces span more than a module (a staggered slab's rows beside the other building's): a box over them leaves a facade by 3 m or more (S2268 B3320)
     else if (d > SINGLE + 0.01) { s0 += (d - DOUBLE) / 2; d = DOUBLE } // a double row, centred in the gap
     const box: FitBox = { origin: along(along(o, u, t0 + (t1 - t0 - len) / 2), n, s0), angle: trig.atan2(u.y, u.x), w: len, d }
     if (hit(boxRing(box), new Set(group))) continue // a real obstacle splits the gap: the pieces stay
@@ -393,6 +394,8 @@ function mergeRings(rs0: Pt[][]): Pt[] | null {
   }))
   return one(tied)
 }
+/** the ring's longest edge as a chord */
+const longestEdge = (r: Pt[]): [Pt, Pt] => r.reduce<[Pt, Pt]>((b, a, i) => { const c = r[(i + 1) % r.length]; return dist(a, c) > dist(b[0], b[1]) ? [a, c] : b }, [r[0], r[1]])
 /** a ring without its spikes: a vertex where the ring turns back on itself (within 1 degree) goes, until none is left */
 const unspike = (r0: Pt[]): Pt[] => {
   const r = r0.slice()
@@ -669,6 +672,10 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     if (Math.abs(ringArea(poly)) < MIN_PIECE && !out.drives.some((d) => ringGap(poly, d.poly) <= 0.05)) {
       const i = lotAt, ring = i >= 0 ? mergeRings([lots[i].poly, poly]) : null
       if (!ring) return false
+      // the merged ring must still hold what the lot held: a notch where the piece meets the lot's edge cuts the fit box (P1 B5402 LOT00732 held 11 x 10, the merge only 11 x 9.7, v19)
+      // box for box, not by area: a 6 x 0.8 m piece beside the aisle shaved the 11 m bay lot to 10.99 (S2268 LOT14223), 0.1 m2 under the lot's box
+      const was = fitBox(lots[i].poly, longestEdge(lots[i].poly))
+      if (!holds(fitBox(ring, longestEdge(ring)), was.w - 0.002, was.d - 0.002)) return false
       // the lot (the one whose aisle end the join leaves) is replaced by a copy holding the piece; the join's centreline is kept where it runs inside that ring
       const old = lots[i], L = lay(old)!, path = l.parking!.layout.path!, inside = path.slice(1).flatMap((q, k) => clipSegmentToRing(path[k], q, ring)).map(([a, b]) => [a, b])
       const copy: LotOut = { ...old, poly: ring, parking: { ...old.parking!, layout: { ...L, paths: [...(L.paths ?? []), ...inside] } } }
@@ -883,10 +890,11 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
  */
 function clearMouths(lots: LotOut[], drives: LotOut[]): LotOut[] {
   // a path end inside a lot but off its aisle line (an entry's inner end 6 m inside the buildable edge) runs on along its last leg to the aisle line
+  const pathsOf = (d: LotOut) => d.parking!.layout.paths ?? [d.parking!.layout.path!]
   for (const d of drives) {
-    const L = d.parking!.layout
-    L.paths = L.paths?.map((p) => toAisle(p, lots))
-    if (L.path) L.path = L.paths?.[0] ?? toAisle(L.path, lots)
+    const L = d.parking!.layout, others = drives.filter((x) => x !== d).flatMap(pathsOf)
+    L.paths = L.paths?.map((p) => cutAtLot(toAisle(p, lots), lots, others))
+    if (L.path) L.path = L.paths?.[0] ?? cutAtLot(toAisle(L.path, lots), lots, others)
   }
   const polys = drives.flatMap((d) => d.parking!.layout.paths ?? [d.parking!.layout.path!]).map(drivePoly).filter((p) => p.length >= 3)
   return lots.map((lot) => {
@@ -921,6 +929,18 @@ function cutStalls(L: ParkingLayout, near: Pt[][]): { bays: Pt[][]; cut: number 
 const leavesUnder4 = (path: Pt[], lots: LotOut[]): boolean => {
   const d = drivePoly(path), bx = boxOf(d)
   return lots.some((l) => { const L = l.parking?.layout; return !!L?.bays.length && L.stalls >= 4 && nearBox(boxOf(l.poly), bx, 0) && L.stalls - cutStalls(L, [d]).cut < 4 })
+}
+
+/** `path` with an end that lies inside a lot (0.05 m off its ring), > 0.5 m off its aisle lines and off the `others` drive paths (no leg reached an aisle: toAisle) cut back to where its last leg enters the lot (S42 B7905: 1.4 m in, 1.1 m off the axis; the drive polygon is cut at the lot's ring anyway) */
+export function cutAtLot(path: Pt[], lots: LotOut[], others: Pt[][]): Pt[] {
+  const out = path.slice()
+  for (const [e, n] of [[out.length - 1, out.length - 2], [0, 1]] as const) {
+    const p = out[e], q = out[n]
+    const lot = lots.find((l) => l.parking && pointInRings(p, [l.poly]) && distToPolyline(p, [...l.poly, l.poly[0]]) > 0.05 && linesOf({ layout: l.parking.layout }).every((a) => distToPolyline(p, a) > 0.5) && others.every((o) => distToPolyline(p, o) > 0.5))
+    const hit = lot && clipSegmentToRing(q, p, lot.poly).at(-1)
+    if (hit && dist(hit[0], q) > 0.01) out[e] = hit[0]
+  }
+  return out
 }
 
 /** `path` with each end that lies inside a lot (0.05 m off its ring) but > 0.5 m off its aisle lines moved along its leg's line onto the nearest aisle line it crosses (<= 8 m away) */

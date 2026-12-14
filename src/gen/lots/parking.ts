@@ -5,7 +5,7 @@ import type { DensityClass } from './shapes'
 import { USES } from './uses'
 import { fitBox, subBox, type FitBox } from './fitbox'
 import type { Side } from './setback'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import * as trig from '../math'
 
 /**

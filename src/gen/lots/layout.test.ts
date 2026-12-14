@@ -11,7 +11,7 @@ import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRo
 import type { FitBox } from './fitbox'
 import { frontSide, planFor, type ParkForm } from './parking'
 import { SETBACK, sidesOf } from './setback'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { simpleParts } from './strips'
 import { onStreet } from './parking'
 import { densityClass } from './fabrics'

@@ -1,5 +1,5 @@
 import { hashSeed, mulberry32 } from '../gen/rng'
-import { resolveTerrain } from '../gen/terrain'
+import { resolveTerrain } from '../gen/hydro/tags'
 import type { SectorParams } from '../gen/types'
 
 export const TAG_GROUPS = {

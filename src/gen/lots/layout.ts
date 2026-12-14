@@ -9,7 +9,7 @@ import { MIN_FIT } from './fabrics'
 import { PARK, band, frontSide, layoutBox, nearestEdge, onStreet, opposite, ringGap, type BoxEdge, type Lane, type ParkPlan } from './parking'
 import type { ParkingLayout } from '../types'
 import type { Side } from './setback'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { chooseShape, cleanRing, cornerShape, fitShape, placeBoxes, sizeShape, type DensityClass, type SheetZone } from './shapes'
 import { STRIP_PARAMS, simpleParts, stripLots, type StripLot } from './strips'
 import { sidesOf, simplifyR1 } from './setback'
@@ -735,7 +735,7 @@ export function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan, opts:
   // 16 deep (>= 13 wide), or a 16-wide courtyard only 13 deep: a 13 m deep lot, laid across; else one single bay 11 deep, >= 10 wide (user ruling 2026-10-17)
   const size = (opts.sizes ?? SIZES).map(([d, mw]) => ({ d, mw, w: Math.min(Math.floor(cf.w), Math.floor(Ac / d)) })).find((o) => cf.d >= o.d && o.w >= o.mw)
   if (!size) return null
-  const LD = size.d, w = size.w, D = PARK.drive
+  const LD = size.d, D = PARK.drive
   const hosts = out.filter((l) => !l.interior && l.kind !== 'pool' && !l.parking && onStreet(l.poly, sides) && ringGap(l.poly, court.poly) <= 0.5)
   const fitOf = (l: LotOut) => fitBox(l.poly, l.chord ?? streetEdge(l.poly, sides)!)
   const stripAt = (l: LotOut, fit: FitBox, x0: number): Pt[] | null => {
@@ -757,11 +757,12 @@ export function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan, opts:
     }
     if (narrow) { const s = stripAt(narrow, fits.get(narrow)!, Math.floor((fits.get(narrow)!.w - D) / 2)); if (s) yield { host: narrow, strip: s, drop: true } }
   }
+  let wedged: { res: LotOut[]; lot: LotOut } | undefined
   const u = { x: trig.cos(cf.angle), y: trig.sin(cf.angle) }
   for (const c of drives()) {
     const cen = ringCentroid(c.strip), px = (cen.x - cf.origin.x) * u.x + (cen.y - cf.origin.y) * u.y
-    const x = Math.min(Math.floor(cf.w - w), Math.max(0, Math.round(px - w / 2)))
-    for (const y of cf.d > LD ? [0, cf.d - LD] : [0]) {
+    for (const y of cf.d > LD ? [0, cf.d - LD] : [0]) for (let w = size.w; w >= size.mw; w -= 2) { // narrower only while a wedge (below) remains
+      const x = Math.min(Math.floor(cf.w - w), Math.max(0, Math.round(px - w / 2)))
       const at = (x0: number): LotOut | null => {
         const box = subBox(cf, x0, y, w, LD)
         if (ringGap(boxRing(box), c.strip) > 0.5) return null
@@ -776,13 +777,16 @@ export function courtyardLot(out: LotOut[], sides: Side[], plan: ParkPlan, opts:
         const x2 = Math.min(Math.floor(cf.w - w), Math.max(0, Math.round(x + px - ex)))
         lot = x2 !== x ? at(x2) : null
       }
-      if (!lot || !opens(lot)) continue
+      if (!lot || !opens(lot)) break
       const hostParts = carve(c.host.poly, [{ poly: c.strip, kind: 'yard', buildings: [] }], c.drop ? [] : c.host.buildings, c.host.kind === 'building' ? 'yard' : c.host.kind)
       const courtParts = carve(court.poly, [lot], [], court.kind).map((l, i) => (i ? { ...l, interior: true as const } : l))
-      return { res: [...out.filter((l) => l !== court && l !== c.host), ...hostParts, ...courtParts], lot }
+      const found = { res: [...out.filter((l) => l !== court && l !== c.host), ...hostParts, ...courtParts], lot }
+      // a lot whose far edge sits off a slanted courtyard rim leaves cutter's wedge (up to 1.5 m of lost ground) between it and the courtyard beyond: try the other end, other drives and a lot narrower by 2 m steps first (S782 B2704); no clean one left = the first wedged one
+      if (courtParts.every((p, i) => !i || Math.abs(ringArea(p.poly)) < 20 || ringGap(lot.poly, p.poly) <= 0.5)) return found
+      wedged ??= found
     }
   }
-  return null
+  return wedged ?? null
 }
 
 /** `sizes` = (depth, min width) tried in order, `make` replaces `parkLot`, `pick` filters `endLot`'s lots */

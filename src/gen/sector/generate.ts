@@ -1,4 +1,4 @@
-import { bboxOf, boxOf, bspSplit, onWindowEdge, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
+import { bboxOf, boxOf, bspSplit, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { generateName, nameLandmarks } from '../names/names'
 import { getPack } from '../names/packs'
@@ -11,10 +11,10 @@ import {
 } from '../streets/graph'
 import { weldConverging } from '../streets/cleanup'
 import { FRONTAGE_ID_PREFIX, RoadIndex, endKey, pruneDangling } from '../streets/trace'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { SIDEWALK, clipSegmentToRing, insetRing, isStripBlock, longestEdgeAngle } from '../streets/lots'
 import { fillLots } from '../lots'
-import { sampleTerrain } from '../terrain'
+import { sampleTerrain } from '../hydro/sample'
 import { HIGHWAY_WIDTH, joinFrontageEnds, trimFrontage } from '../streets/highway'
 import { GENERATOR_VERSION, type Block, type District, type HighwaySegment, type Road, type SectorModel, type SectorParams, type Terrain } from '../types'
 import { cropToWindow, OVERSCAN } from './overscan'
@@ -23,6 +23,7 @@ import { placePois } from './pois'
 import { selectCompounds } from '../landmarks/compounds'
 import { claimGround } from '../landmarks/grounds'
 import { difference, intersection } from '../clip'
+import { clearShore } from './shoreclear'
 import { dryRuns, inWater, landM2 as landM2Of, markWetSpans, nearWater } from './bridges'
 import { streetWaterAnchor, traceRoads } from './streets'
 import { assignZones } from './zoning'
@@ -131,6 +132,8 @@ export function frontageOf(f: { footprint: Pt[] }, highway: Road): Pt[][] {
 }
 
 const MAX_BLOCK_M2 = 60000
+/** an infill end on a face ring rests this far (m) off the road's centre line: the road's half width + SIDEWALK, what the junction tests (6 m) call joined */
+const RING_OFFSET_M = 6
 const INFILL_PASSES = 3
 
 /**
@@ -317,7 +320,23 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
       const sub: Face[] = pieces.length ? clipFacesToLand(dropSlivers(facesOf(pruneDanglers(buildPlanarGraph([...pieces, ...kept], [f.footprint, ...gaps])))), terrain) : []
       if (sub.length < 2) { out.push(f); continue }
       // the pieces as that graph welds them to the face ring (snapStreets): an end it moved 4 m would run inside its sub-face (P1 B0202)
-      infill.push(...snapStreets([...pieces, ...kept], [f.footprint, ...gaps]).slice(0, pieces.length))
+      const welded = snapStreets([...pieces, ...kept], [f.footprint, ...gaps]).slice(0, pieces.length)
+      // the face ring lies SIDEWALK + half a road off the centre line: the polygon offset leaves an end resting on it a hair over that, which the junction tests (6 m) read as free; it rests 1 mm inside
+      for (const r of welded) {
+        for (const end of [0, r.points.length - 1]) {
+          const e = r.points[end]
+          let best: { c: Pt; d: number } | null = null
+          for (const o of [...others, ...roads, ...(highway ? [highway] : [])]) {
+            if (o.id === r.id || dropped.has(o.id)) continue
+            const n = nearestOnPolyline(e, o.points), d = n.dist
+            if (!(d > RING_OFFSET_M && d < RING_OFFSET_M + 0.01)) continue
+            const c = pointAtT(o.points, n.t01)
+            if (!best || d < best.d) best = { c, d }
+          }
+          if (best) { const k = (RING_OFFSET_M - 0.001) / best.d; r.points[end] = { x: best.c.x + (e.x - best.c.x) * k, y: best.c.y + (e.y - best.c.y) * k } }
+        }
+      }
+      infill.push(...welded)
       for (const id of gone) dropped.add(id)
       out.push(...sub)
       split = true
@@ -355,7 +374,7 @@ export function toBlocks(faces: Face[], districts: District[]): Block[] {
  * a block lying inside another (shared area >= 95 % of the smaller) is cut out of the bigger one, any other overlap over
  * 50 m2 is cut out of the earlier block. A cut keeps the largest ring and drops holes (as `buildable` does); a block whose rest
  * is a sliver (`dropSlivers`) or nothing goes.
- * ponytail: a block wholly inside another without touching its edge leaves the outer block uncut (`difference` returns the outer ring with a hole, and the hole is not applied), so that pair still overlaps; none seen
+ * A block wholly inside another without touching its edge would leave the outer one with a hole: the inner one goes.
  */
 export function cutNestedBlocks(blocks: Block[]): Block[] {
   const R = (p: Pt[]) => [[...p.map((q) => [q.x, q.y] as [number, number]), [p[0].x, p[0].y] as [number, number]]]
@@ -374,7 +393,12 @@ export function cutNestedBlocks(blocks: Block[]): Block[] {
     const fi = out[i]!.footprint, fj = out[j]!.footprint
     const lap = intersection([R(fi)], [R(fj)]).reduce((t, pg) => t + area(pg[0].slice(0, -1).map(([x, y]) => ({ x, y }))), 0)
     if (lap <= 50) continue
-    if (lap >= 0.95 * Math.min(area(fi), area(fj))) { if (area(fi) >= area(fj)) cut(i, fj); else cut(j, fi) } else cut(i, fj)
+    if (lap >= 0.95 * Math.min(area(fi), area(fj))) {
+      const [big, small, bi, si] = area(fi) >= area(fj) ? [fi, fj, i, j] : [fj, fi, j, i]
+      // a block wholly inside another leaves a hole a footprint cannot hold: the inner one goes, the outer fills the ground once (S42 B7128 / B7141, v19)
+      if (difference([R(big)], [R(small)]).some((pg) => pg.length > 1)) out[si] = null
+      else cut(bi, small)
+    } else cut(i, fj)
   }
   return out.filter((b): b is Block => b !== null)
 }
@@ -419,7 +443,7 @@ function withTrimmedFrontage(
   for (const r of [...arterials, ...all]) index.add(r.id, r.points, r.class)
   return pruneDangling(all, index, terrain, sizeM, {
     accept: (c) => c !== 'highway', interiorOnly: true, minLength: 60, exemptPrefixes: [RING_ID_PREFIX],
-    keep: new Set([...endsOf(streets).filter((p) => !orphan(p)), ...endsOf(kept).filter((p) => !cutEnd(p))].map(endKey)), waterAnchor: streetWaterAnchor(terrain, sizeM),
+    keep: new Set([...endsOf(streets).filter((p) => !orphan(p)), ...endsOf(kept).filter((p) => !cutEnd(p))].map(endKey)), waterAnchor: streetWaterAnchor(terrain),
   })
 }
 
@@ -434,7 +458,7 @@ function finalStreetPrune(streets: Road[], others: Road[], terrain: Terrain, siz
   const keep = new Set(decayEnds.map(endKey))
   for (const r of streets) if (infillIds.has(r.id.split('-')[0])) for (const p of [r.points[0], r.points[r.points.length - 1]]) keep.add(endKey(p))
   return pruneDangling(streets, index, terrain, sizeM, {
-    accept: (c) => c !== 'highway', minLength: 60, keep, waterAnchor: streetWaterAnchor(terrain, sizeM),
+    accept: (c) => c !== 'highway', minLength: 60, keep, waterAnchor: streetWaterAnchor(terrain),
   })
 }
 
@@ -451,7 +475,7 @@ export function lotStageInputs(params: SectorParams) {
   const sizeM = params.size * 1000 + 2 * OVERSCAN
   const pack = getPack(params.pack)
 
-  const terrain = sampleTerrain(params, params.size * 1000, OVERSCAN)
+  const terrain = sampleTerrain(params, OVERSCAN)
   const { highway, arterials, streets: tracedStreets, frontage, arcologies, megablocks, decayEnds } = traceRoads(params, terrain, sizeM)
   const boundaries = [windowRing(sizeM), ...terrain.land.map((poly) => poly[0].map(([x, y]) => ({ x, y })))]
 
@@ -472,15 +496,20 @@ export function lotStageInputs(params: SectorParams) {
     : { crossings, ramps: [] as Road[] }
   const hw = highway ? [{ ...highway, segments, crossings: finalCrossings }] : []
   // the streets as the block faces' graph welds them (snapStreets): a street end the graph moves would otherwise run inside its block
-  const minorAll = snapStreets([...hw, ...arterials, ...minorCut], boundaries).slice(hw.length + arterials.length)
+  const snapped = snapStreets([...hw, ...arterials, ...minorCut], boundaries).slice(hw.length + arterials.length)
+  // street ends keep clear of the shore symbols before any face is traced, so the blocks are bounded by the roads that stay (a cut street leaves no lot fronting it); the ends it is cut to are kept by the final prune
+  const snappedIds = new Set(snapped.map((r) => r.id)), endsBefore = new Map(snapped.map((r) => [r.id, new Set([endKey(r.points[0]), endKey(r.points[r.points.length - 1])])]))
+  const minorAll = clearShore([...hw, ...arterials, ...snapped], terrain, (r) => r.class === 'street').filter((r) => snappedIds.has(r.id))
+  const cutEnds = minorAll.flatMap((r) => [r.points[0], r.points[r.points.length - 1]].filter((p) => !endsBefore.get(r.id)!.has(endKey(p))))
 
   // a K road's band (its ring or half ring closed over the plaza) takes no infill cut: a cut there runs inside the ring without leaving it (seed 42 S342, v17)
   const ringBands = arcologies.filter((a) => a.access === 'ring' || a.access === 'half').flatMap((a) => arterials.filter((r) => r.id === a.ringRoadId).map((r) => r.points))
-  const { faces, infill, dropped } = infillFaces(facesFor([...hw, ...arterials, ...minorAll], boundaries, terrain), minorAll, arterials, highway, terrain, sizeM, [...arcologies.filter((a) => a.access === 'ring'), ...megablocks].map((l) => l.center), [...megablocks.map((k) => k.core), ...arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza), ...ringBands])
+  // no megablock core here: the megablock is the block holding its centre (its face is never split), so its octagon in a neighbour face only starved that face of streets (D60 on REF.arcology, v19)
+  const { faces, infill, dropped } = infillFaces(facesFor([...hw, ...arterials, ...minorAll], boundaries, terrain), minorAll, arterials, highway, terrain, sizeM, [...arcologies.filter((a) => a.access === 'ring'), ...megablocks].map((l) => l.center), [...arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza), ...ringBands])
   const infillIds = new Set(infill.map((r) => r.id))
   const welded = weldAll([...minorAll.filter((r) => !dropped.has(r.id)), ...infill], [...hw, ...arterials, ...ramps], infillIds)
   // the prune trims a dangling end back to its last crossing: a shallow crossing then leaves the trimmed street running beside the other one (seed 42 S243~S327), so weld once more
-  const prunedStreets = weldAll(finalStreetPrune(welded, [...hw, ...arterials, ...ramps], terrain, sizeM, decayEnds, infillIds), [...hw, ...arterials, ...ramps], infillIds)
+  const prunedStreets = weldAll(finalStreetPrune(welded, [...hw, ...arterials, ...ramps], terrain, sizeM, [...decayEnds, ...cutEnds], infillIds), [...hw, ...arterials, ...ramps], infillIds)
   const minor = prunedStreets.filter((r) => !infillIds.has(r.id.split('-')[0]))
   const infillKept = prunedStreets.filter((r) => infillIds.has(r.id.split('-')[0]))
   // R38: a district ground claims its blocks and clears its streets before anything is laid on them
@@ -492,7 +521,8 @@ export function lotStageInputs(params: SectorParams) {
     return r.arcology
   })
 
-  const roads = markWetSpans([...hw, ...arterials, ...minorKept, ...ramps], terrain)
+  // street ends and tails keep clear of the shore symbols (shoreclear.ts)
+  const roads = clearShore(markWetSpans([...hw, ...arterials, ...minorKept, ...ramps], terrain), terrain)
 
   const nameRng = mulberry32(hashSeed(params.seed, 'names'))
   const namedDistricts = districts.map((d) => ({

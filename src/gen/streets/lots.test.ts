@@ -4,7 +4,7 @@ import { ringArea, ringCentroid, type Pt } from '../geometry'
 import type { Block, District, Road, SectorParams, Terrain } from '../types'
 import { selectCompounds } from '../landmarks/compounds'
 import { FRONTAGE_OFF, STRIP_HALF, frontageRoads, frontageStretches } from './highway'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { insetByClipping, insetRing, isLandmarkBlock, isStripBlock } from './lots'
 
 const rectPoly = (x: number, y: number, w: number, h: number): Pt[] => [
@@ -17,10 +17,10 @@ const base: SectorParams = {
 }
 
 const dryTerrain: Terrain = {
-  landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 0,
+  landform: 'inland', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 0,
   water: [],
   land: [[[[0, 0], [4000, 0], [4000, 4000], [0, 4000]]]],
-  riverSlice: null,
+
 }
 
 const corpDistrict: District = {

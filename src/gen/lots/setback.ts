@@ -1,14 +1,21 @@
 import { boxOf, pointInRings, ringArea, segmentsIntersect, simplifyPolyline, type Pt } from '../geometry'
 import { unionPositive } from '../clip'
+import { shoreNear } from '../hydro/clip'
 import { inWater } from '../sector/bridges'
 import { simplifyFace } from '../streets/graph'
 import { STRIP_HALF, levelAt, nearestT } from '../streets/highway'
 import type { RoadIndex } from '../streets/trace'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import type { Road, RoadClass, Terrain } from '../types'
 import * as trig from '../math'
 
-export const SETBACK = { street: 7.5, ramp: 7.0, arterial: 12.0, sunken: 19.0, highway: STRIP_HALF, water: 5.0, window: 0, ground: 6.0, other: 7.5 }
+/** no building vertex stands within this many m of a beach shore line (lots/index.ts); SETBACK.beach is the setback of the block edge on it */
+export const BEACH_CLEAR = 15
+/** the green verge each side of an open stream's bank: no building within half the stream's width plus this of its centre line */
+export const STREAM_VERGE_M = 8
+/** half-width of an open stream's no-build corridor (water, bank, verge) */
+export const streamClear = (s: { widthM: number[] }): number => Math.max(...s.widthM) / 2 + STREAM_VERGE_M
+export const SETBACK = { street: 7.5, ramp: 7.0, arterial: 12.0, sunken: 19.0, highway: STRIP_HALF, water: 5.0, beach: 25.0, window: 0, ground: 6.0, other: 7.5 }
 
 /** pad: the frame reaches `pad` past [0, sizeM] (a model in window coordinates, overscan); the generator's own frame has none */
 export interface SetbackCtx { index: RoadIndex; highway?: Road; terrain: Terrain; sizeM: number; grounds: Pt[][]; pad?: number }
@@ -55,6 +62,8 @@ function classify(footprint: Pt[], ctx: SetbackCtx): number[] {
     }
     const n = inward(dirOf(a, b))
     if (inWater(ctx.terrain, { x: m.x - sign * n.x * 3, y: m.y - sign * n.y * 3 })) s = Math.max(s, SETBACK.water)
+    const bs = ctx.terrain.shores?.length ? shoreNear(ctx.terrain, m, SETBACK.beach) : null
+    if (bs?.shore.type === 'beach') s = Math.max(s, SETBACK.beach - bs.dist) // the setback reaches 25 m from the sand, from an edge anywhere within that strip (not only the 8 m next to it) // a beach keeps a no-build strip: green, plaza and promenade only (the block edge lies a few m inland of the shore line)
     const pad = ctx.pad ?? 0
     if (Math.min(m.x + pad, m.y + pad, ctx.sizeM + pad - m.x, ctx.sizeM + pad - m.y) <= REACH) s = Math.max(s, SETBACK.window)
     if (ctx.grounds.some((g) => distToPolyline(m, [...g, g[0]]) <= REACH)) s = Math.max(s, SETBACK.ground)
@@ -102,7 +111,8 @@ export function buildable(footprint: Pt[], setbacks: number[]): Pt[][] {
   }
   return unionPositive(out.map((q) => [q.x, q.y]))
     .map((poly) => poly[0].slice(0, -1).map(([x, y]) => ({ x, y })))
-    .filter((r) => ringArea(r) >= MIN_PIECE)
+    // an inset is never bigger than its footprint: a sliver ring (S42 B6210, a 4-vertex triangle of 0.2 m2) offsets to a big polygon past the land edge, in the water
+    .filter((r) => ringArea(r) >= MIN_PIECE && ringArea(r) <= Math.abs(ringArea(footprint)))
 }
 
 export interface Side { pts: Pt[]; chord: [Pt, Pt]; setback: number }
@@ -198,6 +208,16 @@ export function roadClearance(piece: Pt[], ctx: SetbackCtx): Pt[][] {
       const l = trig.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
       add(pts[i], pts[i + 1], hw.segments && levelAt(hw.segments, (acc + l / 2) / (total || 1)) === 'sunken' ? SETBACK.sunken : SETBACK.highway)
       acc += l
+    }
+  }
+  // an open stream's corridor is cut out of the piece, so lots lay out on the land beside it
+  for (const st of ctx.terrain.streams ?? []) {
+    const s = streamClear(st)
+    for (let i = 1; i < st.centre.length; i++) {
+      const a = st.centre[i - 1], b = st.centre[i]
+      if (!near(a, b, s)) continue
+      const n = inward(dirOf(a, b))
+      out.push([{ x: a.x - n.x * s, y: a.y - n.y * s }, { x: b.x - n.x * s, y: b.y - n.y * s }, { x: b.x + n.x * s, y: b.y + n.y * s }, { x: a.x + n.x * s, y: a.y + n.y * s }], disc(a, s), disc(b, s))
     }
   }
   return out

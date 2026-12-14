@@ -1,7 +1,7 @@
 import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { boxOf, ringCentroid, type Pt } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { mulberry32 } from '../rng'
 import { ringRoad } from '../landmarks/place'
 import type { Arcology, Road } from '../types'

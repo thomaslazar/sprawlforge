@@ -1,7 +1,7 @@
 import * as clip from '../clip'
 import { bboxOf, bspSplit, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
 import type { Rng } from '../rng'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { clipSegmentToRing, insetOrLargest, longestEdgeAngle } from '../streets/lots'
 import { accepted, fitBox, holds } from './fitbox'
 import { buildLot, type BlockCtx, type LotOut } from './layout'

@@ -1,5 +1,5 @@
 import { pointAtT, polylineLength, type Pt } from '../geometry'
-import { nearestOnPolyline } from '../terrain/rivers'
+import { nearestOnPolyline } from '../geometry'
 import type { Road } from '../types'
 import { RoadIndex } from './trace'
 import * as trig from '../math'

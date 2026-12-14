@@ -4,7 +4,7 @@ import type { Road, Terrain } from '../types'
 import { RoadIndex } from '../streets/trace'
 import { difference } from '../clip'
 import { boxOf } from '../geometry'
-import { distToPolyline } from '../terrain/rivers'
+import { distToPolyline } from '../geometry'
 import { SIMPLIFY_SLACK, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, type SetbackCtx } from './setback'
 import { circleRing, distToRing, dryTerrain, expectBox, rectPoly } from './fixtures'
 
@@ -94,5 +94,12 @@ describe('setback per side', () => {
     for (const pg of rest) for (const [x, y] of pg[0]) expect(distToPolyline({ x, y }, road)).toBeGreaterThanOrEqual(12 - SIMPLIFY_SLACK - 0.01) // the 2 m R1 budget
     expect(roadClearance(piece, near([{ x: 450, y: 700 }, { x: 650, y: 700 }]))).toEqual([])
     expect(boxOf(rest[0][0].map(([x, y]) => ({ x, y }))).x1).toBeCloseTo(600, 3)
+  })
+})
+
+describe('buildable never leaves its footprint', () => {
+  it('a sliver ring (S42 B6210: 4 vertices, 0.2 m2) has no piece', () => {
+    const sliver = [{ x: 3009.18, y: 1293.78 }, { x: 3037.912, y: 1308.074 }, { x: 3003.816, y: 1291.112 }, { x: 3003.817, y: 1291.112 }]
+    expect(buildable(sliver, sliver.map(() => 7.5))).toEqual([])
   })
 })

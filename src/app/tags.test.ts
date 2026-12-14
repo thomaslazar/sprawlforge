@@ -1,6 +1,6 @@
 import { FULL, sector } from '../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
-import { resolveTerrain } from '../gen/terrain'
+import { resolveTerrain } from '../gen/hydro/tags'
 import type { SectorParams } from '../gen/types'
 import { DEFAULT_PARAMS, TAG_GROUPS, materializeTags, normalizeTags, resolveTags } from './tags'
 

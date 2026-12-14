@@ -299,3 +299,21 @@ describe('open ground (ruling 2026-10-26, S42 B5201)', () => {
     }
   })
 })
+
+describe('a beach keeps a no-build strip (user 2026-12-10)', () => {
+  const P = (a: number[][]) => a.map(([x, y]) => ({ x, y }))
+  const ind: District = { ...resDistrict, id: 'D1', zone: 'industrial', poly: rectPoly(0, 0, 1000, 1000), bounds: { x: 0, y: 0, w: 1000, h: 1000 } }
+  const block: Block = { id: 'B1', districtId: 'D1', poly: rectPoly(103, 100, 500, 400), footprint: rectPoly(103, 100, 500, 400), style: 'rows', alleys: [], flags: {} }
+  // the sea lies west of x = 100; the shore line runs down x = 100
+  const lay = (type: 'beach' | 'quay') => {
+    const terrain = { ...dryTerrain, landform: 'coastal', water: [[[[-300, 0], [100, 0], [100, 600], [-300, 600], [-300, 0]]]], shores: [{ id: 'C1', bodyId: 'sea', type, line: P([[100, 90], [100, 510]]) }] } as unknown as typeof dryTerrain
+    return fillLots([ind], [block], { ...base, landform: 'coastal' }, terrain, [], undefined, undefined, [], [], undefined, false).buildings
+  }
+  const nearest = (bs: ReturnType<typeof lay>) => Math.min(...bs.flatMap((b) => b.footprint.map((v) => v.x - 100)))
+  it('no building stands within 15 m of the sand; on a quay they do come close', () => {
+    const quay = lay('quay'), beach = lay('beach')
+    expect(quay.length).toBeGreaterThan(0); expect(beach.length).toBeGreaterThan(0)
+    expect(nearest(quay)).toBeLessThan(15)
+    expect(nearest(beach)).toBeGreaterThanOrEqual(15)
+  })
+})

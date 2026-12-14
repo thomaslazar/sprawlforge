@@ -1,6 +1,7 @@
 import type { Pt, Rect } from './geometry'
+import type { ShoreType, WaterBody } from './hydro/types'
 
-export const GENERATOR_VERSION = 18
+export const GENERATOR_VERSION = 19
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -69,10 +70,23 @@ export interface SectorParams {
   theme: string
 }
 
-export interface RiverSlice {
-  /** window-local course polyline (clipped to the window, margin included) */
-  course: Pt[]
-  width: number
+export interface ReachSlice {
+  id: string
+  kind: 'river' | 'canal' | 'stream'
+  /** Strahler order of the hydrography reach */
+  order: number
+  /** window-local centre line clipped to the window, with the width at each vertex */
+  centre: Pt[]
+  widthM: number[]
+  bank: ShoreType
+}
+
+export interface ShoreSlice {
+  id: string
+  /** id of the water body this shore bounds */
+  bodyId: string
+  line: Pt[]
+  type: ShoreType
 }
 
 export interface Terrain {
@@ -85,9 +99,16 @@ export interface Terrain {
   /** window-local multipolygons, meters, origin top-left */
   water: Array<Array<Array<[number, number]>>>
   land: Array<Array<Array<[number, number]>>>
-  /** river course geometry actually in-window; null even when `river` is true
-   * if the traced course never crosses this sector's window */
-  riverSlice: RiverSlice | null
+  /** typed water bodies clipped to the window (a body cut in pieces repeats its id) */
+  bodies: WaterBody[]
+  /** clipped centre and width per station of the river and canal reaches */
+  reaches: ReachSlice[]
+  /** clipped typed shore lines: coast stretches, lake and island shores, river banks, basin edges */
+  shores: ShoreSlice[]
+  /** reaches narrower than 8 m, drawn as a stroke, not bodies */
+  streams: ReachSlice[]
+  /** metro character at a window-local point, 0 green .. 1 corp (spec 8.3); a non-enumerable closure, so it is absent from copies, caches and the worker wire */
+  characterAt?: (p: Pt) => number
 }
 
 export interface Road {

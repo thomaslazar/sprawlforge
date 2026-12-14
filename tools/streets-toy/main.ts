@@ -2,10 +2,10 @@ import type { Pt } from '../../src/gen/geometry'
 import { hashSeed, mulberry32 } from '../../src/gen/rng'
 import { inWater } from '../../src/gen/sector/bridges'
 import { effectiveIrregularity } from '../../src/gen/sector/zoning'
-import { sampleTerrain } from '../../src/gen/terrain'
+import { sampleTerrain } from '../../src/gen/hydro/sample'
 import { buildRoadField, type RoadField } from '../../src/gen/streets/field'
 import {
-  MAJOR, MINOR, RoadIndex, poissonSeeds, riverCrossingSeeds, seedsAlong, traceLayer,
+  MAJOR, MINOR, RoadIndex, poissonSeeds, crossingSeeds, seedsAlong, traceLayer,
 } from '../../src/gen/streets/trace'
 import { traceHighway } from '../../src/gen/streets/highway'
 import {
@@ -141,7 +141,7 @@ function draw(): void {
 
   const irregularityAt = effectiveIrregularity(params)
 
-  const terrain = timeIt('terrain', () => sampleTerrain(params, sizeM))
+  const terrain = timeIt('terrain', () => sampleTerrain(params))
   const field = terrain && timeIt('field', () => buildRoadField(params, terrain, sizeM))
 
   const emptyHighway: Road = { id: 'H1', class: 'highway', points: [], width: 32, name: null }
@@ -155,7 +155,7 @@ function draw(): void {
         const seedRng = mulberry32(hashSeed(seed, 'arterial-seeds'))
         const seeds = [
           ...seedsAlong(highway.points, 400, false),
-          ...riverCrossingSeeds(terrain, seedRng),
+          ...crossingSeeds(terrain, seedRng, sizeM),
           ...poissonSeeds(sizeM, 400, seedRng, (p) => !inWater(terrain, p)),
         ]
         const major = traceLayer(

@@ -5,7 +5,11 @@ export interface Theme {
   label: string
   bg: string
   water: string
-  waterShallow: string
+  /** river, canal and basin water; sea and estuary use `water` */
+  waterRiver: string
+  waterLake: string
+  /** bank strokes by shore type (a basin edge takes the quay line) */
+  bank: Record<'quay' | 'riprap' | 'beach' | 'marsh' | 'cliff' | 'rock', string>
   shoreGlow: string
   districtFill: Record<ZoneType, string>
   districtLabel: string
@@ -36,15 +40,17 @@ const neon: Theme = {
   label: 'Neon',
   bg: '#0a0c12',
   water: '#0d1c2b',
-  waterShallow: '#163449',
+  waterRiver: '#0e2230',
+  waterLake: '#132954',
+  bank: { quay: '#d4c08a', riprap: '#9a8672', beach: '#8a7d4a', marsh: '#3f9fc4', cliff: '#b0804f', rock: '#7d8ea6' },
   shoreGlow: '#05080d',
   districtFill: {
-    corp: '#172038',
-    residential: '#1b1c26',
+    corp: '#2c2a28',
+    residential: '#22201c',
     slum: '#2a2019',
     industrial: '#1a2117',
-    entertainment: '#23172c',
-    docks: '#12262a',
+    entertainment: '#2c1a2c',
+    docks: '#2a2c1c',
   },
   districtLabel: '#9fb8c8',
   road: { highway: '#e8577f', arterial: '#4fc9d9', street: '#3a4560', ramp: '#44879c' },
@@ -66,15 +72,17 @@ const print: Theme = {
   label: 'Print',
   bg: '#ffffff',
   water: '#dce8f0',
-  waterShallow: '#c7dbe8',
+  waterRiver: '#d6e7ee',
+  waterLake: '#b6cce5',
+  bank: { quay: '#1b4b78', riprap: '#7a6a58', beach: '#e3d08a', marsh: '#2f7fa8', cliff: '#8a5a3a', rock: '#6a6a6a' },
   shoreGlow: '#9fb4c0',
   districtFill: {
-    corp: '#eef1f6',
+    corp: '#f1efe9',
     residential: '#f4f4f0',
-    slum: '#f6efe9',
-    industrial: '#eff3ea',
-    entertainment: '#f5edf6',
-    docks: '#e9f2f4',
+    slum: '#f9ede6',
+    industrial: '#ebf3e6',
+    entertainment: '#f6edf4',
+    docks: '#f2f0e0',
   },
   districtLabel: '#333333',
   road: { highway: '#222222', arterial: '#555555', street: '#bbbbbb', ramp: '#888888' },
@@ -100,7 +108,9 @@ const blueprint: Theme = {
   label: 'Blueprint',
   bg: '#0b2e59',
   water: '#082444',
-  waterShallow: '#0e3a6b',
+  waterRiver: '#082a47',
+  waterLake: '#052573',
+  bank: { quay: '#f2c94c', riprap: '#7fa6cf', beach: '#3f78b0', marsh: '#6fd0e8', cliff: '#a8d0f5', rock: '#8fbbe8' },
   shoreGlow: '#0b2e59',
   districtFill: {
     corp: '#0f3564',
@@ -130,15 +140,17 @@ const synthwave: Theme = {
   label: 'Synthwave',
   bg: '#14091f',
   water: '#190f33',
-  waterShallow: '#2c1a4a',
+  waterRiver: '#1a1536',
+  waterLake: '#341d57',
+  bank: { quay: '#e6b86a', riprap: '#b0789a', beach: '#8a6a9a', marsh: '#4aa8d8', cliff: '#c9a8ff', rock: '#8e72c8' },
   shoreGlow: '#0a0616',
   districtFill: {
-    corp: '#201040',
-    residential: '#241629',
+    corp: '#34282c',
+    residential: '#2a1a1a',
     slum: '#2e1220',
-    industrial: '#16202e',
-    entertainment: '#33184a',
-    docks: '#12203a',
+    industrial: '#1a2a1a',
+    entertainment: '#3a1a38',
+    docks: '#2c2c14',
   },
   districtLabel: '#d9b8ff',
   road: { highway: '#ff3fa4', arterial: '#33c2e6', street: '#4a3a66', ramp: '#3e7ea6' },
@@ -160,15 +172,17 @@ const tokyoNight: Theme = {
   label: 'Tokyo Night',
   bg: '#1a1b26',
   water: '#13141f',
-  waterShallow: '#232b45',
+  waterRiver: '#131b28',
+  waterLake: '#1d2346',
+  bank: { quay: '#e0af68', riprap: '#9a8478', beach: '#8a8668', marsh: '#4aa3c8', cliff: '#b08a64', rock: '#7a85b8' },
   shoreGlow: '#0f1019',
   districtFill: {
-    corp: '#202340',
-    residential: '#22242f',
-    slum: '#2a2230',
+    corp: '#2a2824',
+    residential: '#1e2220',
+    slum: '#2c2018',
     industrial: '#202a22',
-    entertainment: '#2a2140',
-    docks: '#1c2735',
+    entertainment: '#30202e',
+    docks: '#2a2c1a',
   },
   districtLabel: '#c0caf5',
   road: { highway: '#f7768e', arterial: '#7dcfff', street: '#414868', ramp: '#5f8cb4' },
