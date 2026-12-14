@@ -5,12 +5,10 @@ import { bodiesIn, buildHydrography } from './index'
 import { bayShape, CHECKS, hydrographyFor, namesFor, windowMemo } from './window'
 import { resolveTerrain } from './tags'
 
-const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}
 const P = (seed: number, landform: Landform | 'auto', river = false, lakes = false, islands = false, size = 4): SectorParams =>
   ({ seed, size, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, landform, river, lakes, islands, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'default' })
 const COMBOS: [Landform, boolean, boolean, boolean][] = []
 for (const lf of ['inland', 'coastal', 'bay'] as const) for (const r of [false, true]) for (const l of [false, true]) for (const i of [false, true]) COMBOS.push([lf, r, l, i])
-const met = (p: SectorParams) => { const w = hydrographyFor(p), want = namesFor(resolveTerrain(p)); return want.every(n => w.met.includes(n)) }
 
 const SEEDS = 1 // 10 seeds per combination take ~50 s: the fast tier keeps 1 seed on all 24 combinations
 const strip = ({ character: _c, ...h }: ReturnType<typeof buildHydrography>) => h
