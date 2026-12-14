@@ -1,6 +1,5 @@
-import { bboxOf, distToPolyline, type Pt } from '../geometry'
+import { bboxOf, distToPolyline, ringArea, type Pt } from '../geometry'
 import { intersection, type Ring } from '../clip'
-import { ringArea } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { SHORE_GAP_M } from '../sector/shoreclear'
 import { inWater } from '../sector/bridges'
@@ -34,11 +33,11 @@ export const r01Water: Rule = {
     const t = m.terrain, out: Violation[] = []
     if (!t.water.length && !t.shores.length) return out
     // water polygons by bbox in the shared grid
-    t.water.forEach((poly, i) => ctx.grid.add(`w${i}`, bboxOf(poly[0].map(([x, y]) => ({ x, y })))))
+    t.water.forEach((poly, i) => ctx.grid.add(`water:${i}`, bboxOf(poly[0].map(([x, y]) => ({ x, y })))))
     const wet = (ring: Pt[]): boolean => {
-      const near = ctx.grid.query(bboxOf(ring)).filter((id) => id[0] === 'w')
+      const near = ctx.grid.query(bboxOf(ring)).filter((id) => id.startsWith('water:'))
       const fp = [tuple(ring)]
-      return near.some((id) => intersection(fp, t.water[+id.slice(1)]).reduce((a, p) => a + p.reduce((s, r, k) => s + (k ? -1 : 1) * Math.abs(ringArea(r.map(([x, y]) => ({ x, y })))), 0), 0) > OVERLAP_M2)
+      return near.some((id) => intersection(fp, t.water[+id.slice(6)]).reduce((a, p) => a + p.reduce((s, r, k) => s + (k ? -1 : 1) * Math.abs(ringArea(r.map(([x, y]) => ({ x, y })))), 0), 0) > OVERLAP_M2)
     }
     const point = (kind: string, id: string, p: Pt) => { if (inWater(t, p)) out.push(v(p, [id], `${kind} ${id} stands in water`)) }
     if (t.water.length) {

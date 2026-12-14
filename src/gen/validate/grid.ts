@@ -11,7 +11,9 @@ export class GridIndex {
     return { x0: Math.floor(b.x / c), x1: Math.floor((b.x + b.w) / c), y0: Math.floor(b.y / c), y1: Math.floor((b.y + b.h) / c) }
   }
 
+  /** ids are shared across rules: prefix them by kind (`water:`, `bld:`, `blk:`, `road:`); a repeated add is a no-op */
   add(id: string, bbox: Rect): void {
+    if (this.boxes.has(id)) return
     this.boxes.set(id, bbox)
     const r = this.range(bbox)
     for (let x = r.x0; x <= r.x1; x++)
