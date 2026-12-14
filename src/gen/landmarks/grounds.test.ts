@@ -51,6 +51,14 @@ describe('district ground claim', () => {
     const g = claimGround({ ...arc, radius: 0, center: { x: 300, y: 400 } }, bl, [district], []).arcology.plaza
     for (let i = 0; i < g.length; i++) for (let j = i + 2; j < g.length; j++) if (!(i === 0 && j === g.length - 1)) expect(Math.hypot(g[i].x - g[j].x, g[i].y - g[j].y)).toBeGreaterThan(0.01)
   })
+  it('a near block apart from the kept ground survives', () => {
+    // the centre block and a second one 60 m away: two rings, the smaller is no part of the ground
+    const rs = [rectPoly(250, 250, 100, 100), rectPoly(410, 250, 60, 100)]
+    const bl = rs.map((fp, k) => ({ id: `B${k}`, districtId: 'D1', poly: fp, footprint: fp, style: 'rows', alleys: [], flags: {} }) as Block)
+    const r = claimGround({ ...arc, radius: 0 }, bl, [district], [])
+    expect(r.blocks.map((b) => b.id).sort()).toEqual(['B0', 'B1'])
+    expect(r.blocks.find((b) => b.id === 'B1')!.style).toBe('rows')
+  })
   it('a park ground claims like a district ground', () => {
     const r = claimGround({ ...arc, ground: 'park' }, blocks, [district], streets)
     expect(r.arcology.ground).toBe('park'); expect(r.blocks.filter((b) => b.style === 'arcology')).toHaveLength(1)

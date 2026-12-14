@@ -1,4 +1,4 @@
-import { union } from '../clip'
+import { intersection, union } from '../clip'
 import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 import { clipSegmentToRing } from '../streets/lots'
 import { distToPolyline } from '../geometry'
@@ -75,8 +75,9 @@ export function claimGround(a: Arcology, blocks: Block[], districts: District[],
   // the union can keep a zero-width slit where two blocks meet along a street (seed 382792872): a street along it would count as outside the ground
   const ground = rings[0] && dropNeedles(ringArea(rings[0]) < 0 ? [...rings[0]].reverse() : rings[0])
   if (!ground || !pointInRings(a.center, [ground])) return fallback
-  // a merged block is claimed whatever its centroid says: a concave block's centroid may lie outside its own ring (seed 992816913 B5301)
-  const claimed = own.filter((b) => near.includes(b) || pointInRings(ringCentroid(b.footprint), [ground]))
+  // a concave block's centroid may lie outside its own ring (seed 992816913 B5301): a block lying mostly in the ground is claimed too; a near block outside the kept ring stays
+  const inGround = (b: Block) => intersection([ring(b.footprint)], [ring(ground)]).reduce((t, pg) => t + Math.abs(ringArea(pg[0].slice(0, -1).map(([x, y]) => ({ x, y })))), 0) >= 0.5 * Math.abs(ringArea(b.footprint))
+  const claimed = own.filter((b) => pointInRings(ringCentroid(b.footprint), [ground]) || inGround(b))
   if (!claimed.length) return fallback
   const first = claimed.map((b) => b.id).sort()[0], gone = new Set(claimed.map((b) => b.id))
   const out: Block[] = []

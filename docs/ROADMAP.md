@@ -467,6 +467,7 @@ are one round of their own, after the building pass:
     laid over a rows block (fixed in `claimGround`: 33 lot warns gone), so the
     other two maps may share a cause; re-check them first. Pools are exempt
     (drawn over their host lot).
+  - R18 "district with no streets": exempts street-poor land districts whose blocks are all unsplit faces (footprint <= 60 000 m2, the generator's first split gate).
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never
     joined (`bridges.ts` `markWetSpans`, then `shoreclear.ts`).
