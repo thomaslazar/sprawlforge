@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyModel, withBlock, withBuilding } from './fixture'
+import { emptyModel, withBlock, withBuilding, withLot } from './fixture'
 import { validate } from '.'
 
 const sq = (x: number, y: number, s: number) => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }]
@@ -12,6 +12,12 @@ describe('R03 overlap', () => {
     const bad = run(two(9))
     expect(bad).toHaveLength(1)
     expect(bad[0]).toMatchObject({ rule: 'R03', severity: 'error', ids: ['a', 'b'] })
+    expect(run(two(10))).toEqual([])
+  })
+  it('flags overlapping lots, not touching ones', () => {
+    const two = (dx: number) => withLot(withLot(emptyModel(), 'a', sq(0, 0, 10)), 'b', sq(dx, 0, 10))
+    expect(run(two(8))).toHaveLength(1)
+    expect(run(two(9.6))).toEqual([]) // 4 m2
     expect(run(two(10))).toEqual([])
   })
   it('lets blocks share up to 50 m2', () => {

@@ -1,4 +1,4 @@
-import { bboxOf, distToPolyline, pointInRings, ringArea, segmentsIntersect, type Pt } from '../geometry'
+import { bboxOf, distToPolyline, pointInRings, ringArea, ringCentroid, segmentsIntersect, type Pt } from '../geometry'
 import { intersection, type Ring } from '../clip'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { SHORE_GAP_M } from '../sector/shoreclear'
@@ -58,6 +58,12 @@ export const r01Water: Rule = {
       for (const l of m.lots) if (wet(l.poly)) out.push(v(l.poly[0], [l.id], `lot ${l.id} overlaps water`))
       for (const p of m.pois) point('poi', p.id, p.at)
       for (const l of m.landmarks) point('landmark', l.id, l.center)
+    }
+    // a block whose centre is in a lake or whose alley runs in water
+    for (const b of m.blocks) {
+      const c = ringCentroid(b.footprint)
+      if (pointInRings(c, [b.footprint])) point('block', b.id, c) // the centroid of a crescent lies off the block
+      for (const [a, z] of b.alleys) point('alley of block', b.id, { x: (a.x + z.x) / 2, y: (a.y + z.y) / 2 })
     }
     // shore lines with their bbox grown by the symbol reach: most road ends are nowhere near one
     const shores = t.shores.filter((sh) => sh.line.length > 1).map((sh) => {

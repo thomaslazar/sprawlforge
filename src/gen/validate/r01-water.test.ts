@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SHORE_GAP_M } from '../sector/shoreclear'
 import { SYMBOL_LAND_M } from '../hydro/symbols'
-import { emptyModel, withBuilding, withLot, withRoad, withWater } from './fixture'
+import { emptyModel, withBlock, withBuilding, withLot, withRoad, withWater } from './fixture'
 import { validate } from '.'
 
 const sq = (x: number, y: number, s: number) => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }]
@@ -22,6 +22,10 @@ describe('R01 water', () => {
     m.pois.push({ id: 'p1', buildingId: 'b', districtId: 'D', type: 't', name: 'n', at: { x: 250, y: 50 } })
     m.landmarks.push({ id: 'k1', kind: 'church', name: 'n', blockId: 'B', districtId: 'D', center: { x: 250, y: 300 }, angle: 0, ground: [], details: [] })
     expect(r01(m).map((x) => x.ids[0]).sort()).toEqual(['k1', 'l1', 'p1'])
+  })
+  it('flags a block centred on water, not one beside it', () => {
+    expect(r01(withBlock(wet(), 'B1', sq(220, 100, 40)))).toHaveLength(1)
+    expect(r01(withBlock(wet(), 'B2', sq(50, 100, 40)))).toEqual([])
   })
   it('lets a bridge cross water, flags a street through it', () => {
     const line = [{ x: 100, y: 250 }, { x: 400, y: 250 }]

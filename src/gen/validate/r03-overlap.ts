@@ -5,6 +5,8 @@ import type { Rule, Violation } from './types'
 
 /** buildings and landmark grounds may share this much (m2) */
 const OVERLAP_M2 = 0.5
+/** lots may share this much (m2): they meet along cut edges, and a sliver plaza lot may graze its neighbour (2.5 m2 on REF water B4303); a pool is drawn over its host lot, so it is no pair */
+const LOT_OVERLAP_M2 = 5
 /** lakes may share this much (m2), the outlines being coarse */
 const LAKE_OVERLAP_M2 = 1
 /** blocks may share this much (m2): a partial overlap above it is cut out of the earlier block */
@@ -34,6 +36,7 @@ export const r03Overlap: Rule = {
   check(m) {
     return [
       ...pairs(m.buildings.map((b) => ({ id: b.id, ring: b.footprint })), 'bld', OVERLAP_M2, 'buildings'),
+      ...pairs(m.lots.filter((l) => l.kind !== 'pool').map((l) => ({ id: l.id, ring: l.poly })), 'lot', LOT_OVERLAP_M2, 'lots'),
       ...pairs(m.blocks.map((b) => ({ id: b.id, ring: b.footprint })), 'blk', BLOCK_OVERLAP_M2, 'blocks'),
       ...pairs([...m.landmarks.map((l) => ({ id: l.id, ring: l.ground })), ...m.arcologies.map((a) => ({ id: a.id, ring: a.plaza }))].filter((g) => g.ring.length > 2), 'gnd', OVERLAP_M2, 'grounds'),
       ...pairs(m.terrain.bodies.filter((b) => b.kind === 'lake' && b.poly[0]?.length > 2).map((b) => ({ id: b.id, ring: b.poly[0].map(([x, y]) => ({ x, y })) })), 'lake', LAKE_OVERLAP_M2, 'lakes'),
