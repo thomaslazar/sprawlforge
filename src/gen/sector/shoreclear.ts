@@ -59,12 +59,17 @@ function shoreGrid(terrain: Terrain) {
  * half the road width) is in the water or inside a shore's symbol is cut back, metre by metre, to where it is clear. A tail that runs along the
  * shore goes the same way. A junction (another road's end within JOIN_M) stops the cut; decks, highways, ramps and K rings are not touched.
  */
+/** clearShore passes at most (the last cut can free another end, rarely more than one deep) */
+const MAX_PASSES = 4
 export function clearShore(roads: Road[], terrain: Terrain, only: (r: Road) => boolean = () => true): Road[] {
-  const once = clearShoreOnce(roads, terrain, only)
-  // a second look: a street whose end rested on a part of an arterial that was cut away has no anchor there any more
-  const cutAway = roads.filter((r) => r.class === 'arterial').flatMap((r) => { const n = once.find((o) => o.id === r.id); return n && n !== r ? [{ old: r.points, now: n.points }] : [] })
-  const orphan = (r: Road) => r.class === 'street' && [r.points[0], r.points[r.points.length - 1]].some((p) => cutAway.some((c) => distToPolyline(p, c.old) <= JOIN_M && distToPolyline(p, c.now) > JOIN_M))
-  return cutAway.length ? clearShoreOnce(once, terrain, (r) => only(r) && orphan(r)) : once
+  // a road cut or dropped in a pass may have anchored another end ("rests on another road"): look again until nothing changes (bounded)
+  let cur = roads
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    const next = clearShoreOnce(cur, terrain, only)
+    if (next.length === cur.length && next.every((r, i) => r === cur[i])) break
+    cur = next
+  }
+  return cur
 }
 
 function clearShoreOnce(roads: Road[], terrain: Terrain, only: (r: Road) => boolean): Road[] {

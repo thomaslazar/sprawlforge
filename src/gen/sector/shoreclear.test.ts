@@ -37,7 +37,7 @@ describe('clearShore', () => {
     const deck = road('A1-b1', 'arterial', 18, [[60, 40], [140, 40]], { bridge: true })
     const hw = road('H1', 'highway', 30, [[0, 80], [100, 80]])
     const side = road('S2', 'street', 9, [[0, 120], [100, 120]])
-    const cross = road('S3', 'street', 9, [[100, 120], [100, 200]]) // ends on S2's end: S2's end is a junction
+    const cross = road('S3', 'street', 9, [[50, 200], [100, 120]]) // ends on S2's end: S2's end is a junction
     const out = clearShore([far, deck, hw, side, cross], terrain('beach'))
     expect(out.find((r) => r.id === 'S1')).toBe(far)
     expect(out.find((r) => r.id === 'A1-b1')).toBe(deck)
@@ -57,6 +57,13 @@ describe('clearShore', () => {
   it('a road that is left shorter than 20 m by the cut is dropped, a longer remainder stays', () => {
     expect(clearShore([road('S1', 'street', 9, [[80, 0], [120, 0]])], terrain('beach'))).toEqual([]) // 80..~94: 14 m left
     expect(clearShore([road('S2', 'street', 9, [[60, 0], [120, 0]])], terrain('beach'))).toHaveLength(1) // 60..~94: 34 m
+  })
+  it('a street resting on a stub that is dropped in the same pass is cut too', () => {
+    const stub = road('S1', 'street', 9, [[80, -40], [100, -40]]) // cut to ~11 m, dropped
+    const feeder = road('S2', 'street', 9, [[30, -100], [90, -40]]) // its end rests on the stub, inside the symbol
+    const out = clearShore([stub, feeder], terrain('beach'))
+    expect(out.map((r) => r.id)).toEqual(['S2'])
+    expect(endX(out[0])).toBeLessThan(90)
   })
   it('only the roads the predicate selects are cut', () => {
     const st = road('S1', 'street', 9, [[0, 0], [100, 0]]), ar = road('A1', 'arterial', 18, [[0, 50], [100, 50]])
