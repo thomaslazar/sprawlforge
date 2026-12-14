@@ -4,6 +4,7 @@ import { inWater } from '../sector/bridges'
 import { SHORE_GAP_M } from '../sector/shoreclear'
 import { FRONTAGE_ID_PREFIX, HIGHWAY_WIDTH, nearestT } from '../streets/highway'
 import { RING_ID_PREFIX } from '../landmarks/place'
+import { OVERSCAN } from '../sector/overscan'
 import { GridIndex } from './grid'
 import { highway, netOf } from './net'
 import { along, mid } from './poly'
@@ -30,6 +31,8 @@ const MIN_ALONG_M = 150
 /** a deck's landing rests on the bank by design: a road point this close to a deck is exempt (m) */
 const DECK_NEAR_M = 30
 
+/** an end on the frame's edge (the overscan limit) was cut there with the highway beside it: where the street met it lies past the frame */
+const FRAME_EPS_M = 1
 const shrink = (ring: Pt[], c: Pt) => ring.map((p) => ({ x: c.x + PLAZA_SHRINK * (p.x - c.x), y: c.y + PLAZA_SHRINK * (p.y - c.y) }))
 
 /** R06: roads stay out of plazas, cores and ring bands, streets do not end on the highway, no frontage beside a sunken stretch, no arterial flank on a shore symbol */
@@ -82,11 +85,12 @@ export const r06ForbiddenRoads: Rule = {
       }
     }
     const hw = highway(m), net = netOf(m)
+    const cutByFrame = (p: Pt) => Math.min(p.x, p.y, m.meta.sizeM - p.x, m.meta.sizeM - p.y) <= -OVERSCAN + FRAME_EPS_M
     if (hw) {
       for (const r of m.roads) {
         if (r.class !== 'street') continue
         for (const p of [r.points[0], r.points[r.points.length - 1]])
-          if (distToPolyline(p, hw.pts) <= HIGHWAY_WIDTH / 2 + HIGHWAY_REACH_M && !net.near(p, JOIN_M, (o) => o !== r && (o.class === 'street' || o.class === 'arterial')))
+          if (!cutByFrame(p) && distToPolyline(p, hw.pts) <= HIGHWAY_WIDTH / 2 + HIGHWAY_REACH_M && !net.near(p, JOIN_M, (o) => o !== r && (o.class === 'street' || o.class === 'arterial')))
             v(p, [r.id], `street ${r.id} ends at the highway`)
       }
       const sunken = (hw.head.segments ?? []).filter((s) => s.level === 'sunken')

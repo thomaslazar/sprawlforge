@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Arcology, Megablock, SectorModel } from '../types'
+import { OVERSCAN } from '../sector/overscan'
 import { emptyModel, withRoad } from './fixture'
 import { validate } from '.'
 
@@ -25,6 +26,11 @@ describe('R06 forbidden roads', () => {
     expect(run(withRoad(hw(emptyModel()), 's', end))).toHaveLength(1)
     expect(run(withRoad(withRoad(hw(emptyModel()), 'a', [{ x: 80, y: 240 }, { x: 140, y: 240 }], { class: 'arterial', name: 'A' }), 's', end))).toEqual([])
     expect(run(withRoad(hw(emptyModel()), 's', [{ x: 100, y: 100 }, { x: 100, y: 150 }]))).toEqual([])
+  })
+  it('does not flag a street end cut by the frame beside the highway', () => {
+    const wide = withRoad(emptyModel(), 'H1-1', [{ x: -OVERSCAN, y: 250 }, { x: 500, y: 250 }], { class: 'highway', width: 32, name: 'H' })
+    expect(run(withRoad(wide, 's', [{ x: 100, y: 100 }, { x: -OVERSCAN, y: 250 }]))).toEqual([])
+    expect(run(withRoad(wide, 's', [{ x: 100, y: 100 }, { x: -OVERSCAN + 20, y: 250 }]))).toHaveLength(1)
   })
   it('flags frontage along a sunken stretch, not along a ground one', () => {
     const seg = (level: 'sunken' | 'ground') => [{ from: 0, to: 1, level, districtId: 'D', transition: false }]

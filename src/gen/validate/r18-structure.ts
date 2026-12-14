@@ -8,8 +8,10 @@ import type { Rule, Violation } from './types'
 const TEE_NEAR_M = 30, TEE_REST_M = 1, TEE_REPORT_M = 2
 /** an arterial end this near another road is joined, not a tee (m) */
 const JOIN_M = 6
-/** a land district over LAND_M2 with fewer street km per km2 than MIN_DENSITY is left without streets */
+/** a land district over LAND_M2 with fewer street km per km2 of land than MIN_DENSITY, and a block big enough to be split, is left without streets */
 const LAND_M2 = 1e5, MIN_DENSITY = 3, GRID_M = 20, SAMPLE_M = 10
+/** the generator splits a face above this (m2), as sector/generate.ts MAX_BLOCK_M2 */
+const MAX_BLOCK_M2 = 60000
 
 const family = (id: string) => id.split('-')[0]
 
@@ -40,7 +42,7 @@ export const r18Structure: Rule = {
           const d = distToPolyline(e, hw.pts)
           if (d > TEE_NEAR_M) continue
           // the end rests on the highway and is reported as a tee crossing of that arterial
-          const tee = (hw.head.crossings ?? []).some((c) => c.roadId === r.id && c.tee && Math.hypot(pointAtT(hw.pts, c.at).x - e.x, pointAtT(hw.pts, c.at).y - e.y) < TEE_REPORT_M)
+          const tee = (hw.head.crossings ?? []).some((c) => family(c.roadId) === family(r.id) && c.tee && Math.hypot(pointAtT(hw.pts, c.at).x - e.x, pointAtT(hw.pts, c.at).y - e.y) < TEE_REPORT_M)
           if (d > TEE_REST_M || !tee) v(e, [r.id], `arterial ${r.id} ends ${d.toFixed(0)} m from the highway and is no tee`)
         }
       }
@@ -65,12 +67,15 @@ function emptyOfStreets(m: Parameters<Rule['check']>[0], d: District, samples: P
   if (d.zone === 'docks' || d.flags.arcology || d.flags.megablock || d.offMap) return false // offMap: its streets lie off the map (overscan)
   const xs = d.poly.map((p) => p.x), ys = d.poly.map((p) => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
   const len = samples.filter((p) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && pointInRings(p, [d.poly])).length * SAMPLE_M
-  const density = len / 1000 / (Math.abs(ringArea(d.poly)) / 1e6)
-  if (density >= MIN_DENSITY) return false
+  if (len / 1000 / (Math.abs(ringArea(d.poly)) / 1e6) >= MIN_DENSITY) return false
+  // blocks the generator does not split (it cuts only above MAX_BLOCK_M2) need no street of their own: faces between arterials
+  const own = m.blocks.filter((b) => b.districtId === d.id)
+  if (own.length && own.every((b) => Math.abs(ringArea(b.footprint)) <= MAX_BLOCK_M2)) return false
   let land = 0 // the land check is the slow one: only a district short of streets pays it
   for (let x = x0; x < x1; x += GRID_M) for (let y = y0; y < y1; y += GRID_M) {
     const q = { x: x + GRID_M / 2, y: y + GRID_M / 2 }
     if (pointInRings(q, [d.poly]) && !inWater(m.terrain, q)) land += GRID_M * GRID_M
   }
-  return land > LAND_M2
+  // the polygon may be mostly sea: street km per km2 of its land
+  return land > LAND_M2 && len / 1000 / (land / 1e6) < MIN_DENSITY
 }
