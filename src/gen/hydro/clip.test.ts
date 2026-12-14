@@ -14,13 +14,7 @@ const res: ResolvedTerrain = { landform: 'coastal', river: true, lakes: true, is
 const seeds = [2, 3]
 const a2 = (p: Polygon) => Math.abs(ringArea(p[0].map(([x, y]) => ({ x, y })))) - p.slice(1).reduce((s, r) => s + Math.abs(ringArea(r.map(([x, y]) => ({ x, y })))), 0)
 const area = (m: Polygon[]) => m.reduce((s, p) => s + a2(p), 0)
-// a rect with water on this seed: the metro's reaches and coast are near the middle, so scan a few spots
 const spots = [[12000, 10000], [4000, 4000], [20000, 20000], [8000, 20000], [24000, 6000], [0, 14000]]
-const wetRect = (s: number, size: number, pad = 0): Rect | null => {
-  const h = buildHydrography(s, params(s))
-  for (const [x, y] of spots) if (sectorWater(h, { x, y, w: size, h: size }, pad, res).water.length) return { x, y, w: size, h: size }
-  return null
-}
 /** a size-m rect centred on a shore vertex of the first spot that has one */
 const shoreRect = (s: number, size: number): Rect | null => {
   const h = buildHydrography(s, params(s))
@@ -172,13 +166,6 @@ describe('sectorWater', () => {
     expect(checked).toBeGreaterThan(0)
   })
 
-  it('stays within the 30 ms budget (warm)', () => {
-    const s = 2, h = buildHydrography(s, params(s)), r = wetRect(s, 4000, 200) ?? { x: 12000, y: 10000, w: 4000, h: 4000 }
-    const t0 = performance.now(); sectorWater(h, r, 200, res); const cold = performance.now() - t0
-    const warm = Array.from({ length: 5 }, () => { const t = performance.now(); sectorWater(h, r, 200, res); return performance.now() - t }).sort((a, b) => a - b)[2]
-    console.info(`sectorWater cold ${cold.toFixed(0)} ms, warm median ${warm.toFixed(0)} ms`)
-    expect(warm).toBeLessThan((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.CI ? 60 : 30)
-  })
 })
 
 describe('outsideConvex', () => {

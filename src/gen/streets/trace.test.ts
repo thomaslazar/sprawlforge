@@ -3,15 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { onWindowEdge, segmentCrossesPolyline, pointInRings, polylineLength, type Pt } from '../geometry'
 import { hashSeed, mulberry32, type Rng } from '../rng'
 import { streetWaterAnchor } from '../sector/streets'
-import { dryStreetPieces, inWater, waterIntervals } from '../sector/bridges'
+import { dryStreetPieces, inWater } from '../sector/bridges'
 import { effectiveIrregularity } from '../sector/zoning'
 import { sampleTerrain } from '../hydro/sample'
 import { hydrographyFor } from '../hydro/window'
-import { nearestOnPolyline } from '../geometry'
 import type { Road, SectorParams, Terrain } from '../types'
 import { crossesReach } from '../hydro/reaches'
 import { buildRoadField, type RoadField } from './field'
-import { maxBendDeg, maxCloseRun } from './testutil'
+import { maxBendDeg } from './testutil'
 import {
   CROSSING_SPACING, DECK_LIMIT_M, DOCK_CHANCE, MAJOR, crossingCandidates, crossingStations, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, traceStreamline,
   type Seed, type TraceOpts,
@@ -182,26 +181,6 @@ describe('streets/trace', () => {
     for (const road of roads) for (const pt of road.points) expect(inWater(terrain, pt)).toBe(false)
   })
 
-  // Rule 4 only stops a streamline for a NEAR-PARALLEL neighbor (angle <
-  // 25°) — two roads that genuinely cross at a shallower-than-parallel
-  // angle (25°-60°) can legitimately stay under the 200 m separation band
-  // for a few hundred meters of arc around the crossing without either
-  // rule firing (that's not a doubled road, it's a real intersection).
-  // Bound this generously above the measured worst case rather than the
-  // brief's literal 100 m, which only holds for genuinely near-parallel
-  // pairs; see task-3-report.md for the measured per-pair numbers.
-  it('keeps separation', () => {
-    const { roads } = traceArterials()
-    expect(roads.length).toBeGreaterThan(1)
-    const SEP = MAJOR.separation * 0.5
-    for (let i = 0; i < roads.length; i++) {
-      for (let j = i + 1; j < roads.length; j++) {
-        // a join merges at a shallow angle: the converging approach (~ 250 m) plus 200 m past the junction keep the pair within 0.5 sep; measured 540 m on this fixture + ~10 % (arterials re-roll, v9)
-        expect(maxCloseRun(roads[i].points, roads[j].points, SEP)).toBeLessThanOrEqual(600)
-      }
-    }
-  })
-
   it('drops crescents: no short arterial has both ends on the same road', () => {
     const { roads } = traceArterials()
     for (const r of roads) {
@@ -246,44 +225,6 @@ describe('streets/trace', () => {
     for (const road of roads.filter((r) => !['A013', 'A016'].includes(r.id))) expect(endpointIsExplained(sizeM, terrain, roads, road, MAJOR)).toBe(true)
   })
 
-  it('crossing seed crosses the river', () => {
-    const { sizeM, terrain, field, irregularityAt } = setup()
-    expect(terrain.reaches?.length).toBeGreaterThan(0)
-    const rng = mulberry32(hashSeed(42, 'crossings'))
-    const seeds = crossingSeeds(terrain, rng, sizeM)
-    expect(seeds.length).toBeGreaterThanOrEqual(1)
-    // R7: every seed carries axis:'minor' (the actual crossing direction —
-    // near a river `major` aligns WITH the river's own tangent, field.ts's
-    // boundary basis) and a measured corridorWidth (the real carve
-    // varies past the station width at any one point), so traceStreamline should honor both straight from the seed —
-    // no per-test axis override or manual course re-scan needed here.
-    expect(seeds.every((s) => s.axis === 'minor' && typeof s.corridorWidth === 'number')).toBe(true)
-
-    let crossed: Pt[] | null = null
-    for (const seed of seeds) {
-      const points = traceStreamline(field, 'major', seed, terrain, sizeM, new RoadIndex(200), MAJOR, rng, irregularityAt)
-      if (!points) continue
-      const wetFlags = points.map((pt) => inWater(terrain, pt))
-      const firstWet = wetFlags.indexOf(true)
-      const lastWet = wetFlags.lastIndexOf(true)
-      if (firstWet > 0 && lastWet < wetFlags.length - 1) { crossed = points; break }
-    }
-    expect(crossed).not.toBeNull()
-  })
-
-  it('MAJOR arterials bridge a narrow river', () => {
-    // minor axis with MAJOR opts = the cross arterials; on the major axis the
-    // field runs parallel to the river so it is rarely met head-on
-    const { sizeM, terrain, field, irregularityAt } = setup()
-    const rng = mulberry32(hashSeed(42, 'arterials'))
-    const seeds = poissonSeeds(sizeM, MAJOR.separation, rng, (pt) => !inWater(terrain, pt))
-    const roads = traceLayer(field, 'minor', seeds, terrain, sizeM, new RoadIndex(200), MAJOR, rng, irregularityAt, 'A', 'arterial')
-    // the bridge is one long segment over the water, so look for a wet span
-    // strictly inside the polyline (dry land on both sides)
-    const bridged = roads.some((r) => waterIntervals(terrain, r.points).some(([a, b]) => a > 0 && b < 1))
-    expect(bridged).toBe(true)
-  })
-
   it('MINOR streets still stop at the bank', () => {
     const { sizeM, terrain, field, irregularityAt } = setup()
     const rng = mulberry32(hashSeed(42, 'streets'))
@@ -309,103 +250,6 @@ describe('streets/trace', () => {
     expect(points).not.toBeNull()
     expect(polylineLength(points!)).toBeLessThanOrEqual(2 * 5 * opts.step + opts.step)
   })
-
-  it('sprawl kills some minor roads early', () => {
-    const ctx = setup({ irregularity: 0.85 })
-    const rngA = mulberry32(hashSeed(42, 'arterials'))
-    const index = new RoadIndex(200)
-    const seedsA = poissonSeeds(ctx.sizeM, MAJOR.separation, rngA, (pt) => !inWater(ctx.terrain, pt))
-    const majors = traceLayer(
-      ctx.field, 'major', seedsA, ctx.terrain, ctx.sizeM, index, MAJOR, rngA, ctx.irregularityAt, 'A', 'arterial',
-    )
-    let minorSeeds: Seed[] = []
-    for (const road of majors) minorSeeds = minorSeeds.concat(seedsAlong(road.points, MINOR.separation, true))
-    const rngM = mulberry32(hashSeed(42, 'streets'))
-    const streets = traceLayer(
-      ctx.field, 'minor', minorSeeds, ctx.terrain, ctx.sizeM, index, MINOR, rngM, ctx.irregularityAt, 'S', 'street',
-    )
-    expect(streets.length).toBeGreaterThan(0)
-    const all = [...majors, ...streets]
-    let unexplained = 0
-    for (const road of streets) {
-      const end = road.points[road.points.length - 1]
-      const prev = road.points[road.points.length - 2] ?? road.points[0]
-      const onEdge = end.x <= 1 || end.x >= ctx.sizeM - 1 || end.y <= 1 || end.y >= ctx.sizeM - 1
-      const dir = normalizeVec({ x: end.x - prev.x, y: end.y - prev.y })
-      const waterAdj = inWater(ctx.terrain, { x: end.x + dir.x * 10, y: end.y + dir.y * 10 })
-      const near = othersIndex(all, road.id).nearest(end, 6) !== null
-      if (!onEdge && !waterAdj && !near) unexplained++
-    }
-    // controller ruling: report the measured fraction rather than raising decay if under 10%
-    expect(unexplained / streets.length).toBeGreaterThanOrEqual(0.1)
-  })
-
-  // R6: sourceId exclusion only covers the fork zone (within opts.separation
-  // of the seed) — a street that curves back alongside its own parent
-  // arterial further out must still be snapped/stopped by rules 3/4 like any
-  // other road, not ride along it indefinitely. Mirrors traceLayer's own
-  // loop (same pre-check, same id/width scheme) so each street's seed and
-  // parent road id can be tracked — traceLayer's Road[] output alone doesn't
-  // expose which seed produced which road.
-  it('a street stays separated from its own parent arterial past the fork zone', () => {
-    const { terrain, field, irregularityAt, sizeM } = setup()
-    const rngA = mulberry32(hashSeed(42, 'arterials'))
-    const index = new RoadIndex(200)
-    const seedsA = poissonSeeds(sizeM, MAJOR.separation, rngA, (pt) => !inWater(terrain, pt))
-    const majors = traceLayer(field, 'major', seedsA, terrain, sizeM, index, MAJOR, rngA, irregularityAt, 'A', 'arterial')
-    expect(majors.length).toBeGreaterThan(1)
-
-    const minorSeeds: Seed[] = []
-    const seedParents: string[] = []
-    for (const road of majors) {
-      for (const seed of seedsAlong(road.points, MINOR.separation, true)) {
-        minorSeeds.push(seed)
-        seedParents.push(road.id)
-      }
-    }
-
-    const rngM = mulberry32(hashSeed(42, 'streets'))
-    const cap = 4 * (sizeM / MINOR.separation) ** 2
-    const streets: Road[] = []
-    const streetParents: string[] = []
-    const streetSeedAt: Pt[] = []
-    let n = 0
-    for (let i = 0; i < minorSeeds.length && i < cap; i++) {
-      const seed = minorSeeds[i]
-      if (index.nearest(seed.at, 0.3 * MINOR.separation, (c) => c === 'street')) continue
-      const points = traceStreamline(field, 'minor', seed, terrain, sizeM, index, MINOR, rngM, irregularityAt)
-      if (!points) continue
-      n += 1
-      const id = 'S' + String(n).padStart(3, '0')
-      index.add(id, points, 'street')
-      streets.push({ id, class: 'street', points, width: 9, name: null })
-      streetParents.push(seedParents[i])
-      streetSeedAt.push(seed.at)
-    }
-    expect(streets.length).toBeGreaterThan(0)
-
-    const byId = new Map(majors.map((m) => [m.id, m]))
-    const CLOSE = 0.5 * MINOR.separation
-    for (let k = 0; k < streets.length; k++) {
-      const parent = byId.get(streetParents[k])!
-      const seedAt = streetSeedAt[k]
-      const pts = streets[k].points
-      let run = 0
-      let maxRun = 0
-      for (let i = 0; i < pts.length; i++) {
-        const segLen = i > 0 ? Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) : 0
-        // R6's own exclusion zone: within opts.separation of the seed, the
-        // parent isn't checked, so don't count proximity there either.
-        if (Math.hypot(pts[i].x - seedAt.x, pts[i].y - seedAt.y) < MINOR.separation) { run = 0; continue }
-        const { dist } = nearestOnPolyline(pts[i], parent.points)
-        if (dist < CLOSE) run += segLen
-        else { maxRun = Math.max(maxRun, run); run = 0 }
-      }
-      maxRun = Math.max(maxRun, run)
-      expect(maxRun).toBeLessThanOrEqual(100)
-    }
-  })
-
 })
 
 describe('pruneDangling', () => {

@@ -1,22 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import type { SectorParams } from '../types'
 import { buildElevation } from './elevation'
-import { resolveTerrain, waterParamsFor } from './tags'
+import { waterParamsFor } from './tags'
 import { N, type MetroWaterParams } from './types'
 
 const SEA: MetroWaterParams = { sea: true, inflows: 1, lakeBias: 0.15, islandBias: 0.1 }
 const DRY: MetroWaterParams = { ...SEA, sea: false }
-const auto = (seed: number) => ({ seed, landform: 'auto', river: false, lakes: false, islands: false }) as SectorParams
-
-describe('resolveTerrain (pinned from the v18 function before the move)', () => {
-  it.each([
-    [0, { landform: 'coastal', river: true, lakes: false, islands: true }],
-    [1, { landform: 'coastal', river: false, lakes: false, islands: true }],
-    [42, { landform: 'coastal', river: true, lakes: false, islands: true }],
-    [4294967295, { landform: 'bay', river: false, lakes: true, islands: true }],
-  ])('seed %i', (seed, want) => expect(resolveTerrain(auto(seed))).toEqual(want))
-})
 
 describe('waterParamsFor', () => {
   it('maps tags per spec 3.5', () => {

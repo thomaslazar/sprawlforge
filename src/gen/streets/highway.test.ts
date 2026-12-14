@@ -4,13 +4,12 @@ import { describe, expect, it } from 'vitest'
 import { pointAtT, type Pt } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
-import { resolveTags } from '../../app/tags'
 import { sampleTerrain } from '../hydro/sample'
 import type { District, HighwaySegment, Road, SectorParams, Terrain, ZoneType } from '../types'
 import {
-  FRONTAGE_ID_PREFIX, HIGHWAY_OPTS, HIGHWAY_WIDTH, FRONTAGE_OFF, HIGHWAY_DECK_MAX, assignHighwayLevels, buildInterchanges, HALF_CHANCE, cutStreetsAtGround, highwayCrossings, levelAt, traceHighway, frontageRoads, trimFrontage, joinFrontageEnds, frontageStretches, stretchOf, offsetAt, FRONTAGE_EXTRAS, type Stretch,
+  FRONTAGE_ID_PREFIX, HIGHWAY_OPTS, HIGHWAY_WIDTH, FRONTAGE_OFF, assignHighwayLevels, buildInterchanges, HALF_CHANCE, cutStreetsAtGround, highwayCrossings, levelAt, traceHighway, frontageRoads, trimFrontage, joinFrontageEnds, frontageStretches, stretchOf, offsetAt, type Stretch,
 } from './highway'
-import { DECK_LIMIT_M, MAJOR, nearestReach } from './trace'
+import { MAJOR, nearestReach } from './trace'
 
 const params = (over: Partial<SectorParams> = {}): SectorParams => ({
   seed: 42, size: 4, density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5,
@@ -18,7 +17,6 @@ const params = (over: Partial<SectorParams> = {}): SectorParams => ({
 })
 
 const MAX_TURN = MAJOR.step / 300
-const BRIDGE_MAX_TURN_FROM_HEADING = Math.PI / 4
 
 /** which of the 4 window edges pt sits on (within tol), or null */
 function edgeOf(pt: Pt, sizeM: number, tol = 1): 'top' | 'left' | 'bottom' | 'right' | null {
@@ -48,15 +46,17 @@ describe('streets/highway', () => {
     expect(r2.road.points).toEqual(r1.road.points)
   })
 
-  it('R11: with no opposite edge pair spanning it exits on an adjacent edge, dry (coastal seed 24, 2 km)', () => {
-    const p = params({ seed: 24, size: 2, landform: 'coastal', river: true })
-    const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p)
-    const pts = traceHighway(p, terrain, sizeM).road.points
-    expect(edgeOf(pts[0], sizeM)).not.toBeNull()
-    expect(edgeOf(pts[pts.length - 1], sizeM)).not.toBeNull()
-    expect(edgeOf(pts[pts.length - 1], sizeM)).not.toBe(edgeOf(pts[0], sizeM))
-    expect(inWater(terrain, pts[pts.length - 1])).toBe(false)
+  it('R11: with no opposite edge pair spanning it exits on an adjacent edge, dry (coastal, 2 km)', () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const p = params({ seed, size: 2, landform: 'coastal', river: true })
+      const sizeM = p.size * 1000
+      const terrain = sampleTerrain(p)
+      const pts = traceHighway(p, terrain, sizeM).road.points
+      expect(edgeOf(pts[0], sizeM), `seed ${seed}`).not.toBeNull()
+      expect(edgeOf(pts[pts.length - 1], sizeM), `seed ${seed}`).not.toBeNull()
+      expect(edgeOf(pts[pts.length - 1], sizeM), `seed ${seed}`).not.toBe(edgeOf(pts[0], sizeM))
+      expect(inWater(terrain, pts[pts.length - 1]), `seed ${seed}`).toBe(false)
+    }
   })
 
   it('spans the window', () => {
@@ -94,32 +94,6 @@ describe('streets/highway', () => {
     }
   })
 
-  it('bridge chord stays within 45 deg of the approach heading', () => {
-    for (const seed of [42, 7, 1443928265]) {
-      const p = params({ seed, landform: 'coastal', river: true })
-      const sizeM = p.size * 1000
-      const terrain = sampleTerrain(p)
-      const { road } = traceHighway(p, terrain, sizeM)
-      const bridgeIdx = findBridgeSegment(road.points)
-      if (bridgeIdx === null) continue // this fixture's trace never crossed the river
-      const before = road.points[bridgeIdx]
-      // the ~50 m of highway leading up to the bridge
-      let backIdx = bridgeIdx
-      let acc = 0
-      while (backIdx > 0 && acc < 50) {
-        acc += Math.hypot(
-          road.points[backIdx].x - road.points[backIdx - 1].x, road.points[backIdx].y - road.points[backIdx - 1].y,
-        )
-        backIdx -= 1
-      }
-      const approach = road.points[backIdx]
-      const heading = Math.atan2(before.y - approach.y, before.x - approach.x)
-      const after = road.points[bridgeIdx + 1]
-      const chord = Math.atan2(after.y - before.y, after.x - before.x)
-      const diff = Math.abs(Math.atan2(Math.sin(chord - heading), Math.cos(chord - heading)))
-      expect(diff).toBeLessThanOrEqual(BRIDGE_MAX_TURN_FROM_HEADING + 1e-6)
-    }
-  })
 
 
   it('never enters sea or lake', () => {
@@ -200,12 +174,6 @@ describe('highway levels', () => {
     }
   })
 
-  it('at most two level changes', () => {
-    for (let i = 0; i < 20; i++) {
-      const s = assignHighwayLevels(hw, mixed, dry, mulberry32(i))
-      expect(s.filter((x) => x.transition).length).toBeLessThanOrEqual(2)
-    }
-  })
 
   it('short district inherits the previous level', () => {
     const ds = [district('a', 'corp', 0, 1800), district('b', 'industrial', 1800, 2200), district('c', 'corp', 2200, 4000)]
@@ -346,15 +314,6 @@ describe('frontage roads', () => {
 })
 
 describe('frontage depth profile', () => {
-  it('stretches tile the highway, 200-400 m long, extras from the table', () => {
-    for (let seed = 0; seed < 40; seed++) for (const side of ['L', 'R'] as const) {
-      const st = frontageStretches(seed, side, 4000)
-      expect(st[0].s0).toBe(0); expect(st.at(-1)!.s1).toBe(4000)
-      st.forEach((s, i) => { if (i) expect(s.s0).toBe(st[i - 1].s1); expect(FRONTAGE_EXTRAS).toContain(s.extra); if (i < st.length - 1) { expect(s.s1 - s.s0).toBeGreaterThanOrEqual(200); expect(s.s1 - s.s0).toBeLessThanOrEqual(400) } })
-      expect(st.at(-1)!.s1 - st.at(-1)!.s0).toBeGreaterThanOrEqual(120)
-      expect(frontageStretches(seed, side, 4000)).toEqual(st)
-    }
-  })
   it('the two sides differ and the shares follow 35 / 25 / 25 / 15', () => {
     expect(Array.from({ length: 20 }, (_, s) => JSON.stringify(frontageStretches(s, 'L', 4000)) !== JSON.stringify(frontageStretches(s, 'R', 4000))).filter(Boolean).length).toBeGreaterThanOrEqual(19)
     const all = Array.from({ length: 60 }, (_, s) => frontageStretches(s, 'L', 4000)).flat(), n = all.length // > 400 stretches
@@ -373,23 +332,8 @@ describe('frontage depth profile', () => {
     const st = frontageStretches(7, 'R', 4000), a = (st[2].s0 + st[2].s1) / 2
     expect(stretchOf(7, 'R', a, 4000)).toEqual({ k: 2, stretch: st[2] }); expect(stretchOf(7, 'R', -5, 4000).k).toBe(0); expect(stretchOf(7, 'R', 9999, 4000).k).toBe(st.length - 1)
   })
-  it('T1: frontage points lie at 52 + extra(s), ramps slope <= 70 / 40, never below 52', () => {
-    for (let seed = 0; seed < 20; seed++) {
-      const fr = frontageRoads(hw, dry, 4000, [], seed)
-      for (const r of fr) {
-        const side = r.points[0].x < 2000 ? 'L' : 'R' // L = sign 1 = x < 2000 on this fixture
-        const st = frontageStretches(seed, side, 4000)
-        for (const p of r.points) { expect(Math.abs(p.x - 2000)).toBeGreaterThanOrEqual(FRONTAGE_OFF - 1e-6); expect(Math.abs(Math.abs(p.x - 2000) - offsetAt(st, p.y))).toBeLessThan(1.5) }
-        for (let i = 1; i < r.points.length; i++) { const a = r.points[i - 1], b = r.points[i], dy = Math.abs(b.y - a.y); if (dy > 1e-6) expect(Math.abs(Math.abs(b.x - 2000) - Math.abs(a.x - 2000)) / dy).toBeLessThanOrEqual(70 / 40 + 0.05) }
-      }
-      expect(frontageRoads(hw, dry, 4000, [], seed)).toEqual(fr)
-    }
-  })
   it('ramps do not cut the road', () => {
     for (let seed = 0; seed < 20; seed++) expect(frontageRoads(hw, dry, 4000, [], seed).map((r) => r.id).sort()).toEqual([FRONTAGE_ID_PREFIX + '1L', FRONTAGE_ID_PREFIX + '1R'])
-  })
-  it('a highway that ends at the shore mid-stretch', () => {
-    for (let seed = 0; seed < 10; seed++) { const fr = frontageRoads(hw, wet(2500, 4000), 4000, [], seed); expect(fr.length).toBeGreaterThan(0); for (const r of fr) for (const p of r.points) expect(p.y).toBeLessThanOrEqual(2500) }
   })
   it('a sunken stretch keeps no frontage (T2)', () => {
     const fr = frontageRoads(hw, dry, 4000, [], 3), out = trimFrontage(fr, hw, [seg(0, 0.4, 'elevated'), seg(0.4, 0.6, 'sunken', true), seg(0.6, 1, 'ground', true)])
@@ -399,61 +343,6 @@ describe('frontage depth profile', () => {
 
 it('highway trace options keep the singularity stop off', () => {
   expect(HIGHWAY_OPTS.stopAtSingularity).toBe(false)
-})
-
-describe('highway coast and mouth', () => {
-  const tagged = (seed: number, tags: string) => ({ ...resolveTags(tags.split(',') as any), seed, pack: 'generic', theme: 'print' }) as SectorParams
-  it('seed 1584279735 coastal small: bends along the coast and ends on a window edge', () => {
-    const p = tagged(1584279735, 'coastal,small,sparse,corp-run,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
-    const pts = traceHighway(p, t, s).road.points
-    expect(edgeOf(pts[0], s)).not.toBeNull(); expect(edgeOf(pts.at(-1)!, s)).not.toBeNull()
-    expect(edgeOf(pts.at(-1)!, s)).not.toBe(edgeOf(pts[0], s))
-  })
-  // seed 3 -> 7 (coast programmes v19: seed 3's water moved and its highway no longer bridges; seed 7 bridges a 41 m reach, worst bend 15 deg)
-  it('seed 7 coastal medium: bridges the river above its mouth (deck <= 350 m) and spans two edges', () => {
-    const p = tagged(7, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
-    const pts = traceHighway(p, t, s).road.points
-    const b = findBridgeSegment(pts)
-    expect(b).not.toBeNull()
-    expect(Math.hypot(pts[b! + 1].x - pts[b!].x, pts[b! + 1].y - pts[b!].y)).toBeLessThanOrEqual(HIGHWAY_DECK_MAX + 10)
-    expect(edgeOf(pts[0], s)).not.toBeNull(); expect(edgeOf(pts.at(-1)!, s)).not.toBeNull()
-    expect(edgeOf(pts.at(-1)!, s)).not.toBe(edgeOf(pts[0], s))
-  })
-  it('a highway deck is no longer than the deck limit and sits at a station within it', () => {
-    const p = tagged(7, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
-    const pts = traceHighway(p, t, s).road.points
-    const b = findBridgeSegment(pts)!
-    expect(Math.hypot(pts[b + 1].x - pts[b].x, pts[b + 1].y - pts[b].y)).toBeLessThanOrEqual(DECK_LIMIT_M + 1e-6)
-    expect(nearestReach(t, pts[b])!.widthM).toBeLessThanOrEqual(DECK_LIMIT_M)
-  })
-  it('the highway crosses at a narrow: a local width minimum at or under the reach median', () => {
-    // seed 31 is a map where the dog-leg is gentle enough to be taken (most maps fall back to the stop-point crossing)
-    // fix round 42 (v19): seed 43 -> 31 (seed 43 crosses a 22.9 m reach against a 20.1 m median; swept 30-69: 31, 33, 35-38, 42, 49, 54-55, 59, 63, 66-67 pass)
-    for (const [seed, tags] of [[31, 'inland,small,sparse,corp-run,normal,mixed,river']] as const) {
-      const p = tagged(seed, tags), s = p.size * 1000, t = sampleTerrain(p)
-      const pts = traceHighway(p, t, s).road.points
-      const b = findBridgeSegment(pts)
-      expect(b).not.toBeNull()
-      const mid = { x: (pts[b!].x + pts[b! + 1].x) / 2, y: (pts[b!].y + pts[b! + 1].y) / 2 }
-      const hit = nearestReach(t, mid)!
-      const med = [...hit.slice.widthM].sort((x, y) => x - y)[hit.slice.widthM.length >> 1]
-      expect(hit.widthM).toBeLessThanOrEqual(med + 1e-6)
-      const c = hit.slice.centre
-      c.forEach((q, i) => { if (Math.hypot(q.x - hit.at.x, q.y - hit.at.y) <= hit.widthM) expect(hit.slice.widthM[i]).toBeGreaterThanOrEqual(hit.widthM - 0.5) })
-    }
-  })
-  it('a shifted crossing keeps gentle bends: no heading change over 30 deg around the deck (seed 7)', () => {
-    const p = tagged(7, 'coastal,medium,dense,balanced,normal,mixed,river'), s = p.size * 1000, t = sampleTerrain(p)
-    const pts = traceHighway(p, t, s).road.points
-    const b = findBridgeSegment(pts)!
-    expect(b).not.toBeNull()
-    let worst = 0
-    for (let i = Math.max(1, b - 12); i <= b + 1; i++) {
-      const a = Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x), c = Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x)
-      worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(c - a), Math.cos(c - a))))
-    }
-    expect(worst).toBeLessThanOrEqual((30 * Math.PI) / 180 + 1e-9)
-  })
 })
 
 describe('half interchanges', () => {

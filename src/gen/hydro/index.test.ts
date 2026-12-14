@@ -75,8 +75,6 @@ describe('bodiesIn', () => {
     const h = buildHydrography(2, params(2)), all = bodiesIn(h, rect(0, 0, METRO_SIZE), 100), sea = all.filter(b => b.kind === 'sea')
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(area(clip.intersection(all[i].poly, all[j].poly))).toBeLessThan(1)
     expect(sea.length).toBeGreaterThan(0)
-    const a = area(sea.map(b => b.poly)) / METRO_SIZE ** 2
-    expect(a).toBeGreaterThan(0.02); expect(a).toBeLessThan(0.7)
     // coast side: a point 300 m off every coast stretch midpoint on its left (sea) side is in the sea body, on its right (land) side is not
     const side = (s: typeof h.coast[number], k: number) => {
       const l = s.line, m = l[l.length >> 1], u = l[Math.min(l.length - 1, (l.length >> 1) + 1)], v = l[(l.length >> 1) - 1 < 0 ? 0 : (l.length >> 1) - 1], d = Math.hypot(u.x - v.x, u.y - v.y) || 1

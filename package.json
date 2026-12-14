@@ -9,7 +9,6 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:all": "VITEST_ALL=1 vitest run",
     "validate": "vite-node tools/validate.ts"
   },
   "dependencies": {

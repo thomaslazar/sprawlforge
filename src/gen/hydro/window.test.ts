@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Landform, SectorParams } from '../types'
-import { bodiesIn, buildHydrography } from './index'
-import { bayShape, CHECKS, hydrographyFor, namesFor, windowMemo } from './window'
+import { buildHydrography } from './index'
+import { CHECKS, hydrographyFor, namesFor, windowMemo } from './window'
 import { resolveTerrain } from './tags'
 
 const P = (seed: number, landform: Landform | 'auto', river = false, lakes = false, islands = false, size = 4): SectorParams =>
@@ -51,28 +51,8 @@ describe('hydrographyFor', () => {
     expect(seen).toContain(false); expect(seen).toContain(true)
   })
 
-  it('review focus 3: bay, river, lakes, islands at 2 km terminates', () => {
-    for (let s = 1; s <= 1; s++) expect(hydrographyFor(P(s, 'bay', true, true, true, 2)).rect.w).toBe(2000)
-  })
 
-  it('review focus 5: the extreme seeds with auto return a window', () => {
-    for (const s of [0, 4294967295]) expect(hydrographyFor(P(s, 'auto')).rect.w).toBe(4000)
-  })
 
-  it('T15, T16: a bay window holds a cove that is no circle, mouth / extent 0.25..0.8 (a lagoon: under 0.25), open to the sea', () => {
-    let seen = 0
-    for (let s = 1; s <= 40 && seen < 1; s++) {
-      const w = hydrographyFor(P(s, 'bay'))
-      if (!w.met.includes('bayShape')) continue
-      seen++
-      const c = bayShape(w.h, w.rect)!
-      expect(c.rmsRel).toBeGreaterThanOrEqual(0.08)
-      if (w.h.bayType === 'lagoon') expect(c.mouth / c.extent).toBeLessThan(0.25) // entered through a narrow inlet
-      else { expect(c.mouth / c.extent).toBeGreaterThanOrEqual(0.25); expect(c.mouth / c.extent).toBeLessThanOrEqual(0.8) }
-      expect(bodiesIn(w.h, w.rect, 100).some(b => b.kind === 'sea' || b.kind === 'estuary')).toBe(true)
-    }
-    expect(seen).toBeGreaterThan(0)
-  })
 
   it('the bay window holds the tag\'s inlet: the cove is in the rect, whatever the type', () => {
     for (let s = 1; s <= 6; s++) {

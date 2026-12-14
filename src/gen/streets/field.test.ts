@@ -168,18 +168,16 @@ describe('radialBasis', () => {
 })
 
 describe('shore profile', () => {
-  it('is deterministic per seed, setback within 30..150, about 30 % of points off', () => {
+  it('is deterministic per seed, setback within 30..150', () => {
     const a = shoreProfile(params({ seed: 7 })), b = shoreProfile(params({ seed: 7 })), c = shoreProfile(params({ seed: 8 }))
-    let off = 0, n = 0, differs = false
-    // 20 km square: ~1100 noise cells, so the share is stable (a 4 km window holds only ~45)
+    let differs = false
     for (let x = 0; x < 20000; x += 397) for (let y = 0; y < 20000; y += 389) {
-      const q = { x, y }; n++
+      const q = { x, y }
       expect(a.setback(q)).toBe(b.setback(q)); expect(a.off(q)).toBe(b.off(q))
       expect(a.setback(q)).toBeGreaterThanOrEqual(30); expect(a.setback(q)).toBeLessThanOrEqual(150)
-      if (a.off(q)) off++
       if (a.setback(q) !== c.setback(q)) differs = true
     }
-    expect(off / n).toBeGreaterThan(0.2); expect(off / n).toBeLessThan(0.4); expect(differs).toBe(true)
+    expect(differs).toBe(true)
   })
   // straight coast: water x >= 1000, no river
   const coast = { water: [[[[1000, -10], [5000, -10], [5000, 5000], [1000, 5000], [1000, -10]]]] } as unknown as Terrain

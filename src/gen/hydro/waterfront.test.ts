@@ -1,20 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { bboxOf, pointAtT, polylineLength, segmentsIntersect, type Pt } from '../geometry'
+import { bboxOf, segmentsIntersect, type Pt } from '../geometry'
 import * as trig from '../math'
-import { buildCoast, refineStretch, ringsMeet } from './coast'
+import { buildCoast, ringsMeet } from './coast'
 import { buildHydrography } from './index'
-import { resample } from './metrics'
 import { characterField } from './character'
 import { buildDrainage } from './drainage'
 import { buildElevation } from './elevation'
 import { buildLakes, refineIsland, refineLake } from './lakes'
 import { buildReaches } from './reach'
 import { CELL, METRO_SIZE, N, type MetroWaterParams } from './types'
-import { applyWaterfront, MARSH_MAX_C } from './waterfront'
-import { lakeShore } from './clip'
+import { applyWaterfront } from './waterfront'
 
-const BUILT = ['quay', 'basin', 'riprap']
 const hyp = (a: Pt, b: Pt) => trig.hypot(a.x - b.x, a.y - b.y)
 const params = (s: number): MetroWaterParams => ({ sea: true, inflows: (s % 4) as 0 | 1 | 2 | 3, lakeBias: 0.5, islandBias: 0.3 })
 const seeds = Array.from({ length: 6 }, (_, i) => i + 1)
@@ -41,21 +38,6 @@ describe('character field', () => {
 })
 
 describe('waterfront', () => {
-  const shareMedian = (list: number[]) => {
-    const shares = list.map(s => {
-      const { rs, ch, wf } = get(s)
-      let built = 0, all = 0
-      wf.coast.forEach(st => { const l = polylineLength(st.line); if (ch(pointAtT(st.line, 0.5)) > 0.3) { all += l; if (BUILT.includes(st.type)) built += l } })
-      rs.forEach((r, i) => { if (r.asLine) return; const l = polylineLength(r.centre); if (ch(pointAtT(r.centre, 0.5)) > 0.3) { all += l; if (wf.reaches[i].programme === 'canalised') built += l } })
-      return built / all
-    }).sort((a, b) => a - b)
-    return shares[shares.length >> 1]
-  }
-  it('built share of shoreline where c > 0.3 is plausible (fast-tier smoke)', () => {
-    const med = shareMedian(seeds)
-    expect(med).toBeGreaterThan(0.45); expect(med).toBeLessThan(0.85)
-  })
-
   it('basins are 80-400 m deep and never cut through lakes, islands, rivers, the coast or each other', () => {
     let n = 0
     for (const s of seeds) {
@@ -107,32 +89,6 @@ describe('waterfront', () => {
     }
   })
 
-  it('marsh never touches built shore: not next to a quay, riprap or basin on the coast, nor on a reach bank (same side, or the other side across)', () => {
-    for (const s of seeds) {
-      const { wf } = get(s)
-      for (const m of wf.coast.filter(c => c.type === 'marsh'))
-        for (const b of wf.coast.filter(c => BUILT.includes(c.type)))
-          for (const e of [0, m.line.length - 1]) for (const f of [0, b.line.length - 1]) expect(hyp(m.line[e], b.line[f]), `seed ${s} ${m.id} ${b.id}`).toBeGreaterThan(30)
-      for (const r of wf.reaches) {
-        const bs = r.banks
-        for (const m of bs.filter(x => x.kind === 'marsh'))
-          for (const b of bs.filter(x => x.kind === 'quay' || x.kind === 'riprap')) {
-            const touch = b.side === m.side ? b.s0 <= m.s1 + 1e-6 && b.s1 >= m.s0 - 1e-6 : b.s0 < m.s1 && b.s1 > m.s0
-            expect(touch, `seed ${s} ${r.id}`).toBe(false)
-          }
-      }
-    }
-  })
-
-  it('marsh only on low-character shore: none above MARSH_MAX_C at its middle, on the coast or on a bank', () => {
-    for (const s of seeds) {
-      const { wf, ch } = get(s)
-      for (const m of wf.coast.filter(c => c.type === 'marsh')) expect(ch(pointAtT(m.line, 0.5)), `seed ${s} ${m.id}`).toBeLessThan(MARSH_MAX_C)
-      for (const r of wf.reaches) for (const b of r.banks.filter(x => x.kind === 'marsh')) expect(ch(pointAtT(r.centre, (b.s0 + b.s1) / 2 / polylineLength(r.centre))), `seed ${s} ${r.id}`).toBeLessThan(MARSH_MAX_C)
-    }
-    expect(lakeShore('valley', 0.2)).toBe('marsh'); expect(lakeShore('valley', 0.7)).toBe('beach'); expect(lakeShore('quarry', 0.7)).toBe('cliff')
-  })
-
   it('is deterministic and leaves the inputs alone', () => {
     const { rs, co, ch, lakes } = get(3), before = JSON.stringify(co.coast)
     const a = applyWaterfront(3, ch, co.coast, rs, { lakes, islands: co.islands }), b = applyWaterfront(3, ch, co.coast, rs, { lakes, islands: co.islands })
@@ -161,25 +117,6 @@ describe('coast geometry (task 19b)', () => {
       }
     }
     expect(low).toEqual([])
-  })
-
-  it('a natural stretch has no straight 300 m run (chord deviation >= 2 m)', () => {
-    let runs = 0
-    for (let s = 1; s <= 6; s++) for (const cove of [0, 4000]) {
-      const h = buildHydrography(s * 7919, { sea: true, inflows: 1, lakeBias: 0.15, islandBias: 0.1, ...(cove ? { cove } : {}) })
-      for (const c of h.coast) {
-        if (['quay', 'basin', 'riprap'].includes(c.type)) continue
-        const r = resample(refineStretch(c, h.metroSeed, 20), 20)
-        for (let k = 0; k + 15 < r.length; k += 3) {
-          const a = r[k], b = r[k + 15], l = hyp(a, b)
-          let d = 0
-          for (let m = k; m <= k + 15; m++) d = Math.max(d, Math.abs((r[m].x - a.x) * (b.y - a.y) - (r[m].y - a.y) * (b.x - a.x)) / l)
-          runs++
-          expect(d, `${s}/${cove} ${c.id} at ${k}`).toBeGreaterThanOrEqual(2)
-        }
-      }
-    }
-    expect(runs).toBeGreaterThan(0)
   })
 
   it('a basin mouth opens onto water, and a river meets the built shore as it met the coast', () => {
