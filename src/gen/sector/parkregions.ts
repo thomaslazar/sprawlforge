@@ -1,5 +1,5 @@
 import { difference, inflate, intersection, stroke, union, type Polygon, type Ring } from '../clip'
-import { bboxOf, distToPolyline, nearestOnPolyline, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, slicePolyline, type Pt } from '../geometry'
+import { bboxOf, distToPolyline, nearestOnPolyline, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, simplifyPolyline, slicePolyline, type Pt } from '../geometry'
 import { HIGHWAY_WIDTH } from '../streets/join'
 import { domainWarp2D, fractalNoise2D } from '../noise'
 import { hashSeed, mulberry32, type Rng } from '../rng'
@@ -187,5 +187,54 @@ export function cutFacesByParks<F extends { poly: Pt[]; footprint: Pt[] }>(faces
       ext = union(ext, ...slits, ...filled)
     }
     return [f] // shortcut: a hole or wedge the repairs missed leaves the face uncut, region unused there
+  })
+}
+
+const TRIM_STEP_M = 2, TRIM_KEEP_M = 7, TRIM_MIN_M = 8
+/** R21's slack: a street may stand this far (m) past its half width inside a park block */
+const KERB_M = 1
+/**
+ * Street ends poking into a park block (R21) are cut back to the block edge: from each end, every stretch deeper than TRIM_KEEP_M inside a block goes;
+ * a street left under TRIM_MIN_M, or wholly inside, is dropped. Only dangling ends can lie in a block (a block is a face, no street runs through it).
+ */
+export function trimStreetsInParks<R extends { class: string; points: Pt[] }>(streets: R[], blocks: Pt[][]): R[] {
+  if (!blocks.length) return streets
+  const boxes = blocks.map((b) => ({ b, box: bboxOf(b), edge: [...b, b[0]] }))
+  const deep = (p: Pt) => boxes.some(({ b, box, edge }) => p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h && pointInRings(p, [b]) && distToPolyline(p, edge) > TRIM_KEEP_M)
+  return streets.flatMap((r) => {
+    if (r.class !== 'street' || r.points.length < 2) return [r]
+    const first = r.points[0], last = r.points[r.points.length - 1]
+    if (!deep(first) && !deep(last)) return [r]
+    const d: Pt[] = [r.points[0]]
+    for (let i = 0; i + 1 < r.points.length; i++) {
+      const a = r.points[i], c = r.points[i + 1], n = Math.max(1, Math.ceil(trig.hypot(c.x - a.x, c.y - a.y) / TRIM_STEP_M))
+      for (let k = 1; k <= n; k++) d.push({ x: a.x + ((c.x - a.x) * k) / n, y: a.y + ((c.y - a.y) * k) / n })
+    }
+    let s = 0, e = d.length - 1
+    if (deep(d[0])) while (s < e && deep(d[s])) s++
+    if (deep(d[e])) while (e > s && deep(d[e])) e--
+    const cut = simplifyPolyline(d.slice(Math.max(0, s - 1), Math.min(d.length, e + 2)), 0.05)
+    return cut.length < 2 || polylineLength(cut) < TRIM_MIN_M ? [] : [{ ...r, points: cut }]
+  })
+}
+
+/**
+ * A park block where a street still lies inside it past its half width plus a metre (a face edge that sits over the street at a neck of the face) is cut back
+ * from that street: the street's corridor leaves the block. Returns the blocks whole where no street is inside.
+ */
+export function carveParkBlocks<B extends { style: string; poly: Pt[]; footprint: Pt[] }>(blocks: B[], streets: Array<{ class: string; points: Pt[]; width: number }>): B[] {
+  const ss = streets.filter((r) => r.class === 'street' && r.points.length > 1).map((r) => ({ r, box: bboxOf(r.points) }))
+  return blocks.map((b) => {
+    if (b.style !== 'park') return b
+    const bb = bboxOf(b.footprint), edge = [...b.footprint, b.footprint[0]]
+    const hit = ss.filter(({ r, box }) => box.x <= bb.x + bb.w && bb.x <= box.x + box.w && box.y <= bb.y + bb.h && bb.y <= box.y + box.h && r.points.some((p, i) => {
+      const q = r.points[i + 1] ?? p, n = Math.max(1, Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / 2))
+      return Array.from({ length: n }, (_, k) => ({ x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n })).some((c) => pointInRings(c, [b.footprint]) && distToPolyline(c, edge) > r.width / 2 + KERB_M)
+    }))
+    if (!hit.length) return b
+    const rest = largest(difference([toRing(b.footprint)], ...hit.map(({ r }) => stroke(toRing(r.points), r.width / 2 + KERB_M + 0.5))))
+    if (!rest) return b
+    const ring = fromRing(rest)
+    return { ...b, poly: ring, footprint: ring }
   })
 }

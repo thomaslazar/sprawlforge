@@ -1,5 +1,6 @@
 import { ringArea, ringCentroid, type Pt } from '../geometry'
 import type { SectorModel } from '../types'
+import { slabDetails } from '../lots/zeilen'
 
 /**
  * The sector generates past its window by OVERSCAN on every side and crops after, so the window edge is
@@ -43,7 +44,13 @@ export function cropToWindow(m: SectorModel, sizeM: number, pad: number): Sector
   }
   const blocks = s.blocks.filter((b) => hits(b.footprint, sizeM))
   const blockIds = new Set(blocks.map((b) => b.id))
-  const buildings = s.buildings.filter((b) => blockIds.has(b.blockId))
+  // the shift moves a slab's edge by an ulp: an edge of 20 m times n then counts a stair fewer than the details laid for it, so a slab whose count differs is laid again on its final footprint
+  const restair = (b: SectorModel['buildings'][number]) => {
+    if (!b.details?.length || b.entrance === undefined || !(b.shape === 'A3' || b.shape === 'A24' || b.shape === 'A25')) return b
+    const d = slabDetails(b.footprint, b.shape, b.entrance)
+    return d.length === b.details.length ? b : { ...b, details: d }
+  }
+  const buildings = s.buildings.filter((b) => blockIds.has(b.blockId)).map(restair)
   const buildingIds = new Set(buildings.map((b) => b.id)), allIds = new Set(s.buildings.map((b) => b.id))
   // a label sits over the district's blocks in the window; one with less than LABEL_M2 of them shows none
   const inside = (p: Pt) => p.x >= 0 && p.y >= 0 && p.x <= sizeM && p.y <= sizeM

@@ -4,7 +4,7 @@ import type { Furniture, ParkRegion, Road } from '../../types'
 
 /** a part of the region cut by a road counts as a park of its own from this area (m2) */
 const PART_M2 = 10_000
-const STEP_M = 8, REACH_M = 30, DECK_WIDTH_M = 3
+const STEP_M = 8, REACH_M = 30, OVERHANG_M = 4, DECK_WIDTH_M = 5
 
 /**
  * Where a road cuts a region of size city or neighbourhood into at least two parts of PART_M2 each, one crossing per road: a `footbridge` at the
@@ -31,7 +31,7 @@ export function crossings(region: Pick<ParkRegion, 'ring' | 'size'>, roads: Road
         const end = (side: number) => {
           for (let d = road.width / 2 + 1; d <= road.width / 2 + REACH_M; d += 1.5) {
             const q = { x: c.x - uy * d * side, y: c.y + ux * d * side }, l = lotAt(q)
-            if (l) return { q: { x: q.x - uy * 1.5 * side, y: q.y + ux * 1.5 * side }, l }
+            if (l && lotAt({ x: q.x - uy * OVERHANG_M * side, y: q.y + ux * OVERHANG_M * side })) return { q: { x: q.x - uy * OVERHANG_M * side, y: q.y + ux * OVERHANG_M * side }, l }
           }
         }
         const ea = end(1), eb = end(-1)

@@ -334,6 +334,11 @@ statement).
   the open green between zeilen slabs. Rule of thumb: if it renders
   green, it may hold trees, water features and paths (with the usual
   variety, not one recipe per green).
+- **Latent lot bugs a re-roll exposed (parks task 7).** (1) A `plaza` lot with a
+  `driveway` layout in a shophouse block overlapped four A15/A1 buildings by 14-129 m2
+  (`buildings.test.ts` planned, "lots off buildings"); it went quiet when faces were no
+  longer left uncut, the layout is not fixed. (2) Remainder blocks beside a park region
+  (a `rows` block cut by a region, wedge-shaped) stay unbuilt: pale empty areas on the map.
 
 ## Transit round (user, 2026-10-15) — next pass after the building pass
 

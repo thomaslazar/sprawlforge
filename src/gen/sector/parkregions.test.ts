@@ -4,7 +4,7 @@ import { distToPolyline, pointInRings, ringArea, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { REF, sector } from '../../test/sector.mjs'
 import { inWater } from './bridges'
-import { cutFacesByParks, parkRegions } from './parkregions'
+import { cutFacesByParks, parkRegions, carveParkBlocks, trimStreetsInParks } from './parkregions'
 import type { District, SectorParams, Terrain } from '../types'
 
 const sq = (x: number, y: number, s: number): Pt[] => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }]
@@ -68,6 +68,36 @@ describe('cutFacesByParks', () => {
   it('turns a face the region nearly covers into one park block', () => {
     const out = cutFacesByParks([face], [{ id: 'PK1', ring: sq(-20, -20, 436), size: 'city' }], () => false)
     expect(out.map((f) => !!f.park)).toEqual([true])
+  })
+})
+
+describe('trimStreetsInParks', () => {
+  const block = sq(100, 100, 200)
+  const st = (points: Pt[]) => ({ class: 'street', points })
+  it('cuts a dead end back to the block edge', () => {
+    const [r] = trimStreetsInParks([st([{ x: 0, y: 200 }, { x: 250, y: 200 }])], [block])
+    const end = r.points[r.points.length - 1]
+    expect(end.x).toBeGreaterThan(95)
+    expect(end.x).toBeLessThan(110)
+  })
+  it('keeps a street on the block edge and one outside, drops one wholly inside', () => {
+    const edge = st([{ x: 0, y: 103 }, { x: 400, y: 103 }]), out = st([{ x: 0, y: 50 }, { x: 400, y: 50 }])
+    expect(trimStreetsInParks([edge, out], [block])).toEqual([edge, out])
+    expect(trimStreetsInParks([st([{ x: 150, y: 200 }, { x: 250, y: 200 }])], [block])).toEqual([])
+  })
+})
+
+describe('carveParkBlocks', () => {
+  const blk = (style: string) => ({ style, poly: sq(100, 100, 200), footprint: sq(100, 100, 200) })
+  // a street whose line runs 8 m inside the block's bottom edge
+  const st = { class: 'street', width: 9, points: [{ x: 0, y: 108 }, { x: 400, y: 108 }] }
+  it('cuts a street corridor out of a park block, leaves other blocks and clear streets alone', () => {
+    const [p] = carveParkBlocks([blk('park')], [st])
+    expect(Math.min(...p.footprint.map((q) => q.y))).toBeGreaterThan(108 + 4.5)
+    const other = blk('rows')
+    expect(carveParkBlocks([other], [st])[0]).toBe(other)
+    const far = { ...st, points: [{ x: 0, y: 50 }, { x: 400, y: 50 }] }, whole = blk('park')
+    expect(carveParkBlocks([whole], [far])[0]).toBe(whole)
   })
 })
 

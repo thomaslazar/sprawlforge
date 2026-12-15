@@ -191,6 +191,8 @@ function renderFurniture(model: SectorModel, theme: Theme, out: string[], keep: 
     const a = `data-furniture="${kind}" data-count="${fs.length}"`
     if (kind === 'path' || kind === 'stream' || kind === 'footbridge' || kind === 'underpass') {
       const stroke = kind === 'stream' ? theme.waterRiver : kind === 'path' ? c.path : kind === 'footbridge' ? c.footbridge : theme.building.stroke
+      // a deck has an edge: a darker casing under its surface
+      if (kind === 'footbridge') for (const w of new Set(fs.map((f) => f.width ?? 2))) out.push(`<path ${a} d="${line(fs.filter((f) => (f.width ?? 2) === w))}" fill="none" stroke="${theme.building.stroke}" stroke-width="${n(w + 1.6)}"/>`)
       for (const w of new Set(fs.map((f) => f.width ?? 2))) out.push(`<path ${a} d="${line(fs.filter((f) => (f.width ?? 2) === w))}" fill="none" stroke="${stroke}" stroke-width="${n(w)}"/>`)
       continue
     }

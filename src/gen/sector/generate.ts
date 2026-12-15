@@ -26,7 +26,7 @@ import { difference, intersection } from '../clip'
 import { clearShore } from './shoreclear'
 import { dryRuns, inWater, landM2 as landM2Of, markWetSpans, nearWater } from './bridges'
 import { streetWaterAnchor, traceRoads, type ReserveParks } from './streets'
-import { cutFacesByParks, parkRegions } from './parkregions'
+import { cutFacesByParks, carveParkBlocks, parkRegions, trimStreetsInParks } from './parkregions'
 import { assignZones } from './zoning'
 import * as trig from '../math'
 
@@ -136,8 +136,6 @@ const MAX_BLOCK_M2 = 60000
 /** an infill end on a face ring rests this far (m) off the road's centre line: the road's half width + SIDEWALK, what the junction tests (6 m) call joined */
 const RING_OFFSET_M = 6
 const INFILL_PASSES = 3
-/** a street point this far (m) inside a face is an end poking into it */
-const DEAD_END_M = 7
 
 /** a polyline touches a core ring: probed every 10 m, so a small plaza between two probes is not missed (S623 on 1261052327 crossed ARC2 between probes 84 m apart) */
 export function touchesCore(pts: Pt[], cores: Pt[][]): boolean {
@@ -531,11 +529,12 @@ export function lotStageInputs(params: SectorParams) {
   const infillKept = prunedStreets.filter((r) => infillIds.has(r.id.split('-')[0]))
   // R38: a district ground claims its blocks and clears its streets before anything is laid on them
   const centres = [...arcologies.map((a) => a.center), ...megablocks.map((m) => m.center)]
-  // a face a street end pokes into stays whole (cut, its park part would hold the street: R21)
-  const streetPts = prunedStreets.flatMap((r) => r.points)
-  const deadEnd = (f: { footprint: Pt[] }) => { const b = bboxOf(f.footprint), edge = [...f.footprint, f.footprint[0]]; return streetPts.some((p) => p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h && pointInRings(p, [f.footprint]) && distToPolyline(p, edge) > DEAD_END_M) }
-  let rawBlocks = cutNestedBlocks(toBlocks(cutFacesByParks(faces, parks, (f) => centres.some((c) => pointInRings(c, [f.footprint])) || deadEnd(f)), districts))
-  let minorKept = [...minor, ...infillKept]
+  const cut = toBlocks(cutFacesByParks(faces, parks, (f) => centres.some((c) => pointInRings(c, [f.footprint]))), districts)
+  let rawBlocks = cutNestedBlocks(cut)
+  // a street end poking into a park block is cut back to its edge (R21)
+  const parkRings = rawBlocks.filter((b) => b.style === 'park').map((b) => b.footprint)
+  let minorKept = trimStreetsInParks([...minor, ...infillKept], parkRings)
+  rawBlocks = carveParkBlocks(rawBlocks, minorKept)
   const arcs = arcologies.map((a) => {
     const r = claimGround(a, rawBlocks, districts, minorKept)
     rawBlocks = r.blocks; minorKept = r.streets
