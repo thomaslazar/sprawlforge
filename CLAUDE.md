@@ -40,19 +40,18 @@ See `docs/specs/` for design docs.
   change that adds or alters UI behavior extends `tools/uicheck/`
   (headless Playwright pass) in the same task. Unit tests alone never
   verify a UI feature.
-- **uicheck cadence (user, 2026-10-16):** run it once per branch, right
-  before asking for the merge, and once whenever a new scene is written.
-  Do not run it for fix rounds or non-UI commits in between; unit tests
-  and `tsc` still run every step.
-- Look at the uicheck screenshots; don't just trust the exit code.
-- **Test tiers.** `npm test` is the dev loop: ~2 min warm, ~5 min after a
-  generator edit (devcontainer). `npm run test:all` (CI, pre-merge) runs
-  everything. Tests get sectors through `src/test/sector.mjs` `sector()`,
-  never `generateSector` (except determinism checks): it caches maps on
-  disk keyed by the generator source, and in the fast tier allows only the
-  `REF` maps. A test that needs another map, a seed sweep or more than ~1 s
-  is `it.skipIf(!FULL)`; a universal invariant runs over `REF` maps in the
-  fast tier and its pinned maps in the full tier.
+- **uicheck is "does the app work"** (loads, controls, export, phone tap),
+  not map looks. Run it once per branch, right before asking for the merge,
+  and once whenever a new scene is written; not for fix rounds. Look at the
+  screenshots; don't just trust the exit code.
+- **Tests assert structural rules or logic, never pins or looks.** Map-wide
+  rules live in `src/gen/validate/` (`validate(map)`, one file per rule);
+  bug fixes get a fixture test on a hand-built minimal input. No block/lot
+  ids, exact counts, hashes or feature-chosen seeds in tests. `npm test`
+  (~4 min) also validates 1 fresh random map; CI validates 12 (2 and 4 km).
+  A failure prints its replay line: `npm run validate -- --seed N --size S
+  --tags a,b` (or `--seeds 30` for a sweep). `?debug=1` marks violations in
+  the app. There is no FULL tier and no `test:all`.
 - **Lot-stage bugs: replay the block.** `replay(params, ['B0202', ...])`
   (`src/test/sector.mjs`) re-runs only the lot stage for those blocks
   (~1 s) on cached stage inputs that survive edits under `src/gen/lots`.
