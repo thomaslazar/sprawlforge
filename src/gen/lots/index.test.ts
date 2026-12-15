@@ -323,10 +323,15 @@ describe('arcology ground beside a road that crosses it', () => {
 describe('green context', () => {
   it('every green lot has one, and each stage shows up over the REF maps', () => {
     const seen = new Set<string>()
-    for (const id of Object.keys(REF)) for (const l of sector(REF[id as keyof typeof REF]).lots) {
+    for (const id of Object.keys(REF)) {
+     const m = sector(REF[id as keyof typeof REF]), styleOf = new Map(m.blocks.map((b: { id: string; style: string }) => [b.id, b.style]))
+     for (const l of m.lots) {
       if (l.kind !== 'green') continue
+      // a clinic, market or temple lawn is not a park (only a park block is)
+      if (styleOf.get(l.blockId) === 'landmark') expect(l.green).not.toBe('park')
       expect(l.green, `REF.${id} ${l.id}`).toBeDefined()
       seen.add(l.green!)
+     }
     }
     for (const c of ['park', 'slab', 'arcology', 'open']) expect(seen.has(c), c).toBe(true)
   }, 180_000)

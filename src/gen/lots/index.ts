@@ -24,7 +24,7 @@ import { nearestT, stretchOf } from '../streets/highway'
 import { BEACH_CLEAR, SETBACK, streamClear, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
 import * as trig from '../math'
 
-const GREEN_OF: Partial<Record<BlockStyle, GreenContext>> = { park: 'park', landmark: 'park', zeilen: 'slab', arcology: 'arcology' }
+const GREEN_OF: Partial<Record<BlockStyle, GreenContext>> = { park: 'park', zeilen: 'slab', arcology: 'arcology' }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 /** the lot holds the footprint: corners on it or in it, and no inlet of the ring biting into the footprint between them (seed 21206494 BLD0169: water under a building) */
