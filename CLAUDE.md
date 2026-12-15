@@ -36,6 +36,10 @@ See `docs/specs/` for design docs.
   `main`.
 
 ## Testing
+- **Read `docs/TESTING.md` before writing, fixing or deleting any test.**
+  It is binding: what may be tested, where a check goes, error vs warn,
+  what to do when a random map fails. Never re-pin a value a generator
+  change moved.
 - **UI feature testing is part of development, not an afterthought.** Any
   change that adds or alters UI behavior extends `tools/uicheck/`
   (headless Playwright pass) in the same task. Unit tests alone never
