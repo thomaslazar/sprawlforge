@@ -62,16 +62,25 @@ export function buildPlanarGraph(roads: Road[], boundaries: Pt[][], snapTol = 5)
   return weldGraph(roads, boundaries, snapTol).graph
 }
 
+/** longest cut (m) a chamfered hairpin corner is moved off its vertex */
+const CHAMFER_M = 6
 const HAIRPIN_COS = -0.1736 // cos 100 deg: a sharper turn than the no-hairpin bound
 
-/** removes, in place, every vertex between two equal ones (the walk out to a dead-end graph vertex and back: S216 on S2982258224, v19) and a short near-reversal; chains a-b-c-b-a collapse to a */
-export function dropOutAndBack(all: Pt[]): Pt[] {
+/** removes, in place, every vertex between two equal ones (the walk out to a dead-end graph vertex and back: S216 on S2982258224, v19) and a short near-reversal; chains a-b-c-b-a collapse to a. A hairpin with both legs long is chamfered into two bends, unless its corner is in `junctions` (another street meets it: it stays put). */
+export function dropOutAndBack(all: Pt[], junctions?: Set<string>): Pt[] {
   for (let i = 1; i + 1 < all.length;) {
     const a = all[i - 1], b = all[i], c = all[i + 1]
     if (a.x === c.x && a.y === c.y) { all.splice(i, 2); i = Math.max(1, i - 1); continue }
     // a short stub that turns back on itself (a turn over 100 deg, the no-hairpin bound, with one leg under 15 m: S195 on S2982258224, S136 on S3017268931, S047 on S2982258224 beside A013) is cut off at its base
     const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y, lu = trig.hypot(ux, uy), lv = trig.hypot(vx, vy)
-    if (Math.min(lu, lv) < 15 && ux * vx + uy * vy < HAIRPIN_COS * lu * lv) { all.splice(i, 1); i = Math.max(1, i - 1) } else i++
+    if (ux * vx + uy * vy < HAIRPIN_COS * lu * lv) {
+      if (Math.min(lu, lv) < 15) { all.splice(i, 1); i = Math.max(1, i - 1); continue }
+      if (junctions?.has(`${b.x},${b.y}`)) { i++; continue }
+      // both legs long (S122 on 140004095): bend the corner in two, each bend under 90 deg, at most CHAMFER_M off the vertex
+      const d = Math.min(CHAMFER_M, lu / 3, lv / 3)
+      all.splice(i, 1, { x: b.x - (ux / lu) * d, y: b.y - (uy / lu) * d }, { x: b.x + (vx / lv) * d, y: b.y + (vy / lv) * d })
+      i += 2
+    } else i++
   }
   return all
 }
@@ -84,11 +93,20 @@ export function dropOutAndBack(all: Pt[]): Pt[] {
  */
 export function snapStreets(roads: Road[], boundaries: Pt[][], snapTol = 5): Road[] {
   const { graph, seqOf, expand, link, onRing } = weldGraph(roads, boundaries, snapTol)
+  // a vertex another edge meets (or a ring weld) is a junction: moving it would detach that street
+  const deg = new Map<number, number>()
+  for (const e of graph.edges) for (const v of [e.a, e.b]) deg.set(v, (deg.get(v) ?? 0) + 1)
+  const junctions = new Set<string>()
+  for (const [v, d] of deg) if (d > 2) junctions.add(`${graph.vertices[v].x},${graph.vertices[v].y}`)
   return roads.map((r) => {
     const seq = seqOf.get(r)
     if (r.class !== 'street' || !seq) return r
     // (vertex, the street's own point when it welded onto a ring: the street keeps it)
-    const own = (i: number): Pt => (onRing.has(seq[i]) ? r.points[i] : graph.vertices[seq[i]])
+    const own = (i: number): Pt => {
+      if (!onRing.has(seq[i])) return graph.vertices[seq[i]]
+      junctions.add(`${r.points[i].x},${r.points[i].y}`)
+      return r.points[i]
+    }
     const pts: Pt[] = [own(0)]
     for (let i = 1; i < seq.length; i++) {
       for (const v of expand(seq[i - 1], seq[i]).slice(1, -1)) if (!onRing.has(v)) pts.push(graph.vertices[v])
@@ -105,7 +123,7 @@ export function snapStreets(roads: Road[], boundaries: Pt[][], snapTol = 5): Roa
     const all = [...ext(link.get(seq[0]), pts[0], pts[1] ?? pts[0]), ...pts, ...ext(link.get(seq[seq.length - 1]), pts[n - 1], pts[n - 2] ?? pts[n - 1])]
       .filter((q, i, a) => i === 0 || q.x !== a[i - 1].x || q.y !== a[i - 1].y)
     if (all.length < 2) return r
-    dropOutAndBack(all)
+    dropOutAndBack(all, junctions)
     if (all.length < 2) return r
     const points = all.map((q) => ({ x: q.x, y: q.y }))
     return points.length === r.points.length && points.every((q, i) => q.x === r.points[i].x && q.y === r.points[i].y) ? r : { ...r, points }

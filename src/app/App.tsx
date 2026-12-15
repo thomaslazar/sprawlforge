@@ -9,6 +9,8 @@ import { SHAPE_NAMES } from '../gen/lots/shapes'
 import { buildingParkingLine, buildingTitle, copyText, describeAt, idLine, landmarkTitle, landValueLine, ownLotLine, parkingLine, type Pick } from './inspect'
 import { t } from './strings'
 import { debugEnabled, dlog } from './debugLog'
+import type { Violation } from '../gen/validate'
+import { markersSvg, violationSummary } from './violations'
 import { DebugOverlay } from './DebugOverlay'
 import { NARROW_QUERY, useNarrow } from './useNarrow'
 import { detailBudget, iosWebKit } from './platform'
@@ -51,6 +53,7 @@ export function App() {
   // from a superseded params change and is dropped.
   const [model, setModel] = useState<SectorModel | null>(null)
   const [busy, setBusy] = useState(true)
+  const [violations, setViolations] = useState<Violation[]>([])
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
   const genStart = useRef(0)
@@ -60,6 +63,8 @@ export function App() {
     worker.onmessage = (e: MessageEvent<GenResponse>) => {
       if (e.data.id !== requestIdRef.current) return
       dlog(`gen done ${Math.round(performance.now() - genStart.current)} ms model≈${debugEnabled ? JSON.stringify(e.data.model).length >> 10 : 0} kB`)
+      if (e.data.violations) { const s = violationSummary(e.data.violations); dlog(s); console.log(s) }
+      setViolations(e.data.violations ?? [])
       setModel(e.data.model)
       setBusy(false)
     }
@@ -120,7 +125,7 @@ export function App() {
     setBusy(true)
     genStart.current = performance.now()
     dlog(`gen start seed=${genParams.seed} size=${genParams.size}`)
-    workerRef.current?.postMessage({ id, params: genParams } satisfies GenRequest)
+    workerRef.current?.postMessage({ id, params: genParams, validate: debugEnabled } satisfies GenRequest)
   }, [genParams])
 
   // semantic zoom: labels re-render per zoom band (1|2|4|8) so more of them
@@ -160,9 +165,9 @@ export function App() {
       const w = lod.window ?? { x: 0, y: 0, w: S, h: S }
       const out = renderSector(visibleModel, getTheme(params.theme), { labelZoom: lod.labelZoom, interactive: true, window: w, detailBudget })
       if (debugEnabled) dlog(`render window=(${Math.round(w.x)},${Math.round(w.y)},${Math.round(w.w)},${Math.round(w.h)}) detail=${/data-(buildings|lots)=/.test(out) ? 'on' : 'off'} count=${detailCount(visibleModel, w)} ${out.length >> 10} kB ${Math.round(performance.now() - t0)} ms labelZoom=${lod.labelZoom} raster=${overBudget(visibleModel, w, detailBudget) ? 'on' : 'off'}`)
-      return out
+      return violations.length ? out.slice(0, out.lastIndexOf('</svg>')) + markersSvg(violations, S) + '</svg>' : out
     },
-    [visibleModel, params.theme, lod],
+    [visibleModel, params.theme, lod, violations],
   )
 
   // over the budget the svg drops lots and buildings; MapView draws them as a bitmap instead

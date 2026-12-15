@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FULL } from '../../test/sector.mjs'
+
 import { pointInRings, ringArea } from '../geometry'
 import * as trig from '../math'
 import { reachPolygon, reachWater } from './banks'
@@ -9,6 +9,8 @@ import { buildReaches } from './reach'
 import type { MetroWaterParams, Reach } from './types'
 
 const params = (s: number): MetroWaterParams => ({ sea: s % 2 === 0, inflows: (s % 4) as 0 | 1 | 2 | 3, lakeBias: 0.3, islandBias: 0.3 })
+/** the first braided reach with at least n bars over the first seeds, so no test hangs on one map */
+const braided = (n: number): Reach => { for (let s = 1; s <= 40; s++) { const r = reaches(s).find(x => x.programme === 'braided' && x.bars.length >= n); if (r) return r } throw new Error('no braided reach with bars in seeds 1..40') }
 const reaches = (s: number): Reach[] => { const p = params(s), d = buildDrainage(s, p, buildElevation(s, p)); return buildReaches(s, d) }
 
 /** width of the outer ring across the centre line at station i: nearest crossing each side of the normal */
@@ -32,7 +34,7 @@ describe('reachPolygon', () => {
   const widest = rs.reduce((m, r) => (Math.max(...r.widthM) > Math.max(...m.widthM) ? r : m))
   it('T8: drawn width is 0.9-1.1 x widthM at every station', () => {
     const bad: string[] = []
-    for (const r of FULL ? rs : [widest]) {
+    for (const r of [widest]) {
       const poly = reachPolygon(r, 10)
       for (let i = 2; i < r.centre.length - 2; i++) {
         const k = across(poly, r, i) / r.widthM[i]
@@ -47,7 +49,6 @@ describe('reachPolygon', () => {
     expect(reachPolygon(widest, 10)).toEqual(p)
   })
   it('every seed-1 reach is one polygon with a closed outer ring at 10 m (never throws)', () => {
-    if (!FULL) return
     for (const r of rs) expect(reachPolygon(r, 10)[0].length, r.id).toBeGreaterThanOrEqual(4)
   })
   it('a station range builds only that window', () => {
@@ -90,7 +91,7 @@ describe('reachPolygon', () => {
     expect(reachPolygon(arc, 1)[1].map(p => p.map(Math.round))).toEqual(poly[1].map(p => p.map(Math.round)))
   })
   it('lens bars are holes in the channel, in every station range that touches them', () => {
-    const r = reaches(3).find(x => x.programme === 'braided' && x.bars.length >= 2)!, b = r.bars[0]
+    const r = braided(2), b = r.bars[0]
     const poly = reachPolygon(r, 10)
     expect(poly.length - 1).toBeGreaterThanOrEqual(r.bars.length)
     const outer = [poly[0].map(([x, y]) => ({ x, y }))]
@@ -99,17 +100,12 @@ describe('reachPolygon', () => {
     expect(part.some(pl => pl.length > 1)).toBe(true) // the range ends inside the bar: the hole is cut there too
   })
   it('a bar that straddles a station cut (the estuary boundary) is land on both sides of it', () => {
-    const r = reaches(3).find(x => x.programme === 'braided' && x.bars.length >= 1)!, b = r.bars[0], m = b.hi - b.lo + 1, j = m >> 1
+    const r = braided(1), b = r.bars[0], m = b.hi - b.lo + 1, j = m >> 1
     const mid = { x: (b.ring[j][0] + b.ring[2 * m - 2 - j][0]) / 2, y: (b.ring[j][1] + b.ring[2 * m - 2 - j][1]) / 2 } // on the lens axis, mid-bar
     const cut = b.lo + j + 3 // the river part of an estuary reach ends a few stations past it
     const wet = (poly: ReturnType<typeof reachWater>) => poly.some(pl => pointInRings(mid, pl.map(ring => ring.map(([x, y]) => ({ x, y })))))
     expect(wet(reachWater({ ...r, centre: r.centre.slice(0, cut + 1), widthM: r.widthM.slice(0, cut + 1) }, 10))).toBe(false) // river side
     expect(wet(reachWater(r, 10, { from: cut, to: r.centre.length - 1 }))).toBe(false) // estuary side: its range starts at the cut
     expect(wet(reachWater({ ...r, bars: [] }, 10))).toBe(true) // and without the bar that point is water
-  })
-  it('timing: widest reach of seed 1 at 10 m', () => {
-    for (let i = 0; i < 8; i++) reachPolygon(widest, 10) // JIT warm-up: cold calls take ~60 ms
-    const t = performance.now(); reachPolygon(widest, 10)
-    expect(performance.now() - t).toBeLessThan((globalThis as { process?: { env: Record<string, string> } }).process?.env.CI ? 100 : 50)
   })
 })

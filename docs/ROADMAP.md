@@ -411,8 +411,6 @@ are one round of their own, after the building pass:
   current tracer or delete.
 - **`dangerouslyIgnoreUnhandledErrors`** in `vite.config.ts` hides vitest's
   worker heartbeat noise; revisit on a vitest upgrade.
-- **uicheck speed** — run independent blocks in 2-3 parallel Playwright
-  pages (4 cores).
 - **Highway v2** — a second highway, highway-to-highway junctions and
   cloverleafs; a tag to force one highway level; ground-level noise walls
   as geometry (render-only today).
@@ -443,15 +441,109 @@ are one round of their own, after the building pass:
 
 ## Cross-cutting
 
-- **NEXT after the water rebuild — test rework, one round (user, 2026-12-14).**
-  Tests pinned to one generated map (block/lot ids, exact counts, the svg
-  hash) go red on every generator change and cost a re-pin round each time
-  without catching anything. Convert them: each bug gets a fixture test
-  (a hand-built minimal input to the one stage, e.g. one block with a
-  stream, one shore stretch with an arterial; runs in ms), map-wide rules
-  stay as invariants over any map, needed counts become ranges, exact id
-  and hash pins go (keep one svg hash as a deliberate "output changed"
-  alarm). Starts with buildings.test pins, the river-bridge and trace pins.
+- **validate sweep finds (open errors on random maps).** Random maps report,
+  they don't block (docs/TESTING.md); fix these or move them to warn:
+  - R01 street S390 runs through water without a bridge:
+    `npm run validate -- --seed 868470484 --size 4 --tags medium,coastal,sparse,balanced,lively,mixed,lakes,islands,piers`
+  - R06 arterial A002-2 enters the plaza of ARC1:
+    `npm run validate -- --seed 405110745 --size 2 --tags small,inland,sparse,corp-run,quiet,sprawl,river,arcology`
+- **validate warn rules (test rework, 2026-12-14).** `validate` ships these
+  sub-checks as `warn` because the generator cause is not local; each becomes
+  an `error` once fixed (sweep1: 30 maps, `temp/test-rework/`).
+  - R06 "arterial flank on a shore symbol" (9 of 16 hits on 9 maps): the
+    `offShore` fold guard refuses a shift that bends the road over 100 deg
+    (`shoreclear.ts:187`); 4 more are the unbridged thin crossing, 3 left over.
+  - R03 "lots overlap" (REF: one 2.5 m2 sliver, under the 5 m2 tolerance;
+    sweep2: 3 of 30 maps with filler `plaza`/`yard` lots overlapping a
+    neighbouring filler or green lot, 124-777 m2; cause suspected, not traced:
+    the filler pass in `lots/index.ts` may not clip against the other pieces).
+    On seed 992816913 the lot overlaps were a symptom of an arcology ground
+    laid over a rows block (fixed in `claimGround`: 33 lot warns gone), so the
+    other two maps may share a cause; re-check them first. Buildings in two such filler lots inherit the overlap (R03 "buildings overlap" is a warn then; sweep 2026-12-15: `--seed 1482341997 --size 4 --tags medium,bay,packed,balanced,lively,sprawl,lakes,islands,piers,arcology,parkground`, BLD2147/BLD2148, 59 m2). Pools are exempt
+    (drawn over their host lot).
+  - R10 "does not cross/end on the highway" (sweep 2026-12-15, 1 map): replay
+    `--seed 157762951 --size 4 --tags medium,bay,dense,corp-run,quiet,mixed,river,islands,piers,arcology,parkground`.
+    Arterial A008 runs about 100 m along the highway at the river deck
+    (offset under 16 m, three "under" crossings 9 m apart), so no point
+    of it lies clear of the carriageway on the far side. Suspected: the
+    arterial's snap to the highway bridge piece in `bridges.ts` or
+    `shoreclear.ts`; not traced.
+  - R18 "arterial ends N m from the highway and is no tee" (1 map): replay
+    `--seed 1261052327 --size 4 --tags medium,bay,sparse,corp-run,lively,mixed,islands,piers,megablock`.
+    A014 ends 6.4 m from the highway axis (inside the strip) 8 m from the
+    window edge, where the highway leaves the window; no tee crossing
+    recorded. Suspected: the strip-edge join of 956de66 or the overscan
+    crop; not traced.
+  - R18 "district has no streets" (1 map): replay
+    `--seed 2054698264 --size 2 --tags small,bay,packed,balanced,normal,planned,river,lakes,islands`.
+    D13 (industrial) is one dry 128 000 m2 perimeter block, no streets, no
+    landmark: `infillFaces` left it unsplit although `tooBig` holds.
+    Suspected: its cuts dropped by the stranded or twin rule; not traced.
+  - R07 "turns more than 100 degrees" on streets (2 maps; arterials stay errors):
+    replay `--seed 2054698264 --size 2 --tags small,bay,packed,balanced,normal,planned,river,lakes,islands`
+    (S238, 106 deg) and `--seed 1356556780 --size 4 --tags medium,bay,packed,corp-run,quiet,mixed,lakes`
+    (S635, 165 deg out-and-back spur beside ramp R008). The hairpin vertex is
+    a graph junction, which `dropOutAndBack` keeps in place on purpose
+    (`streets/graph.ts`); fix by splitting the street at the junction.
+  - R03 "two green lots overlap" (seed 42, 2 km, coastal,small: one green lot
+    of B0202 over four others): drawn alike, so warn; cause untraced.
+  - R06 "alley enters the plaza of an arcology" (1 of 30 maps, final sweep 2026-12-15,
+    pre-existing): `--seed 605809468 --size 2 --tags small,bay,packed,fringe,quiet,sprawl,river,islands,arcology,megablock`; cause untraced.
+  - R06 "street ends at the highway" (2 of 30 maps, sweep 2026-12-15):
+    S118 ends 25 m from the highway and 6.9 m from arterial A004, just past
+    the rule's 6 m JOIN_M (`--seed 331841730 --size 2 --tags small,coastal,dense,corp-run,normal,mixed,arcology,parkground`:
+    a join tolerance as wide as the arterial's half width would clear it);
+    S576, a 30 m stub 12 m from the highway between two ramps, joins no
+    road (`--seed 1560433156 --size 4 --tags medium,coastal,sparse,balanced,quiet,sprawl,river,piers,arcology,megablock`).
+    Suspected: the street end pass does not know the highway strip or ramps;
+    not traced.
+  - R16 "lot is not at the entrance of its building" (1 of 30 maps, zeilen
+    block): replay `--seed 1064621180 --size 2 --tags small,inland,packed,corp-run,lively,mixed,piers,arcology,parkground`.
+    LOT01679 lies 2.3 m off the facade of BLD1108 (rule: 2.05 m for one
+    building), on a turned row. Suspected: a zeilen parking strip placed
+    from the unrotated box, or the rule's facade slack too tight on turned
+    rows; not traced.
+  - R06 "street enters the core of a megablock" (8 streets, 1 map, sweep
+    2026-12-15): replay `--seed 236908199 --size 2 --tags small,coastal,packed,fringe,quiet,sprawl,islands,piers,arcology,megablock,parkground`
+    (S126-S139, infill ids). Suspected: `infillFaces` gets the arcology
+    plazas and ring bands as `cores` but not the megablock cores
+    (`sector/generate.ts`, the `infillFaces` call), and its centre guard
+    only skips the face that holds the centre.
+  - R18 "ramp is named or a bridge" and "N ramps for crossings that need M"
+    (1 map, same cause): replay `--seed 1899059556 --size 4 --tags medium,coastal,packed,corp-run,lively,mixed,islands`.
+    Ramp R003 crosses water and `markWetSpans` bridges it into R003-b1 and
+    R003-b2 (two extra ramps). Suspected: `bridges.ts` does not skip the
+    ramp class.
+  - R06 "deck crosses highway bridge" and R10 "deck is N m long" (1 map,
+    same cause): replay `--seed 1889262722 --size 4 --tags medium,bay,sparse,corp-run,normal,sprawl,river,lakes,islands,piers`.
+    Deck A010-b1 is 712 m long and crosses highway bridge H1-b1: an arterial
+    that runs along a river beside the highway is bridged in one span.
+    Suspected: `markWetSpans` joins wet spans of a road that follows the
+    river; not traced.
+  - R01 "road ends inside the shore symbol" (1 of 30 maps): replay
+    `--seed 843098448 --size 2 --tags small,coastal,sparse,fringe,lively,mixed,arcology,parkground`.
+    Arterial A008-1 ends 2 m from a beach with no road within 2 m: `clearShore`
+    left the end uncut. Same family as the earlier non-idempotence fix
+    (`shoreclear.ts` `clearShore` loop); not traced.
+  - R18 "district with no streets": exempts street-poor land districts whose blocks are all unsplit faces (footprint <= 60 000 m2, the generator's first split gate).
+  - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
+    with no landing road, the gap to the neighbouring arterial end never
+    joined (`bridges.ts` `markWetSpans`, then `shoreclear.ts`).
+  - R19 shore structure (REF smoke, 2026-12-14): `join` "shore end in the open"
+    (1 hit, REF.water I5630_1) and `over open water` (3 hits, REF.water
+    I5630_0/_1): a 0.2 m sliver island whose shore puts water on both sides;
+    `sliver` "water ring narrower than 1 m" (1 hit each on REF.bay and
+    REF.planned): a hairline water ring left by the river/sea clip. Cause not
+    local (hydro clip + island refine); `spike` has no hits and is an error.
+  - R14 "land block street-sized" (1 hit, seed 1668926485 B1702): an untraced
+    61 432 m2 face left whole (`generate.ts:134,147-158,321`).
+  - R16 "parking entry with no street in reach" (31 hits on 14 maps): entries
+    on highway-strip (13 of 27) and beach setback (9 of 27) block sides, which
+    the lot stage counts as street sides (`layout.ts:404,858,1007`); 5 more
+    untraced.
+  - Unreplayable R18 error (sweep during the test rework): seed 435231721, size 2,
+    tags not recorded; default tags give no hit. Rerun random sweeps to catch it again.
+  - Warn by design: R02 block part (road point inside a block: 218 hits on the last 30-map sweep, suspected infill chords and faces with holes), R11, R12, R14 empty big blocks, R15.
 
 - **Compound draw lost to highway** — highway-hugging largest corp block can waste a compound draw (falls back to normal lots); fix sketch: try up to 3 candidates per draw in a `fillLots` pre-pass without consuming rng.
 

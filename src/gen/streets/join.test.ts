@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FULL, REF } from '../../test/sector.mjs'
-import { sampleTerrain } from '../hydro/sample'
-import { OVERSCAN } from '../sector/overscan'
-import { traceRoads } from '../sector/streets'
-import type { SectorParams } from '../types'
+
+
+
+
+
 import type { Pt } from '../geometry'
 import { distToPolyline } from '../geometry'
 import { crossingGuard, joinCurve, joinFreeEnds } from './join'
@@ -240,12 +240,15 @@ describe('shorePromenade', () => {
   it('but never across a marsh or a cliff', () => {
     for (const m of ['marsh', 'cliff'] as const) expect(shorePromenade(split(), sliced(m), 2000, []), m).toHaveLength(2)
   })
-  // generated lakes are mostly marsh shore (a quay or beach lake is rare); a quay-banked river reach (canalised) is the generated case that qualifies
-  it.skipIf(!FULL)('a generated map: a quay-banked river gets a promenade (REF.river at seed 2, 3 km)', () => {
-    const p = { ...REF.river, seed: 2, size: 3 } as SectorParams, terrain = sampleTerrain(p, OVERSCAN)
-    expect(terrain.shores!.some((s) => s.type === 'quay' && terrain.bodies!.some((b) => b.id === s.bodyId && (b.kind === 'river' || b.kind === 'canal' || b.kind === 'lake')))).toBe(true)
-    merged.length = 0
-    traceRoads(p, terrain, p.size * 1000 + 2 * OVERSCAN)
-    expect(merged.reduce((t, n) => t + n, 0)).toBeGreaterThan(0)
-  }, 120000)
+})
+
+describe('joins beside the highway', () => {
+  const H = { id: 'H', class: 'highway', points: line(1000, 0, 1000, 2000), width: 32, name: null } as Road
+  it('a free end does not join a road at a point inside the highway strip', () => {
+    // B hugs the highway (x 1005, inside the 16 m half-width): A's end at x 900 would join it only inside the strip
+    const A = road('A', line(100, 500, 900, 500)), B = road('B', line(1005, 100, 1005, 1900))
+    const i = idx([A, B]); i.add(H.id, H.points, 'highway')
+    const r = joinFreeEnds([A, B], dry, 2000, i, [], MAJOR.separation)
+    expect(r.roads[0].points.at(-1)).toEqual({ x: 900, y: 500 })
+  })
 })

@@ -6,14 +6,14 @@ import { distToPolyline } from '../geometry'
 import type {
   District, HighwayCrossing, HighwayLevel, HighwaySegment, Road, SectorParams, Terrain, ZoneType,
 } from '../types'
-import { TEE_SNAP_M } from './join'
+import { HIGHWAY_WIDTH, TEE_SNAP_M } from './join'
 import { buildRoadField, type BasisField, type RoadField } from './field'
 import { crossesReach } from '../hydro/reaches'
 import { bodyAt, SHORE_BANK_M } from '../hydro/clip'
 import { DECK_LIMIT_M, FRONTAGE_ID_PREFIX, MAJOR, courseTangentAt, narrowStations, nearestReach, RoadIndex, measureCorridorWidth, traceStreamline, type TraceOpts } from './trace'
 import * as trig from '../math'
 
-export const HIGHWAY_WIDTH = 32
+export { HIGHWAY_WIDTH }
 
 const AXIS_JITTER = Math.PI / 9 // ± 20°
 const ENTRY_ATTEMPTS = 3

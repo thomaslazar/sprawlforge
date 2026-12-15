@@ -208,4 +208,17 @@ describe('dropOutAndBack', () => {
     expect(dropOutAndBack(P([0, 0], [31, 8], [19, 9], [40, 40]))).toEqual(P([0, 0], [19, 9], [40, 40]))
     expect(dropOutAndBack(P([0, 0], [1, 0], [2, 1]))).toEqual(P([0, 0], [1, 0], [2, 1]))
   })
+  it('bends a long-legged hairpin in two, on its legs and within 6 m of the corner, unless the corner is a junction', () => {
+    const out = dropOutAndBack(P([0, 0], [100, 0], [-10, 40]))
+    expect(out.length).toBe(4)
+    for (let i = 2; i < out.length; i++) {
+      const [a, b, c] = [out[i - 2], out[i - 1], out[i]]
+      const t = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x)
+      expect(Math.abs(Math.atan2(Math.sin(t), Math.cos(t)))).toBeLessThan((100 * Math.PI) / 180)
+    }
+    expect(out[1].y).toBeCloseTo(0) // on the first leg
+    expect(100 - out[1].x).toBeLessThanOrEqual(6 + 1e-9)
+    expect(Math.hypot(out[2].x - 100, out[2].y)).toBeLessThanOrEqual(6 + 1e-9)
+    expect(dropOutAndBack(P([0, 0], [100, 0], [-10, 40]), new Set(['100,0']))).toEqual(P([0, 0], [100, 0], [-10, 40]))
+  })
 })

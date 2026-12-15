@@ -4,7 +4,7 @@ import { RoadIndex } from '../streets/trace'
 import { streetWaterAnchor } from './streets'
 import { bodyAt } from '../hydro/clip'
 import type { Polygon } from '../clip'
-import { inWater, joinRiverStubs, markWetSpans, truncateUnlandableRoads, waterIntervals } from './bridges'
+import { dryStreetPieces, inWater, joinRiverStubs, markWetSpans, truncateUnlandableRoads, waterIntervals } from './bridges'
 
 // hand terrain: vertical river band x∈[450,550] in a 1000² window
 const banded: Terrain = {
@@ -35,6 +35,19 @@ describe('inWater / waterIntervals', () => {
     expect(t0 * 1000).toBeGreaterThan(430)
     expect(t1 * 1000).toBeGreaterThanOrEqual(550)
     expect(t1 * 1000).toBeLessThan(570)
+  })
+})
+
+describe('a thin wet span between two probes', () => {
+  // 8.5 m wide, a 1000 m road: a 10 m probe grid (…500, 510…) steps over it
+  const thin: Terrain = { ...banded, water: [[[[501, 0], [509.5, 0], [509.5, 1000], [501, 1000]]]] }
+  it('waterIntervals finds it', () => expect(waterIntervals(thin, road('A01', 'arterial', 300).points)).toHaveLength(1))
+  it('a street is cut at the waterline, not left wet', () => {
+    const out = dryStreetPieces([road('S1', 'street', 300)], thin)
+    expect(out).toHaveLength(2)
+    for (const r of out) for (const q of r.points) expect(inWater(thin, q)).toBe(false)
+    expect(out[0].points.at(-1)!.x).toBeGreaterThan(498)
+    expect(out[0].points).toHaveLength(2) // vertices kept, none doubled
   })
 })
 

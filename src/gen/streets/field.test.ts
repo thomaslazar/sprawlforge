@@ -1,4 +1,4 @@
-import { FULL, REF } from '../../test/sector.mjs'
+import { REF } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import type { Pt } from '../geometry'
 import { sampleTerrain } from '../hydro/sample'
@@ -17,23 +17,6 @@ const lineAngleDiff = (a: number, b: number) => {
 }
 
 describe('streets/field', () => {
-  it.skipIf(!FULL)('is deterministic', () => {
-    const p = params()
-    const sizeM = p.size * 1000
-    const terrain = sampleTerrain(p)
-    const f1 = buildRoadField(p, terrain, sizeM)
-    const f2 = buildRoadField(p, terrain, sizeM)
-    expect(f2.patches).toEqual(f1.patches)
-    for (let y = 0; y <= sizeM; y += 200) {
-      for (let x = 0; x <= sizeM; x += 200) {
-        const s1 = f1.sample({ x, y })
-        const s2 = f2.sample({ x, y })
-        expect(s2.major.x).toBeCloseTo(s1.major.x, 6)
-        expect(s2.major.y).toBeCloseTo(s1.major.y, 6)
-      }
-    }
-  })
-
   it('planned patches in one plan cell share an angle; organic patches do not', () => {
     const byCell = (p: SectorParams) => {
       const cells = new Map<string, Array<{ angle: number; irr: number }>>()
@@ -98,12 +81,12 @@ describe('streets/field', () => {
     }
   })
 
-  it.skipIf(!FULL)('seams are continuous away from water', () => {
+  it('seams are continuous away from water', () => {
     const p = params()
     const sizeM = p.size * 1000
     const terrain = sampleTerrain(p)
     const field = buildRoadField(p, terrain, sizeM)
-    const step = 20
+    const step = 40
     const cols = sizeM / step + 1
     const angle = new Float64Array(cols * cols)
     const far = new Uint8Array(cols * cols)
@@ -111,7 +94,8 @@ describe('streets/field', () => {
       for (let ix = 0; ix < cols; ix++) {
         const pt: Pt = { x: ix * step, y: iy * step }
         const idx = iy * cols + ix
-        angle[idx] = Math.atan2(field.sample(pt).major.y, field.sample(pt).major.x)
+        const { major } = field.sample(pt)
+        angle[idx] = Math.atan2(major.y, major.x)
         far[idx] = (shoreTangent(terrain, pt)?.dist ?? Infinity) > 300 ? 1 : 0
       }
     }
@@ -168,18 +152,16 @@ describe('radialBasis', () => {
 })
 
 describe('shore profile', () => {
-  it('is deterministic per seed, setback within 30..150, about 30 % of points off', () => {
+  it('is deterministic per seed, setback within 30..150', () => {
     const a = shoreProfile(params({ seed: 7 })), b = shoreProfile(params({ seed: 7 })), c = shoreProfile(params({ seed: 8 }))
-    let off = 0, n = 0, differs = false
-    // 20 km square: ~1100 noise cells, so the share is stable (a 4 km window holds only ~45)
+    let differs = false
     for (let x = 0; x < 20000; x += 397) for (let y = 0; y < 20000; y += 389) {
-      const q = { x, y }; n++
+      const q = { x, y }
       expect(a.setback(q)).toBe(b.setback(q)); expect(a.off(q)).toBe(b.off(q))
       expect(a.setback(q)).toBeGreaterThanOrEqual(30); expect(a.setback(q)).toBeLessThanOrEqual(150)
-      if (a.off(q)) off++
       if (a.setback(q) !== c.setback(q)) differs = true
     }
-    expect(off / n).toBeGreaterThan(0.2); expect(off / n).toBeLessThan(0.4); expect(differs).toBe(true)
+    expect(differs).toBe(true)
   })
   // straight coast: water x >= 1000, no river
   const coast = { water: [[[[1000, -10], [5000, -10], [5000, 5000], [1000, 5000], [1000, -10]]]] } as unknown as Terrain

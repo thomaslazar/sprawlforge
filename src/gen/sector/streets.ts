@@ -2,7 +2,7 @@ import { pointInRings, polylineLength, simplifyPolyline, type Pt } from '../geom
 import { hashSeed, mulberry32 } from '../rng'
 import { placeLandmarks, ringRoad } from '../landmarks/place'
 import { buildRoadField, radialBasis, type RoadField } from '../streets/field'
-import { frontageRoads, traceHighway } from '../streets/highway'
+import { frontageRoads, HIGHWAY_WIDTH, traceHighway } from '../streets/highway'
 import {
   MAJOR, MINOR, RoadIndex, endKey, poissonSeeds, pruneDangling, crossingSeeds, seedsAlong, traceLayer, trimStubs, type Seed,
 } from '../streets/trace'
@@ -119,7 +119,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
   // this pass a flat inland grid gets only parallel arterials that never meet
   // (they stop on rule 4 instead of snapping onto a crossing road)
   const crossRaw = traceLayer(
-    field, 'minor', finalize(arterialsRaw, terrain, index, ARTERIAL_STUB_M).flatMap((a) => crossing(field, seedsAlong(a.points, 400, true))),
+    field, 'minor', finalize(arterialsRaw, terrain, index, ARTERIAL_STUB_M).flatMap((a) => crossing(field, seedsAlong(a.points, 400, true, (p) => !!highway && distToPolyline(p, highway.points) < HIGHWAY_WIDTH / 2))), // no seed inside the highway strip: its road would start there
     terrain, sizeM, index, MAJOR_OPTS, mulberry32(hashSeed(params.seed, 'arterials-2')), irregularityAt, 'B', 'arterial',
   )
   // truncate before seeding so S/L seeds come from the final arterials

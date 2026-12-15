@@ -1,7 +1,7 @@
 name: deploy
 
 on:
-  # every branch push runs the full test tier on GitHub's runners (the devcontainer's ~3 GB cannot); only main deploys
+  # every branch push runs the tests and a validate sweep on GitHub's runners; only main deploys
   push:
     branches: ['**']
   pull_request:
@@ -31,7 +31,12 @@ jobs:
         with:
           path: node_modules/.cache/sprawlforge-sectors
           key: sectors-${{ hashFiles('src/gen/**/*.ts', 'package-lock.json') }}
-      - run: npm run test:all
+      - run: npm test
+      # fresh random maps, mixed sizes; a failure message carries the replay line
+      - run: npx vitest run src/gen/validate/random.test.ts
+        env:
+          VALIDATE_MAPS: 12
+          VALIDATE_SIZES: 2,4
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

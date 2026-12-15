@@ -8,7 +8,8 @@ import { confluences, crossedReaches, stationOf } from '../hydro/reaches'
 import type { Road, Terrain } from '../types'
 import * as trig from '../math'
 
-const SAMPLE = 10
+/** water probe step along a road (m): a wet span narrower than this can be missed, 2 m is below any deck or street worth keeping */
+const SAMPLE = 2
 const LANDING = 15
 const MIN_STREET_PIECE = 40
 /** an arterial end piece shorter than this is a float crumb, not a landing */
@@ -48,14 +49,27 @@ export const nearWater = (terrain: Terrain, p: Pt, r: number): boolean => {
   return false
 }
 
-/** the dry runs of a street's points as separate pieces: wet points are cut, streets never bridge (ponytail: a thin stream crossed between two dry points is missed) */
+/** the dry runs of a street as separate pieces, cut at the last dry probe before water and the first after it (probe step SAMPLE); streets never bridge */
 export function dryStreetPieces(roads: Road[], terrain: Terrain): Road[] {
   if (terrain.water.length === 0) return roads
   return roads.flatMap((r) => {
     const runs: Pt[][] = [[]]
-    for (const q of r.points) {
-      if (inWater(terrain, q)) { if (runs.at(-1)!.length) runs.push([]) } else runs.at(-1)!.push(q)
-    }
+    let lastDry: Pt | undefined
+    r.points.forEach((q, i) => {
+      const p = r.points[i - 1], n = i ? Math.ceil(trig.hypot(q.x - p.x, q.y - p.y) / SAMPLE) : 0
+      for (let k = i ? 1 : 0; k <= n; k++) {
+        const m = k === n ? q : { x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n }, run = runs.at(-1)!
+        if (inWater(terrain, m)) {
+          if (!run.length) continue
+          if (run.at(-1) !== lastDry) run.push(lastDry!)
+          runs.push([])
+        } else {
+          // interior probes only mark a run's start or the last dry point before water: the street keeps its own vertices
+          if (!run.length || k === n) run.push(m)
+          lastDry = m
+        }
+      }
+    })
     const keep = runs.filter((run) => run.length >= 2)
     if (keep.length === 1 && keep[0].length === r.points.length) return [r]
     return keep.map((points, i) => ({ ...r, id: keep.length > 1 ? `${r.id}-${i + 1}` : r.id, points }))
@@ -92,9 +106,14 @@ export function waterIntervals(terrain: Terrain, pts: Pt[]): Array<[number, numb
   const spans: Array<[number, number]> = []
   let start = -1
   let lastDry = 0
+  // walk the segments once with a running arc length (pointAtT would rescan from the start at every step)
+  let seg = 1, done = 0, segLen = pts.length > 1 ? trig.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) : 0
   for (let s = 0; s <= steps; s++) {
-    const t = s / steps
-    const wet = inWater(terrain, pointAtT(pts, t))
+    const t = s / steps, target = t * len
+    while (seg < pts.length - 1 && target > done + segLen) { done += segLen; seg++; segLen = trig.hypot(pts[seg].x - pts[seg - 1].x, pts[seg].y - pts[seg - 1].y) }
+    const f = pts.length < 2 ? 0 : segLen === 0 ? 0 : Math.min(1, Math.max(0, (target - done) / segLen))
+    const p = pts.length < 2 ? pts[0] : { x: pts[seg - 1].x + (pts[seg].x - pts[seg - 1].x) * f, y: pts[seg - 1].y + (pts[seg].y - pts[seg - 1].y) * f }
+    const wet = inWater(terrain, p)
     if (wet) {
       if (start < 0) start = lastDry
     } else {

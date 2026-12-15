@@ -401,3 +401,8 @@ export function interiorCentroid(ring: Pt[]): Pt {
   for (let i = 0; i + 1 < xs.length; i += 2) { const m = (xs[i] + xs[i + 1]) / 2, d = Math.abs(m - c.x); if (d < bd) { bd = d; best = { x: m, y: c.y } } }
   return best
 }
+
+/** Vertices, then edge midpoints: a block can straddle a boundary with every corner outside. */
+export function footprintTouchPoints(footprint: Pt[]): Pt[] {
+  return [...footprint, ...footprint.map((a, i) => { const b = footprint[(i + 1) % footprint.length]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } })]
+}

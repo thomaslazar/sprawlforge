@@ -1,7 +1,7 @@
 import { sector } from '../test/sector.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ringCentroid } from '../gen/geometry'
-import type { SectorModel } from '../gen/types'
+import type { Landmark, Lot, SectorModel } from '../gen/types'
 import { describeAt, idLine, buildingTitle, landValueLine, parkingLine, buildingParkingLine, ownLotLine } from './inspect'
 import { stateFromSearch } from './params'
 import { materializeTags, resolveTags } from './tags'
@@ -11,6 +11,10 @@ beforeAll(() => {
   const s = stateFromSearch('?seed=42&tags=coastal,medium,dense,fringe,lively,mixed,river,arcology&pack=generic&theme=print', 42)
   model = sector({ seed: s.seed, pack: s.pack, theme: s.theme, ...resolveTags(materializeTags(s.seed, s.tags)) })
 }, 120_000)
+
+// hand-built lots and arcology: no test depends on what a generated map happens to hold
+const lotOf = (over: Record<string, unknown>) => ({ ...model.lots[0], id: 'LOTX', layout: undefined, apron: undefined, ...over }) as unknown as Lot
+const sq = (x: number, y: number, w: number) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + w }, { x, y: y + w }]
 
 describe('inspect', () => {
   it('finds a building with its block and district', () => {
@@ -29,44 +33,37 @@ describe('inspect', () => {
     expect(describeAt(model, { x: -1000, y: -1000 })).toBeNull()
   })
   it('returns a building-less parking lot', () => {
-    const lot = model.lots.find((l) => l.kind === 'parking' && l.buildingIds.length === 0)!
-    const p = ringCentroid(lot.poly)
-    const r = describeAt(model, p)!
+    const lot = lotOf({ kind: 'parking', buildingIds: [], poly: sq(-900, -900, 40) })
+    const r = describeAt({ ...model, blocks: [], lots: [lot] }, ringCentroid(lot.poly))!
     expect(r.building).toBeUndefined()
     expect(r.lot?.kind).toBe('parking')
   })
-  it('returns an arcology for a point inside its footprint', () => {
-    const a = model.arcologies[0]
-    const r = describeAt(model, ringCentroid(a.footprint))!
-    expect(r.arcology?.id).toBe(a.id)
-  })
-  it('returns an arcology for a point outside every block', () => {
-    const a = model.arcologies[0]
-    const probes = [ringCentroid(a.footprint), ringCentroid(a.plaza)]
-    const p = probes.find((q) => !describeAt(model, q)?.block) ?? probes[1]
-    expect(describeAt(model, p)?.arcology?.id).toBe(a.id)
+  const arc = { id: 'A1', footprint: sq(-1200, -1200, 100), plaza: sq(-1100, -1200, 60) }
+  it('returns an arcology for a point inside its footprint, outside every block', () => {
+    const m2 = { ...model, arcologies: [arc] } as unknown as SectorModel
+    expect(describeAt(m2, ringCentroid(arc.footprint))?.arcology?.id).toBe('A1')
   })
   // no megablock case: seed 42 app params generate none
 })
 
 describe('parking line', () => {
-  it('parking line names stalls and the served use', () => { const lot = model.lots.find((l) => l.layout?.kind === 'lot' && l.layout.servesIds.length)!; expect(parkingLine(lot, model)).toMatch(/^Parking lot · \d+ stalls · serves [A-Z]/) })
-  it('parking line without a served building', () => { const lot = model.lots.find((l) => l.layout?.kind === 'lot')!; expect(parkingLine({ ...lot, layout: { ...lot.layout!, servesIds: [] } }, model)).toMatch(/^Parking lot · \d+ stalls$/) })
-  it('driveway line', () => { const lot = model.lots.find((l) => l.layout?.kind === 'driveway'); if (lot) expect(parkingLine(lot, model)).toBe('Driveway') })
+  it('parking line names stalls and the served use', () => { const lot = lotOf({ layout: { kind: 'lot', stalls: 12, servesIds: [model.buildings[0].id] } }); expect(parkingLine(lot, model)).toMatch(/^Parking lot · \d+ stalls · serves [A-Z]/) })
+  it('parking line without a served building', () => { const lot = lotOf({ layout: { kind: 'lot', stalls: 12, servesIds: [] } }); expect(parkingLine(lot, model)).toMatch(/^Parking lot · \d+ stalls$/) })
+  it('driveway line', () => { const lot = lotOf({ layout: { kind: 'driveway' } }); expect(parkingLine(lot, model)).toBe('Driveway') })
 })
 
 describe('truck yard and garage lines', () => {
-  it('truck yard', () => { const l = model.lots.find((x) => x.apron)!; expect(parkingLine(l, model)).toBe('Truck yard') })
-  it('garage row', () => { const l = model.lots.find((x) => x.layout?.kind === 'garages')!; expect(parkingLine(l, model)).toMatch(/^Garage row · \d+ garages$/) })
-  it('deck', () => { const l = model.lots.find((x) => x.layout?.kind === 'deck')!; expect(parkingLine(l, model)).toMatch(/^Parking deck · \d+ stalls$/) })
+  it('truck yard', () => { const l = lotOf({ apron: true }); expect(parkingLine(l, model)).toBe('Truck yard') })
+  it('garage row', () => { const l = lotOf({ layout: { kind: 'garages', stalls: 8 } }); expect(parkingLine(l, model)).toMatch(/^Garage row · \d+ garages$/) })
+  it('deck', () => { const l = lotOf({ layout: { kind: 'deck', stalls: 120 } }); expect(parkingLine(l, model)).toMatch(/^Parking deck · \d+ stalls$/) })
   it('a building on a deck or garage-row lot shows the lot line, not "on street"', () => {
     for (const [kind, re] of [['garages', /^Garage row · \d+ garages$/], ['deck', /^Parking deck · \d+ stalls$/]] as const) {
-      const l = model.lots.find((x) => x.layout?.kind === kind)!, b = model.buildings.find((x) => x.lotId === l.id)!
+      const l = lotOf({ layout: { kind, stalls: 8 } }), b = { ...model.buildings[0], lotId: l.id, parking: undefined }
       expect(b.parking).toBeUndefined()
       expect(ownLotLine(b, l, model)).toMatch(re)
     }
-    const plain = model.lots.find((x) => x.layout?.kind === 'lot')!
-    expect(ownLotLine(model.buildings[0], plain, model)).toBeNull()
+    const plain = lotOf({ layout: { kind: 'lot', stalls: 12, servesIds: [] } })
+    expect(ownLotLine({ ...model.buildings[0], lotId: plain.id }, plain, model)).toBeNull()
   })
 })
 
@@ -104,17 +101,17 @@ it('pooled garage title', () => {
 })
 
 it('a point in a landmark ground picks the landmark', () => {
-  expect(model.landmarks.some((l) => l.kind === 'park')).toBe(true)
   for (const l of model.landmarks) {
     const r = describeAt(model, l.center)!
     expect(r.landmark?.id).toBe(l.id)
     expect(r.arcology).toBeUndefined()
   }
-  const l = model.landmarks.find((x) => x.kind !== 'park' && model.buildings.some((b) => b.blockId === x.blockId && /^F\d/.test(b.shape)))!
-  const main = model.buildings.find((b) => b.blockId === l.blockId && /^F\d/.test(b.shape))!
-  const r = describeAt(model, ringCentroid(main.footprint))!
-  expect(r.landmark?.id).toBe(l.id)
-  expect(r.building?.id).toBe(main.id)
-  const park = model.landmarks.find((x) => x.kind === 'park')!
-  expect(describeAt(model, park.center)?.landmark?.id).toBe(park.id)
+  // hand-built: a discounter ground with its main building, and a park ground beside it
+  const lm = (id: string, kind: string, x: number) => ({ id, kind, name: id, blockId: 'BX', districtId: 'DX', center: { x: x + 25, y: -895 }, angle: 0, ground: sq(x, -920, 50), details: [] }) as unknown as Landmark
+  const main = { ...model.buildings[0], id: 'BLDX', blockId: 'BX', footprint: sq(-910, -910, 20) }
+  const m3 = { ...model, blocks: [], lots: [], landmarks: [lm('L1', 'discounter', -920), lm('L2', 'park', -800)], buildings: [main] } as unknown as SectorModel
+  const r = describeAt(m3, ringCentroid(main.footprint))!
+  expect(r.landmark?.id).toBe('L1')
+  expect(r.building?.id).toBe('BLDX')
+  expect(describeAt(m3, { x: -775, y: -895 })?.landmark?.id).toBe('L2')
 })

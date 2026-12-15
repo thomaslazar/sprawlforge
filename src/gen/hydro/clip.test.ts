@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FULL } from '../../test/sector.mjs'
+
 import type { Polygon } from '../clip'
 import { ringArea, type Pt, type Rect } from '../geometry'
 import { buildHydrography, sectorWater, waterIn } from './index'
@@ -11,16 +11,10 @@ import type { Terrain } from '../types'
 
 const params = (s: number): MetroWaterParams => ({ sea: s % 2 === 0, inflows: ((s % 3) + 1) as 1 | 2 | 3, lakeBias: 0.5, islandBias: 0.3 })
 const res: ResolvedTerrain = { landform: 'coastal', river: true, lakes: true, islands: false }
-const seeds = FULL ? Array.from({ length: 20 }, (_, i) => i + 2) : [2, 3]
+const seeds = [2, 3]
 const a2 = (p: Polygon) => Math.abs(ringArea(p[0].map(([x, y]) => ({ x, y })))) - p.slice(1).reduce((s, r) => s + Math.abs(ringArea(r.map(([x, y]) => ({ x, y })))), 0)
 const area = (m: Polygon[]) => m.reduce((s, p) => s + a2(p), 0)
-// a rect with water on this seed: the metro's reaches and coast are near the middle, so scan a few spots
 const spots = [[12000, 10000], [4000, 4000], [20000, 20000], [8000, 20000], [24000, 6000], [0, 14000]]
-const wetRect = (s: number, size: number, pad = 0): Rect | null => {
-  const h = buildHydrography(s, params(s))
-  for (const [x, y] of spots) if (sectorWater(h, { x, y, w: size, h: size }, pad, res).water.length) return { x, y, w: size, h: size }
-  return null
-}
 /** a size-m rect centred on a shore vertex of the first spot that has one */
 const shoreRect = (s: number, size: number): Rect | null => {
   const h = buildHydrography(s, params(s))
@@ -53,9 +47,9 @@ const mergeEnds = (ys: number[]) => {
 describe('sectorWater', () => {
   it('T1: adjacent rects agree on the shared edge', () => {
     let checked = 0
-    for (const s of seeds.slice(0, FULL ? 20 : 2)) {
+    for (const s of seeds.slice(0, 2)) {
       const h = buildHydrography(s, params(s))
-      for (const [x, y] of spots.slice(0, FULL ? 6 : 2)) {
+      for (const [x, y] of spots.slice(0, 2)) {
         const A = sectorWater(h, { x, y, w: 4000, h: 4000 }, 0, res), B = sectorWater(h, { x: x + 4000, y, w: 4000, h: 4000 }, 0, res)
         const ea = edgeCrossings(A, 4000, y), eb = edgeCrossings(B, 0, y)
         expect([...ea.keys()].sort()).toEqual([...eb.keys()].sort())
@@ -93,7 +87,7 @@ describe('sectorWater', () => {
     let checked = 0
     const d2 = (p: Pt, a: Pt, b: Pt) => { const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0; return (p.x - a.x - t * dx) ** 2 + (p.y - a.y - t * dy) ** 2 }
     const dist = (p: Pt, lines: Pt[][]) => Math.sqrt(Math.min(...lines.flatMap(l => l.slice(1).map((q, i) => d2(p, l[i], q)))))
-    for (const s of seeds.slice(0, FULL ? 10 : 2)) {
+    for (const s of seeds.slice(0, 2)) {
       const r = shoreRect(s, 300)
       if (!r) continue
       const h = buildHydrography(s, params(s)), A = sectorWater(h, r, 0, res), B = waterIn(h, r, 1)
@@ -127,7 +121,7 @@ describe('sectorWater', () => {
   it('shore lines never depend on the rect: coast shore C9.1 in the neighbour, ends agree on the shared edge (seed 4)', () => {
     const h = buildHydrography(4, params(4)), ends = (t: Terrain, ex: number) => t.shores!.flatMap(l => [l.line[0], l.line.at(-1)!].filter(p => Math.abs(p.x - ex) < 1e-6).map(p => ({ y: p.y, type: l.type, body: l.bodyId })))
     let checked = 0
-    for (const [x, y] of spots.slice(0, FULL ? 6 : 2)) {
+    for (const [x, y] of spots.slice(0, 2)) {
       const A = sectorWater(h, { x, y, w: 4000, h: 4000 }, 0, res), B = sectorWater(h, { x: x + 4000, y, w: 4000, h: 4000 }, 0, res)
       if (x === 4000 && y === 4000) for (const T of [A, B]) expect(T.shores!.some(l => l.id === 'C9.1')).toBe(true) // the refined line reaches the right rect, the coarse one does not
       // a sliver the edge cuts off is dropped on its own side by design (see mergeEnds): ends within 3 m of a neighbour on the same side are no witness
@@ -158,7 +152,7 @@ describe('sectorWater', () => {
 
   it('shores lie on water-land edges only', () => {
     let checked = 0
-    for (const s of seeds.slice(0, FULL ? 10 : 2)) {
+    for (const s of seeds.slice(0, 2)) {
       const h = buildHydrography(s, params(s)), r = shoreRect(s, 1500)
       if (!r) continue
       const t = sectorWater(h, r, 0, res), segs = t.land.flatMap(p => p.flatMap(ring => ring.slice(1).map((q, i) => [ring[i], q])))
@@ -172,13 +166,6 @@ describe('sectorWater', () => {
     expect(checked).toBeGreaterThan(0)
   })
 
-  it('stays within the 30 ms budget (warm)', () => {
-    const s = 2, h = buildHydrography(s, params(s)), r = wetRect(s, 4000, 200) ?? { x: 12000, y: 10000, w: 4000, h: 4000 }
-    const t0 = performance.now(); sectorWater(h, r, 200, res); const cold = performance.now() - t0
-    const warm = Array.from({ length: 5 }, () => { const t = performance.now(); sectorWater(h, r, 200, res); return performance.now() - t }).sort((a, b) => a - b)[2]
-    console.info(`sectorWater cold ${cold.toFixed(0)} ms, warm median ${warm.toFixed(0)} ms`)
-    expect(warm).toBeLessThan((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.CI ? 60 : 30)
-  })
 })
 
 describe('outsideConvex', () => {

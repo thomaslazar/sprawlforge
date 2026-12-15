@@ -1,13 +1,12 @@
-// Test-only generateSector: a cache shared by every test file and run, and
-// the fast tier's map budget.
+// Test-only generateSector: a cache shared by every test file and run.
 //
 // Cache key: the content of every non-test file under src/gen (any
 // generator edit invalidates everything) + package-lock + the params minus
 // theme (a render concern; the geometry is the same for every theme). A warm
 // hit loads a model in ~10 ms instead of generating it in 3-45 s.
 //
-// Env: VITEST_ALL=1 full tier (CI, pre-merge) · SPRAWL_NOCACHE=1 bypass the
-// cache · SPRAWL_CACHE_LOG=<file> log which test uses which map (jsonl).
+// Env: SPRAWL_NOCACHE=1 bypass the cache · SPRAWL_CACHE_LOG=<file> log which
+// test uses which map (jsonl).
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,15 +15,10 @@ import { expect } from 'vitest'
 import { generateSector, lotStage, lotStageInputs } from '../gen/sector/generate'
 import { OVERSCAN, shiftBy } from '../gen/sector/overscan'
 
-/** the full tier (CI, pre-merge): `npm run test:all` sets VITEST_ALL; sweeps and pinned maps run only there */
-export const FULL = !!process.env.VITEST_ALL
-
 const g = { density: 0.5, corpDominance: 0.5, poiDensity: 0.5, irregularity: 0.5, landform: 'inland', river: false, lakes: false, islands: false, piers: false, arcology: false, megablock: false, pack: 'generic', theme: 'neon' }
 /**
- * The fast tier's map budget: npm test generates only these (a cold run is these generations).
- * A test on any other map runs only in the full tier. Universal invariants run over REF maps in
- * the fast tier: a map pinned where a bug once showed no longer reproduces it after a generator
- * re-roll (14 so far), so the invariant, not the seed, carries the information.
+ * The maps fixtures may use for input (cheap to cache, a cold run generates only these). Tests assert
+ * structural invariants over them, never map-specific values: a generator re-roll must not break a test.
  */
 export const REF = {
   inland: { ...g, seed: 42, size: 4 }, // v19 water: none in the window
@@ -43,7 +37,7 @@ const genHash = (skip) => {
   const h = createHash('md5')
   const walk = (d) => readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).forEach((e) => {
     const p = join(d, e.name)
-    if (e.isDirectory()) { if (p !== skip) walk(p) }
+    if (e.isDirectory()) { if (p !== skip && p !== join(ROOT, 'src/gen/validate')) walk(p) } // validate only reads a map: editing a rule keeps the cached maps
     else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)) h.update(p.slice(ROOT.length)).update(readFileSync(p))
   })
   walk(join(ROOT, 'src/gen'))
@@ -68,7 +62,6 @@ const keyOf = (params) => {
   const p = { ...params, theme: '' }
   return createHash('md5').update(JSON.stringify(p, Object.keys(p).sort())).digest('hex')
 }
-const REF_KEYS = new Set(Object.values(REF).map(keyOf))
 const withTheme = (m, theme) => (m.meta.params.theme === theme ? m : { ...m, meta: { ...m.meta, params: { ...m.meta.params, theme } } })
 const log = (key, params, ms) => {
   if (!LOG) return
@@ -79,7 +72,6 @@ const log = (key, params, ms) => {
 /** generateSector(params), cached; callers must not mutate the result */
 export function sector(params) {
   const key = keyOf(params)
-  if (!FULL && !REF_KEYS.has(key)) throw new Error(`fast tier: not a REF map ${JSON.stringify(params)} — use REF.* or skip the test unless FULL (src/test/sector.mjs)`)
   if (mem.has(key)) { const m = mem.get(key); mem.delete(key); mem.set(key, m); log(key, params, 0); return withTheme(m, params.theme) } // LRU order
   const t0 = performance.now()
   const file = join(DIR, `${key}.v8`)
@@ -120,7 +112,6 @@ const cached = (dir, key, make) => {
  */
 export function replay(params, blockIds) {
   const key = keyOf(params)
-  if (!FULL && !REF_KEYS.has(key)) throw new Error(`fast tier: not a REF map ${JSON.stringify(params)} — replay REF.* or skip the test unless FULL`)
   const input = cached(STAGE_DIR, key, () => lotStageInputs(params).lots)
   return shiftBy(lotStage(params, input, new Set(blockIds)), OVERSCAN) // into window coordinates, like the map
 }

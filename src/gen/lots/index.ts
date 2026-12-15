@@ -25,6 +25,12 @@ import { BEACH_CLEAR, SETBACK, streamClear, buildable, edgeSetbacks, pieceSetbac
 import * as trig from '../math'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+/** the lot holds the footprint: corners on it or in it, and no inlet of the ring biting into the footprint between them (seed 21206494 BLD0169: water under a building) */
+export function holdsFootprint(poly: Pt[], fp: Pt[]): boolean {
+  const ring = [...poly, poly[0]]
+  return fp.every((v) => pointInRings(v, [poly]) || distToPolyline(v, ring) <= 0.05)
+    && difference([toRing(ccw(fp))], [toRing(poly)]).reduce((t, pg) => t + Math.abs(ringArea(fromRing(pg[0]))), 0) <= 0.5
+}
 const toRing = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const fromRing = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
@@ -108,6 +114,11 @@ export function fillLots(
   const index = new RoadIndex(100)
   for (const r of roads) if (r.class !== 'highway') index.add(r.id, r.points, r.class)
   const sctx: SetbackCtx = { index, highway, terrain, sizeM, grounds: plazas }
+  // buildable pieces minus the strip of every road crossing them (a ramp runs through a block's face, no edge of it)
+  const groundPieces = (fp: Pt[], sb: number[]): Pt[][] => buildable(fp, sb).flatMap((b) => {
+    const clear = roadClearance(b, sctx)
+    return clear.length ? difference([toRing(b)], ...clear.map((h) => [toRing(h)] as Geom)).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))) : [b]
+  })
   const stream = (name: string, block: Block) => mulberry32(hashSeed(params.seed, name, block.id))
 
   const buildings: Building[] = []
@@ -120,18 +131,27 @@ export function fillLots(
 
   /** numbers the lots, gates their buildings and appends everything */
   const emit = (block: Block, district: District, fabric: BlockStyle, ctx: BlockCtx, out: LotOut[]): void => {
+    // a building stays only if its whole footprint lies in the cut lot; a cut parking lot loses its layout (stalls were laid on the whole) and becomes filler
+    const cutLot = (l: LotOut, poly: Pt[]): LotOut => {
+      const bs = l.buildings.filter((b) => holdsFootprint(poly, b.footprint))
+      const { parking: _p, ...rest } = l
+      return { ...rest, poly, buildings: bs, kind: l.parking || (l.buildings.length && !bs.length) ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
+    }
     // a lot never leaves its block's footprint (the block ∩ land): one with a vertex past it is cut back to it (a yard 72 m out over the sea, S42 B15902)
     const closed = [...block.footprint, block.footprint[0]]
     const within = (q: Pt) => pointInRings(q, [block.footprint]) || distToPolyline(q, closed) <= 0.05
     out = out.flatMap((l): LotOut[] => {
       // vertices and edge midpoints: an edge can cross a concave inlet of the footprint with both ends inside
       if (l.poly.every((q, i) => within(q) && within({ x: (q.x + l.poly[(i + 1) % l.poly.length].x) / 2, y: (q.y + l.poly[(i + 1) % l.poly.length].y) / 2 }))) return [l]
-      return intersection([toRing(ccw(l.poly))], [toRing(ccw(block.footprint))]).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => {
-        // a building stays only if its whole footprint lies in the cut lot; a cut parking lot loses its layout (stalls were laid on the whole) and becomes filler
-        const ring = [...poly, poly[0]], bs = l.buildings.filter((b) => b.footprint.every((v) => pointInRings(v, [poly]) || distToPolyline(v, ring) <= 0.05))
-        const { parking: _p, ...rest } = l
-        return { ...rest, poly, buildings: bs, kind: l.parking || (l.buildings.length && !bs.length) ? fillerOf(fabric, ctx.zone, 'interior') : l.kind }
-      })
+      return intersection([toRing(ccw(l.poly))], [toRing(ccw(block.footprint))]).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => cutLot(l, poly))
+    })
+    // a lake or pond inside the face is no hole in the footprint: each lot is cut back to the dry part (a lot swallowing the water whole is dropped, its ring has no hole to carry)
+    // only the water within the block's box can cut a lot (a lot chord may leave the footprint through an inlet, but not the box): one clip per block, not one per lot against the whole sea
+    const fb = boxOf(block.footprint), box = [[[fb.x0, fb.y0], [fb.x1, fb.y0], [fb.x1, fb.y1], [fb.x0, fb.y1]]] as Geom
+    const wet = terrain.water.filter((w) => boxesMeet(boxOf(w[0].map(([x, y]) => ({ x, y }))), fb)).flatMap((w) => intersection(box, w as Geom)).filter((pg) => pg.length > 0)
+    if (wet.length) out = out.flatMap((l): LotOut[] => {
+      if (!boxesMeet(boxOf(l.poly), fb) || !intersection([toRing(ccw(l.poly))], ...wet).length) return [l]
+      return difference([toRing(ccw(l.poly))], ...wet).filter((pg) => pg.length === 1).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => cutLot(l, poly))
     })
     // every lot ring made simple; a ring that falls apart keeps its buildings on the part holding their centroid, the other parts become fillers
     const parts = out.flatMap((l): Array<LotOut & { dirty?: boolean }> => {
@@ -278,7 +298,7 @@ export function fillLots(
     if (dArc) {
       // R38 / R48 C3: the claimed ground: annexes, plaza, green and the visitor lot on the main piece; the estate drive joins the lot to the street
       const fp = ccw(simplifyR1(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
-      const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+      const ps = groundPieces(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
       let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'plaza', buildings: [] }]
       if (ps.length) {
         const sides = sidesOf(ps[0].poly, ps[0].setbacks)
@@ -300,7 +320,7 @@ export function fillLots(
     if (pArc) {
       // R47 / R48 C4: the claimed ground: plaza within r + 30, annexes in the green, one drive to the road, the visitor lot beside it; the setback margin is green too
       const fp = ccw(simplifyR1(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
-      const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+      const ps = groundPieces(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
       let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'green', buildings: [] }]
       if (ps.length) {
         const cr = stream('landmark-contents', block)

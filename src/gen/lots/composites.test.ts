@@ -1,4 +1,3 @@
-import { FULL } from '../../test/sector.mjs'
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ringArea } from '../geometry'
@@ -9,7 +8,7 @@ import { firstWith, insideOrOn, interiorAngles, near90or270 } from './fixtures'
 const box60x40 = { origin: { x: 0, y: 0 }, angle: 0, w: 60, d: 40 }
 
 describe('composites', () => {
-  it.skipIf(!FULL)('composite parts stay in the fit box, on a 2 m grid, ≥ 6 m', () => {
+  it('composite parts stay in the fit box, on a 2 m grid, ≥ 6 m', () => {
     let made = 0
     for (let s = 0; s < 300; s++) for (const zone of ['residential', 'corp', 'industrial', 'fringe'] as const) {
       const fit = { origin: { x: 5, y: -3 }, angle: 0.4, w: 40, d: 36 }, c = makeComposite(fit, zone, zone === 'corp' ? 'packed' : 'sparse', false, mulberry32(s))

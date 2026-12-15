@@ -3,7 +3,7 @@ import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import { distToPolyline } from '../geometry'
 import { fitBox, subBox } from './fitbox'
-import { solids, type LotOut } from './layout'
+import { solids, unionAll, type LotOut } from './layout'
 import { simpleParts } from './strips'
 import * as trig from '../math'
 
@@ -122,7 +122,7 @@ export function parkContents(area: Pt[], rng: Rng, o: { pavilion: boolean; ancho
       if (i && solids(difference(g, rects.reduce((u, r) => union(u, r)))).reduce((t, r) => t + Math.abs(ringArea(r)), 0) < wd * wd) return
       rects.push(g); c = nc; pl = len; pa = na
     })
-    const rings = solids(rects.reduce((a, b) => union(a, b)) as Array<[number, number][][]>)
+    const rings = solids(unionAll(rects) as Array<[number, number][][]>)
     if (!rings.length) return null
     const big = rings.reduce((a, b) => (Math.abs(ringArea(b)) > Math.abs(ringArea(a)) ? b : a))
     return world(formal ? big : chaikin(big, true, 1))

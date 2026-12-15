@@ -1,4 +1,4 @@
-import { bboxOf, boxOf, bspSplit, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
+import { bboxOf, boxOf, footprintTouchPoints, bspSplit, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { generateName, nameLandmarks } from '../names/names'
 import { getPack } from '../names/packs'
@@ -136,6 +136,15 @@ const MAX_BLOCK_M2 = 60000
 const RING_OFFSET_M = 6
 const INFILL_PASSES = 3
 
+/** a polyline touches a core ring: probed every 10 m, so a small plaza between two probes is not missed (S623 on 1261052327 crossed ARC2 between probes 84 m apart) */
+export function touchesCore(pts: Pt[], cores: Pt[][]): boolean {
+  return pts.slice(1).some((q, i) => {
+    const p = pts[i], n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 10))
+    for (let k = 0; k <= n; k++) if (cores.some((core) => pointInRings({ x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n }, [core]))) return true
+    return false
+  })
+}
+
 /**
  * Safety net for voids the tracer leaves: every face over MAX_BLOCK_M2 of LAND (water sampled out; skipped when its centroid is
  * within INFILL_NEAR_M of the window edge) is BSP-split into ~100 m cells; the cut
@@ -171,7 +180,7 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
       const gaps: Pt[][] = []
       // a face that only overlaps a core (or a non-ring arcology's plaza) keeps its split, minus the cuts that would run through the core
       const segs = (pts: Pt[]) => pts.slice(1).map((q, i): [Pt, Pt] => [pts[i], q])
-      const inCore = (pts: Pt[]) => segs(pts).some(([p, q]) => [0, 0.25, 0.5, 0.75, 1].some((t) => cores.some((core) => pointInRings({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }, [core]))))
+      const inCore = (pts: Pt[]) => touchesCore(pts, cores)
       const add = (points: Pt[]) => {
         if (inCore(points)) return
         next += 1
@@ -348,11 +357,6 @@ function infillFaces(faces: Face[], roads: Road[], others: Road[], highway: Road
 }
 
 /** block -> district by centroid containment, else the first district its footprint touches; a block in no district (a dropped sliver district) is dropped */
-/** Vertices, then edge midpoints: a block can straddle a boundary with every corner outside. */
-export function footprintTouchPoints(footprint: Pt[]): Pt[] {
-  return [...footprint, ...footprint.map((a, i) => { const b = footprint[(i + 1) % footprint.length]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } })]
-}
-
 export function toBlocks(faces: Face[], districts: District[]): Block[] {
   const perDistrict = new Map<string, number>()
   return faces.flatMap((f) => {
