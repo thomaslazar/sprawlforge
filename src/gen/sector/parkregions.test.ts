@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest'
+import { intersection } from '../clip'
+import { pointInRings, ringArea, type Pt } from '../geometry'
+import { mulberry32 } from '../rng'
+import { REF, sector } from '../../test/sector.mjs'
+import { inWater } from './bridges'
+import { cutFacesByParks, parkRegions } from './parkregions'
+import type { District, SectorParams, Terrain } from '../types'
+
+const sq = (x: number, y: number, s: number): Pt[] => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }]
+const terrain = (water: Pt[] = []): Terrain => ({ landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: water.length ? [[water.map((p) => [p.x, p.y] as [number, number])]] : [], land: [], bodies: [], reaches: [], shores: [], streams: [] })
+const district = (poly: Pt[]): District => ({ id: 'D01', zone: 'residential', poly, labelAt: poly[0], name: '', flags: {} } as unknown as District)
+const params = { seed: 5, size: 2 } as SectorParams
+const run = (t: Terrain, seed = 1) => parkRegions(params, t, [district(sq(0, 0, 2400))], [], mulberry32(seed))
+const area = (p: Pt[]) => Math.abs(ringArea(p))
+const R = (p: Pt[]) => [...p.map((q) => [q.x, q.y] as [number, number]), [p[0].x, p[0].y] as [number, number]]
+
+describe('parkRegions', () => {
+  it('is deterministic per seed', () => expect(run(terrain())).toEqual(run(terrain())))
+  it('puts regions on land, apart from each other', () => {
+    const wet = sq(900, 900, 600), rs = run(terrain(wet))
+    expect(rs.length).toBeGreaterThan(0)
+    for (const r of rs) expect(r.ring.some((p) => inWater(terrain(wet), p))).toBe(false)
+    for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) expect(intersection([R(rs[i].ring)], [R(rs[j].ring)])).toEqual([])
+  })
+  it('keeps clear of the highway', () => {
+    const hw = { id: 'H1', class: 'highway', points: [{ x: 0, y: 1200 }, { x: 2400, y: 1200 }], width: 32, name: null } as never
+    for (const r of parkRegions(params, terrain(), [district(sq(0, 0, 2400))], [], mulberry32(3), hw)) expect(r.ring.every((p) => Math.abs(p.y - 1200) > 20)).toBe(true)
+  })
+})
+
+describe('cutFacesByParks', () => {
+  const face = { poly: sq(0, 0, 400), footprint: sq(0, 0, 400) }
+  const blob = (cx: number, cy: number, r: number): Pt[] => Array.from({ length: 12 }, (_, k) => ({ x: cx + r * (1 + 0.2 * Math.sin(3 * k)) * Math.cos((k * Math.PI) / 6), y: cy + r * Math.sin((k * Math.PI) / 6) }))
+  it('cuts a region over a face edge into a park part and a remainder that cover the face', () => {
+    const out = cutFacesByParks([face], [{ id: 'PK1', ring: blob(400, 200, 120), size: 'pocket' }], () => false)
+    expect(out.some((f) => f.park)).toBe(true)
+    expect(out.some((f) => !f.park)).toBe(true)
+    expect(out.reduce((t, f) => t + area(f.footprint), 0)).toBeCloseTo(area(face.footprint), 0)
+  })
+  it('keeps one ring for the remainder when the region lies wholly inside the face', () => {
+    const out = cutFacesByParks([face], [{ id: 'PK1', ring: blob(200, 200, 60), size: 'pocket' }], () => false)
+    expect(out.filter((f) => !f.park)).toHaveLength(1)
+    expect(out.reduce((t, f) => t + area(f.footprint), 0)).toBeCloseTo(area(face.footprint), 0)
+    for (const f of out.filter((x) => !x.park)) expect(pointInRings({ x: 200, y: 200 }, [f.footprint])).toBe(false)
+  })
+  it('leaves a face it is told to skip, and one the region barely touches', () => {
+    const r = { id: 'PK1', ring: blob(200, 200, 60), size: 'pocket' as const }
+    expect(cutFacesByParks([face], [r], () => true)).toEqual([face])
+    expect(cutFacesByParks([face], [{ ...r, ring: blob(405, 200, 4) }], () => false)).toEqual([face])
+  })
+  it('turns a face the region nearly covers into one park block', () => {
+    const out = cutFacesByParks([face], [{ id: 'PK1', ring: sq(-20, -20, 436), size: 'city' }], () => false)
+    expect(out.map((f) => !!f.park)).toEqual([true])
+  })
+})
+
+describe('park blocks on the REF maps', () => {
+  it('park blocks exist, and some are no rectangle', () => {
+    let parks = 0, shaped = 0
+    for (const p of Object.values(REF)) for (const b of sector(p).blocks) if (b.style === 'park') { parks++; if (b.footprint.length > 6) shaped++ }
+    expect(parks).toBeGreaterThan(0)
+    expect(shaped).toBeGreaterThan(0)
+  }, 300_000)
+})

@@ -72,5 +72,6 @@ export function cropToWindow(m: SectorModel, sizeM: number, pad: number): Sector
     landmarks: s.landmarks.filter((l) => blockIds.has(l.blockId)),
     arcologies: s.arcologies.filter((a) => hits(a.footprint, sizeM)),
     megablocks: s.megablocks.filter((k) => hits(k.footprint.length ? k.footprint : k.core, sizeM)),
+    parks: s.parks.filter((p) => hits(p.ring, sizeM)),
   }
 }

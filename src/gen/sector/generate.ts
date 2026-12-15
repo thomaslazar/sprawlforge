@@ -16,7 +16,7 @@ import { SIDEWALK, clipSegmentToRing, insetRing, isStripBlock, longestEdgeAngle 
 import { fillLots } from '../lots'
 import { sampleTerrain } from '../hydro/sample'
 import { HIGHWAY_WIDTH, joinFrontageEnds, trimFrontage } from '../streets/highway'
-import { GENERATOR_VERSION, type Block, type District, type HighwaySegment, type Road, type SectorModel, type SectorParams, type Terrain } from '../types'
+import { GENERATOR_VERSION, type Block, type District, type ParkRegion, type HighwaySegment, type Road, type SectorModel, type SectorParams, type Terrain } from '../types'
 import { cropToWindow, OVERSCAN } from './overscan'
 import { placePiers } from './piers'
 import { placePois } from './pois'
@@ -25,7 +25,8 @@ import { claimGround } from '../landmarks/grounds'
 import { difference, intersection } from '../clip'
 import { clearShore } from './shoreclear'
 import { dryRuns, inWater, landM2 as landM2Of, markWetSpans, nearWater } from './bridges'
-import { streetWaterAnchor, traceRoads } from './streets'
+import { streetWaterAnchor, traceRoads, type ReserveParks } from './streets'
+import { cutFacesByParks, parkRegions } from './parkregions'
 import { assignZones } from './zoning'
 import * as trig from '../math'
 
@@ -52,7 +53,7 @@ export function deriveDistricts(districts: District[], blocks: Block[]): Distric
   })
 }
 
-type Face = { poly: Pt[]; footprint: Pt[] }
+type Face = { poly: Pt[]; footprint: Pt[]; park?: true }
 
 /** roads → cleaned faces clipped to land (dangling stubs pruned, slivers dropped) */
 function facesFor(roads: Road[], boundaries: Pt[][], terrain: Terrain): Face[] {
@@ -368,7 +369,7 @@ export function toBlocks(faces: Face[], districts: District[]): Block[] {
     const districtId = districts[di].id
     const n = (perDistrict.get(districtId) ?? 0) + 1
     perDistrict.set(districtId, n)
-    return { id: `B${districtId.slice(1)}${String(n).padStart(2, '0')}`, districtId, poly: f.poly, footprint: f.footprint, style: 'rows', alleys: [], flags: {} }
+    return { id: `B${districtId.slice(1)}${String(n).padStart(2, '0')}`, districtId, poly: f.poly, footprint: f.footprint, style: f.park ? 'park' : 'rows', alleys: [], flags: {} }
   })
 }
 
@@ -480,14 +481,24 @@ export function lotStageInputs(params: SectorParams) {
   const pack = getPack(params.pack)
 
   const terrain = sampleTerrain(params, OVERSCAN)
-  const { highway, arterials, streets: tracedStreets, frontage, arcologies, megablocks, decayEnds } = traceRoads(params, terrain, sizeM)
   const boundaries = [windowRing(sizeM), ...terrain.land.map((poly) => poly[0].map(([x, y]) => ({ x, y })))]
-
-  const districtFaces = facesFor([...(highway ? [highway] : []), ...arterials], boundaries, terrain)
-  const districts = assignZones(districtFaces.map((f) => f.poly), params, terrain, [
-    ...arcologies.map((a) => ({ at: a.center, zone: 'corp' as const, flag: { arcology: a.id } })),
-    ...megablocks.map((m) => ({ at: m.center, zone: 'slum' as const, flag: { megablock: m.id } })),
-  ])
+  // the districts and the park regions are built once the arterials are final, before the minor streets are traced (the regions are the tracer's obstacles)
+  let pre: { districts: District[]; parks: ParkRegion[] } | undefined
+  const reserve: ReserveParks = (hwy, arts, arcs, megas, front) => {
+    const faces = facesFor([...(hwy ? [hwy] : []), ...arts], boundaries, terrain)
+    const districts = assignZones(faces.map((f) => f.poly), params, terrain, [
+      ...arcs.map((a) => ({ at: a.center, zone: 'corp' as const, flag: { arcology: a.id } })),
+      ...megas.map((m) => ({ at: m.center, zone: 'slum' as const, flag: { megablock: m.id } })),
+    ])
+    // a landmark's ground keeps clear of the regions: a circle round each centre
+    const disc = (c: Pt, r: number) => Array.from({ length: 16 }, (_, k) => ({ x: c.x + r * trig.cos((k * Math.PI) / 8), y: c.y + r * trig.sin((k * Math.PI) / 8) }))
+    const avoid = [...arcs.map((a) => disc(a.center, a.radius + 80)), ...megas.map((m) => disc(m.center, Math.max(...m.core.map((p) => trig.hypot(p.x - m.center.x, p.y - m.center.y))) + 40))]
+    const parks = parkRegions(params, terrain, districts, arts, mulberry32(hashSeed(params.seed, 'park-regions')), hwy, avoid, front)
+    pre = { districts, parks }
+    return parks.map((p) => p.ring)
+  }
+  const { highway, arterials, streets: tracedStreets, frontage, arcologies, megablocks, decayEnds } = traceRoads(params, terrain, sizeM, reserve)
+  const { districts, parks } = pre!
 
   // highway levels decide where streets stop at the ground-level highway
   const levelRng = mulberry32(hashSeed(params.seed, 'highway-levels'))
@@ -509,7 +520,7 @@ export function lotStageInputs(params: SectorParams) {
   // a K road's band (its ring or half ring closed over the plaza) takes no infill cut: a cut there runs inside the ring without leaving it (seed 42 S342, v17)
   const ringBands = arcologies.filter((a) => a.access === 'ring' || a.access === 'half').flatMap((a) => arterials.filter((r) => r.id === a.ringRoadId).map((r) => r.points))
   // no megablock core here: the megablock is the block holding its centre (its face is never split), so its octagon in a neighbour face only starved that face of streets (D60 on REF.arcology, v19)
-  const { faces, infill, dropped } = infillFaces(facesFor([...hw, ...arterials, ...minorAll], boundaries, terrain), minorAll, arterials, highway, terrain, sizeM, [...arcologies.filter((a) => a.access === 'ring'), ...megablocks].map((l) => l.center), [...arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza), ...ringBands])
+  const { faces, infill, dropped } = infillFaces(facesFor([...hw, ...arterials, ...minorAll], boundaries, terrain), minorAll, arterials, highway, terrain, sizeM, [...arcologies.filter((a) => a.access === 'ring'), ...megablocks].map((l) => l.center), [...arcologies.filter((a) => a.access !== 'ring').map((a) => a.plaza), ...ringBands, ...parks.map((p) => p.ring)])
   const infillIds = new Set(infill.map((r) => r.id))
   const welded = weldAll([...minorAll.filter((r) => !dropped.has(r.id)), ...infill], [...hw, ...arterials, ...ramps], infillIds)
   // the prune trims a dangling end back to its last crossing: a shallow crossing then leaves the trimmed street running beside the other one (seed 42 S243~S327), so weld once more
@@ -517,7 +528,8 @@ export function lotStageInputs(params: SectorParams) {
   const minor = prunedStreets.filter((r) => !infillIds.has(r.id.split('-')[0]))
   const infillKept = prunedStreets.filter((r) => infillIds.has(r.id.split('-')[0]))
   // R38: a district ground claims its blocks and clears its streets before anything is laid on them
-  let rawBlocks = cutNestedBlocks(toBlocks(faces, districts))
+  const centres = [...arcologies.map((a) => a.center), ...megablocks.map((m) => m.center)]
+  let rawBlocks = cutNestedBlocks(toBlocks(cutFacesByParks(faces, parks, (f) => centres.some((c) => pointInRings(c, [f.footprint]))), districts))
   let minorKept = [...minor, ...infillKept]
   const arcs = arcologies.map((a) => {
     const r = claimGround(a, rawBlocks, districts, minorKept)
@@ -550,10 +562,10 @@ export function lotStageInputs(params: SectorParams) {
   const compoundNames = (n: number) => Array.from({ length: n }, () => generateName(nameRng.pick(pack.compoundPatterns), pack.tables, nameRng))
 
   const frontageRoads = roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
-  const compoundPicks = selectCompounds(namedDistricts, rawBlocks.filter((b) => { const c = ringCentroid(b.footprint); return Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) >= OVERSCAN }), params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies: arcs, megablocks })
+  const compoundPicks = selectCompounds(namedDistricts, rawBlocks.filter((b) => { if (b.style === 'park') return false; const c = ringCentroid(b.footprint); return Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) >= OVERSCAN }), params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies: arcs, megablocks })
   return {
     lots: { districts: namedDistricts, blocks: rawBlocks, terrain, roads, landmarks: { arcologies: arcs, megablocks }, highway: hw[0] as Road | undefined, frontage: frontageRoads, compounds: compoundPicks },
-    sizeM, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks,
+    parks, sizeM, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks,
   }
 }
 
@@ -562,7 +574,7 @@ export const lotStage = (params: SectorParams, i: ReturnType<typeof lotStageInpu
   fillLots(i.districts, i.blocks, params, i.terrain, i.roads, i.landmarks, i.highway, i.frontage, i.compounds, undefined, true, only, OVERSCAN)
 
 export function generateSector(params: SectorParams): SectorModel {
-  const { lots: input, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks } = lotStageInputs(params)
+  const { lots: input, parks, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks } = lotStageInputs(params)
   const { terrain } = input, namedDistricts = input.districts
   const { buildings, lots, blocks, megablockCores: cores, compounds, landmarks, arcologyDetails } = lotStage(params, input)
   const names = compoundNames(compounds.length)
@@ -593,5 +605,6 @@ export function generateSector(params: SectorParams): SectorModel {
     megablocks: megablocksOut,
     compounds: compoundsOut,
     landmarks: landmarksOut,
+    parks,
   }, params.size * 1000, OVERSCAN)
 }

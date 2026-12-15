@@ -4,9 +4,6 @@ import type { Rng } from '../rng'
 import { solids, unionAll } from './layout'
 import * as trig from '../math'
 
-/** R57: parks per district by area in ha and sparseness (at most 3) */
-export const parkCount = (ha: number, sparse: boolean): number => Math.min(3, (ha >= 40 ? 2 : ha >= 12 ? 1 : 0) + (sparse && ha >= 12 ? 1 : 0))
-
 
 /** closed corner cutting: every vertex becomes the points at 1/4 and 3/4 of its two edges */
 const chaikin = (pts: Pt[], passes: number): Pt[] => {

@@ -6,7 +6,7 @@ export function emptyModel(sizeM = 500): SectorModel {
   return {
     meta: { seed: 1, generatorVersion: 0, params: {} as SectorModel['meta']['params'], sizeM, metroSeed: 1 },
     terrain: { landform: 'inland', river: false, lakes: false, islands: false, metroSeed: 1, water: [], land: [], bodies: [], reaches: [], shores: [], streams: [] },
-    roads: [], districts: [], blocks: [], buildings: [], lots: [], pois: [], piers: [], arcologies: [], megablocks: [], compounds: [], landmarks: [],
+    roads: [], districts: [], blocks: [], buildings: [], lots: [], pois: [], piers: [], arcologies: [], megablocks: [], compounds: [], landmarks: [], parks: [],
   }
 }
 

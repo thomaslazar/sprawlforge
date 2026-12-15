@@ -1,5 +1,5 @@
 import { intersection, type Geom } from '../../clip'
-import { bboxOf, pointInRings, ringArea, type Pt } from '../../geometry'
+import { bboxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../../geometry'
 import type { Rng } from '../../rng'
 import type { Furniture } from '../../types'
 
@@ -51,7 +51,7 @@ export function fitTo(geom: Geom, shape: Pt[], minArea: number): Pt[] | null {
   // fast path (most blobs): no holes, the shape inside the lot with no lot corner poking into it, so the clip would return it whole
   if (geom.length === 1 && shape.length <= MAX_PTS && Math.abs(ringArea(shape)) > minArea) {
     const outer = pts(geom[0] as [number, number][])
-    if (shape.every((q) => pointInRings(q, [outer])) && !outer.some((q) => pointInRings(q, [shape]))) return shape
+    if (shape.every((q) => pointInRings(q, [outer])) && !outer.some((q) => pointInRings(q, [shape])) && !shape.some((a, i) => outer.some((c, j) => segmentsIntersect(a, shape[(i + 1) % shape.length], c, outer[(j + 1) % outer.length])))) return shape // no crossing edges either: a thin spike of the lot can cross the blob with no vertex inside
   }
   let cl = biggest(intersection(geom, [ring(shape)]), minArea)
   for (let i = 0; cl && cl.length > MAX_PTS && i < 4; i++) cl = biggest(intersection(geom, [ring(decimate(cl, MAX_PTS))]), minArea)

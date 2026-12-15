@@ -3,9 +3,7 @@ import { OVERSCAN } from './overscan'
 import { REF, sector } from '../../test/sector.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
-import { hashSeed } from '../rng'
-import { densityClass } from '../lots/fabrics'
-import { parkCount, slotsFor, supermarketCount } from '../lots/landmark-sites'
+import { slotsFor, supermarketCount } from '../lots/landmark-sites'
 import { GARAGE_GAP } from '../lots/parking'
 import { accessPaths, connectedOrStub, detourFaults, distToRing, extensionFaults, insideRing, legAngle, pairOverlapMax, ringGap, type NetLot } from '../lots/fixtures'
 import { axisOf, drivePoly, edgeContact, entranceFacades } from '../lots/entrance'
@@ -15,7 +13,6 @@ import { isStripBlock, localOffset } from '../streets/lots'
 import { simplifyFace } from '../streets/graph'
 import { levelAt, nearestT } from '../streets/highway'
 import { FRONTAGE_ID_PREFIX, RoadIndex } from '../streets/trace'
-import { fractalNoise2D } from '../noise'
 import { R40_KINDS, type Block, type Building, type Lot, type Road, SectorModel, SectorParams } from '../types'
 import { distToPolyline } from '../geometry'
 import { difference, intersection, type Geom } from '../clip'
@@ -346,12 +343,6 @@ describe('buildings phase A', () => {
           expect(ls.every((l) => l.kind === 'green'), `${p.id} holds only green lots`).toBe(true)
           for (const g of ls.filter((l) => area(l.poly) >= 400)) expect(g.furniture?.some((f) => f.kind === 'lawn'), `${p.id} lot ${g.id} is not furnished`).toBe(true)
         }
-        for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) expect(dist(bc(ps[i]), bc(ps[j]))).toBeGreaterThanOrEqual(300)
-        // R57 per district: every park in an eligible zone; at most min(3, parkCount) with the real sparse majority. (A lower bound, a park wherever one is possible, needs the eligible blocks: the pin covers it.)
-        const perD = new Map<string, number>(); for (const p of ps) perD.set(p.districtId, (perD.get(p.districtId) ?? 0) + 1)
-        const noise = fractalNoise2D(hashSeed(params.seed, 'neighbourhood'), 2), sparseMost = (id: string) => { const bs = m.blocks.filter((b) => b.districtId === id), c = (b: Block) => ringCentroid(b.footprint); return bs.filter((b) => densityClass(Math.max(0, Math.min(1, 0.6 * params.density + 0.6 * noise(c(b).x / 500, c(b).y / 500) - 0.1))) === 'sparse').length * 2 > bs.length }
-        // park zone eligibility (residential, slum, entertainment, or a central non-industrial district): a known fault on REF.river (a park in a corp district), rule candidate
-        for (const [id, n] of perD) expect(n, id).toBeLessThanOrEqual(Math.min(3, parkCount(area(m.districts.find((d) => d.id === id)!.poly) / 10000, sparseMost(id))))
       })
       it('zeilen parking', () => { // T26
         // short slab ends no building, lot, drive or piece edge explains (T26 frontMisses): known faults on REF.arcology, rule candidate for validate

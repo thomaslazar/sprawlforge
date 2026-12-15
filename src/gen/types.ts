@@ -1,7 +1,7 @@
 import type { Pt, Rect } from './geometry'
 import type { ShoreType, WaterBody } from './hydro/types'
 
-export const GENERATOR_VERSION = 22
+export const GENERATOR_VERSION = 23
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -262,6 +262,9 @@ export const R40_KINDS: LandmarkKind[] = LANDMARK_KINDS.slice(0, 22)
 /** a landmark ground (R43): one block, one ground rectangle `ground` with x axis `angle` */
 export interface Landmark { id: string; kind: LandmarkKind; variant?: 'discounter'; name: string; blockId: string; districtId: string; center: Pt; angle: number; ground: Pt[]; details: Pt[][] }
 
+/** a district park reserved before the minor streets: a blob outline the street tracer keeps out of and the faces are cut by */
+export interface ParkRegion { id: string; ring: Pt[]; size: 'pocket' | 'neighbourhood' | 'city'; curated?: true }
+
 export interface SectorModel {
   meta: {
     seed: number
@@ -283,4 +286,5 @@ export interface SectorModel {
   megablocks: Megablock[]
   compounds: Compound[]
   landmarks: Landmark[]
+  parks: ParkRegion[]
 }

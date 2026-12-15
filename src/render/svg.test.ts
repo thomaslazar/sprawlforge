@@ -88,7 +88,7 @@ describe('renderSector', () => {
     buildings: [], lots: [],
     pois,
     piers: [],
-    arcologies: [], megablocks: [], compounds: [], landmarks: [],
+    arcologies: [], megablocks: [], compounds: [], landmarks: [], parks: [],
   })
   const poi = (id: string, name: string, x: number, y: number, type = 'x') => ({
     id, buildingId: `BLD${id}`, districtId: 'D01', type, name, at: { x, y },
@@ -126,7 +126,7 @@ describe('renderSector', () => {
     buildings: [], lots: [],
     pois: [],
     piers: [{ id: 'PR01', points: [{ x: 700, y: 500 }, { x: 760, y: 500 }], width: 6 }],
-    arcologies: [], megablocks: [], compounds: [], landmarks: [],
+    arcologies: [], megablocks: [], compounds: [], landmarks: [], parks: [],
   }
 
   it('scopes the glow filter to highway/arterial road strokes only, never labels or poi markers', () => {
@@ -147,7 +147,7 @@ describe('renderSector', () => {
       buildings: [], lots: [],
       pois: [poi('P01', 'Alpha Tower', 500, 600)],
       piers: [],
-      arcologies: [], megablocks: [], compounds: [], landmarks: [],
+      arcologies: [], megablocks: [], compounds: [], landmarks: [], parks: [],
     }
     const svg = renderSector(glowModel, theme)
     // highway and arterial polylines carry the glow filter
@@ -167,7 +167,7 @@ describe('renderSector', () => {
       meta: { seed: 1, generatorVersion: GENERATOR_VERSION, params: base, sizeM: 1000, metroSeed: 1 },
       terrain: { landform: 'inland', river: false, lakes: false, islands: false, bodies: [], reaches: [], shores: [], streams: [], metroSeed: 1, water: [], land: [[[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]]] },
       roads: [{ id: 'RH', class: 'highway', points: [{ x: 0, y: 500 }, { x: 900, y: 500 }], width: 20, name: 'Highway', bridge: false, segments: [seg(0, 0.34, 'ground'), seg(0.34, 0.67, 'elevated'), seg(0.67, 1, 'sunken')] }],
-      districts: [], blocks: [], buildings: [], lots: [], pois: [], piers: [], arcologies: [], megablocks: [], compounds: [], landmarks: [],
+      districts: [], blocks: [], buildings: [], lots: [], pois: [], piers: [], arcologies: [], megablocks: [], compounds: [], landmarks: [], parks: [],
     }
     const svg = renderSector(m, theme)
     const group = (l: string) => svg.match(new RegExp(`<g data-level="${l}">[\\s\\S]*?</g>`))![0]

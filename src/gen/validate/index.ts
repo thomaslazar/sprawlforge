@@ -17,12 +17,13 @@ import { r16Parking } from './r16-parking'
 import { r18Structure } from './r18-structure'
 import { r19Shores } from './r19-shores'
 import { r20Furniture } from './r20-furniture'
+import { r21ParkStreets } from './r21-park-streets'
 import type { Ctx, Rule, Violation } from './types'
 
 export type { Ctx, Rule, Severity, Violation } from './types'
 export { GridIndex } from './grid'
 
-export const RULES: Rule[] = [r01Water, r02RoadsBlocks, r03Overlap, r04Frame, r05Containment, r06ForbiddenRoads, r07RoadGeometry, r08References, r10Bridges, r11Dangling, r12Junctions, r14Sizes, r15Tags, r16Parking, r18Structure, r19Shores, r20Furniture]
+export const RULES: Rule[] = [r01Water, r02RoadsBlocks, r03Overlap, r04Frame, r05Containment, r06ForbiddenRoads, r07RoadGeometry, r08References, r10Bridges, r11Dangling, r12Junctions, r14Sizes, r15Tags, r16Parking, r18Structure, r19Shores, r20Furniture, r21ParkStreets]
 
 export function validate(m: SectorModel, opts?: { rules?: string[] }): Violation[] {
   const ctx: Ctx = { grid: new GridIndex(64), sizeM: m.meta.sizeM }

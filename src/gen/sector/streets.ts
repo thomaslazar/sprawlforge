@@ -63,7 +63,10 @@ function crossingAxis(field: RoadField, s: Seed): 'major' | 'minor' {
 /** every seed forked off a parent road takes the axis that crosses it */
 const crossing = (field: RoadField, seeds: Seed[]): Seed[] => seeds.map((x) => ({ ...x, axis: crossingAxis(field, x) }))
 
-export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number): TracedRoads {
+/** park rings the minor streets keep out of, asked for once the arterials are final (generate.ts builds the districts and regions there) */
+export type ReserveParks = (highway: Road | undefined, arterials: Road[], arcologies: Arcology[], megablocks: Megablock[], frontage: Road[]) => Pt[][]
+
+export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number, reserveParks?: ReserveParks): TracedRoads {
   const baseField = buildRoadField(params, terrain, sizeM)
   const irregularityAt = effectiveIrregularity(params)
   const traced = traceHighway(params, terrain, sizeM).road
@@ -149,6 +152,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
   arterials = offShore(arterials, terrain, [...(highway ? [highway.points] : []), ...frontage.map((r) => r.points)], sizeM)
   index = indexOf(arterials)
   const decayEnds: Pt[] = []
+  const parkRings = reserveParks?.(highway && simplify(highway), arterials, arcologies, megablocks, frontage) ?? []
   // FIFO seed queue: arterial seeds first, then every kept street seeds its own
   // children (crossing it), so the fabric grows outward until nothing is left
   // a ring road seeds streets outward only (one way, radial; not through `crossing`, which would pick the grid's axis): a both-sides seed
@@ -163,7 +167,7 @@ export function traceRoads(params: SectorParams, terrain: Terrain, sizeM: number
     })
   })
   const raw = traceLayer(
-    field, 'minor', queue, terrain, sizeM, index, { ...MINOR, obstacles: [...plazas, ...cores] }, mulberry32(hashSeed(params.seed, 'streets')), irregularityAt, 'S', 'street', decayEnds,
+    field, 'minor', queue, terrain, sizeM, index, { ...MINOR, obstacles: [...plazas, ...cores, ...parkRings] }, mulberry32(hashSeed(params.seed, 'streets')), irregularityAt, 'S', 'street', decayEnds,
     (r) => crossing(field, seedsAlong(r.points, 100, true)),
   )
   const streets = dryStreetPieces(finalize(raw, terrain, index), terrain)

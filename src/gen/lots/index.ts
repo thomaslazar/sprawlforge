@@ -5,7 +5,7 @@ import { hashSeed, mulberry32 } from '../rng'
 import { inWater } from '../sector/bridges'
 import { simplifyFace } from '../streets/graph'
 import { RoadIndex } from '../streets/trace'
-import { isStripBlock, megablockOf, ringArcologyOf } from '../streets/lots'
+import { isStripBlock, longestEdgeAngle, megablockOf, ringArcologyOf } from '../streets/lots'
 import { fractalNoise2D } from '../noise'
 import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type GreenContext, type District, type Landmark, type Lot, type Building, type Megablock, type Road, type StripProgramme, type SectorParams, type Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
@@ -13,7 +13,7 @@ import { accepted, boxRing, fitBox, subBox } from './fitbox'
 import { districtGroundLots, groundRest, nearestRoadPt, parkGroundLots, squareGroundLots, visitorLot } from './arcology'
 import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
-import { pickClinic, pickLandmarks, pickParks, pickSupermarkets, type LocalOpts } from './landmark-sites'
+import { pickClinic, pickLandmarks, pickSupermarkets, type LocalOpts } from './landmark-sites'
 import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots } from './landmark-table'
 import { furnish } from './furnish'
 import { buildLot, fillerOf, garageFits, layoutPiece, officeParkOk, solids, type BlockCtx, type Bld, type LotOut } from './layout'
@@ -39,6 +39,8 @@ const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 const WHOLE = new Set<BlockStyle>(Object.keys(MIN_FIT) as BlockStyle[])
 const MIN_LOT_AREA = 0.5
+/** a park region's part this big (m2) is a landmark (a name and a POI) */
+const PARK_LANDMARK_M2 = 2500
 const boxesMeet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 
 /** R22: the face minus the plazas that touch or cross its boundary (a plaza wholly inside stays a hole of the piece, see `holesIn`); outer rings only */
@@ -255,7 +257,7 @@ export function fillLots(
 
   // R40: the landmark sites, picked before any block is laid; their blocks are forced after the arcology branches
   const stripMemo = new Map<string, boolean>(), isStrip = (b: Block) => { if (!stripMemo.has(b.id)) stripMemo.set(b.id, isStripBlock(b, highway, frontage)); return stripMemo.get(b.id)! }
-  const excluded = (b: Block) => !!(ringArcologyOf(b, landmarks) || megablockOf(b, landmarks) || compoundsIn.some((k) => k.blockId === b.id) || isStrip(b) || b.flags.arcology || margin(b)
+  const excluded = (b: Block) => !!(b.style === 'park' || ringArcologyOf(b, landmarks) || megablockOf(b, landmarks) || compoundsIn.some((k) => k.blockId === b.id) || isStrip(b) || b.flags.arcology || margin(b)
     || landmarks?.arcologies.some((a) => a.access !== 'ring' && pointInRings(a.center, [b.footprint])))
   const fit = (b: Block) => {
     const ps = piecesOf(b).filter((p) => !p.holes.length).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
@@ -274,11 +276,10 @@ export function fillLots(
   const local: LocalOpts = { excluded, claimed: new Set(r40.map((s) => s.block.id)), fit, sizeM }
   const clinic = !on ? null : pickClinic(blocks, districts, [...centres, ...r40.map((s) => subBox(s.ground, s.ground.w / 2, s.ground.d / 2, 0, 0).origin)], local)
   const supers = !on ? [] : pickSupermarkets(blocks, districts, local)
-  // R57: then the parks (the density class as the block loop draws it)
-  const densityOf = (b: Block) => { const c = ringCentroid(b.footprint); return densityClass(clamp01(0.6 * params.density + 0.6 * neighbourhood(c.x / 500, c.y / 500) - 0.1)) }
-  const sites = [...r40, ...(clinic ? [clinic] : []), ...supers, ...(on ? pickParks(blocks, districts, densityOf, local) : [])]
+  const sites = [...r40, ...(clinic ? [clinic] : []), ...supers]
   const siteOf = new Map(sites.map((s, i) => [s.block.id, { ...s, id: `LMK${i + 1}` }]))
   const landmarksOut: Landmark[] = []
+  let parkSeq = 0
 
   // every block collects (pass 0 and the sparse guard), then V5 pools garages, then the closures finish and emit in block order
   const finish: Array<() => void> = [], pool: PoolBlock[] = [], landmarkOwn = new Set<Lot>(), garageDistricts = new Set<string>(), garageAt: Pt[] = []
@@ -383,6 +384,17 @@ export function fillLots(
     }
 
     const site = siteOf.get(block.id)
+    if (block.style === 'park') {
+      // a park region's part (sector/parkregions.ts): the whole block is the park, one green lot per hole-free piece, furnished at the end
+      const ps = piecesOf(block).filter((p) => !p.holes.length).sort((p, q) => ringArea(q.poly) - ringArea(p.poly)).map((p) => p.poly)
+      const lotsOut: LotOut[] = ps.map((poly): LotOut => ({ poly, kind: 'green', buildings: [] }))
+      if (ps.length && Math.abs(ringArea(ps[0])) >= PARK_LANDMARK_M2) landmarksOut.push({ id: `LMK${sites.length + (parkSeq += 1)}`, kind: 'park', name: '', blockId: block.id, districtId: district.id, center: interiorCentroid(ps[0]), angle: longestEdgeAngle(ps[0]), ground: ccw(ps[0]), details: [] })
+      finish.push(() => {
+        emit(block, district, 'park', ctx, lotsOut)
+        outBlocks.push({ ...block, alleys: [], landValue: lv })
+      })
+      continue
+    }
     if (site?.kind === 'park') {
       // R57 / R58: the whole block is the park: one green lot per piece, furnished at the end
       const [big, ...others] = site.pieces
@@ -605,7 +617,13 @@ export function fillLots(
       const mine = buildings.slice(b0)
       if (main >= 0 && form.kind === 'entrance' && laid.res[main][0] === 'zeilen' && mine.some((b) => b.parking === 'underground') && mine.some((b) => b.parking === 'surface')) {
         for (const b of mine) b.parking = 'underground'
-        for (const l of lotsOf.get(block.id) ?? []) if (l.layout && !landmarkOwn.has(l)) { l.kind = fillerOf('zeilen', ctx.zone, 'interior'); delete l.layout }
+        const room = piecesOf(block).map((p) => [toRing(p.poly)] as Geom)
+        for (const l of lotsOf.get(block.id) ?? []) if (l.layout && !landmarkOwn.has(l)) {
+          l.kind = fillerOf('zeilen', ctx.zone, 'interior'); if (l.kind === 'green') l.green = 'slab'; delete l.layout
+          // an estate drive crosses the setback band by design; as filler it stays on the pieces
+          const cut = room.length ? intersection([toRing(ccw(l.poly))], ...room).map((pg) => ccw(fromRing(pg[0]))).sort((p, q) => Math.abs(ringArea(q)) - Math.abs(ringArea(p)))[0] : undefined
+          if (cut && Math.abs(ringArea(cut)) >= MIN_LOT_AREA) l.poly = cut
+        }
       }
       outBlocks.push({ ...block, style: laid.st, alleys: [], flags: { ...block.flags, ...(home ? { arcology: home.id } : {}), ...(strip ? { stripDepths: laid.depths, stripProgramme: laid.programme } : {}) }, landValue: lv })
       })
