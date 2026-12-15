@@ -620,8 +620,8 @@ export function fillLots(
   const garages = poolGarages(pool.filter((b) => !garageDistricts.has(b.districtId) && !(b.at && Math.min(b.at.x, b.at.y, sizeM - b.at.x, sizeM - b.at.y) < pad)), garageAt) // a district with a garage fabric block pools none
   for (const f of finish) f()
   // every green lot is furnished once its ring is final; park and arcology greens keep their old contents until the engine replaces them (Task 5)
-  const greenery = params.greenery ?? 0.5
-  for (const l of lots) if (l.kind === 'green' && l.green && l.green !== 'park' && l.green !== 'arcology' && l.role !== 'path' && l.role !== 'walkway') l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, avoid: terrain.water.filter((w) => boxesMeet(boxOf(w[0].map(([x, y]) => ({ x, y }))), boxOf(l.poly))) as Geom[] })
+  const greenery = params.greenery ?? 0.5, blockOf = new Map(blocks.map((b) => [b.id, b]))
+  for (const l of lots) if (l.kind === 'green' && l.green && l.green !== 'park' && l.green !== 'arcology' && l.role !== 'path' && l.role !== 'walkway') l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, block: blockOf.get(l.blockId)?.footprint, avoid: terrain.water.filter((w) => boxesMeet(boxOf(w[0].map(([x, y]) => ({ x, y }))), boxOf(l.poly))) as Geom[] })
 
   return { buildings, lots, blocks: outBlocks, megablockCores, compounds, landmarks: landmarksOut.sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), arcologyDetails, rejected }
 }
