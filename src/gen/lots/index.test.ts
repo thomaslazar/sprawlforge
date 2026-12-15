@@ -302,3 +302,19 @@ describe('a beach keeps a no-build strip (user 2026-12-10)', () => {
     expect(nearest(beach)).toBeGreaterThanOrEqual(15)
   })
 })
+
+describe('arcology ground beside a road that crosses it', () => {
+  // a ramp is no block edge: it runs through a face, so the ground pieces must be cut by its strip (district and park grounds)
+  it('no annex stands on the paved width of a ramp through the block', () => {
+    for (const ground of ['district', 'park'] as const) for (let seed = 1; seed <= 8; seed++) {
+      const c = { x: 300, y: 300 }, arc = { id: 'ARC1', name: '', design: 'rings', angle: 0, center: c, radius: 100, ground, access: 'ring', ringShape: 'square', towerAt: c, footprint: circleRing(c, 50, 16), plaza: rectPoly(200, 200, 200, 200), ringRoadId: 'K1', detail: { count: 0, twist: 0 } } as unknown as Arcology
+      const block: Block = { ...bigBlock('B1', 0, 0), poly: rectPoly(0, 0, 600, 600), footprint: rectPoly(0, 0, 600, 600), style: 'arcology', flags: { arcology: 'ARC1' } }
+      const ramp: Road = { id: 'R001', class: 'ramp', points: [{ x: 120, y: 0 }, { x: 150, y: 600 }], width: 8, name: null }
+      const out = fillLots([resDistrict], [block], { ...base, seed }, dryTerrain, [ramp], { arcologies: [arc], megablocks: [] })
+      for (const b of out.buildings) for (const p of b.footprint) {
+        const t = Math.max(0, Math.min(1, (p.y - 0) / 600)), x = 120 + 30 * t
+        expect(Math.abs(p.x - x)).toBeGreaterThanOrEqual(4)
+      }
+    }
+  })
+})

@@ -114,6 +114,11 @@ export function fillLots(
   const index = new RoadIndex(100)
   for (const r of roads) if (r.class !== 'highway') index.add(r.id, r.points, r.class)
   const sctx: SetbackCtx = { index, highway, terrain, sizeM, grounds: plazas }
+  // buildable pieces minus the strip of every road crossing them (a ramp runs through a block's face, no edge of it)
+  const groundPieces = (fp: Pt[], sb: number[]): Pt[][] => buildable(fp, sb).flatMap((b) => {
+    const clear = roadClearance(b, sctx)
+    return clear.length ? difference([toRing(b)], ...clear.map((h) => [toRing(h)] as Geom)).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))) : [b]
+  })
   const stream = (name: string, block: Block) => mulberry32(hashSeed(params.seed, name, block.id))
 
   const buildings: Building[] = []
@@ -293,7 +298,7 @@ export function fillLots(
     if (dArc) {
       // R38 / R48 C3: the claimed ground: annexes, plaza, green and the visitor lot on the main piece; the estate drive joins the lot to the street
       const fp = ccw(simplifyR1(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
-      const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+      const ps = groundPieces(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
       let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'plaza', buildings: [] }]
       if (ps.length) {
         const sides = sidesOf(ps[0].poly, ps[0].setbacks)
@@ -315,7 +320,7 @@ export function fillLots(
     if (pArc) {
       // R47 / R48 C4: the claimed ground: plaza within r + 30, annexes in the green, one drive to the road, the visitor lot beside it; the setback margin is green too
       const fp = ccw(simplifyR1(block.footprint)), sb = edgeSetbacks(fp, sctx, simplifyFace(block.footprint))
-      const ps = buildable(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
+      const ps = groundPieces(fp, sb).map((poly) => ({ poly, setbacks: pieceSetbacks(poly, fp, sb) })).sort((p, q) => ringArea(q.poly) - ringArea(p.poly))
       let groundLots: LotOut[] = [{ poly: block.footprint, kind: 'green', buildings: [] }]
       if (ps.length) {
         const cr = stream('landmark-contents', block)
