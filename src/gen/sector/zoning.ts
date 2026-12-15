@@ -1,5 +1,5 @@
 import type { Pt } from '../geometry'
-import { bboxOf, pointInRings, ringCentroid } from '../geometry'
+import { bboxOf, pointInRings, ringCentroid, ringsContainsFn } from '../geometry'
 import { irregularityField } from '../streets/irregularity'
 import { shoreNear } from '../hydro/clip'
 import { insideMeander } from '../hydro/reaches'
@@ -30,10 +30,11 @@ export function effectiveIrregularity(params: SectorParams): (p: Pt) => number {
 }
 
 // per terrain: the water rings as points (isShore runs per district vertex and edge midpoint)
-const waterCache = new WeakMap<Terrain, Pt[][][]>()
+const waterCache = new WeakMap<Terrain, Array<(p: Pt) => boolean>>()
+/** per water polygon a y-bucketed point test (the shores run to thousands of vertices) */
 function waterPolys(terrain: Terrain) {
   let w = waterCache.get(terrain)
-  if (!w) { w = terrain.water.map((poly) => poly.map((ring) => ring.map(([x, y]) => ({ x, y })))); waterCache.set(terrain, w) }
+  if (!w) { w = terrain.water.map((poly) => ringsContainsFn(poly)); waterCache.set(terrain, w) }
   return w
 }
 
@@ -50,7 +51,7 @@ export function isShore(poly: Pt[], terrain: Terrain): ShoreInfo | null {
   const polys = waterPolys(terrain)
   let best: { dist: number; info: ShoreInfo } | null = null
   for (const p of points) {
-    const near = shoreNear(terrain, p, polys.some((rings) => pointInRings(p, rings)) ? Infinity : SHORE_DIST)
+    const near = shoreNear(terrain, p, polys.some((inside) => inside(p)) ? Infinity : SHORE_DIST)
     if (near && (!best || near.dist < best.dist)) best = { dist: near.dist, info: { kind: near.kind, type: near.shore.type } }
   }
   return best?.info ?? null

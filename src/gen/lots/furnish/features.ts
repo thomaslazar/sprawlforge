@@ -1,4 +1,4 @@
-import { inflate, intersection, type Geom } from '../../clip'
+import { inflateFast as inflate, intersection, type Geom } from '../../clip'
 import { distToPolyline, interiorCentroid, pointInRings, ringArea, ringNearPolyline, segHit, segmentsIntersect, type Pt } from '../../geometry'
 import type { Rng } from '../../rng'
 import type { Furniture, FurnitureKind } from '../../types'

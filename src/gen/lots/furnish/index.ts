@@ -1,4 +1,4 @@
-import { difference, inflate, intersection, type Geom, type Polygon } from '../../clip'
+import { difference, inflateFast as inflate, intersection, type Geom, type Polygon } from '../../clip'
 import { bboxOf, interiorCentroid, ringArea, type Pt } from '../../geometry'
 import { hashSeed, mulberry32, type Rng } from '../../rng'
 import type { Furniture, GreenContext } from '../../types'

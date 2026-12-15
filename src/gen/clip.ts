@@ -1,4 +1,4 @@
-import { Clipper, Clipper64, ClipType, FillRule, type Path64, type Paths64 } from 'clipper2-ts'
+import { Clipper, Clipper64, ClipperOffset, ClipType, EndType, FillRule, JoinType, type Path64, type Paths64 } from 'clipper2-ts'
 import * as trig from './math'
 
 export type Ring = [number, number][]
@@ -120,3 +120,21 @@ export const inflate = (r: Ring, d: number): MultiPolygon => union([r], ...sausa
 
 /** an open polyline as a strip of width 2 * hw metres with round ends and joins */
 export const stroke = (line: Ring, hw: number): MultiPolygon => { const [first, ...rest] = sausage(line, false, hw); return union(first, ...rest) }
+
+/** `offset` through Clipper's own offsetter: the same shapes as `inflate` / `stroke` (round joins and ends, a rounder arc than the 8-gon) at a third of the cost on dense rings. For the park and furnishing clips; the hydrography keeps the sausages its seeds were drawn with. */
+function offset(pts: Ring, d: number, closed: boolean): MultiPolygon {
+  if (!(d > 0)) return [] // a zero-width strip is nothing (the offsetter would hand the path back)
+  if (pts.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) return []
+  const p = pts.map(([x, y]) => ({ x: Math.round(x * S), y: Math.round(y * S) }))
+  if (closed && p.length > 1 && p[0].x === p[p.length - 1].x && p[0].y === p[p.length - 1].y) p.pop()
+  if (p.length < (closed ? 3 : 2)) return []
+  if (closed && area(p) < 0) p.reverse()
+  const o = new ClipperOffset(2, Math.max(0.2, 0.076 * d) * S), sol: Paths64 = []
+  o.addPath(p, JoinType.Round, closed ? EndType.Polygon : EndType.Round)
+  o.execute(d * S, sol)
+  return toMulti(sol)
+}
+/** a closed ring grown by d > 0 metres (see `offset`) */
+export const inflateFast = (r: Ring, d: number): MultiPolygon => offset(r, d, true)
+/** an open polyline as a strip of width 2 * hw metres (see `offset`) */
+export const strokeFast = (line: Ring, hw: number): MultiPolygon => offset(line, hw, false)

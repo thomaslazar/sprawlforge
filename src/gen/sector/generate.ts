@@ -1,4 +1,4 @@
-import { bboxOf, boxOf, footprintTouchPoints, bspSplit, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
+import { bboxOf, boxOf, footprintTouchPoints, bspSplit, nearestOnPolyline, onWindowEdge, pointAtT, pointInRings, polylineLength, ringsContainsFn, ringArea, ringCentroid, rotatePt, type Pt } from '../geometry'
 import { RING_ID_PREFIX } from '../landmarks/place'
 import { generateName, nameLandmarks } from '../names/names'
 import { getPack } from '../names/packs'
@@ -137,11 +137,13 @@ const MAX_BLOCK_M2 = 60000
 const RING_OFFSET_M = 6
 const INFILL_PASSES = 3
 
+const coreIn = new WeakMap<Pt[], (p: Pt) => boolean>() // y-bucketed point test per core ring (park rings run to hundreds of vertices)
+const inCoreRing = (p: Pt, core: Pt[]) => { let f = coreIn.get(core); if (!f) { f = ringsContainsFn([core.map((q) => [q.x, q.y] as [number, number])]); coreIn.set(core, f) } return f(p) }
 /** a polyline touches a core ring: probed every 10 m, so a small plaza between two probes is not missed (S623 on 1261052327 crossed ARC2 between probes 84 m apart) */
 export function touchesCore(pts: Pt[], cores: Pt[][]): boolean {
   return pts.slice(1).some((q, i) => {
     const p = pts[i], n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 10))
-    for (let k = 0; k <= n; k++) if (cores.some((core) => pointInRings({ x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n }, [core]))) return true
+    for (let k = 0; k <= n; k++) if (cores.some((core) => inCoreRing({ x: p.x + ((q.x - p.x) * k) / n, y: p.y + ((q.y - p.y) * k) / n }, core))) return true
     return false
   })
 }

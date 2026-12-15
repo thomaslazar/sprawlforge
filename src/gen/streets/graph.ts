@@ -513,17 +513,28 @@ export function isPalindromeSpan(ring: Pt[], i: number, j: number): boolean {
  * along one line), innermost first. Spans with real area and palindromic
  * filaments (cul-de-sacs, bridge streets) are never touched.
  */
+const faceMemo = new WeakMap<Pt[], Pt[]>() // per ring object: the lot stage asks again for every piece of a block; the result is shared, never edited
 export function simplifyFace(ring: Pt[]): Pt[] {
+  const memo = faceMemo.get(ring)
+  if (memo) return memo
+  const res = simplifyFaceRaw(ring)
+  faceMemo.set(ring, res)
+  return res
+}
+function simplifyFaceRaw(ring: Pt[]): Pt[] {
   let out = [...ring]
+  const keep = (rot: Pt[], i: number, j: number) => !isPalindromeSpan(rot, i, j) && Math.abs(ringArea(rot.slice(i, j))) < 1
   search: for (;;) {
-    if (!repeatSpans(out).length) return out
+    // no span (either way round) can be cut: skip the rotation scan below, which is quadratic on long rings
+    const pairs = repeatSpans(out)
+    if (!pairs.some(([i, j]) => keep(out, i, j) || keep([...out.slice(j), ...out.slice(0, j)], 0, out.length - (j - i)))) return out
     // spans may wrap the ring start, so look from every rotation
     for (let r = 0; r < out.length; r++) {
       const rot = [...out.slice(r), ...out.slice(0, r)]
       let best: [number, number] | null = null
       for (const [i, j] of repeatSpans(rot)) {
         if (best && j - i >= best[1] - best[0]) continue
-        if (isPalindromeSpan(rot, i, j) || Math.abs(ringArea(rot.slice(i, j))) >= 1) continue
+        if (!keep(rot, i, j)) continue
         best = [i, j]
       }
       if (best) {

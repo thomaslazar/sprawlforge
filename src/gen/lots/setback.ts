@@ -36,7 +36,7 @@ export function edgeSetbacks(footprint: Pt[], ctx: SetbackCtx, original?: Pt[]):
   const own = classify(footprint, ctx)
   if (!original) return own
   const o = (ringArea(original) >= 0) === (ringArea(footprint) >= 0) ? original : [...original].reverse()
-  const os = classify(o, ctx), n = o.length
+  const os = classifyOnce(o, ctx), n = o.length
   const key = (p: Pt) => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)}` // clipper output sits on the 1 mm grid
   const at = new Map<string, number>()
   o.forEach((p, k) => { if (!at.has(key(p))) at.set(key(p), k) })
@@ -47,6 +47,16 @@ export function edgeSetbacks(footprint: Pt[], ctx: SetbackCtx, original?: Pt[]):
     for (let k = ia; k !== ib; k = (k + 1) % n) s = Math.max(s, os[k])
     return s
   })
+}
+
+const classified = new WeakMap<Pt[], { ctx: SetbackCtx; os: number[] }>()
+/** `classify` of a block's simplified outline, once per ring object and context: every piece of the block asks for it */
+function classifyOnce(footprint: Pt[], ctx: SetbackCtx): number[] {
+  const hit = classified.get(footprint)
+  if (hit && hit.ctx === ctx) return hit.os
+  const os = classify(footprint, ctx)
+  classified.set(footprint, { ctx, os })
+  return os
 }
 
 function classify(footprint: Pt[], ctx: SetbackCtx): number[] {

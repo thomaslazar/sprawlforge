@@ -1,4 +1,4 @@
-import { difference, intersection, stroke, type Geom, type MultiPolygon } from '../clip'
+import { difference, intersection, stroke, strokeFast, type Geom, type MultiPolygon } from '../clip'
 import { boxOf, ringArea, ringCentroid, type Pt } from '../geometry'
 import * as trig from '../math'
 import { simpleParts } from './strips'
@@ -20,7 +20,7 @@ export function openGround(footprint: Pt[], held: Pt[][], setback: number | numb
   if (Math.abs(ringArea(footprint)) - held.reduce((t, q) => t + Math.abs(ringArea(q)), 0) < OPEN_MIN_M2) return []
   const clips = [...held.map((q) => [toRing(q)] as Geom), ...avoid].map((g) => ({ g, box: boxOf(vertsOf(g)) }))
   const heldNear = (poly: Pt[]): Geom[] => { const pb = boxOf(poly); return held.filter((q) => meets(pb, boxOf(q))).map((q) => [toRing(q)] as Geom) }
-  const rims = typeof setback === 'number' ? [stroke(toRing(footprint), setback)]
+  const rims = typeof setback === 'number' ? [strokeFast(toRing(footprint), setback)]
     : footprint.flatMap((a, i) => setback[i] > 0 ? [stroke([[a.x, a.y], [footprint[(i + 1) % footprint.length].x, footprint[(i + 1) % footprint.length].y]], setback[i])] : [])
   const free = difference([toRing(footprint)], ...held.map((q) => [toRing(q)] as Geom), ...rims, ...avoid)
   // a piece round a lot (a hole) is cut in two by a thin line through the hole, again until no piece has a hole: a lot ring holds no hole,

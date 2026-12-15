@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SectorModel } from '../types'
-import { emptyModel, withBlock, withBuilding } from './fixture'
+import { emptyModel, withBlock, withBuilding, withLot } from './fixture'
 import { validate } from '.'
 
 const sq = (x: number, y: number, s: number) => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }]
@@ -29,6 +29,13 @@ describe('R14 sizes', () => {
     expect(run(empty)).toMatchObject([{ rule: 'R14', severity: 'warn' }])
     const built = { ...empty, buildings: [{ ...withBuilding(emptyModel(1000), 'b', sq(310, 310, 10)).buildings[0], blockId: 'B1' }] }
     expect(run(built)).toEqual([])
+  })
+  it('does not warn on a block holding only remainder lots', () => {
+    const m = withBlock(emptyModel(1000), 'B1', sq(300, 300, 100))
+    const blk = { ...m, blocks: [{ ...m.blocks[0], style: 'sheds' as const }] }
+    const lot = (role: 'remainder' | 'margin') => { const w = withLot(blk, 'L', sq(300, 300, 100)); return { ...w, lots: [{ ...w.lots[0], blockId: 'B1', role }] } as SectorModel }
+    expect(run(lot('remainder'))).toEqual([])
+    expect(run(lot('margin'))).toMatchObject([{ rule: 'R14', severity: 'warn' }])
   })
   it('flags a water ring under 1 m2', () => {
     const m = emptyModel()

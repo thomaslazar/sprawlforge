@@ -1,4 +1,4 @@
-import { difference, inflate, intersection, stroke, union, type Polygon, type Ring } from '../clip'
+import { difference, inflateFast as inflate, intersection, strokeFast as stroke, union, type Polygon, type Ring } from '../clip'
 import { bboxOf, distToPolyline, nearestOnPolyline, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, simplifyPolyline, slicePolyline, type Pt } from '../geometry'
 import { HIGHWAY_WIDTH } from '../streets/join'
 import { domainWarp2D, fractalNoise2D } from '../noise'

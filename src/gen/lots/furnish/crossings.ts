@@ -1,4 +1,4 @@
-import { difference, stroke } from '../../clip'
+import { difference, strokeFast as stroke } from '../../clip'
 import { bboxOf, pointInRings, ringArea, type Pt } from '../../geometry'
 import type { Furniture, ParkRegion, Road } from '../../types'
 
@@ -19,7 +19,11 @@ export function crossings(region: Pick<ParkRegion, 'ring' | 'size'>, roads: Road
     if (road.bridge || (road.class !== 'arterial' && road.class !== 'highway') || road.points.length < 2) continue
     const b = bboxOf(road.points)
     if (b.x > rb.x + rb.w || b.x + b.w < rb.x || b.y > rb.y + rb.h || b.y + b.h < rb.y) continue
-    const parts = difference([ring], stroke(road.points.map((p) => [p.x, p.y] as [number, number]), road.width / 2)).map((pg) => pg[0].map(([x, y]) => ({ x, y }))).filter((r) => Math.abs(ringArea(r)) >= PART_M2)
+    // only the stretch near the region is stroked (a road runs for km, the region is a few hundred m)
+    const m = road.width / 2 + 1, hit = road.points.map((p, i) => i + 1 < road.points.length && Math.max(p.x, road.points[i + 1].x) >= rb.x - m && Math.min(p.x, road.points[i + 1].x) <= rb.x + rb.w + m && Math.max(p.y, road.points[i + 1].y) >= rb.y - m && Math.min(p.y, road.points[i + 1].y) <= rb.y + rb.h + m)
+    const lo = hit.indexOf(true), hi = hit.lastIndexOf(true)
+    if (lo < 0) continue
+    const parts = difference([ring], stroke(road.points.slice(lo, hi + 2).map((p) => [p.x, p.y] as [number, number]), road.width / 2)).map((pg) => pg[0].map(([x, y]) => ({ x, y }))).filter((r) => Math.abs(ringArea(r)) >= PART_M2)
     if (parts.length < 2) continue
     const total = road.points.reduce((s, p, i) => s + (i ? Math.hypot(p.x - road.points[i - 1].x, p.y - road.points[i - 1].y) : 0), 0)
     let best: { a: Pt; b: Pt; la: string; len: number } | undefined, run = 0

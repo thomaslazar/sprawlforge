@@ -1,4 +1,4 @@
-import { difference, inflate, intersection, stroke, union, type Geom } from '../clip'
+import { difference, inflateFast as inflate, intersection, strokeFast as stroke, union, type Geom } from '../clip'
 import { type Box, boxOf, convexApart, insideConvex, pointInRings, polylineLength, type Pt, ringArea, interiorCentroid, ringCentroid, ringNearPolyline, segmentsIntersect } from '../geometry'
 import { distToPolyline } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
@@ -156,9 +156,11 @@ export function fillLots(
     // only the water within the block's box can cut a lot (a lot chord may leave the footprint through an inlet, but not the box): one clip per block, not one per lot against the whole sea
     const fb = boxOf(block.footprint), box = [[[fb.x0, fb.y0], [fb.x1, fb.y0], [fb.x1, fb.y1], [fb.x0, fb.y1]]] as Geom
     const wet = terrain.water.filter((w) => boxesMeet(boxOf(w[0].map(([x, y]) => ({ x, y }))), fb)).flatMap((w) => intersection(box, w as Geom)).filter((pg) => pg.length > 0)
+    const wetBoxes = wet.map((pg) => boxOf(pg[0].map(([x, y]) => ({ x, y }))))
     if (wet.length) out = out.flatMap((l): LotOut[] => {
-      if (!boxesMeet(boxOf(l.poly), fb) || !intersection([toRing(ccw(l.poly))], ...wet).length) return [l]
-      return difference([toRing(ccw(l.poly))], ...wet).filter((pg) => pg.length === 1).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => cutLot(l, poly))
+      const lb = boxOf(l.poly), near = wet.filter((_, i) => boxesMeet(lb, wetBoxes[i])) // water off the lot's box cannot cut it
+      if (!near.length || !intersection([toRing(ccw(l.poly))], ...near).length) return [l]
+      return difference([toRing(ccw(l.poly))], ...near).filter((pg) => pg.length === 1).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => cutLot(l, poly))
     })
     // every lot ring made simple; a ring that falls apart keeps its buildings on the part holding their centroid, the other parts become fillers
     const parts = out.flatMap((l): Array<LotOut & { dirty?: boolean }> => {
@@ -653,9 +655,10 @@ export function fillLots(
   }
   // an edge no road, water or ground sets back (the default setback) is no street: on a park block, or within 10 m of a region, it keeps no rim.
   // The road strips cut out of the open ground stay clear whatever the rim says.
+  const rimRegions = parks.map((r) => ({ box: boxOf(r.ring), closed: [...r.ring, r.ring[0]] })) // a region's box grown by 10 m holds every point within 10 m of it
   const openRim = (fp: Pt[], park: boolean): number[] => edgeSetbacks(fp, sctx).map((v, i) => {
     const a = fp[i], c = fp[(i + 1) % fp.length], m = { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 }
-    return v === SETBACK.other && (park || parks.some((r) => distToPolyline(m, [...r.ring, r.ring[0]]) <= 10)) ? 0 : v
+    return v === SETBACK.other && (park || rimRegions.some((r) => m.x >= r.box.x0 - 10 && m.x <= r.box.x1 + 10 && m.y >= r.box.y0 - 10 && m.y <= r.box.y1 + 10 && distToPolyline(m, r.closed) <= 10)) ? 0 : v
   })
   // every lot that reaches into the block (a neighbour's drive or apron over the shared edge, a lot the block lists elsewhere) keeps its ground
   const CELL = 250
@@ -666,7 +669,7 @@ export function fillLots(
   const neighbourLots = (bb: Box, own: Lot[]): Geom[] => [...new Set(cellsOf(bb).flatMap((k) => lotGrid.get(k) ?? []))].filter((l) => !own.includes(l) && boxesMeet(boxOf(l.poly), bb)).map((l) => [toRing(l.poly.concat(l.poly[0]))] as Geom)
   const bldsOf = new Map<string, Building[]>()
   for (const x of buildings) { const a = bldsOf.get(x.blockId); if (a) a.push(x); else bldsOf.set(x.blockId, [x]) }
-  const regionBoxes = parks.map((r) => { const bx = boxOf(r.ring); return { box: { x0: bx.x0 - 8, y0: bx.y0 - 8, x1: bx.x1 + 8, y1: bx.y1 + 8 }, geom: inflate(toRing(r.ring.concat(r.ring[0])), 6) } }) // a remainder block shares its edge with the region: grown by a few metres
+  const regionBoxes = parks.map((r) => { const bx = boxOf(r.ring); let g: Geom | undefined; return { box: { x0: bx.x0 - 8, y0: bx.y0 - 8, x1: bx.x1 + 8, y1: bx.y1 + 8 }, get geom(): Geom { return g ??= inflate(toRing(r.ring.concat(r.ring[0])), 6) } } }) // grown only when a block asks // a remainder block shares its edge with the region: grown by a few metres
   for (const b of outBlocks) {
     if (b.style === 'arcology' || b.style === 'compound' || b.style === 'strip' || b.style === 'garage' || b.flags.arcology || b.flags.megablock || b.flags.compound) continue
     const bb = boxOf(b.footprint), near = b.style === 'park' ? [] : regionBoxes.filter((r) => boxesMeet(r.box, bb) && intersection([toRing(b.footprint.concat(b.footprint[0]))], r.geom).length)

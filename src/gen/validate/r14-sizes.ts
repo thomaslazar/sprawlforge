@@ -47,11 +47,11 @@ export const r14Sizes: Rule = {
         v('warn', c, [b.id], `block ${b.id} is ${area(b.footprint).toFixed(0)} m2, not street-sized`)
     }
     // big blocks are built, unless no fabric builds on them
-    // a block no fabric builds on is open ground: its lots are `open` ones
+    // a block no fabric builds on is open ground: its lots are `open` or `remainder` ones
     const built = new Set(m.buildings.map((b) => b.blockId)), lotted = new Map<string, { all: number; open: number }>()
     for (const l of m.lots) {
       const t = lotted.get(l.blockId) ?? { all: 0, open: 0 }, a = area(l.poly)
-      lotted.set(l.blockId, { all: t.all + a, open: t.open + (l.role === 'open' ? a : 0) })
+      lotted.set(l.blockId, { all: t.all + a, open: t.open + (l.role === 'open' || l.role === 'remainder' ? a : 0) })
     }
     for (const b of m.blocks) {
       const a = area(b.footprint), t = lotted.get(b.id) ?? { all: 0, open: 0 }

@@ -1,5 +1,5 @@
 import { intersection, type Geom } from '../../clip'
-import { bboxOf, pointInRings, ringArea, segmentsIntersect, type Pt } from '../../geometry'
+import { bboxOf, pointInRings, ringArea, ringsContainsFn, segmentsIntersect, type Pt } from '../../geometry'
 import type { Rng } from '../../rng'
 import type { Furniture } from '../../types'
 
@@ -46,12 +46,22 @@ function dotsIn(r: Pt[], rng: Rng): Pt[] {
   return out.filter((_, i) => i % step === 0).slice(0, MAX_DOTS)
 }
 
+const outerMemo = new WeakMap<Geom, { pts: Pt[]; edges: [Pt, Pt][]; inside: (p: Pt) => boolean }>()
+/** a lot's outer ring, its edges and a point test, built once per lot geometry */
+function outerOf(geom: Geom) {
+  let o = outerMemo.get(geom)
+  if (!o) { const r = pts(geom[0] as [number, number][]); o = { pts: r, edges: r.map((c, j) => [c, r[(j + 1) % r.length]] as [Pt, Pt]), inside: ringsContainsFn([geom[0] as [number, number][]]) }; outerMemo.set(geom, o) }
+  return o
+}
+
 /** `shape` cut to the lot, at most MAX_PTS points: dropping a vertex can leave the lot, so the cut is redone after each decimation */
 export function fitTo(geom: Geom, shape: Pt[], minArea: number): Pt[] | null {
   // fast path (most blobs): no holes, the shape inside the lot with no lot corner poking into it, so the clip would return it whole
   if (geom.length === 1 && shape.length <= MAX_PTS && Math.abs(ringArea(shape)) > minArea) {
-    const outer = pts(geom[0] as [number, number][])
-    if (shape.every((q) => pointInRings(q, [outer])) && !outer.some((q) => pointInRings(q, [shape])) && !shape.some((a, i) => outer.some((c, j) => segmentsIntersect(a, shape[(i + 1) % shape.length], c, outer[(j + 1) % outer.length])))) return shape // no crossing edges either: a thin spike of the lot can cross the blob with no vertex inside
+    const o = outerOf(geom), sb = bboxOf(shape)
+    // only the lot edges whose box meets the blob's can touch it (dense park rings run to some hundred vertices)
+    const near = o.edges.filter(([c, d]) => Math.max(c.x, d.x) >= sb.x && Math.min(c.x, d.x) <= sb.x + sb.w && Math.max(c.y, d.y) >= sb.y && Math.min(c.y, d.y) <= sb.y + sb.h)
+    if (shape.every((q) => o.inside(q)) && !o.pts.some((q) => q.x >= sb.x && q.x <= sb.x + sb.w && q.y >= sb.y && q.y <= sb.y + sb.h && pointInRings(q, [shape])) && !shape.some((a, i) => near.some(([c, d]) => segmentsIntersect(a, shape[(i + 1) % shape.length], c, d)))) return shape // no crossing edges either: a thin spike of the lot can cross the blob with no vertex inside
   }
   let cl = biggest(intersection(geom, [ring(shape)]), minArea)
   for (let i = 0; cl && cl.length > MAX_PTS && i < 4; i++) cl = biggest(intersection(geom, [ring(decimate(cl, MAX_PTS))]), minArea)

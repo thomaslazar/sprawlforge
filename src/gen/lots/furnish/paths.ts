@@ -1,5 +1,5 @@
-import { difference, inflate, intersection, stroke, type Geom, type Polygon } from '../../clip'
-import { distToPolyline, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../../geometry'
+import { difference, inflateFast as inflate, intersection, strokeFast as stroke, type Geom, type Polygon } from '../../clip'
+import { distToPolyline, pointInRings, ringsContainsFn, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../../geometry'
 import type { Rng } from '../../rng'
 import type { Furniture } from '../../types'
 import type { PathStyle } from './programmes'
@@ -42,7 +42,8 @@ function bend(a: Pt, b: Pt, amp: number, rng: Rng, ok: (p: Pt) => boolean): Pt[]
  */
 export function paths(lot: Pt[], styles: PathStyle[], dest: Pt[], entrances: Pt[], rng: Rng, o: { water?: Pt[][]; off?: Geom[] } = {}): Furniture[] {
   const off = (o.off ?? []).flatMap(polysOf).map((pg) => pg.map(pts))
-  const ok = (p: Pt) => pointInRings(p, [lot]) && !off.some((pg) => pointInRings(p, pg))
+  const inLot = ringsContainsFn([ring(lot)]), inOff = off.map((pg) => ringsContainsFn(pg.map(ring))) // y-bucketed: lot and pond rings run to hundreds of vertices
+  const ok = (p: Pt) => inLot(p) && !inOff.some((f) => f(p))
   const c = ringCentroid(lot), area = Math.abs(ringArea(lot))
   const bx = lot.map((q) => q.x), by = lot.map((q) => q.y), x0 = Math.min(...bx), y0 = Math.min(...by), w = Math.max(...bx) - x0, h = Math.max(...by) - y0
   const items: Furniture[] = []
