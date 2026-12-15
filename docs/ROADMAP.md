@@ -473,10 +473,12 @@ are one round of their own, after the building pass:
     D13 (industrial) is one dry 128 000 m2 perimeter block, no streets, no
     landmark: `infillFaces` left it unsplit although `tooBig` holds.
     Suspected: its cuts dropped by the stranded or twin rule; not traced.
-  - R07 "turns more than 100 degrees", 100 to 115 deg band only (1 map,
-    street S238): replay the same seed. The hairpin vertex is a graph
-    junction, which `dropOutAndBack` keeps in place on purpose
-    (`streets/graph.ts`); turns over 115 deg stay errors.
+  - R07 "turns more than 100 degrees" on streets (2 maps; arterials stay errors):
+    replay `--seed 2054698264 --size 2 --tags small,bay,packed,balanced,normal,planned,river,lakes,islands`
+    (S238, 106 deg) and `--seed 1356556780 --size 4 --tags medium,bay,packed,corp-run,quiet,mixed,lakes`
+    (S635, 165 deg out-and-back spur beside ramp R008). The hairpin vertex is
+    a graph junction, which `dropOutAndBack` keeps in place on purpose
+    (`streets/graph.ts`); fix by splitting the street at the junction.
   - R18 "district with no streets": exempts street-poor land districts whose blocks are all unsplit faces (footprint <= 60 000 m2, the generator's first split gate).
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never

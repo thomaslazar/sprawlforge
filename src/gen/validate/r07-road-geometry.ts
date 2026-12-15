@@ -4,8 +4,6 @@ import type { Rule, Violation } from './types'
 
 /** a turn above this (rad) is a hairpin */
 const MAX_TURN = (100 * Math.PI) / 180
-/** a turn between MAX_TURN and this (rad) is a warn: the street tracer keeps the corner of a junction vertex in place (ROADMAP) */
-const SOFT_TURN = (115 * Math.PI) / 180
 /** a segment shorter than this (m) has no meaningful heading */
 const MIN_SEG_M = 1
 /** a ring-hook street: both ends within RING_NEAR_M of one ring, HOOK_GAP_M apart, shorter than HOOK_LEN_M (longer crescents are legitimate) */
@@ -27,8 +25,8 @@ export const r07RoadGeometry: Rule = {
           const a = pts[i - 2], b = pts[i - 1], c = pts[i]
           if (Math.hypot(b.x - a.x, b.y - a.y) < MIN_SEG_M || Math.hypot(c.x - b.x, c.y - b.y) < MIN_SEG_M || !inWindow(b, m.meta.sizeM)) continue
           const t = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x)
-          const turn = Math.abs(Math.atan2(Math.sin(t), Math.cos(t)))
-          if (turn > MAX_TURN) { v(b, [r.id], `road ${r.id} turns more than 100 degrees`, turn > SOFT_TURN ? 'error' : 'warn'); break }
+          // a street's hairpin on a graph junction is kept in place by the tracer (ROADMAP): a warn for streets, an error for arterials
+          if (Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) > MAX_TURN) { v(b, [r.id], `road ${r.id} turns more than 100 degrees`, r.class === 'street' ? 'warn' : 'error'); break }
         }
       }
       if (r.class === 'street' && rings.length) {
