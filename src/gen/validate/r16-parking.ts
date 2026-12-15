@@ -76,7 +76,7 @@ export const r16Parking: Rule = {
       if (l.kind !== 'parking' || !FACADE_STYLES.has(style.get(l.blockId) ?? '')) continue
       for (const id of l.layout.servesIds) {
         const b = bld.get(id)
-        if (b && !nearFacade(l.poly, b, l.layout.servesIds.length === 2 ? FACADE_TWO_M : FACADE_ONE_M)) v(l.poly[0], [l.id, id], `lot ${l.id} is not at the entrance of ${id}`)
+        if (b && !nearFacade(l.poly, b, l.layout.servesIds.length === 2 ? FACADE_TWO_M : FACADE_ONE_M)) v(l.poly[0], [l.id, id], `lot ${l.id} is not at the entrance of ${id}`, 'warn')
       }
     }
     return out

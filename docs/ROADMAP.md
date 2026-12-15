@@ -487,6 +487,12 @@ are one round of their own, after the building pass:
     road (`--seed 1560433156 --size 4 --tags medium,coastal,sparse,balanced,quiet,sprawl,river,piers,arcology,megablock`).
     Suspected: the street end pass does not know the highway strip or ramps;
     not traced.
+  - R16 "lot is not at the entrance of its building" (1 of 30 maps, zeilen
+    block): replay `--seed 1064621180 --size 2 --tags small,inland,packed,corp-run,lively,mixed,piers,arcology,parkground`.
+    LOT01679 lies 2.3 m off the facade of BLD1108 (rule: 2.05 m for one
+    building), on a turned row. Suspected: a zeilen parking strip placed
+    from the unrotated box, or the rule's facade slack too tight on turned
+    rows; not traced.
   - R18 "district with no streets": exempts street-poor land districts whose blocks are all unsplit faces (footprint <= 60 000 m2, the generator's first split gate).
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never
