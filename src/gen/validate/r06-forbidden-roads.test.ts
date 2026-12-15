@@ -15,6 +15,8 @@ describe('R06 forbidden roads', () => {
     const m = { ...emptyModel(), arcologies: [{ id: 'ARC1', ground: 'round', access: 'ring', plaza: sq(200, 200, 100), center: { x: 250, y: 250 }, ringRoadId: 'K1' } as unknown as Arcology] }
     expect(run(withRoad(m, 's', line(250)))).toHaveLength(1)
     expect(run(withRoad(m, 's', line(100)))).toEqual([])
+    // grazing the plaza's top edge by 0.5 m is not an entry
+    expect(run(withRoad(m, 's', line(200.5)))).toEqual([])
   })
   it('flags a street in a megablock core, not an arterial', () => {
     const m = { ...emptyModel(), megablocks: [{ id: 'MEG1', core: sq(200, 200, 100), center: { x: 250, y: 250 }, footprint: [], name: 'M' } as Megablock] }

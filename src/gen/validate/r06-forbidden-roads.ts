@@ -10,7 +10,7 @@ import { highway, netOf } from './net'
 import { along, mid } from './poly'
 import type { Rule, Violation } from './types'
 
-/** an alley is tested against the plaza shrunk to this share: one clipped to the plaza edge has vertices on it */
+/** an alley or road is tested against the plaza shrunk to this share: an alley clipped to the plaza edge has vertices on it, a road grazing a corner by under a metre (B045 on 1777452273) is not inside */
 const PLAZA_SHRINK = 0.98
 /** road points are tested every this many m (a plaza is wider) */
 const STEP_M = 10
@@ -46,8 +46,8 @@ export const r06ForbiddenRoads: Rule = {
     const plazas = m.arcologies.filter((a) => a.ground !== 'district' && a.ground !== 'park')
     for (const r of m.roads) {
       const pts = along(r.points, STEP_M)
-      const pl = plazas.find((a) => pts.some((p) => pointInRings(p, [a.plaza])))
-      if (pl) v(pts.find((p) => pointInRings(p, [pl.plaza]))!, [r.id, pl.id], `road ${r.id} enters the plaza of ${pl.id}`)
+      const pl = plazas.find((a) => pts.some((p) => pointInRings(p, [shrink(a.plaza, a.center)])))
+      if (pl) v(pts.find((p) => pointInRings(p, [shrink(pl.plaza, pl.center)]))!, [r.id, pl.id], `road ${r.id} enters the plaza of ${pl.id}`)
       if (r.class !== 'street') continue
       const k = m.megablocks.find((k) => pts.some((p) => pointInRings(p, [k.core])))
       if (k) v(pts.find((p) => pointInRings(p, [k.core]))!, [r.id, k.id], `street ${r.id} enters the core of ${k.id}`)
