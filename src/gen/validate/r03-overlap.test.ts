@@ -14,6 +14,11 @@ describe('R03 overlap', () => {
     expect(bad[0]).toMatchObject({ rule: 'R03', severity: 'error', ids: ['a', 'b'] })
     expect(run(two(10))).toEqual([])
   })
+  it('warns on buildings overlapping in two filler lots', () => {
+    let m = withBuilding(withBuilding(emptyModel(), 'a', sq(0, 0, 10)), 'b', sq(5, 0, 10))
+    m = { ...m, buildings: m.buildings.map((b) => ({ ...b, lotId: `L${b.id}` })), lots: ['a', 'b'].map((id) => ({ id: `L${id}`, blockId: 'B', poly: sq(0, 0, 1), kind: 'plaza' as const, buildingIds: [id] })) }
+    expect(run(m)).toMatchObject([{ severity: 'warn' }])
+  })
   it('flags overlapping lots, not touching ones', () => {
     const two = (dx: number) => withLot(withLot(emptyModel(), 'a', sq(0, 0, 10)), 'b', sq(dx, 0, 10))
     expect(run(two(8))).toMatchObject([{ severity: 'warn' }])

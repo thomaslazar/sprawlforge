@@ -453,7 +453,7 @@ are one round of their own, after the building pass:
     the filler pass in `lots/index.ts` may not clip against the other pieces).
     On seed 992816913 the lot overlaps were a symptom of an arcology ground
     laid over a rows block (fixed in `claimGround`: 33 lot warns gone), so the
-    other two maps may share a cause; re-check them first. Pools are exempt
+    other two maps may share a cause; re-check them first. Buildings in two such filler lots inherit the overlap (R03 "buildings overlap" is a warn then; sweep 2026-12-15: `--seed 1482341997 --size 4 --tags medium,bay,packed,balanced,lively,sprawl,lakes,islands,piers,arcology,parkground`, BLD2147/BLD2148, 59 m2). Pools are exempt
     (drawn over their host lot).
   - R10 "does not cross/end on the highway" (sweep 2026-12-15, 1 map): replay
     `--seed 157762951 --size 4 --tags medium,bay,dense,corp-run,quiet,mixed,river,islands,piers,arcology,parkground`.
