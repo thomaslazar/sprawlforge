@@ -3,7 +3,7 @@ import { ringArea, type Pt } from '../../geometry'
 import type { Rng } from '../../rng'
 import type { Furniture, GreenContext } from '../../types'
 import { pickProgramme, type Programme } from './programmes'
-import { woodsAndLawn } from './trees'
+import { fitTo, woodsAndLawn } from './trees'
 
 export { PROGRAMMES, pickProgramme } from './programmes'
 export type { PathStyle, Programme } from './programmes'
@@ -33,6 +33,6 @@ export function furnish(lot: Pt[], ctx: GreenContext, rng: Rng, o: { greenery: n
     if (!dry || Math.abs(ringArea(pts(dry[0]))) < MIN_AREA) return done([])
     geom = dry as Geom
   }
-  if ((2 * area) / perim < MIN_WIDTH) return done([{ kind: 'trees', ring: pts(geom[0] as [number, number][]) }])
-  return done(woodsAndLawn(geom, area, share * (0.5 + o.greenery), prog.scatter, rng))
+  if ((2 * area) / perim < MIN_WIDTH) { const patch = fitTo(geom, lot, MIN_AREA / 10); return done(patch ? [{ kind: 'trees', ring: patch }] : []) }
+  return done(woodsAndLawn(geom, lot, area, share * (0.5 + o.greenery), prog.scatter, rng))
 }

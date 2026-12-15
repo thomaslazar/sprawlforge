@@ -1,4 +1,4 @@
-import { difference, intersection, type Geom } from '../../clip'
+import { intersection, type Geom } from '../../clip'
 import { bboxOf, pointInRings, ringArea, type Pt } from '../../geometry'
 import type { Rng } from '../../rng'
 import type { Furniture } from '../../types'
@@ -47,7 +47,7 @@ function dotsIn(r: Pt[], rng: Rng): Pt[] {
 }
 
 /** `shape` cut to the lot, at most MAX_PTS points: dropping a vertex can leave the lot, so the cut is redone after each decimation */
-function fitTo(geom: Geom, shape: Pt[], minArea: number): Pt[] | null {
+export function fitTo(geom: Geom, shape: Pt[], minArea: number): Pt[] | null {
   let cl = biggest(intersection(geom, [ring(shape)]), minArea)
   for (let i = 0; cl && cl.length > MAX_PTS && i < 4; i++) cl = biggest(intersection(geom, [ring(decimate(cl, MAX_PTS))]), minArea)
   return cl && cl.length <= MAX_PTS ? cl : null
@@ -64,7 +64,7 @@ function biggest(g: [number, number][][][], minArea: number): Pt[] | null {
  * woods (lobed tree clusters over `share` of the ground) and one lawn over the rest.
  * `geom` is the lot less any holes; every item lies inside it. `scatter` m2 per loose copse on the lawn.
  */
-export function woodsAndLawn(geom: Geom, area: number, share: number, scatter: number, rng: Rng): Furniture[] {
+export function woodsAndLawn(geom: Geom, lotRing: Pt[], area: number, share: number, scatter: number, rng: Rng): Furniture[] {
   const lot = pts((geom as [number, number][][])[0] ?? [])
   const bb = bboxOf(lot), target = area * Math.min(0.9, share), maxR = Math.max(3, 0.45 * Math.sqrt(area))
   const woods: { ring: Pt[]; c: Pt; r: number }[] = []
@@ -82,9 +82,9 @@ export function woodsAndLawn(geom: Geom, area: number, share: number, scatter: n
   // a lot always holds a few trees
   for (let i = 0; !woods.length && i < 20; i++) tryCluster({ x: bb.x + rng.next() * bb.w, y: bb.y + rng.next() * bb.h }, Math.min(maxR, 6))
   const items: Furniture[] = woods.map((w) => ({ kind: 'trees', ring: w.ring, dots: dotsIn(w.ring, rng) }))
-  const rest = difference(geom, ...woods.map((w) => [ring(w.ring)] as Geom))
-  const lawn = biggest(rest, 1)
-  if (lawn) {
+  // the lawn is the lot's own outline, drawn first; woods and water paint over it (a ring holds no holes)
+  const lawn = lotRing
+  {
     items.unshift({ kind: 'lawn', ring: lawn })
     // loose copses of one to three trees on the lawn, one per `scatter` m2, at most 30
     const n = scatter ? Math.min(30, Math.floor(Math.abs(ringArea(lawn)) / scatter)) : 0, lb = bboxOf(lawn)

@@ -33,15 +33,30 @@ describe('furnish', () => {
     const hole = sq(30, 30, 40), outer = sq(0, 0, 100)
     const L: Pt[] = [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 30 }, { x: 30, y: 30 }, { x: 30, y: 80 }, { x: 0, y: 80 }]
     for (const s of seeds(10)) {
-      for (const x of furnish(outer, 'slab', mulberry32(s), { ...o, holes: [hole] })) expect(overlapArea(x.ring, hole)).toBeLessThanOrEqual(1)
+      for (const x of furnish(outer, 'slab', mulberry32(s), { ...o, holes: [hole] }).filter((q) => q.kind !== 'lawn')) expect(overlapArea(x.ring, hole)).toBeLessThanOrEqual(1)
       for (const x of furnish(L, 'open', mulberry32(s), o)) expect(Math.abs(ringArea(x.ring)) - overlapArea(x.ring, L)).toBeLessThanOrEqual(1)
     }
   })
   it('keeps off water and gives a speck nothing', () => {
     const water = sq(50, 0, 60, 100), lot = sq(0, 0, 100)
     for (const s of seeds(10)) {
-      for (const x of furnish(lot, 'edge', mulberry32(s), { ...o, avoid: [[water.map((q) => [q.x, q.y] as [number, number])]] })) expect(overlapArea(x.ring, water)).toBeLessThanOrEqual(1)
+      for (const x of furnish(lot, 'edge', mulberry32(s), { ...o, avoid: [[water.map((q) => [q.x, q.y] as [number, number])]] }).filter((q) => q.kind !== 'lawn')) expect(overlapArea(x.ring, water)).toBeLessThanOrEqual(1)
       expect(furnish(sq(0, 0, 5), 'edge', mulberry32(s), o)).toHaveLength(0)
+    }
+  })
+  it('a lot of 400 m2 or more has one lawn, emitted before its trees', () => {
+    const L: Pt[] = [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 30 }, { x: 30, y: 30 }, { x: 30, y: 80 }, { x: 0, y: 80 }]
+    for (const lot of [sq(0, 0, 25), sq(0, 0, 100), L]) for (const ctx of Object.keys(PROGRAMMES) as GreenContext[]) for (const s of seeds(5)) {
+      const f = furnish(lot, ctx, mulberry32(s), { ...o, holes: lot.length === 4 && ringArea(lot) > 5000 ? [sq(30, 30, 20)] : undefined })
+      expect(f.filter((x) => x.kind === 'lawn')).toHaveLength(1)
+      expect(f.findIndex((x) => x.kind === 'lawn')).toBeLessThan(f.findIndex((x) => x.kind === 'trees'))
+    }
+  })
+  it('a sliver keeps its trees off a hole', () => {
+    const hole = sq(20, 0, 10, 3)
+    for (const s of seeds(10)) for (const x of furnish(sq(0, 0, 60, 3.5), 'edge', mulberry32(s), { ...o, holes: [hole] })) {
+      expect(overlapArea(x.ring, hole)).toBeLessThanOrEqual(1)
+      expect(x.ring.length).toBeLessThanOrEqual(24)
     }
   })
   it('every context draws at least four programmes', () => {

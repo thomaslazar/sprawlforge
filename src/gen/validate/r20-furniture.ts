@@ -5,8 +5,8 @@ import type { Rule, Violation } from './types'
 
 /** a piece may stick out of its lot, or lie on water, by this much (m2) */
 const SLACK_M2 = 1
-/** may stand on water: they are water, or cross it */
-const WET_OK: FurnitureKind[] = ['pond', 'stream', 'footbridge', 'underpass']
+/** may stand on water: they are water, or cross it; a lawn is the lot's ground and the water layer paints over it */
+const WET_OK: FurnitureKind[] = ['lawn', 'pond', 'stream', 'footbridge', 'underpass']
 /** buildings and play things: no road's paved width under them */
 const STRUCTURES: FurnitureKind[] = ['pavilion', 'kiosk', 'playground', 'fountain', 'shed', 'plot']
 
