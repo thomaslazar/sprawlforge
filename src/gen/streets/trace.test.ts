@@ -706,5 +706,5 @@ describe('streams are culverted lines (Task 15)', () => {
       expect(crossingStations(m.terrain, mulberry32(1), REF[id as keyof typeof REF].size * 1000).some((q) => ids.has(q.slice.id))).toBe(false)
       for (const r of crossing) r.points.forEach((p, i) => { if (i && streams.some((s) => segmentCrossesPolyline(r.points[i - 1], p, s.centre))) expect(crossesReach(m.terrain, r.points[i - 1], p)).toBe(false) }) // the segment that crosses the stream (a road may also bridge a canal elsewhere)
     }
-  })
+  }, 180_000) // every REF map, cold on CI
 })

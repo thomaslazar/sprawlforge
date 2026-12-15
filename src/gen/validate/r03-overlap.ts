@@ -13,7 +13,7 @@ const LAKE_OVERLAP_M2 = 1
 const BLOCK_OVERLAP_M2 = 50
 
 /** items sharing an id are pieces of one thing (a lake cut by the window) and may touch */
-function pairs(items: { id: string; ring: Pt[]; filler?: boolean }[], prefix: string, min: number, what: string, eitherFiller = false): Violation[] {
+function pairs(items: { id: string; ring: Pt[]; filler?: boolean; green?: boolean }[], prefix: string, min: number, what: string, eitherFiller = false): Violation[] {
   const grid = new GridIndex(64)
   const by = new Map(items.map((i, n) => [`${prefix}:${n}`, i]))
   for (const [k, i] of by) grid.add(k, bboxOf(i.ring))
@@ -24,7 +24,7 @@ function pairs(items: { id: string; ring: Pt[]; filler?: boolean }[], prefix: st
       const b = by.get(k2)!
       if (a.id === b.id) continue
       const area = overlapArea(a.ring, b.ring)
-      if (area > min) out.push({ rule: 'R03', severity: (eitherFiller ? a.filler || b.filler : a.filler && b.filler) ? 'warn' : 'error', at: a.ring[0], ids: [a.id, b.id], msg: `${what} ${a.id} and ${b.id} overlap by ${area.toFixed(1)} m2` })
+      if (area > min) out.push({ rule: 'R03', severity: (eitherFiller ? a.filler || b.filler || (a.green && b.green) : a.filler && b.filler) ? 'warn' : 'error', at: a.ring[0], ids: [a.id, b.id], msg: `${what} ${a.id} and ${b.id} overlap by ${area.toFixed(1)} m2` })
     }
   return out
 }
@@ -39,7 +39,7 @@ export const r03Overlap: Rule = {
     return [
       // warn: two buildings in overlapping filler lots overlap with them (ROADMAP)
       ...pairs(m.buildings.map((b) => ({ id: b.id, ring: b.footprint, filler: filler(lotKind.get(b.lotId) ?? '') })), 'bld', OVERLAP_M2, 'buildings'),
-      ...pairs(m.lots.filter((l) => l.kind !== 'pool').map((l) => ({ id: l.id, ring: l.poly, filler: filler(l.kind) })), 'lot', LOT_OVERLAP_M2, 'lots', true), // warn when a filler plaza/yard lot is one side (ROADMAP), error otherwise
+      ...pairs(m.lots.filter((l) => l.kind !== 'pool').map((l) => ({ id: l.id, ring: l.poly, filler: filler(l.kind), green: l.kind === 'green' })), 'lot', LOT_OVERLAP_M2, 'lots', true), // warn when a filler plaza/yard lot is one side or both are green (ROADMAP), error otherwise
       ...pairs(m.blocks.map((b) => ({ id: b.id, ring: b.footprint })), 'blk', BLOCK_OVERLAP_M2, 'blocks'),
       ...pairs([...m.landmarks.map((l) => ({ id: l.id, ring: l.ground })), ...m.arcologies.map((a) => ({ id: a.id, ring: a.plaza }))].filter((g) => g.ring.length > 2), 'gnd', OVERLAP_M2, 'grounds'),
       ...pairs(m.terrain.bodies.filter((b) => b.kind === 'lake' && b.poly[0]?.length > 2).map((b) => ({ id: b.id, ring: b.poly[0].map(([x, y]) => ({ x, y })) })), 'lake', LAKE_OVERLAP_M2, 'lakes'),

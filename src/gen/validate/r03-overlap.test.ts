@@ -30,6 +30,13 @@ describe('R03 overlap', () => {
     m.lots[1].kind = 'yard'
     expect(run(m)).toMatchObject([{ severity: 'warn' }])
   })
+  it('warns when two green lots overlap, errors when one is a building lot', () => {
+    const m = withLot(withLot(emptyModel(), 'a', sq(0, 0, 10)), 'b', sq(8, 0, 10))
+    m.lots[0].kind = 'green'; m.lots[1].kind = 'green'
+    expect(run(m)).toMatchObject([{ severity: 'warn' }])
+    m.lots[1].kind = 'building'
+    expect(run(m)).toMatchObject([{ severity: 'error' }])
+  })
   it('lets a pool lie over its host lot', () => {
     const m = withLot(withLot(emptyModel(), 'a', sq(0, 0, 20)), 'p', sq(5, 5, 8))
     m.lots[1].kind = 'pool'

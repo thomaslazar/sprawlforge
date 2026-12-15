@@ -479,6 +479,8 @@ are one round of their own, after the building pass:
     (S635, 165 deg out-and-back spur beside ramp R008). The hairpin vertex is
     a graph junction, which `dropOutAndBack` keeps in place on purpose
     (`streets/graph.ts`); fix by splitting the street at the junction.
+  - R03 "two green lots overlap" (seed 42, 2 km, coastal,small: one green lot
+    of B0202 over four others): drawn alike, so warn; cause untraced.
   - R06 "alley enters the plaza of an arcology" (1 of 30 maps, final sweep 2026-12-15,
     pre-existing): `--seed 605809468 --size 2 --tags small,bay,packed,fringe,quiet,sprawl,river,islands,arcology,megablock`; cause untraced.
   - R06 "street ends at the highway" (2 of 30 maps, sweep 2026-12-15):
