@@ -65,7 +65,7 @@ export const r10Bridges: Rule = {
         // an empty `sides` (no road point within NEAR_M) is reported as a crossing violation on purpose
         const sides = new Set(rs.flatMap((r) => along(r.points, 10).filter((p) => Math.hypot(p.x - at.x, p.y - at.y) <= NEAR_M).map(side)))
         if (c.tee) sides.delete(0)
-        if (c.tee ? sides.has(-1) === sides.has(1) : !(sides.has(-1) && sides.has(1))) v(at, [c.roadId], `${c.roadId} does not ${c.tee ? 'end on' : 'cross'} the highway`)
+        if (c.tee ? sides.has(-1) === sides.has(1) : !(sides.has(-1) && sides.has(1))) v(at, [c.roadId], `${c.roadId} does not ${c.tee ? 'end on' : 'cross'} the highway`, 'warn')
       }
     }
     return out

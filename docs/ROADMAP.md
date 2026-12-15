@@ -411,8 +411,6 @@ are one round of their own, after the building pass:
   current tracer or delete.
 - **`dangerouslyIgnoreUnhandledErrors`** in `vite.config.ts` hides vitest's
   worker heartbeat noise; revisit on a vitest upgrade.
-- **uicheck speed** — run independent blocks in 2-3 parallel Playwright
-  pages (4 cores).
 - **Highway v2** — a second highway, highway-to-highway junctions and
   cloverleafs; a tag to force one highway level; ground-level noise walls
   as geometry (render-only today).
@@ -443,16 +441,6 @@ are one round of their own, after the building pass:
 
 ## Cross-cutting
 
-- **NEXT after the water rebuild — test rework, one round (user, 2026-12-14).**
-  Tests pinned to one generated map (block/lot ids, exact counts, the svg
-  hash) go red on every generator change and cost a re-pin round each time
-  without catching anything. Convert them: each bug gets a fixture test
-  (a hand-built minimal input to the one stage, e.g. one block with a
-  stream, one shore stretch with an arterial; runs in ms), map-wide rules
-  stay as invariants over any map, needed counts become ranges, exact id
-  and hash pins go (keep one svg hash as a deliberate "output changed"
-  alarm). Starts with buildings.test pins, the river-bridge and trace pins.
-
 - **validate warn rules (test rework, 2026-12-14).** `validate` ships these
   sub-checks as `warn` because the generator cause is not local; each becomes
   an `error` once fixed (sweep1: 30 maps, `temp/test-rework/`).
@@ -467,6 +455,28 @@ are one round of their own, after the building pass:
     laid over a rows block (fixed in `claimGround`: 33 lot warns gone), so the
     other two maps may share a cause; re-check them first. Pools are exempt
     (drawn over their host lot).
+  - R10 "does not cross/end on the highway" (sweep 2026-12-15, 1 map): replay
+    `--seed 157762951 --size 4 --tags medium,bay,dense,corp-run,quiet,mixed,river,islands,piers,arcology,parkground`.
+    Arterial A008 runs about 100 m along the highway at the river deck
+    (offset under 16 m, three "under" crossings 9 m apart), so no point
+    of it lies clear of the carriageway on the far side. Suspected: the
+    arterial's snap to the highway bridge piece in `bridges.ts` or
+    `shoreclear.ts`; not traced.
+  - R18 "arterial ends N m from the highway and is no tee" (1 map): replay
+    `--seed 1261052327 --size 4 --tags medium,bay,sparse,corp-run,lively,mixed,islands,piers,megablock`.
+    A014 ends 6.4 m from the highway axis (inside the strip) 8 m from the
+    window edge, where the highway leaves the window; no tee crossing
+    recorded. Suspected: the strip-edge join of 956de66 or the overscan
+    crop; not traced.
+  - R18 "district has no streets" (1 map): replay
+    `--seed 2054698264 --size 2 --tags small,bay,packed,balanced,normal,planned,river,lakes,islands`.
+    D13 (industrial) is one dry 128 000 m2 perimeter block, no streets, no
+    landmark: `infillFaces` left it unsplit although `tooBig` holds.
+    Suspected: its cuts dropped by the stranded or twin rule; not traced.
+  - R07 "turns more than 100 degrees", 100 to 115 deg band only (1 map,
+    street S238): replay the same seed. The hairpin vertex is a graph
+    junction, which `dropOutAndBack` keeps in place on purpose
+    (`streets/graph.ts`); turns over 115 deg stay errors.
   - R18 "district with no streets": exempts street-poor land districts whose blocks are all unsplit faces (footprint <= 60 000 m2, the generator's first split gate).
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never

@@ -18,6 +18,10 @@ describe('R07 road geometry', () => {
     expect(bad[0]).toMatchObject({ rule: 'R07', severity: 'error', ids: ['h'] })
     expect(run(withRoad(emptyModel(), 'r', [P(10, 10), P(110, 10), P(110, 110)]))).toEqual([])
   })
+  it('warns on a turn of 100 to 115 degrees', () => {
+    const w = run(withRoad(emptyModel(), 'w', [P(10, 10), P(110, 10), P(10, 10 + 100 * Math.tan((75 * Math.PI) / 180))], { class: 'street' }))
+    expect(w.map((x) => x.severity)).toEqual(['warn'])
+  })
   it('flags a short street with both ends on one ring', () => {
     const ring = [P(100, 100), P(200, 100), P(200, 200), P(100, 200), P(100, 100)]
     const m = withRoad(emptyModel(), 'K1', ring, { class: 'arterial' })

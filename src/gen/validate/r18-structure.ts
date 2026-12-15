@@ -21,7 +21,7 @@ export const r18Structure: Rule = {
   severity: 'error',
   check(m) {
     const out: Violation[] = []
-    const v = (at: Pt, ids: string[], msg: string) => out.push({ rule: 'R18', severity: 'error', at, ids, msg })
+    const v = (at: Pt, ids: string[], msg: string, severity: Violation['severity'] = 'error') => out.push({ rule: 'R18', severity, at, ids, msg })
     const hw = highway(m), S = m.meta.sizeM
     const ramps = m.roads.filter((r) => r.class === 'ramp')
     for (const r of ramps) if (r.name !== null || r.bridge) v(r.points[0], [r.id], `ramp ${r.id} is named or a bridge`)
@@ -43,12 +43,12 @@ export const r18Structure: Rule = {
           if (d > TEE_NEAR_M) continue
           // the end rests on the highway and is reported as a tee crossing of that arterial
           const tee = (hw.head.crossings ?? []).some((c) => family(c.roadId) === family(r.id) && c.tee && Math.hypot(pointAtT(hw.pts, c.at).x - e.x, pointAtT(hw.pts, c.at).y - e.y) < TEE_REPORT_M)
-          if (d > TEE_REST_M || !tee) v(e, [r.id], `arterial ${r.id} ends ${d.toFixed(0)} m from the highway and is no tee`)
+          if (d > TEE_REST_M || !tee) v(e, [r.id], `arterial ${r.id} ends ${d.toFixed(0)} m from the highway and is no tee`, 'warn')
         }
       }
     }
     const samples = streetSamples(m)
-    for (const d of m.districts) if (emptyOfStreets(m, d, samples)) v(d.labelAt, [d.id], `district ${d.id} has no streets`)
+    for (const d of m.districts) if (emptyOfStreets(m, d, samples)) v(d.labelAt, [d.id], `district ${d.id} has no streets`, 'warn')
     return out
   },
 }
