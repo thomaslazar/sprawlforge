@@ -803,3 +803,4 @@ are one round of their own, after the building pass:
     - The C4 park-ground trees in `Arcology.details`: an svg render test.
   - Dead-end street stubs (`-g` runs) are left at a district or park ground
     edge (seed 42: S112-g2, S248-g1, S292-g1, S326-g1).
+- Lawn furniture sticking out of an `edge` green lot (R20, REF.inland) appears when a block edge along a park region gets a 3 m instead of 7.5 m setback (parks task 7, fix round 2): a latent lot or lawn bug, so edges along a region still keep the default setback.

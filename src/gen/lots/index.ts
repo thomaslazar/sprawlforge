@@ -1,4 +1,4 @@
-import { difference, intersection, union, type Geom } from '../clip'
+import { difference, inflate, intersection, stroke, union, type Geom } from '../clip'
 import { type Box, boxOf, convexApart, insideConvex, pointInRings, polylineLength, type Pt, ringArea, interiorCentroid, ringCentroid, ringNearPolyline, segmentsIntersect } from '../geometry'
 import { distToPolyline } from '../geometry'
 import { hashSeed, mulberry32 } from '../rng'
@@ -17,6 +17,7 @@ import { pickClinic, pickLandmarks, pickSupermarkets, type LocalOpts } from './l
 import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots } from './landmark-table'
 import { furnish } from './furnish'
 import { crossings } from './furnish/crossings'
+import { openGround } from './openground'
 import type { ParkRegion } from '../types'
 import { buildLot, fillerOf, garageFits, layoutPiece, officeParkOk, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, farFromGarages, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
@@ -634,6 +635,28 @@ export function fillLots(
   }
   const garages = poolGarages(pool.filter((b) => !garageDistricts.has(b.districtId) && !(b.at && Math.min(b.at.x, b.at.y, sizeM - b.at.x, sizeM - b.at.y) < pad)), garageAt) // a district with a garage fabric block pools none
   for (const f of finish) f()
+  // the part a park cut left of a face can come out of the fabric with a hole in its middle (a wedge the rows do not fit): the open ground no lot holds is green,
+  // kept OPEN_SETBACK_M off the block outline (the street side) where a real road runs
+  const roadStrips = (bb: Box): Geom[] => [...roads, ...(highway ? [{ ...highway, width: 2 * SETBACK.highway }] : [])]
+    .filter((r) => boxesMeet(boxOf(r.points), { x0: bb.x0 - 20, y0: bb.y0 - 20, x1: bb.x1 + 20, y1: bb.y1 + 20 }))
+    .map((r) => stroke(r.points.map((q) => [q.x, q.y] as [number, number]), r.width / 2 + 3))
+  // a park block keeps its street setbacks; an edge on a region's own boundary (no road, water or ground there) is no street and keeps none:
+  // the road strips cut out of the open ground stay clear whatever the rim says
+  const parkRim = (fp: Pt[]): number[] => edgeSetbacks(fp, sctx).map((v, i) => {
+    const a = fp[i], c = fp[(i + 1) % fp.length], m = { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 }
+    return v === SETBACK.other && parks.some((r) => distToPolyline(m, [...r.ring, r.ring[0]]) <= 2) ? 0 : v
+  })
+  const regionBoxes = parks.map((r) => { const bx = boxOf(r.ring); return { box: { x0: bx.x0 - 8, y0: bx.y0 - 8, x1: bx.x1 + 8, y1: bx.y1 + 8 }, geom: inflate(toRing(r.ring.concat(r.ring[0])), 6) } }) // a remainder block shares its edge with the region: grown by a few metres
+  for (const b of outBlocks) {
+    if (b.style === 'arcology' || b.style === 'compound' || b.style === 'strip' || b.style === 'garage' || b.flags.arcology || b.flags.megablock || b.flags.compound) continue
+    const bb = boxOf(b.footprint), near = b.style === 'park' ? [] : regionBoxes.filter((r) => boxesMeet(r.box, bb) && intersection([toRing(b.footprint.concat(b.footprint[0]))], r.geom).length)
+    if (b.style !== 'park' && !near.length) continue
+    const mine = lotsOf.get(b.id) ?? [], blds = buildings.filter((x) => x.blockId === b.id)
+    for (const poly of openGround(ccw(b.footprint), [...mine.map((l) => l.poly), ...blds.map((x) => x.footprint)], b.style === 'park' ? parkRim(ccw(b.footprint)) : undefined, roadStrips(bb))) {
+      const lot: Lot = { id: `LOT${String(lots.length + 1).padStart(5, '0')}`, blockId: b.id, poly, kind: 'green', buildingIds: [], green: b.style === 'park' ? 'park' : 'open', role: 'open' }
+      lots.push(lot); mine.push(lot); lotsOf.set(b.id, mine)
+    }
+  }
   // every green lot is furnished once its ring is final
   const greenery = params.greenery ?? 0.5, blockOf = new Map(blocks.map((b) => [b.id, b]))
   // water is clipped to each block's box once (shore polygons have thousands of points; every lot of the block then clips the small pieces)

@@ -103,7 +103,8 @@ describe('buildings phase A', () => {
         const ps = pieces.get(l.blockId)
         // a drive (plaza lot with a driveway layout) crosses the setback band to reach the street (R61.8): it is held to its block footprint
         const bl = m.blocks.find((x) => x.id === l.blockId)
-        const inside = l.kind === 'plaza' && l.layout?.kind === 'driveway' && bl ? insideRing(l.poly, bl.footprint, 0.05) : ps?.some((p) => insideRing(l.poly, p, 0.05))
+        // open ground (a park cut's remainder) may reach a region edge that is no street, so it too is held to its block footprint
+        const inside = (l.kind === 'plaza' && l.layout?.kind === 'driveway' || l.role === 'open') && bl ? insideRing(l.poly, bl.footprint, 0.05) : ps?.some((p) => insideRing(l.poly, p, 0.05))
         if (ps && !inside) outside.push(`${l.id}/${l.kind}/${l.blockId}`)
         byBlock.set(l.blockId, [...(byBlock.get(l.blockId) ?? []), l])
       }
