@@ -18,6 +18,8 @@ export interface Theme {
   building: { fill: string; stroke: string; podium: string; podiumBase: string }
   /** non-building lots: paving tints; parking is asphalt, a clear step darker than plaza and yard; stripe = kerb, stall ticks and bay centre line, a strong step off the asphalt */
   lot: { parking: string; plaza: string; yard: string; green: string; pool: string; stripe: string }
+  /** furniture on green lots, by kind (lawn and trees fill, path and footbridge stroke, structure fill) */
+  furniture: { lawn: string; trees: string; treeDot: string; path: string; structure: string; footbridge: string; plot: string }
   /** strip lots along the highway frontage */
   frontage: { fill: string; stroke: string }
   /** walled corporate compounds */
@@ -56,6 +58,7 @@ const neon: Theme = {
   road: { highway: '#e8577f', arterial: '#4fc9d9', street: '#3a4560', ramp: '#44879c' },
   building: { fill: '#202840', stroke: '#4a5a7a', podium: '#2e3856', podiumBase: '#252d48' },
   lot: { parking: '#070a10', plaza: '#161c2c', yard: '#0f131d', green: '#16301f', pool: '#12304a', stripe: '#4a5a7a' },
+  furniture: { lawn: '#1b3a26', trees: '#0f2a19', treeDot: '#2c6b42', path: '#4a5a7a', structure: '#2c3a52', footbridge: '#9aa4b8', plot: '#3a3016' },
   frontage: { fill: '#3a2a12', stroke: '#d08a45' },
   compound: { fence: '#4fc9d9', ground: '#10202a' },
   poi: { marker: '#ffb454', label: '#ffdca8' },
@@ -88,6 +91,7 @@ const print: Theme = {
   road: { highway: '#222222', arterial: '#555555', street: '#bbbbbb', ramp: '#888888' },
   building: { fill: '#e2e2dc', stroke: '#88888a', podium: '#d8d8d4', podiumBase: '#f0f0ee' },
   lot: { parking: '#c4c4c0', plaza: '#f3f3f0', yard: '#f8f8f6', green: '#dfe8d8', pool: '#d6e6f2', stripe: '#7c7c78' },
+  furniture: { lawn: '#e3ecd6', trees: '#c4d8b0', treeDot: '#8fb27a', path: '#c9c2b0', structure: '#d8d4c8', footbridge: '#ffffff', plot: '#e8dcb8' },
   frontage: { fill: '#c9c9c4', stroke: '#6a6a66' },
   compound: { fence: '#444444', ground: '#d4d8cf' },
   poi: { marker: '#b03030', label: '#222222' },
@@ -124,6 +128,7 @@ const blueprint: Theme = {
   road: { highway: '#ffffff', arterial: '#f1fbff', street: '#9dc4e0', ramp: '#c7e0f0' },
   building: { fill: '#0e335f', stroke: '#e4f4ff', podium: '#1c4a7a', podiumBase: '#133a68' },
   lot: { parking: '#041a33', plaza: '#0d3056', yard: '#0b2d56', green: '#1f5236', pool: '#14507d', stripe: '#5c8fc4' },
+  furniture: { lawn: '#0f3a66', trees: '#0a2c52', treeDot: '#3f7fb8', path: '#2a6aa0', structure: '#1c4a7a', footbridge: '#e4f4ff', plot: '#134470' },
   frontage: { fill: '#1a4f8c', stroke: '#e4f4ff' },
   compound: { fence: '#f1fbff', ground: '#0d3a6e' },
   poi: { marker: '#eaf7ff', label: '#dff3ff' },
@@ -156,6 +161,7 @@ const synthwave: Theme = {
   road: { highway: '#ff3fa4', arterial: '#33c2e6', street: '#4a3a66', ramp: '#3e7ea6' },
   building: { fill: '#251a3a', stroke: '#6b4f99', podium: '#38285a', podiumBase: '#2c2046' },
   lot: { parking: '#0a0514', plaza: '#1d1233', yard: '#170c27', green: '#1c3a2c', pool: '#1a2f5a', stripe: '#5e4690' },
+  furniture: { lawn: '#1f2a3a', trees: '#16202e', treeDot: '#3f8f7a', path: '#5a4a88', structure: '#38285a', footbridge: '#b8a0e8', plot: '#3a2a4a' },
   frontage: { fill: '#3d2b5e', stroke: '#6b4f99' },
   compound: { fence: '#33c2e6', ground: '#1d1433' },
   poi: { marker: '#ffe14d', label: '#fff2cc' },
@@ -188,6 +194,7 @@ const tokyoNight: Theme = {
   road: { highway: '#f7768e', arterial: '#7dcfff', street: '#414868', ramp: '#5f8cb4' },
   building: { fill: '#24283b', stroke: '#565f89', podium: '#363b57', podiumBase: '#2b3047' },
   lot: { parking: '#0c0d14', plaza: '#202233', yard: '#1b1c29', green: '#1f3a2e', pool: '#1d3550', stripe: '#565f89' },
+  furniture: { lawn: '#233a33', trees: '#1a2c27', treeDot: '#3f7a5f', path: '#3b4261', structure: '#363b57', footbridge: '#a9b1d6', plot: '#3a3a2a' },
   frontage: { fill: '#3a4160', stroke: '#565f89' },
   compound: { fence: '#7dcfff', ground: '#16202e' },
   poi: { marker: '#e0af68', label: '#f0c894' },

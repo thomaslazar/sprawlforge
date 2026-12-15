@@ -681,3 +681,26 @@ describe('water by kind', () => {
     expect(words.includes(name.split(' ')[0])).toBe(true)
   })
 })
+
+describe('furniture', () => {
+  const sq = (x: number, y: number, w: number): Pt[] => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + w }, { x, y: y + w }]
+  const mk = (furnished: boolean): SectorModel => {
+    const m = structuredClone(sector(REF.planned))
+    const lot = { id: 'LF', blockId: 'B', poly: sq(10, 10, 100), kind: 'green' as const, buildingIds: [] as string[] }
+    m.lots = [...m.lots, furnished ? { ...lot, furniture: [
+      { kind: 'trees' as const, ring: sq(20, 20, 30), dots: sq(25, 25, 10) },
+      { kind: 'path' as const, ring: [{ x: 15, y: 15 }, { x: 100, y: 100 }], open: true as const, width: 2 },
+      { kind: 'pond' as const, ring: sq(60, 20, 30) },
+    ] } : lot]
+    return m
+  }
+  const whole = { x: 0, y: 0, w: 1e6, h: 1e6 }
+  it('draws each kind and counts it in the detail budget', () => {
+    const svg = renderSector(mk(true), getTheme('neon'), { interactive: true })
+    for (const k of ['trees', 'path', 'pond']) expect(svg).toContain(`data-furniture="${k}"`)
+    expect(detailCount(mk(true), whole)).toBeGreaterThanOrEqual(detailCount(mk(false), whole) + 3)
+  })
+  it('has furniture colours in every theme', () => {
+    for (const t of Object.values(themes)) expect(Object.values(t.furniture).every(Boolean)).toBe(true)
+  })
+})

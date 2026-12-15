@@ -1,4 +1,4 @@
-import type { SectorModel } from '../gen/types'
+import type { Furniture, FurnitureKind, SectorModel } from '../gen/types'
 import type { Pt } from '../gen/geometry'
 import type { Theme } from './theme'
 import { renderHighway, renderJunctionMarkers } from './highway'
@@ -141,6 +141,7 @@ export function detailCount(model: SectorModel, win: { x: number; y: number; w: 
   }
   for (const l of model.landmarks) for (const r of l.details) if (inWindow(r, win)) n++
   for (const a of model.arcologies) for (const r of a.details ?? []) if (inWindow(r, win)) n++
+  for (const l of model.lots) for (const f of l.furniture ?? []) if (inWindow(f.ring, win)) n += 1 + Math.floor((f.dots?.length ?? 0) / 8)
   return n
 }
 
@@ -178,6 +179,30 @@ export interface RenderOpts {
   detailBudget?: number
   /** world metres; detail elements whose bounding box misses it are skipped (default whole map) */
   window?: { x: number; y: number; w: number; h: number }
+}
+
+/** furniture of green lots, one path per kind (inside the detail part, so the budget counts it) */
+function renderFurniture(model: SectorModel, theme: Theme, out: string[], keep: (r: Pt[]) => boolean): void {
+  const by = new Map<FurnitureKind, Furniture[]>()
+  for (const l of model.lots) for (const f of l.furniture ?? []) if (keep(f.ring)) { const a = by.get(f.kind); if (a) a.push(f); else by.set(f.kind, [f]) }
+  const c = theme.furniture
+  const line = (fs: Furniture[]) => fs.map((f) => `M${f.ring.map((p) => `${n(p.x)},${n(p.y)}`).join('L')}`).join(' ')
+  for (const [kind, fs] of by) {
+    const a = `data-furniture="${kind}" data-count="${fs.length}"`
+    if (kind === 'path' || kind === 'stream' || kind === 'footbridge' || kind === 'underpass') {
+      const stroke = kind === 'stream' ? theme.waterRiver : kind === 'path' ? c.path : kind === 'footbridge' ? c.footbridge : theme.building.stroke
+      for (const w of new Set(fs.map((f) => f.width ?? 2))) out.push(`<path ${a} d="${line(fs.filter((f) => (f.width ?? 2) === w))}" fill="none" stroke="${stroke}" stroke-width="${n(w)}"/>`)
+      continue
+    }
+    const d = fs.map((f) => ringD(f.ring)).join(' ')
+    if (kind === 'lawn') out.push(`<path ${a} d="${d}" fill="${c.lawn}"/>`)
+    else if (kind === 'trees') {
+      out.push(`<path ${a} d="${d}" fill="${c.trees}"/>`)
+      const dots = fs.flatMap((f) => f.dots ?? []).map((p) => `M${n(p.x)},${n(p.y)}h0`).join('')
+      if (dots) out.push(`<path data-furniture-dots="trees" d="${dots}" stroke="${c.treeDot}" stroke-width="3" stroke-linecap="round"/>`)
+    } else if (kind === 'pond') out.push(`<path ${a} d="${d}" fill="${theme.waterLake}"/>`)
+    else out.push(`<path ${a} d="${d}" fill="${kind === 'plot' ? c.plot : c.structure}" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
+  }
 }
 
 export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts = {}): string {
@@ -313,6 +338,8 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     out.push(`<path data-towers="1" d="${towerD}" fill="${theme.building.fill}" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
   if (detailD)
     out.push(`<path data-details="1" d="${detailD}" fill="none" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
+
+  if (detail) renderFurniture(model, theme, out, keep)
 
   renderLandmarks(model, theme, out, interactive)
 
