@@ -1,4 +1,4 @@
-import { difference, intersection, type Geom } from '../clip'
+import { difference, intersection, union, type Geom, type MultiPolygon } from '../clip'
 import { boxOf, convexApart, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { BlockStyle, LotKind, StripProgramme } from '../types'
@@ -45,6 +45,9 @@ export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots:
 const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const unring = (r: [number, number][]): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
+
+/** the union of one or more shapes as a multipolygon: a lone shape is no polygon list, `reduce` would hand it back as it came and `solids` would crash on it (park lobes, seed 1586883554) */
+export const unionAll = (gs: Geom[]): MultiPolygon => union(gs[0], ...gs.slice(1))
 
 /**
  * the outer rings of a clipper result. A part with a hole (a lot a fit-box rounding left 0-0.5 m off the piece edge) is opened by a 0.3 m bridge

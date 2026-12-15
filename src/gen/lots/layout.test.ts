@@ -6,7 +6,7 @@ import { connectedOrStub, distToRing, droppedEnd, extensionFaults, insideRing, l
 import { axisOf, edgeContact, entranceFacades, shortEnds } from './entrance'
 import { type ZeilenVariant } from './zeilen'
 import type { Rng } from '../rng'
-import { VACANT, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, type BlockCtx, type LotOut } from './layout'
+import { VACANT, unionAll, solids, buildLot, carve, cleanEstate, courtyardLot, driveways, garageRow, layoutPiece, lotKind, officeParkOk, type BlockCtx, type LotOut } from './layout'
 import type { FitBox } from './fitbox'
 import { frontSide, planFor, type ParkForm } from './parking'
 import { SETBACK, sidesOf } from './setback'
@@ -816,5 +816,13 @@ describe('officepark (R60, T32)', () => {
       if (!has) none++
     }
     expect(none).toBeGreaterThan(0)
+  })
+})
+
+describe('unionAll', () => {
+  it('turns a lone shape into rings solids can read', () => {
+    const one = [[[0, 0], [10, 0], [10, 5], [0, 5], [0, 0]]] as [number, number][][]
+    expect(solids(unionAll([one]))).toHaveLength(1)
+    expect(solids(unionAll([one, [[[5, 0], [15, 0], [15, 5], [5, 5], [5, 0]]]]))).toHaveLength(1)
   })
 })
