@@ -125,7 +125,7 @@ function inWindow(r: Pt[], win: { x: number; y: number; w: number; h: number }):
 }
 
 /** subpaths the detail groups would emit for the window (same keep rule as the render): what the budget counts, since svg size follows subpaths, not lots */
-export function detailCount(model: SectorModel, win: { x: number; y: number; w: number; h: number }): number {
+export function detailCount(model: SectorModel, win: { x: number; y: number; w: number; h: number }, core = false): number {
   let n = 0
   for (const l of model.lots) {
     if (!inWindow(l.poly, win)) continue
@@ -142,14 +142,15 @@ export function detailCount(model: SectorModel, win: { x: number; y: number; w: 
   }
   for (const l of model.landmarks) for (const r of l.details) if (inWindow(r, win)) n++
   for (const a of model.arcologies) for (const r of a.details ?? []) if (inWindow(r, win)) n++
+  if (core) return n // greenery (furniture, street trees) is decoration: counted only in the full tier
   for (const l of model.lots) for (const f of l.furniture ?? []) if (inWindow(f.ring, win)) n += 1 + Math.floor((f.dots?.length ?? 0) / 8)
   for (const r of model.roads) if (r.trees && !r.bridge && inWindow(r.points, win)) n += treeRowCost(polylineLength(r.points))
   return n
 }
 
-/** over the budget the app draws lots and buildings as a bitmap instead (one place for the rule) */
-export function overBudget(model: SectorModel, win: { x: number; y: number; w: number; h: number }, budget: number): boolean {
-  return detailCount(model, win) > budget
+/** over the budget the app draws lots and buildings as a bitmap instead (one place for the rule); two tiers: the core (lots, buildings, details) decides the bitmap, `greenery` also counts furniture and street trees, which drop first */
+export function overBudget(model: SectorModel, win: { x: number; y: number; w: number; h: number }, budget: number, greenery = false): boolean {
+  return detailCount(model, win, !greenery) > budget
 }
 
 /** interactive svg only: where the detail groups start; splitDetail cuts the svg here so a bitmap can sit between the halves */
@@ -219,7 +220,8 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   const win = opts.window
   const keep = (r: Pt[]): boolean => !win || inWindow(r, win)
   const budget = opts.detailBudget ?? DETAIL_BUDGET
-  const detail = opts.detail !== false && (!win || detailCount(model, win) <= budget)
+  const detail = opts.detail !== false && (!win || !overBudget(model, win, budget))
+  const greenery = detail && (!win || !overBudget(model, win, budget, true))
 
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${S}" font-family="system-ui, sans-serif">`,
@@ -343,8 +345,8 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   if (detailD)
     out.push(`<path data-details="1" d="${detailD}" fill="none" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
 
-  if (detail) renderFurniture(model, theme, out, keep)
-  if (detail) for (const t of streetTreePaths(model, keep)) out.push(`<path data-street-trees="${t.id}" d="${t.d}" stroke="${theme.furniture.treeDot}" stroke-width="3" stroke-linecap="round"/>`)
+  if (greenery) renderFurniture(model, theme, out, keep)
+  if (greenery) for (const t of streetTreePaths(model, keep)) out.push(`<path data-street-trees="${t.id}" d="${t.d}" stroke="${theme.furniture.treeDot}" stroke-width="3" stroke-linecap="round"/>`)
 
   renderLandmarks(model, theme, out, interactive)
 
@@ -407,7 +409,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
   }
 
   // footbridges and underpasses cross a road, so they lie above the roads
-  if (detail) renderFurniture(model, theme, out, keep, true)
+  if (greenery) renderFurniture(model, theme, out, keep, true)
 
   // Pier decks, above water, below labels
   for (const pier of model.piers) {

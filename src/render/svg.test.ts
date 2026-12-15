@@ -576,7 +576,7 @@ describe('level of detail', () => {
   })
   it('the budget decides: over it the svg draws no detail group (the canvas layer takes over), under it all of them', () => {
     const win = { x: 0, y: 0, w: S, h: S }
-    const n = detailCount(small, win)
+    const n = detailCount(small, win, true)
     const r = (o: object) => renderSector(small, theme, { interactive: true, window: win, ...o })
     const svgN = r({ detailBudget: n })
     expect(svgN).toContain('data-lots')
@@ -699,6 +699,21 @@ describe('furniture', () => {
     const svg = renderSector(mk(true), getTheme('neon'), { interactive: true })
     for (const k of ['trees', 'path', 'pond']) expect(svg).toContain(`data-furniture="${k}"`)
     expect(detailCount(mk(true), whole)).toBeGreaterThanOrEqual(detailCount(mk(false), whole) + 3)
+  })
+  it('two tiers: over the budget greenery drops first, then lots and buildings', () => {
+    const m = mk(true)
+    m.roads = [{ id: 'S1', class: 'street' as const, points: [{ x: 100, y: 100 }, { x: 900, y: 100 }], width: 8, name: null, trees: true as const }]
+    const core = detailCount(m, whole, true), full = detailCount(m, whole)
+    expect(full).toBeGreaterThan(core)
+    const r = (detailBudget: number) => renderSector(m, getTheme('neon'), { interactive: true, window: whole, detailBudget })
+    const both = r(full)
+    expect(both).toContain('data-buildings')
+    expect(both).toContain('data-furniture=')
+    expect(both).toContain('data-street-trees=')
+    const mid = r(core)
+    expect(mid).toContain('data-buildings')
+    expect(mid).not.toMatch(/data-(furniture|street-trees)=/)
+    expect(r(core - 1)).not.toMatch(/data-(buildings|furniture|street-trees)=/)
   })
   it('has furniture colours in every theme', () => {
     for (const t of Object.values(themes)) expect(Object.values(t.furniture).every(Boolean)).toBe(true)
