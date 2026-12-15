@@ -21,6 +21,8 @@ describe('randomParams / replayLine', () => {
 })
 
 // A fresh random 2 km map per run (default 1: two maps pushed npm test over its time budget; VALIDATE_MAPS=N for more).
+// Report, don't block (user, 2026-12-15): errors print with their replay line (a GitHub warning on CI); VALIDATE_STRICT=1 makes them fail.
+// The blocking gate is ref.test.ts; random finds go to the post-cycle sweep (docs/TESTING.md).
 const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env
 const randomInt = (n: number) => crypto.getRandomValues(new Uint32Array(1))[0] % n
 const seeds = env.VALIDATE_SEEDS ? env.VALIDATE_SEEDS.split(',').map(Number)
@@ -35,6 +37,9 @@ describe('validate on random maps', () => {
     const by = new Map<string, string[]>()
     for (const v of errors) by.set(v.rule, [...(by.get(v.rule) ?? []), `${v.msg} @${v.at.x.toFixed(0)},${v.at.y.toFixed(0)}`])
     const msg = [...by].map(([r, l]) => `${r} x${l.length}: ${l.slice(0, 3).join(' | ')}`).join('\n')
-    expect(errors.length, `${msg}\nreplay: ${replayLine(p)}`).toBe(0)
+    if (!errors.length) return
+    const report = `${msg}\nreplay: ${replayLine(p)}`
+    if (env.VALIDATE_STRICT) expect(errors.length, report).toBe(0)
+    console.warn(env.CI ? `::warning title=validate seed ${seed}::${report.replace(/\n/g, '%0A')}` : report)
   }, 300_000))
 })

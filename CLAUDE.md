@@ -52,8 +52,9 @@ See `docs/specs/` for design docs.
   rules live in `src/gen/validate/` (`validate(map)`, one file per rule);
   bug fixes get a fixture test on a hand-built minimal input. No block/lot
   ids, exact counts, hashes or feature-chosen seeds in tests. `npm test`
-  (~4 min) also validates 1 fresh random map; CI validates 12 (2 and 4 km).
-  A failure prints its replay line: `npm run validate -- --seed N --size S
+  (~4 min) gates on the `REF` maps (`ref.test.ts`); 1 fresh random map (CI: 12) only reports
+  errors with a replay line (never blocks). After each merged feature, run a
+  30-map sweep and fix or ROADMAP what it finds. Replay: `npm run validate -- --seed N --size S
   --tags a,b` (or `--seeds 30` for a sweep). `?debug=1` marks violations in
   the app. There is no FULL tier and no `test:all`.
 - Tests get maps through `src/test/sector.mjs` `sector()` and its `REF`

@@ -441,6 +441,12 @@ are one round of their own, after the building pass:
 
 ## Cross-cutting
 
+- **validate sweep finds (open errors on random maps).** Random maps report,
+  they don't block (docs/TESTING.md); fix these or move them to warn:
+  - R01 street S390 runs through water without a bridge:
+    `npm run validate -- --seed 868470484 --size 4 --tags medium,coastal,sparse,balanced,lively,mixed,lakes,islands,piers`
+  - R06 arterial A002-2 enters the plaza of ARC1:
+    `npm run validate -- --seed 405110745 --size 2 --tags small,inland,sparse,corp-run,quiet,sprawl,river,arcology`
 - **validate warn rules (test rework, 2026-12-14).** `validate` ships these
   sub-checks as `warn` because the generator cause is not local; each becomes
   an `error` once fixed (sweep1: 30 maps, `temp/test-rework/`).

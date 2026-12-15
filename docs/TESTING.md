@@ -55,8 +55,9 @@ an invariant, and if presence matters, assert it over the whole loop
 
 ## Error or warn
 
-- `error` fails `npm test` and CI. Only for checks that pass **two fresh
-  30-map sweeps** (`npm run validate -- --seeds 30`, twice, new seeds).
+- `error` fails `npm test` and CI when it hits a `REF` map
+  (`src/gen/validate/ref.test.ts`, the blocking gate). Make a check an error
+  only if every `REF` map passes it; random maps never block (below).
 - `warn` never fails a test; it shows in the CLI and in the app with
   `?debug=1`. Use it for a sub-check that still hits real maps and whose
   generator bug is not fixed in this change. Every warn sub-check has one
@@ -66,17 +67,23 @@ an invariant, and if presence matters, assert it over the whole loop
 - Fixing a warn's generator bug: fix it, then promote the sub-check back to
   `error` and delete its ROADMAP line.
 
-## When a random map fails
+## Random maps report, they don't block
 
-`npm test` validates 1 fresh random 2 km map, CI 12 (2 and 4 km). A failure
-prints its replay line:
+`npm test` validates 1 fresh random 2 km map, CI 12 (2 and 4 km). Their
+errors **print** with a replay line (a GitHub warning on CI) and never fail
+the run: a random map can hit a bug this change didn't cause, and that must
+not block a merge or deploy (user, 2026-12-15). `VALIDATE_STRICT=1` makes
+them fail, for local checks.
 
     npm run validate -- --seed N --size S --tags a,b,c
 
-Replay it, triage (rule false positive or generator bug), then fix the rule
-(with a fixture test) or the generator (with a fixture test). Never add the
-seed to a test. Open the same map in the app with `?debug=1` to see the
-markers.
+**Post-cycle sweep.** After every dev cycle (a merged feature branch), run
+`npm run validate -- --seeds 30` and list what it finds. Each error hit gets
+triaged (rule false positive or generator bug) and either fixed in a small
+follow-up (fixture test, never the seed in a test) or logged in
+`docs/ROADMAP.md` under "validate sweep finds" with its replay line. Open a
+map in the app with `?debug=1` to see the markers. Over time the list
+shrinks and warns get promoted back to errors.
 
 ## Running things
 
