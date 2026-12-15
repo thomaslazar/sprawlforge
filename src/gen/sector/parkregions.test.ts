@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { intersection } from '../clip'
-import { pointInRings, ringArea, type Pt } from '../geometry'
+import { distToPolyline, pointInRings, ringArea, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { REF, sector } from '../../test/sector.mjs'
 import { inWater } from './bridges'
@@ -26,6 +26,22 @@ describe('parkRegions', () => {
   it('keeps clear of the highway', () => {
     const hw = { id: 'H1', class: 'highway', points: [{ x: 0, y: 1200 }, { x: 2400, y: 1200 }], width: 32, name: null } as never
     for (const r of parkRegions(params, terrain(), [district(sq(0, 0, 2400))], [], mulberry32(3), hw)) expect(r.ring.every((p) => Math.abs(p.y - 1200) > 20)).toBe(true)
+  })
+})
+
+describe('shore strips', () => {
+  // a river band across the map; its north bank is open from x 200 to 1200 and a quay from 1200 to 2200
+  const quay = [{ x: 1200, y: 1000 }, { x: 2200, y: 1000 }]
+  const river: Terrain = { ...terrain(), water: [[[[0, 1000], [2400, 1000], [2400, 1100], [0, 1100]]]], bodies: [{ id: 'W', kind: 'river', poly: [], name: '' }], shores: [
+    { id: 's1', bodyId: 'W', type: 'riprap', line: [{ x: 200, y: 1000 }, { x: 1200, y: 1000 }] },
+    { id: 's2', bodyId: 'W', type: 'quay', line: quay },
+  ] }
+  // a district under 3 ha along the open bank: it holds no park of its own, so every region here is a shore strip
+  const bank = district([{ x: 200, y: 985 }, { x: 1200, y: 985 }, { x: 1200, y: 1010 }, { x: 200, y: 1010 }])
+  const all = [1, 2, 3, 4, 5, 6].flatMap((seed) => parkRegions({ ...params, seed }, river, [bank], [], mulberry32(seed)))
+  it('lays strips along an open bank', () => expect(all.filter((r) => r.ring.some((p) => Math.abs(p.y - 1000) < 60 && p.x < 1200)).length).toBeGreaterThan(0))
+  it('keeps every region off the quay and off the water', () => {
+    for (const r of all) for (const p of r.ring) { expect(distToPolyline(p, quay)).toBeGreaterThan(10); expect(inWater(river, p)).toBe(false) }
   })
 })
 

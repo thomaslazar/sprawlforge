@@ -16,6 +16,8 @@ import { compoundLots, megablockLots, outset } from './landmarks'
 import { pickClinic, pickLandmarks, pickSupermarkets, type LocalOpts } from './landmark-sites'
 import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots } from './landmark-table'
 import { furnish } from './furnish'
+import { crossings } from './furnish/crossings'
+import type { ParkRegion } from '../types'
 import { buildLot, fillerOf, garageFits, layoutPiece, officeParkOk, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, farFromGarages, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
 import { STRIP_PARAMS, simpleParts, stripLots } from './strips'
@@ -100,6 +102,7 @@ export function fillLots(
   withLandmarks = true, // unit tests of the fabrics switch the R40 pass off
   only?: ReadonlySet<string>, // test replay (src/test/replay.ts): lay only these blocks; the site picks still see every block
   pad = 0, // the sector's overscan: the blocks lie on the window grown by `pad` on every side
+  parks: ParkRegion[] = [], // the park regions: footbridges and underpasses where a road crosses one
 ): { buildings: Building[]; lots: Lot[]; blocks: Block[]; megablockCores: Map<string, Pt[]>; compounds: Compound[]; landmarks: Landmark[]; arcologyDetails: Map<string, Pt[][]>; rejected: number } {
   const sizeM = params.size * 1000 + 2 * pad
   const margin = (b: Block) => { const c = ringCentroid(b.footprint); return Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) < pad } // no landmark, clinic or market off the map
@@ -645,6 +648,11 @@ export function fillLots(
     return r
   }
   for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') { const lb = boxOf(l.poly); l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, block: blockOf.get(l.blockId)?.footprint, extraEntrances: anchorOf.has(l.id) ? [anchorOf.get(l.id)!] : undefined, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) }) }
+
+  // a road crossing a park region gets a footbridge (arterial) or an underpass (highway deck), furniture of the lot at its first end
+  const parkLots = lots.filter((l) => l.kind === 'green' && l.green === 'park' && l.furniture && l.role !== 'path' && l.role !== 'walkway')
+  const xRoads = roads.filter((r) => r.class === 'arterial').concat(highway ? [highway] : [])
+  for (const pr of parks) if (pr.size !== 'pocket') for (const c of crossings(pr, xRoads, parkLots.filter((l) => pointInRings(interiorCentroid(l.poly), [pr.ring])))) parkLots.find((l) => l.id === c.lotId)!.furniture!.push(c.item)
 
   return { buildings, lots, blocks: outBlocks, megablockCores, compounds, landmarks: landmarksOut.sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), arcologyDetails, rejected }
 }

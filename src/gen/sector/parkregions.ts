@@ -1,8 +1,8 @@
-import { difference, inflate, intersection, stroke, union, type Ring } from '../clip'
-import { bboxOf, distToPolyline, nearestOnPolyline, pointAtT, pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
+import { difference, inflate, intersection, stroke, union, type Polygon, type Ring } from '../clip'
+import { bboxOf, distToPolyline, nearestOnPolyline, pointAtT, pointInRings, polylineLength, ringArea, ringCentroid, slicePolyline, type Pt } from '../geometry'
 import { HIGHWAY_WIDTH } from '../streets/join'
 import { domainWarp2D, fractalNoise2D } from '../noise'
-import { hashSeed, type Rng } from '../rng'
+import { hashSeed, mulberry32, type Rng } from '../rng'
 import type { District, ParkRegion, Road, SectorParams, Terrain, ZoneType } from '../types'
 import * as trig from '../math'
 import { inWater } from './bridges'
@@ -22,6 +22,11 @@ const ZONE_WEIGHT: Record<ZoneType, number> = { residential: 1, entertainment: 0
 /** a cut part under this (m2), or thinner than SLIVER_WIDTH_M, is no block of its own */
 const SLIVER_M2 = 400, SLIVER_WIDTH_M = 6
 const ARC_CHANCE = 0.4
+/** shore strips: about this share of a river's or lake's eligible bank, in runs of RUN_M, each STRIP_HALF_M wide (6 m of it under the water keep-off, so 20-40 m of green) */
+const SHORE_SHARE = 0.3, RUN_M: [number, number] = [150, 400], STRIP_HALF_M: [number, number] = [26, 46]
+/** a bank of these kinds is built up or walked (quay, dock basin, promenade beach) or a drop (cliff): no strip there, nor within QUAY_KEEP_M of it */
+const BUILT_BANKS = new Set(['quay', 'basin', 'beach', 'cliff'])
+const QUAY_KEEP_M = 14
 
 const toRing = (p: Pt[]): Ring => p.map((q) => [q.x, q.y])
 const fromRing = (r: Ring): Pt[] => r.slice(0, -1).map(([x, y]) => ({ x, y }))
@@ -59,6 +64,12 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
     }
   const out: ParkRegion[] = [], taken: Array<{ box: ReturnType<typeof bboxOf>; geom: ReturnType<typeof inflate> }> = []
   let draws = 0
+  const rank: Record<ParkRegion['size'], number> = { pocket: 0, neighbourhood: 1, city: 2 }
+  // the highway may not cross or crowd a region (dropped, not split), nor may a frontage street; a landmark's ground is kept clear
+  const crowded = (r: Ring, ring: Pt[], box: ReturnType<typeof bboxOf>): boolean => {
+    const closed = [...ring, ring[0]], reach = { x: box.x - HIGHWAY_KEEP_M, y: box.y - HIGHWAY_KEEP_M, w: box.w + 2 * HIGHWAY_KEEP_M, h: box.h + 2 * HIGHWAY_KEEP_M }
+    return hw.some((q) => q.x >= reach.x && q.x <= reach.x + reach.w && q.y >= reach.y && q.y <= reach.y + reach.h && (pointInRings(q, [ring]) || distToPolyline(q, closed) < q.m)) || avoid.some((p) => touches(box, bboxOf(p)) && intersection([r], [toRing(p)]).length > 0)
+  }
 
   const place = (d: District, size: ParkRegion['size']): boolean => {
     const [lo, hi] = AREA_M2[size], db = bboxOf(d.poly)
@@ -73,16 +84,57 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
       if (!r) continue
       const ring = fromRing(r), box = bboxOf(ring), a = Math.abs(ringArea(ring))
       if (a < 0.5 * lo || a > 1.6 * hi) continue
-      const closed = [...ring, ring[0]], reach = { x: box.x - HIGHWAY_KEEP_M, y: box.y - HIGHWAY_KEEP_M, w: box.w + 2 * HIGHWAY_KEEP_M, h: box.h + 2 * HIGHWAY_KEEP_M }
-      // the highway may not cross or crowd a region (dropped, not split), nor may a frontage street
-      if (hw.some((s) => s.x >= reach.x && s.x <= reach.x + reach.w && s.y >= reach.y && s.y <= reach.y + reach.h && (pointInRings(s, [ring]) || distToPolyline(s, closed) < s.m))) continue
-      if (avoid.some((p) => touches(box, bboxOf(p)) && intersection([r], [toRing(p)]).length)) continue
+      if (crowded(r, ring, box)) continue
       if (taken.some((t) => touches(box, t.box) && intersection([r], t.geom).length)) continue
       out.push({ id: `PK${out.length + 1}`, ring, size })
       taken.push({ box: { x: box.x - 10, y: box.y - 10, w: box.w + 20, h: box.h + 20 }, geom: inflate(r, 10) })
       return true
     }
     return false
+  }
+
+  /** green along the banks of rivers and lakes (canals only where it joins a region); a strip meeting a region merges into it */
+  function shoreStrips(): void {
+    const kind = new Map(terrain.bodies.map((b) => [b.id, b.kind])), srng = mulberry32(hashSeed(params.seed, 'shore-green'))
+    const bad = (terrain.shores ?? []).filter((q) => BUILT_BANKS.has(q.type) && q.line.length > 1).map((q) => ({ line: q.line, box: bboxOf(q.line) }))
+    const inside = (p: Pt) => p.x > OVERSCAN && p.y > OVERSCAN && p.x < sizeM - OVERSCAN && p.y < sizeM - OVERSCAN // the margin band is only there for the edge to run on
+    const zoneAt = (p: Pt) => districts.find((d) => pointInRings(p, [d.poly]))
+    const bodies = new Map<string, Pt[][]>()
+    for (const q of terrain.shores ?? []) if (q.line.length > 1 && !BUILT_BANKS.has(q.type) && ['river', 'lake', 'canal'].includes(kind.get(q.bodyId) ?? '')) bodies.set(q.bodyId, [...(bodies.get(q.bodyId) ?? []), q.line])
+    for (const [id, lines] of bodies) {
+      const lens = lines.map(polylineLength), total = lens.reduce((a, b) => a + b, 0), canal = kind.get(id) === 'canal', used: Array<[number, number, number]> = []
+      let covered = 0
+      for (let attempt = 0; attempt < 24 && covered < SHORE_SHARE * total; attempt++) {
+        // three candidate runs, the one in the most park-friendly district wins
+        const cands = Array.from({ length: 3 }, () => {
+          let u = srng.next() * total, i = 0
+          while (i < lines.length - 1 && u > lens[i]) u -= lens[i++]
+          const len = Math.min(lens[i], RUN_M[0] + srng.next() * (RUN_M[1] - RUN_M[0])), a = srng.next() * (lens[i] - len)
+          return { i, a, b: a + len, w: ZONE_WEIGHT[zoneAt(pointAtT(lines[i], (a + len / 2) / lens[i]))?.zone ?? 'industrial'] ?? 0 }
+        }).filter((c) => c.b - c.a >= 100 && c.w > 0 && inside(pointAtT(lines[c.i], (c.a + c.b) / 2 / lens[c.i])) && !used.some(([j, a, b]) => j === c.i && c.a < b && a < c.b)).sort((p, q) => q.w - p.w)
+        const c = cands[0]
+        if (!c) continue
+        const run = slicePolyline(lines[c.i], c.a / lens[c.i], c.b / lens[c.i]), depth = STRIP_HALF_M[0] + srng.next() * (STRIP_HALF_M[1] - STRIP_HALF_M[0])
+        let r: Ring | null = largest(stroke(toRing(run), depth))
+        if (!r) continue
+        const b0 = bboxOf(fromRing(r))
+        r = largest(intersection([r], [frame]))
+        for (const w of water) if (r && touches(b0, w.box)) r = largest(difference([r], w.geom))
+        for (const q of bad) if (r && touches(b0, { x: q.box.x - QUAY_KEEP_M, y: q.box.y - QUAY_KEEP_M, w: q.box.w + 2 * QUAY_KEEP_M, h: q.box.h + 2 * QUAY_KEEP_M })) r = largest(difference([r], stroke(toRing(q.line), QUAY_KEEP_M)))
+        if (!r || areaOf(r) < 2_000) continue
+        const ring = fromRing(r), box = bboxOf(ring), cen = ringCentroid(ring)
+        // the opposite bank of a narrow river is not ours: the piece must sit nearer its own bank than a built one
+        if (bad.some((q) => distToPolyline(cen, q.line) < distToPolyline(cen, run)) || crowded(r, ring, box)) continue
+        const hit = out.filter((o) => touches(box, bboxOf(o.ring)) && intersection([r!], [toRing(o.ring)]).length > 0)
+        if (canal && !hit.length) continue
+        let merged: Ring | null = r
+        if (hit.length) merged = largest(union([r], ...hit.map((o) => [toRing(o.ring)] as Polygon))) ?? r
+        const size = hit.reduce<ParkRegion['size']>((m, o) => (rank[o.size] > rank[m] ? o.size : m), 'neighbourhood')
+        for (const o of hit) out.splice(out.indexOf(o), 1)
+        out.push({ id: '', ring: fromRing(merged), size, ...(hit.some((o) => o.curated) ? { curated: true as const } : {}) })
+        used.push([c.i, c.a, c.b]); covered += c.b - c.a
+      }
+    }
   }
 
   const weight = (d: District) => ZONE_WEIGHT[d.zone] ?? 0
@@ -97,7 +149,8 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
     for (let i = 0; i < nb; i++) place(d, 'neighbourhood')
     for (let i = 0; i < pk; i++) place(d, 'pocket')
   }
-  return out
+  shoreStrips()
+  return out.map((p, i) => ({ ...p, id: `PK${i + 1}` }))
 }
 
 /**

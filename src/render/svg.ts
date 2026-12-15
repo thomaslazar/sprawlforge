@@ -182,9 +182,9 @@ export interface RenderOpts {
 }
 
 /** furniture of green lots, one path per kind (inside the detail part, so the budget counts it) */
-function renderFurniture(model: SectorModel, theme: Theme, out: string[], keep: (r: Pt[]) => boolean): void {
+function renderFurniture(model: SectorModel, theme: Theme, out: string[], keep: (r: Pt[]) => boolean, crossings = false): void {
   const by = new Map<FurnitureKind, Furniture[]>()
-  for (const l of model.lots) for (const f of l.furniture ?? []) if (keep(f.ring)) { const a = by.get(f.kind); if (a) a.push(f); else by.set(f.kind, [f]) }
+  for (const l of model.lots) for (const f of l.furniture ?? []) if (keep(f.ring) && (f.kind === 'footbridge' || f.kind === 'underpass') === crossings) { const a = by.get(f.kind); if (a) a.push(f); else by.set(f.kind, [f]) }
   const c = theme.furniture
   const line = (fs: Furniture[]) => fs.map((f) => `M${f.ring.map((p) => `${n(p.x)},${n(p.y)}`).join('L')}`).join(' ')
   for (const [kind, fs] of by) {
@@ -400,6 +400,9 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
       `<polyline data-bridge="" points="${pts}" fill="none" stroke="${theme.bridge.deck}" stroke-width="${road.width}" stroke-linecap="square"/>`,
     )
   }
+
+  // footbridges and underpasses cross a road, so they lie above the roads
+  if (detail) renderFurniture(model, theme, out, keep, true)
 
   // Pier decks, above water, below labels
   for (const pier of model.piers) {

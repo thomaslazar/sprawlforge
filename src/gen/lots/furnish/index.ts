@@ -47,13 +47,15 @@ export function furnish(lot: Pt[], ctx: GreenContext, rng: Rng, o: { greenery: n
   const items = woodsAndLawn(geom, lot, area, share * (0.5 + o.greenery), prog.scatter, rng)
   items.push(...feat)
   // paths: rare on a margin or an edge; entrances default to the street side
-  if (prog.paths.length && (ctx !== 'margin' && ctx !== 'edge' || rng.chance(0.3))) {
+  // a park lot on a bank gets a path along the water whatever its programme
+  const styles = ctx === 'park' && near.length && prog.paths.length && !prog.paths.includes('water') ? [...prog.paths, 'water' as const] : prog.paths
+  if (styles.length && (ctx !== 'margin' && ctx !== 'edge' || rng.chance(0.3))) {
     const pr = mulberry32(hashSeed('paths', Math.floor(rng.next() * 1e9)))
     const ent = [...(o.entrances ?? (o.block ? streetEntrances(lot, o.block, pr) : [])), ...(o.extraEntrances ?? [])]
-    const water: Pt[][] | undefined = prog.paths.includes('water') ? [...near.map((pg) => pts(pg[0])), ...feat.filter((f) => f.kind === 'pond').map((f) => f.ring)] : undefined
+    const water: Pt[][] | undefined = styles.includes('water') ? [...near.map((pg) => pts(pg[0])), ...feat.filter((f) => f.kind === 'pond').map((f) => f.ring)] : undefined
     // ponds and structures are where paths lead; a path stops at their edge
     const dest = feat.filter((f) => f.kind !== 'shed').map((f) => interiorCentroid(f.ring))
-    const mine = paths(lot, prog.paths, dest, ent, pr, { water, off: [...off0, ...feat.map((f) => [ring(f.ring)] as Geom)] })
+    const mine = paths(lot, styles, dest, ent, pr, { water, off: [...off0, ...feat.map((f) => [ring(f.ring)] as Geom)] })
     items.push(...mine, ...spurs(lot, [...items, ...mine]))
     // a fountain per 40,000 m2 (at most 3), each at the junction farthest from the other spots
     if (prog.structures.includes('fountain')) for (let n = Math.min(3, 1 + Math.floor(area / 40000)); n > 0; n--) { const fountain = fountainAt(lot, items, pr); if (!fountain) break; items.push(fountain) }

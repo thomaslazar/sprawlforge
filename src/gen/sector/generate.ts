@@ -136,6 +136,8 @@ const MAX_BLOCK_M2 = 60000
 /** an infill end on a face ring rests this far (m) off the road's centre line: the road's half width + SIDEWALK, what the junction tests (6 m) call joined */
 const RING_OFFSET_M = 6
 const INFILL_PASSES = 3
+/** a street point this far (m) inside a face is an end poking into it */
+const DEAD_END_M = 7
 
 /** a polyline touches a core ring: probed every 10 m, so a small plaza between two probes is not missed (S623 on 1261052327 crossed ARC2 between probes 84 m apart) */
 export function touchesCore(pts: Pt[], cores: Pt[][]): boolean {
@@ -529,7 +531,10 @@ export function lotStageInputs(params: SectorParams) {
   const infillKept = prunedStreets.filter((r) => infillIds.has(r.id.split('-')[0]))
   // R38: a district ground claims its blocks and clears its streets before anything is laid on them
   const centres = [...arcologies.map((a) => a.center), ...megablocks.map((m) => m.center)]
-  let rawBlocks = cutNestedBlocks(toBlocks(cutFacesByParks(faces, parks, (f) => centres.some((c) => pointInRings(c, [f.footprint]))), districts))
+  // a face a street end pokes into stays whole (cut, its park part would hold the street: R21)
+  const streetPts = prunedStreets.flatMap((r) => r.points)
+  const deadEnd = (f: { footprint: Pt[] }) => { const b = bboxOf(f.footprint), edge = [...f.footprint, f.footprint[0]]; return streetPts.some((p) => p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h && pointInRings(p, [f.footprint]) && distToPolyline(p, edge) > DEAD_END_M) }
+  let rawBlocks = cutNestedBlocks(toBlocks(cutFacesByParks(faces, parks, (f) => centres.some((c) => pointInRings(c, [f.footprint])) || deadEnd(f)), districts))
   let minorKept = [...minor, ...infillKept]
   const arcs = arcologies.map((a) => {
     const r = claimGround(a, rawBlocks, districts, minorKept)
@@ -564,14 +569,14 @@ export function lotStageInputs(params: SectorParams) {
   const frontageRoads = roads.filter((r) => r.id.startsWith(FRONTAGE_ID_PREFIX))
   const compoundPicks = selectCompounds(namedDistricts, rawBlocks.filter((b) => { if (b.style === 'park') return false; const c = ringCentroid(b.footprint); return Math.min(c.x, c.y, sizeM - c.x, sizeM - c.y) >= OVERSCAN }), params, terrain, (b) => isStripBlock(b, highway, frontageRoads), roads.filter((r) => r.class !== 'highway'), { arcologies: arcs, megablocks })
   return {
-    lots: { districts: namedDistricts, blocks: rawBlocks, terrain, roads, landmarks: { arcologies: arcs, megablocks }, highway: hw[0] as Road | undefined, frontage: frontageRoads, compounds: compoundPicks },
+    lots: { districts: namedDistricts, blocks: rawBlocks, terrain, roads, landmarks: { arcologies: arcs, megablocks }, highway: hw[0] as Road | undefined, frontage: frontageRoads, compounds: compoundPicks, parks },
     parks, sizeM, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks,
   }
 }
 
 /** the lot stage alone, on lotStageInputs(params).lots; `only` lays just those blocks (test replay) */
 export const lotStage = (params: SectorParams, i: ReturnType<typeof lotStageInputs>['lots'], only?: ReadonlySet<string>) =>
-  fillLots(i.districts, i.blocks, params, i.terrain, i.roads, i.landmarks, i.highway, i.frontage, i.compounds, undefined, true, only, OVERSCAN)
+  fillLots(i.districts, i.blocks, params, i.terrain, i.roads, i.landmarks, i.highway, i.frontage, i.compounds, undefined, true, only, OVERSCAN, i.parks)
 
 export function generateSector(params: SectorParams): SectorModel {
   const { lots: input, parks, pack, nameRng, compoundNames, namedRoads, namedArcologies, namedMegablocks } = lotStageInputs(params)
