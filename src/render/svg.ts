@@ -1,6 +1,7 @@
 import type { Furniture, FurnitureKind, SectorModel } from '../gen/types'
-import type { Pt } from '../gen/geometry'
+import { polylineLength, type Pt } from '../gen/geometry'
 import type { Theme } from './theme'
+import { streetTreePaths, treeRowCost } from './streettrees'
 import { renderHighway, renderJunctionMarkers } from './highway'
 import { renderBanks, renderWaterKinds, renderWaterLabels } from './water'
 import { renderCompounds, hiveBuildingIds, stripBuildingIds, renderLandmarks, isTower } from './landmarks'
@@ -142,6 +143,7 @@ export function detailCount(model: SectorModel, win: { x: number; y: number; w: 
   for (const l of model.landmarks) for (const r of l.details) if (inWindow(r, win)) n++
   for (const a of model.arcologies) for (const r of a.details ?? []) if (inWindow(r, win)) n++
   for (const l of model.lots) for (const f of l.furniture ?? []) if (inWindow(f.ring, win)) n += 1 + Math.floor((f.dots?.length ?? 0) / 8)
+  for (const r of model.roads) if (r.trees && !r.bridge && inWindow(r.points, win)) n += treeRowCost(polylineLength(r.points))
   return n
 }
 
@@ -342,6 +344,7 @@ export function renderSector(model: SectorModel, theme: Theme, opts: RenderOpts 
     out.push(`<path data-details="1" d="${detailD}" fill="none" stroke="${theme.building.stroke}" stroke-width="0.5" vector-effect="non-scaling-stroke"/>`)
 
   if (detail) renderFurniture(model, theme, out, keep)
+  if (detail) for (const t of streetTreePaths(model, keep)) out.push(`<path data-street-trees="${t.id}" d="${t.d}" stroke="${theme.furniture.treeDot}" stroke-width="3" stroke-linecap="round"/>`)
 
   renderLandmarks(model, theme, out, interactive)
 

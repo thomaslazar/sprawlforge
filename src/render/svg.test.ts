@@ -590,7 +590,7 @@ describe('level of detail', () => {
   it('detailCount counts emitted subpaths: a parking lot with one 10 m bay is lot + kerb + 5 ticks', () => {
     const P = (x: number, y: number) => ({ x, y }), at = small.lots.find((l) => l.layout)!
     const L = { ...at.layout!, bays: [[P(100, 105), P(110, 105), P(110, 110), P(100, 110)]], walkways: [], islands: [], entries: [], aisles: [] }
-    const m = { ...small, buildings: [], landmarks: [], arcologies: [], lots: [{ ...at, poly: rectPoly({ x: 100, y: 100, w: 20, h: 20 }), layout: L }] }
+    const m = { ...small, buildings: [], landmarks: [], arcologies: [], roads: [], lots: [{ ...at, poly: rectPoly({ x: 100, y: 100, w: 20, h: 20 }), layout: L }] }
     expect(detailCount(m, { x: 0, y: 0, w: S, h: S })).toBe(7)
   })
 })
@@ -702,5 +702,24 @@ describe('furniture', () => {
   })
   it('has furniture colours in every theme', () => {
     for (const t of Object.values(themes)) expect(Object.values(t.furniture).every(Boolean)).toBe(true)
+  })
+})
+
+describe('street trees', () => {
+  it('one road with trees gives one data-street-trees element, none without', () => {
+    const road = { id: 'S1', class: 'street' as const, points: [{ x: 100, y: 100 }, { x: 400, y: 100 }], width: 8, name: null }
+    const m = { ...model, roads: [{ ...road, trees: true as const }] }
+    const svg = renderSector(m, getTheme('neon'))
+    expect(svg.match(/data-street-trees=/g)).toHaveLength(1)
+    expect(renderSector({ ...model, roads: [road] }, getTheme('neon'))).not.toContain('data-street-trees')
+  })
+  it('puts no dot on a junction or in water', () => {
+    const a = { id: 'A1', class: 'arterial' as const, points: [{ x: 100, y: 100 }, { x: 300, y: 100 }], width: 12, name: null, trees: true as const }
+    const side = { id: 'S1', class: 'street' as const, points: [{ x: 200, y: 100 }, { x: 200, y: 300 }], width: 8, name: null }
+    const m = { ...model, roads: [a, side], terrain: { ...model.terrain, water: [[[[0, 0], [150, 0], [150, 200], [0, 200]]] as [number, number][][]] as never } }
+    const d = renderSector(m, getTheme('neon')).match(/data-street-trees="A1" d="([^"]*)"/)![1]
+    const dots = [...d.matchAll(/M([\d.-]+),([\d.-]+)h0/g)].map((x) => ({ x: +x[1], y: +x[2] }))
+    expect(dots.length).toBeGreaterThan(0)
+    for (const p of dots) { expect(p.x).toBeGreaterThan(150); expect(Math.hypot(p.x - 200, p.y - 100)).toBeGreaterThan(14) }
   })
 })

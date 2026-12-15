@@ -1,7 +1,7 @@
 import type { Pt, Rect } from './geometry'
 import type { ShoreType, WaterBody } from './hydro/types'
 
-export const GENERATOR_VERSION = 25
+export const GENERATOR_VERSION = 26
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -126,6 +126,8 @@ export interface Road {
   /** highway only */
   segments?: HighwaySegment[]
   crossings?: HighwayCrossing[]
+  /** a row of street trees along both sides (arterials and streets) */
+  trees?: true
 }
 
 export type ArcologyDesign = 'rings' | 'ziggurat' | 'cluster' | 'satellites' | 'twins' | 'crescent' | 'stack'

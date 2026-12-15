@@ -26,9 +26,13 @@ import { difference, intersection } from '../clip'
 import { clearShore } from './shoreclear'
 import { dryRuns, inWater, landM2 as landM2Of, markWetSpans, nearWater } from './bridges'
 import { streetWaterAnchor, traceRoads, type ReserveParks } from './streets'
+import { treeRoads } from './streettrees'
 import { cutFacesByParks, carveParkBlocks, parkRegions, trimStreetsInParks } from './parkregions'
 import { assignZones } from './zoning'
 import * as trig from '../math'
+
+/** how green the sector is, 0..1; Task 9 replaces this with the green tag */
+const GREENERY = 0.5
 
 /**
  * Districts whose blocks all drowned to waterline clipping have nothing to
@@ -553,7 +557,9 @@ export function lotStageInputs(params: SectorParams) {
   }))
   // one name per arterial/highway, shared by every piece markWetSpans split it into
   const roadNames = new Map<string, string>()
-  const namedRoads = roads.map((r) => {
+  const treed = treeRoads(roads, districts, parks, GREENERY, mulberry32(hashSeed(params.seed, 'streettrees')), params.corpDominance)
+  const namedRoads = roads.map((r0) => {
+    const r = treed.has(r0.id) ? { ...r0, trees: true as const } : r0
     if (r.class === 'street' || r.class === 'ramp') return r
     const base = r.id.split('-')[0]
     if (!roadNames.has(base)) roadNames.set(base, generateName(nameRng.pick(pack.streetPatterns), pack.tables, nameRng))
