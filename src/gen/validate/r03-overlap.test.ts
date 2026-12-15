@@ -21,9 +21,14 @@ describe('R03 overlap', () => {
   })
   it('flags overlapping lots, not touching ones', () => {
     const two = (dx: number) => withLot(withLot(emptyModel(), 'a', sq(0, 0, 10)), 'b', sq(dx, 0, 10))
-    expect(run(two(8))).toMatchObject([{ severity: 'warn' }])
+    expect(run(two(8))).toMatchObject([{ severity: 'error' }])
     expect(run(two(9.6))).toEqual([]) // 4 m2
     expect(run(two(10))).toEqual([])
+  })
+  it('warns when a filler lot is one side of a lot overlap', () => {
+    const m = withLot(withLot(emptyModel(), 'a', sq(0, 0, 10)), 'b', sq(8, 0, 10))
+    m.lots[1].kind = 'yard'
+    expect(run(m)).toMatchObject([{ severity: 'warn' }])
   })
   it('lets a pool lie over its host lot', () => {
     const m = withLot(withLot(emptyModel(), 'a', sq(0, 0, 20)), 'p', sq(5, 5, 8))
