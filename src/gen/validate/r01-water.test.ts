@@ -32,6 +32,9 @@ describe('R01 water', () => {
     const c = [{ x: 100, y: 100 }, { x: 210, y: 100 }, { x: 210, y: 120 }, { x: 120, y: 120 }, { x: 120, y: 180 }, { x: 210, y: 180 }, { x: 210, y: 200 }, { x: 100, y: 200 }]
     expect(r01(withBlock(wet(), 'B4', c))).toEqual([])
   })
+  it('ignores a sliver block on the shore', () => {
+    expect(r01(withBlock(wet(), 'B1', [{ x: 199, y: 100 }, { x: 201, y: 100 }, { x: 200, y: 101 }]))).toEqual([])
+  })
   it('flags a block alley running in water', () => {
     const m = withBlock(wet(), 'B5', sq(50, 100, 40))
     m.blocks[0].alleys.push([{ x: 220, y: 50 }, { x: 280, y: 50 }])

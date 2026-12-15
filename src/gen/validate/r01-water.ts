@@ -8,6 +8,8 @@ import type { Rule, Violation } from './types'
 
 /** a block is on water above this share of its footprint under water */
 const BLOCK_WET_SHARE = 0.25
+/** a block under this (m2) is a clipping sliver: its wet share is rounding (B2001 on 1654324036) */
+const SLIVER_M2 = 5
 /** a footprint counts as on water above this overlap (m2) */
 const OVERLAP_M2 = 1
 /** a road end resting on another road's centreline within this is a junction and may sit in the gap (m), as in sector/shoreclear.ts */
@@ -65,7 +67,7 @@ export const r01Water: Rule = {
     // a block mostly under water (blocks touch shores and the clip is coarse: REF blocks lose up to a few percent), or an alley running in it
     for (const b of m.blocks) {
       const w = wetM2(b.footprint)
-      if (w > BLOCK_WET_SHARE * area(b.footprint)) out.push(v(b.footprint[0], [b.id], `block ${b.id} is ${Math.round((100 * w) / area(b.footprint))} % water`))
+      if (area(b.footprint) >= SLIVER_M2 && w > BLOCK_WET_SHARE * area(b.footprint)) out.push(v(b.footprint[0], [b.id], `block ${b.id} is ${Math.round((100 * w) / area(b.footprint))} % water`))
       for (const [a, z] of b.alleys) point('alley of block', b.id, { x: (a.x + z.x) / 2, y: (a.y + z.y) / 2 })
     }
     // shore lines with their bbox grown by the symbol reach: most road ends are nowhere near one
