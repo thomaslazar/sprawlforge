@@ -491,8 +491,14 @@ const samePt = (a: Pt, b: Pt): boolean => trig.hypot(a.x - b.x, a.y - b.y) < 1e-
 
 /** repeated-vertex spans v[i..j] (i < j) of a ring */
 export function repeatSpans(ring: Pt[]): Array<[number, number]> {
-  const out: Array<[number, number]> = []
-  for (let i = 0; i < ring.length; i++) for (let j = i + 1; j < ring.length; j++) if (samePt(ring[i], ring[j])) out.push([i, j])
+  // vertices bucketed on a 1 mm grid (samePt is 1e-6 m): a pair can only share a bucket or touch a neighbour, so the scan is not quadratic
+  const out: Array<[number, number]> = [], cell = new Map<string, number[]>(), at = (p: Pt) => [Math.round(p.x * 1e3), Math.round(p.y * 1e3)]
+  ring.forEach((p, i) => { const [cx, cy] = at(p), k = `${cx},${cy}`, a = cell.get(k); if (a) a.push(i); else cell.set(k, [i]) })
+  for (let i = 0; i < ring.length; i++) {
+    const [cx, cy] = at(ring[i]), js: number[] = []
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const j of cell.get(`${cx + dx},${cy + dy}`) ?? []) if (j > i && samePt(ring[i], ring[j])) js.push(j)
+    for (const j of js.sort((a, b) => a - b)) out.push([i, j])
+  }
   return out
 }
 

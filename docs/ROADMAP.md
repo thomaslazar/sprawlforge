@@ -337,8 +337,12 @@ statement).
 - **Latent lot bugs a re-roll exposed (parks task 7).** (1) A `plaza` lot with a
   `driveway` layout in a shophouse block overlapped four A15/A1 buildings by 14-129 m2
   (`buildings.test.ts` planned, "lots off buildings"); it went quiet when faces were no
-  longer left uncut, the layout is not fixed. (2) Remainder blocks beside a park region
-  (a `rows` block cut by a region, wedge-shaped) stay unbuilt: pale empty areas on the map.
+  longer left uncut, the layout is not fixed. (2) A thin wedge-shaped remainder block
+  beside a park region (a `rows` block, under about 10 m across) still holds no lot: a
+  pale strip a few metres wide between two park pieces. Wider ground is green since
+  `openGround` (`src/gen/lots/openground.ts`); furnish gives a sliver (under 4 m) trees only.
+  (3) The 3 m setback along a region edge for remainder blocks was dropped: it exposed
+  a lawn that sticks out of an `edge` green lot (R20, REF.inland).
 
 ## Transit round (user, 2026-10-15) — next pass after the building pass
 
@@ -803,4 +807,3 @@ are one round of their own, after the building pass:
     - The C4 park-ground trees in `Arcology.details`: an svg render test.
   - Dead-end street stubs (`-g` runs) are left at a district or park ground
     edge (seed 42: S112-g2, S248-g1, S292-g1, S326-g1).
-- Lawn furniture sticking out of an `edge` green lot (R20, REF.inland) appears when a block edge along a park region gets a 3 m instead of 7.5 m setback (parks task 7, fix round 2): a latent lot or lawn bug, so edges along a region still keep the default setback.

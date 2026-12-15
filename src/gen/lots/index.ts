@@ -637,24 +637,46 @@ export function fillLots(
   for (const f of finish) f()
   // the part a park cut left of a face can come out of the fabric with a hole in its middle (a wedge the rows do not fit): the open ground no lot holds is green,
   // kept OPEN_SETBACK_M off the block outline (the street side) where a real road runs
-  const roadStrips = (bb: Box): Geom[] => [...roads, ...(highway ? [{ ...highway, width: 2 * SETBACK.highway }] : [])]
-    .filter((r) => boxesMeet(boxOf(r.points), { x0: bb.x0 - 20, y0: bb.y0 - 20, x1: bb.x1 + 20, y1: bb.y1 + 20 }))
-    .map((r) => stroke(r.points.map((q) => [q.x, q.y] as [number, number]), r.width / 2 + 3))
-  // a park block keeps its street setbacks; an edge on a region's own boundary (no road, water or ground there) is no street and keeps none:
-  // the road strips cut out of the open ground stay clear whatever the rim says
-  const parkRim = (fp: Pt[]): number[] => edgeSetbacks(fp, sctx).map((v, i) => {
+  // the strips of the roads that reach a block's box: only the stretches within reach are stroked (a long road is cheap this way)
+  const roadStrips = (bb: Box): Geom[] => {
+    const reach = { x0: bb.x0 - 20, y0: bb.y0 - 20, x1: bb.x1 + 20, y1: bb.y1 + 20 }, out: Geom[] = []
+    for (const r of [...roads, ...(highway ? [{ ...highway, width: 2 * SETBACK.highway }] : [])]) {
+      let run: Pt[] = []
+      const flush = () => { if (run.length > 1) out.push(stroke(run.map((q) => [q.x, q.y] as [number, number]), r.width / 2 + 3)); run = [] }
+      for (let i = 0; i + 1 < r.points.length; i++) {
+        const a = r.points[i], c = r.points[i + 1]
+        if (boxesMeet({ x0: Math.min(a.x, c.x), y0: Math.min(a.y, c.y), x1: Math.max(a.x, c.x), y1: Math.max(a.y, c.y) }, reach)) { if (!run.length) run.push(a); run.push(c) } else flush()
+      }
+      flush()
+    }
+    return out
+  }
+  // an edge no road, water or ground sets back (the default setback) is no street: on a park block, or within 10 m of a region, it keeps no rim.
+  // The road strips cut out of the open ground stay clear whatever the rim says.
+  const openRim = (fp: Pt[], park: boolean): number[] => edgeSetbacks(fp, sctx).map((v, i) => {
     const a = fp[i], c = fp[(i + 1) % fp.length], m = { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 }
-    return v === SETBACK.other && parks.some((r) => distToPolyline(m, [...r.ring, r.ring[0]]) <= 2) ? 0 : v
+    return v === SETBACK.other && (park || parks.some((r) => distToPolyline(m, [...r.ring, r.ring[0]]) <= 10)) ? 0 : v
   })
+  // every lot that reaches into the block (a neighbour's drive or apron over the shared edge, a lot the block lists elsewhere) keeps its ground
+  const CELL = 250
+  const lotGrid = new Map<string, Lot[]>()
+  const cellsOf = (bx: Box): string[] => { const out: string[] = []; for (let i = Math.floor(bx.x0 / CELL); i <= Math.floor(bx.x1 / CELL); i++) for (let j = Math.floor(bx.y0 / CELL); j <= Math.floor(bx.y1 / CELL); j++) out.push(`${i},${j}`); return out }
+  const addToGrid = (l: Lot) => { for (const k of cellsOf(boxOf(l.poly))) { const a = lotGrid.get(k); if (a) a.push(l); else lotGrid.set(k, [l]) } }
+  for (const l of lots) addToGrid(l)
+  const neighbourLots = (bb: Box, own: Lot[]): Geom[] => [...new Set(cellsOf(bb).flatMap((k) => lotGrid.get(k) ?? []))].filter((l) => !own.includes(l) && boxesMeet(boxOf(l.poly), bb)).map((l) => [toRing(l.poly.concat(l.poly[0]))] as Geom)
+  const bldsOf = new Map<string, Building[]>()
+  for (const x of buildings) { const a = bldsOf.get(x.blockId); if (a) a.push(x); else bldsOf.set(x.blockId, [x]) }
   const regionBoxes = parks.map((r) => { const bx = boxOf(r.ring); return { box: { x0: bx.x0 - 8, y0: bx.y0 - 8, x1: bx.x1 + 8, y1: bx.y1 + 8 }, geom: inflate(toRing(r.ring.concat(r.ring[0])), 6) } }) // a remainder block shares its edge with the region: grown by a few metres
   for (const b of outBlocks) {
     if (b.style === 'arcology' || b.style === 'compound' || b.style === 'strip' || b.style === 'garage' || b.flags.arcology || b.flags.megablock || b.flags.compound) continue
     const bb = boxOf(b.footprint), near = b.style === 'park' ? [] : regionBoxes.filter((r) => boxesMeet(r.box, bb) && intersection([toRing(b.footprint.concat(b.footprint[0]))], r.geom).length)
     if (b.style !== 'park' && !near.length) continue
-    const mine = lotsOf.get(b.id) ?? [], blds = buildings.filter((x) => x.blockId === b.id)
-    for (const poly of openGround(ccw(b.footprint), [...mine.map((l) => l.poly), ...blds.map((x) => x.footprint)], b.style === 'park' ? parkRim(ccw(b.footprint)) : undefined, roadStrips(bb))) {
-      const lot: Lot = { id: `LOT${String(lots.length + 1).padStart(5, '0')}`, blockId: b.id, poly, kind: 'green', buildingIds: [], green: b.style === 'park' ? 'park' : 'open', role: 'open' }
-      lots.push(lot); mine.push(lot); lotsOf.set(b.id, mine)
+    const mine = lotsOf.get(b.id) ?? [], blds = bldsOf.get(b.id) ?? []
+    // a block the fabric built (its buildings cover a good part of it) has no wedge left over; the unbuilt remainders hold green lots only
+    if (b.style !== 'park' && blds.reduce((t, x) => t + Math.abs(ringArea(x.footprint)), 0) > 0.2 * Math.abs(ringArea(b.footprint))) continue
+    for (const poly of openGround(ccw(b.footprint), [...mine.map((l) => l.poly), ...blds.map((x) => x.footprint)], openRim(ccw(b.footprint), b.style === 'park'), [...roadStrips(bb), ...neighbourLots(bb, mine)])) {
+      const lot: Lot = { id: `LOT${String(lots.length + 1).padStart(5, '0')}`, blockId: b.id, poly, kind: 'green', buildingIds: [], green: b.style === 'park' ? 'park' : 'open', role: 'remainder' }
+      lots.push(lot); mine.push(lot); lotsOf.set(b.id, mine); addToGrid(lot)
     }
   }
   // every green lot is furnished once its ring is final

@@ -187,7 +187,7 @@ export interface ParkingLayout { stalls: number; angle: number; bays: Pt[][]; ai
 export type FurnitureKind = 'trees' | 'lawn' | 'path' | 'pond' | 'stream' | 'pavilion' | 'kiosk' | 'playground' | 'fountain' | 'footbridge' | 'underpass' | 'plot' | 'shed'
 export interface Furniture { kind: FurnitureKind; ring: Pt[]; /** ring is a polyline (path, stream) */ open?: true; /** tree dots inside a 'trees' outline */ dots?: Pt[]; /** path/stream width, m */ width?: number }
 
-export interface Lot { id: string; blockId: string; furniture?: Furniture[]; green?: GreenContext; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout; apron?: Pt[]; /** R47/R58: a park path or a C4 walkway (plaza lots), or the setback margin of a C4 park ground (green, no contents); 'open': the open ground of a block no fabric builds on (one green lot per piece, ruling 2026-10-26) */ role?: 'path' | 'walkway' | 'margin' | 'open' }
+export interface Lot { id: string; blockId: string; furniture?: Furniture[]; green?: GreenContext; poly: Pt[]; kind: LotKind; buildingIds: string[]; layout?: ParkingLayout; apron?: Pt[]; /** R47/R58: a park path or a C4 walkway (plaza lots), or the setback margin of a C4 park ground (green, no contents); 'open': the open ground of a block no fabric builds on (one green lot per piece, ruling 2026-10-26) */ role?: 'path' | 'walkway' | 'margin' | 'open' | 'remainder' } // 'remainder': the ground a park cut leaves unbuilt (openGround), not part of the buildable piece
 
 export interface Block {
   id: string
