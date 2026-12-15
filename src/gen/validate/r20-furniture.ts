@@ -10,6 +10,8 @@ const WET_OK: FurnitureKind[] = ['pond', 'stream', 'footbridge', 'underpass']
 /** buildings and play things: no road's paved width under them */
 const STRUCTURES: FurnitureKind[] = ['pavilion', 'kiosk', 'playground', 'fountain', 'shed', 'plot']
 
+/** area of the ring on a water polygon: the outer ring less its holes (islands are land) */
+const wetArea = (r: Pt[], w: [number, number][][]): number => w.reduce((s, h, i) => s + (i ? -1 : 1) * overlapArea(r, h.map(([x, y]) => ({ x, y }))), 0)
 const grow = (b: Rect, d: number): Rect => ({ x: b.x - d, y: b.y - d, w: b.w + 2 * d, h: b.h + 2 * d })
 
 /** R20: furniture lies inside its lot, trees and structures stay off water, structures off the paved road */
@@ -26,7 +28,7 @@ export const r20Furniture: Rule = {
       const box = bboxOf(f.ring), near = ctx.grid.query(box)
       if (!f.open && Math.abs(ringArea(f.ring)) - overlapArea(f.ring, l.poly) > SLACK_M2) out.push(v(f.ring[0], l.id, `${f.kind} of lot ${l.id} sticks out of the lot`))
       if (!f.open && !WET_OK.includes(f.kind))
-        for (const id of near) if (id.startsWith('water:') && overlapArea(f.ring, m.terrain.water[+id.slice(6)][0].map(([x, y]) => ({ x, y }))) > SLACK_M2) { out.push(v(f.ring[0], l.id, `${f.kind} of lot ${l.id} lies on water`)); break }
+        for (const id of near) if (id.startsWith('water:') && wetArea(f.ring, m.terrain.water[+id.slice(6)]) > SLACK_M2) { out.push(v(f.ring[0], l.id, `${f.kind} of lot ${l.id} lies on water`)); break }
       if (STRUCTURES.includes(f.kind))
         for (const id of near) if (id.startsWith('froad:')) {
           const r = m.roads[+id.slice(6)]

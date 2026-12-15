@@ -22,6 +22,11 @@ describe('R20 furniture', () => {
     expect(r20(lotWith({ kind: 'trees', ring: sq(110, 110, 50) }, wet))).toHaveLength(1)
     expect(r20(lotWith({ kind: 'pond', ring: sq(110, 110, 50) }, wet))).toEqual([])
   })
+  it('lets trees stand on an island in the water', () => {
+    const wet = withWater(emptyModel(500), sq(100, 100, 100))
+    wet.terrain.water[0].push(sq(120, 120, 30).map((p) => [p.x, p.y] as [number, number]))
+    expect(r20(lotWith({ kind: 'trees', ring: sq(125, 125, 20) }, wet))).toEqual([])
+  })
   it('flags a pavilion or kiosk on a road, not one clear of it', () => {
     const road = withRoad(emptyModel(500), 'r1', [{ x: 0, y: 150 }, { x: 500, y: 150 }], { width: 10 })
     for (const kind of ['pavilion', 'kiosk'] as const) {

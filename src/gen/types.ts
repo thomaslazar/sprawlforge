@@ -1,7 +1,7 @@
 import type { Pt, Rect } from './geometry'
 import type { ShoreType, WaterBody } from './hydro/types'
 
-export const GENERATOR_VERSION = 19
+export const GENERATOR_VERSION = 20
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -41,6 +41,8 @@ export interface HighwayCrossing {
 
 export interface SectorParams {
   seed: number
+  /** 0..1 — how much of every green is woods (default 0.5) */
+  greenery?: number
   /** sector edge length in km (map is size × size km) */
   size: number
   /** 0..1 — building coverage / block tightness */
