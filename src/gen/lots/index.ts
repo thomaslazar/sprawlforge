@@ -7,7 +7,7 @@ import { simplifyFace } from '../streets/graph'
 import { RoadIndex } from '../streets/trace'
 import { isStripBlock, megablockOf, ringArcologyOf } from '../streets/lots'
 import { fractalNoise2D } from '../noise'
-import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type District, type Landmark, type Lot, type Building, type Megablock, type Road, type StripProgramme, type SectorParams, type Terrain } from '../types'
+import { R40_KINDS, type Arcology, type Block, type BlockStyle, type Compound, type GreenContext, type District, type Landmark, type Lot, type Building, type Megablock, type Road, type StripProgramme, type SectorParams, type Terrain } from '../types'
 import { MIN_FIT, chooseFabric, densityClass, fabricCell, sheetZone } from './fabrics'
 import { accepted, boxRing, fitBox, subBox } from './fitbox'
 import { districtGroundLots, groundRest, nearestRoadPt, parkGroundLots, squareGroundLots, visitorLot } from './arcology'
@@ -23,6 +23,8 @@ import { drawProgramme, frontChord, programmeFits } from './strip-programmes'
 import { nearestT, stretchOf } from '../streets/highway'
 import { BEACH_CLEAR, SETBACK, streamClear, buildable, edgeSetbacks, pieceSetbacks, roadClearance, sidesOf, simplifyR1, type SetbackCtx } from './setback'
 import * as trig from '../math'
+
+const GREEN_OF: Partial<Record<BlockStyle, GreenContext>> = { park: 'park', landmark: 'park', zeilen: 'slab', arcology: 'arcology' }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 /** the lot holds the footprint: corners on it or in it, and no inlet of the ring biting into the footprint between them (seed 21206494 BLD0169: water under a building) */
@@ -214,6 +216,7 @@ export function fillLots(
       const mine = lotsOf.get(block.id); if (mine) mine.push(lot); else lotsOf.set(block.id, [lot])
       if (l.apron) lot.apron = l.apron
       if (l.role) lot.role = l.role
+      if (kind === 'green') lot.green = l.role === 'margin' ? 'margin' : l.role === 'open' ? 'open' : GREEN_OF[fabric] ?? 'edge'
       if (l.parking) parked.push([lot, l])
     }
     // P4: the served buildings are numbered now (a gate-dropped one is simply missing)
