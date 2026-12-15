@@ -10,7 +10,7 @@ import { RING_ID_PREFIX, ringRoad } from '../landmarks/place'
 import { inWater } from './bridges'
 import { bodyAt } from '../hydro/clip'
 import { closeRuns } from '../streets/cleanup'
-import { cutNestedBlocks, deriveDistricts, frontageOf, generateSector, toBlocks } from './generate'
+import { cutNestedBlocks, deriveDistricts, frontageOf, generateSector, toBlocks, touchesCore } from './generate'
 import { intersection } from '../clip'
 import { SYMBOL_LAND_M } from '../hydro/symbols'
 import { SHORE_GAP_M } from './shoreclear'
@@ -332,4 +332,14 @@ describe('arterials and the shore', () => {
       expect(bad, 'arterial stretches over a shore symbol').toEqual([])
     })
   }
+})
+
+describe('touchesCore', () => {
+  const plaza = [{ x: 90, y: -20 }, { x: 130, y: -20 }, { x: 130, y: 20 }, { x: 90, y: 20 }]
+  it('sees a small core between two far-apart vertices', () => {
+    expect(touchesCore([{ x: 0, y: 0 }, { x: 300, y: 0 }], [plaza])).toBe(true)
+  })
+  it('passes a road that misses the core', () => {
+    expect(touchesCore([{ x: 0, y: 60 }, { x: 300, y: 60 }], [plaza])).toBe(false)
+  })
 })
