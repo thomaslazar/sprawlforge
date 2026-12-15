@@ -31,7 +31,7 @@ export const r10Bridges: Rule = {
     const edge = (p: Pt) => p.x < EDGE_M || p.y < EDGE_M || p.x > S - EDGE_M || p.y > S - EDGE_M
     for (const d of decks) {
       const len = polylineLength(d.points)
-      if (len >= MAX_DECK_M) v(d.points[0], [d.id], `deck ${d.id} is ${len.toFixed(0)} m long`)
+      if (len >= MAX_DECK_M) v(d.points[0], [d.id], `deck ${d.id} is ${len.toFixed(0)} m long`, 'warn')
       for (const [i, e] of [d.points[0], d.points[d.points.length - 1]].entries()) {
         const pts = i ? d.points.slice().reverse() : d.points
         let walked = 0

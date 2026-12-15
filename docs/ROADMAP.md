@@ -493,6 +493,23 @@ are one round of their own, after the building pass:
     building), on a turned row. Suspected: a zeilen parking strip placed
     from the unrotated box, or the rule's facade slack too tight on turned
     rows; not traced.
+  - R06 "street enters the core of a megablock" (8 streets, 1 map, sweep
+    2026-12-15): replay `--seed 236908199 --size 2 --tags small,coastal,packed,fringe,quiet,sprawl,islands,piers,arcology,megablock,parkground`
+    (S126-S139, infill ids). Suspected: `infillFaces` gets the arcology
+    plazas and ring bands as `cores` but not the megablock cores
+    (`sector/generate.ts`, the `infillFaces` call), and its centre guard
+    only skips the face that holds the centre.
+  - R18 "ramp is named or a bridge" and "N ramps for crossings that need M"
+    (1 map, same cause): replay `--seed 1899059556 --size 4 --tags medium,coastal,packed,corp-run,lively,mixed,islands`.
+    Ramp R003 crosses water and `markWetSpans` bridges it into R003-b1 and
+    R003-b2 (two extra ramps). Suspected: `bridges.ts` does not skip the
+    ramp class.
+  - R06 "deck crosses highway bridge" and R10 "deck is N m long" (1 map,
+    same cause): replay `--seed 1889262722 --size 4 --tags medium,bay,sparse,corp-run,normal,sprawl,river,lakes,islands,piers`.
+    Deck A010-b1 is 712 m long and crosses highway bridge H1-b1: an arterial
+    that runs along a river beside the highway is bridged in one span.
+    Suspected: `markWetSpans` joins wet spans of a road that follows the
+    river; not traced.
   - R18 "district with no streets": exempts street-poor land districts whose blocks are all unsplit faces (footprint <= 60 000 m2, the generator's first split gate).
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never

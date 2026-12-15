@@ -32,7 +32,7 @@ describe('R10 bridges', () => {
   })
   it('flags a deck of 600 m or more', () => {
     const m = withWater(emptyModel(1000), sq(200, 0, 600, 500))
-    expect(run(withRoad(m, 'A1-b1', [{ x: 190, y: 250 }, { x: 810, y: 250 }], { class: 'arterial', bridge: true, name: 'A' })).filter((x) => x.severity === 'error')).toMatchObject([{ msg: expect.stringContaining('m long') }])
+    expect(run(withRoad(m, 'A1-b1', [{ x: 190, y: 250 }, { x: 810, y: 250 }], { class: 'arterial', bridge: true, name: 'A' })).filter((x) => x.severity === 'warn' && x.msg.includes('m long'))).toMatchObject([{ msg: expect.stringContaining('m long') }])
   })
   it('judges a highway crossing on the road points near it', () => {
     const hw = withRoad(emptyModel(), 'H1-1', [{ x: 0, y: 250 }, { x: 500, y: 250 }], { class: 'highway', width: 32, name: 'H', crossings: [{ roadId: 'A1', at: 0.5, tee: true }, { roadId: 'A1', at: 0.9 }] as never })

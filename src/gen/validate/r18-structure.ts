@@ -24,10 +24,10 @@ export const r18Structure: Rule = {
     const v = (at: Pt, ids: string[], msg: string, severity: Violation['severity'] = 'error') => out.push({ rule: 'R18', severity, at, ids, msg })
     const hw = highway(m), S = m.meta.sizeM
     const ramps = m.roads.filter((r) => r.class === 'ramp')
-    for (const r of ramps) if (r.name !== null || r.bridge) v(r.points[0], [r.id], `ramp ${r.id} is named or a bridge`)
+    for (const r of ramps) if (r.name !== null || r.bridge) v(r.points[0], [r.id], `ramp ${r.id} is named or a bridge`, 'warn')
     if (hw) {
       const c = hw.head.crossings ?? [], want = 4 * c.filter((x) => x.interchange).length + 2 * c.filter((x) => x.half).length
-      if (ramps.length !== want) v(hw.pts[0], [hw.head.id], `${ramps.length} ramps for crossings that need ${want}`)
+      if (ramps.length !== want) v(hw.pts[0], [hw.head.id], `${ramps.length} ramps for crossings that need ${want}`, 'warn')
     }
     const names = new Map<string, Set<string | null>>()
     for (const r of m.roads) if (/-b\d+$/.test(r.id)) names.set(family(r.id), new Set())

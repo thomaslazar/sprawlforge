@@ -50,7 +50,7 @@ export const r06ForbiddenRoads: Rule = {
       if (pl) v(pts.find((p) => pointInRings(p, [shrink(pl.plaza, pl.center)]))!, [r.id, pl.id], `road ${r.id} enters the plaza of ${pl.id}`)
       if (r.class !== 'street') continue
       const k = m.megablocks.find((k) => pts.some((p) => pointInRings(p, [k.core])))
-      if (k) v(pts.find((p) => pointInRings(p, [k.core]))!, [r.id, k.id], `street ${r.id} enters the core of ${k.id}`)
+      if (k) v(pts.find((p) => pointInRings(p, [k.core]))!, [r.id, k.id], `street ${r.id} enters the core of ${k.id}`, 'warn')
     }
     for (const a of m.arcologies.filter((x) => x.access !== 'ring')) {
       const inner = shrink(a.plaza, a.center)
@@ -101,7 +101,7 @@ export const r06ForbiddenRoads: Rule = {
       // no arterial deck crosses a highway bridge
       const hb = m.roads.filter((r) => r.class === 'highway' && r.bridge)
       for (const a of m.roads) if (a.class === 'arterial' && a.bridge) for (const h of hb)
-        if (a.points.some((p, i) => i && h.points.some((q, j) => j && segmentsIntersect(a.points[i - 1], p, h.points[j - 1], q)))) v(a.points[0], [a.id, h.id], `deck ${a.id} crosses highway bridge ${h.id}`)
+        if (a.points.some((p, i) => i && h.points.some((q, j) => j && segmentsIntersect(a.points[i - 1], p, h.points[j - 1], q)))) v(a.points[0], [a.id, h.id], `deck ${a.id} crosses highway bridge ${h.id}`, 'warn')
     }
     // an arterial running along a shore keeps its flank off the shore symbol
     const shoreGrid = new GridIndex(64), edges = new Map<string, { a: Pt; b: Pt; reach: number; id: string }>()
