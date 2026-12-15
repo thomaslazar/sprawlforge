@@ -1,7 +1,7 @@
 import type { Pt, Rect } from './geometry'
 import type { ShoreType, WaterBody } from './hydro/types'
 
-export const GENERATOR_VERSION = 27
+export const GENERATOR_VERSION = 28
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
@@ -178,7 +178,7 @@ export interface District {
 }
 
 export type BlockStyle = 'arcology' | 'perimeter' | 'terrace' | 'shophouse' | 'rows' | 'zeilen' | 'detached' | 'villas'
-  | 'tower-park' | 'podium' | 'bigbox' | 'sheds' | 'plaza' | 'garage' | 'strip' | 'megablock' | 'compound' | 'blockfill' | 'officepark' | 'landmark' | 'park'
+  | 'tower-park' | 'podium' | 'bigbox' | 'sheds' | 'plaza' | 'garage' | 'strip' | 'megablock' | 'compound' | 'blockfill' | 'officepark' | 'landmark' | 'park' | 'allotment' | 'derelict'
 
 /** which stage made a green lot (lots/index.ts emit): the furnishing engine picks its programmes by it */
 export type GreenContext = 'park' | 'slab' | 'arcology' | 'open' | 'margin' | 'edge'

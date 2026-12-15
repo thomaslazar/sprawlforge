@@ -27,6 +27,8 @@ export const USES: Record<BlockStyle, Partial<Record<Z | '_', string[]>>> = {
   compound: { _: ['compound building', 'barracks', 'depot'] },
   landmark: { _: ['landmark'] },
   park: { _: ['park'] },
+  allotment: { _: ['allotments'] },
+  derelict: { _: ['derelict lot'] },
 }
 
 /** R15: names by strip programme; `row` is `USES.strip`, the deep programmes read the fabric they lay (yards: sheds) */

@@ -60,6 +60,9 @@ export const PROGRAMMES: Record<GreenContext, Programme[]> = {
   ],
 }
 
+/** a derelict lot's: dense scattered trees (not drawn at random: lots/index.ts forces it) */
+export const DERELICT: Programme = p('derelict', [0.4, 0.6], 300, [], false, [], 0)
+
 /** the programme a lot draws: uniform over those that fit its area (always at least one) */
 export function pickProgramme(ctx: GreenContext, rng: Rng, area: number, curated?: boolean): Programme {
   if (curated) return PROGRAMMES.park.find((q) => q.id === 'formal-garden')!

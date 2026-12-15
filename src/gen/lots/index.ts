@@ -15,7 +15,8 @@ import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
 import { pickClinic, pickLandmarks, pickSupermarkets, type LocalOpts } from './landmark-sites'
 import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots } from './landmark-table'
-import { furnish } from './furnish'
+import { DERELICT, furnish } from './furnish'
+import { allotments, derelictFragments, greenStyleFor } from './allotments'
 import { crossings } from './furnish/crossings'
 import { openGround } from './openground'
 import type { ParkRegion } from '../types'
@@ -286,6 +287,8 @@ export function fillLots(
   const siteOf = new Map(sites.map((s, i) => [s.block.id, { ...s, id: `LMK${i + 1}` }]))
   const landmarksOut: Landmark[] = []
   let parkSeq = 0
+  const greenBlocks = new Map<string, 'allotment' | 'derelict'>() // blocks laid as allotments or derelict ground
+  const parkRings = blocks.filter((b) => b.style === 'park').map((b) => { const ring = [...b.footprint, b.footprint[0]]; return { ring, box: { ...boxOf(b.footprint), x0: boxOf(b.footprint).x0 - 40, y0: boxOf(b.footprint).y0 - 40, x1: boxOf(b.footprint).x1 + 40, y1: boxOf(b.footprint).y1 + 40 } } })
 
   // every block collects (pass 0 and the sparse guard), then V5 pools garages, then the closures finish and emit in block order
   const finish: Array<() => void> = [], pool: PoolBlock[] = [], landmarkOwn = new Set<Lot>(), garageDistricts = new Set<string>(), garageAt: Pt[] = []
@@ -411,6 +414,20 @@ export function fillLots(
         outBlocks.push({ ...block, style: 'park', alleys: [], landValue: lv })
       })
       continue
+    }
+    // allotments and derelict lots: a few residential, slum and industrial blocks become open ground of one green lot per piece (furnished at the end)
+    if (!site && !excluded(block)) {
+      const c = ringCentroid(block.footprint), edge = Math.min(c.x - pad, c.y - pad, sizeM - pad - c.x, sizeM - pad - c.y) < 150
+      const style = greenStyleFor(district.zone, edge || parkRings.some((q) => boxesMeet(q.box, boxOf(block.footprint)) && block.footprint.some((v) => distToPolyline(v, q.ring) <= 40)), params.greenery ?? 0.5, mulberry32(hashSeed(params.seed, 'green-style', block.id)))
+      const ps = style ? piecesOf(block).filter((q) => !q.holes.length).map((q) => q.poly) : []
+      if (style && ps.reduce((t, q) => t + Math.abs(ringArea(q)), 0) >= 800) {
+        greenBlocks.set(block.id, style)
+        finish.push(() => {
+          emit(block, district, style, ctx, ps.map((poly): LotOut => ({ poly, kind: 'green', green: 'open', role: 'open', buildings: [] })))
+          outBlocks.push({ ...block, style, alleys: [], landValue: lv })
+        })
+        continue
+      }
     }
     let rest: Piece[] | null = null // F24: what the block keeps of its fabric once the ground is cut out
     if (site) {
@@ -671,7 +688,7 @@ export function fillLots(
   for (const x of buildings) { const a = bldsOf.get(x.blockId); if (a) a.push(x); else bldsOf.set(x.blockId, [x]) }
   const regionBoxes = parks.map((r) => { const bx = boxOf(r.ring); let g: Geom | undefined; return { box: { x0: bx.x0 - 8, y0: bx.y0 - 8, x1: bx.x1 + 8, y1: bx.y1 + 8 }, get geom(): Geom { return g ??= inflate(toRing(r.ring.concat(r.ring[0])), 6) } } }) // grown only when a block asks // a remainder block shares its edge with the region: grown by a few metres
   for (const b of outBlocks) {
-    if (b.style === 'arcology' || b.style === 'compound' || b.style === 'strip' || b.style === 'garage' || b.flags.arcology || b.flags.megablock || b.flags.compound) continue
+    if (b.style === 'arcology' || b.style === 'compound' || b.style === 'strip' || b.style === 'garage' || b.style === 'allotment' || b.style === 'derelict' || b.flags.arcology || b.flags.megablock || b.flags.compound) continue
     const bb = boxOf(b.footprint), near = b.style === 'park' ? [] : regionBoxes.filter((r) => boxesMeet(r.box, bb) && intersection([toRing(b.footprint.concat(b.footprint[0]))], r.geom).length)
     if (b.style !== 'park' && !near.length) continue
     const mine = lotsOf.get(b.id) ?? [], blds = bldsOf.get(b.id) ?? []
@@ -695,7 +712,7 @@ export function fillLots(
     }
     return r
   }
-  for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') { const lb = boxOf(l.poly); l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, curated: l.green === 'park' && curatedRings.length > 0 && curatedRings.some((r) => pointInRings(interiorCentroid(l.poly), [r])), block: blockOf.get(l.blockId)?.footprint, extraEntrances: anchorOf.has(l.id) ? [anchorOf.get(l.id)!] : undefined, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) }) }
+  for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') { const lb = boxOf(l.poly), gb = greenBlocks.get(l.blockId); if (gb === 'allotment') { l.furniture = allotments(l.poly, mulberry32(hashSeed(params.seed, 'allotments', l.id))); continue } l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, ...(gb === 'derelict' ? { programme: DERELICT } : {}), curated: l.green === 'park' && curatedRings.length > 0 && curatedRings.some((r) => pointInRings(interiorCentroid(l.poly), [r])), block: blockOf.get(l.blockId)?.footprint, extraEntrances: anchorOf.has(l.id) ? [anchorOf.get(l.id)!] : undefined, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) }); if (gb === 'derelict') l.furniture.push(...derelictFragments(l.poly, mulberry32(hashSeed(params.seed, 'derelict', l.id)))) }
 
   // a road crossing a park region gets a footbridge (arterial) or an underpass (highway deck), furniture of the lot at its first end
   const parkLots = lots.filter((l) => l.kind === 'green' && l.green === 'park' && l.furniture && l.role !== 'path' && l.role !== 'walkway')
