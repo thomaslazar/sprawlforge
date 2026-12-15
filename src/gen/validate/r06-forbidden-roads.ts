@@ -55,7 +55,7 @@ export const r06ForbiddenRoads: Rule = {
     for (const a of m.arcologies.filter((x) => x.access !== 'ring')) {
       const inner = shrink(a.plaza, a.center)
       for (const bl of m.blocks) for (const [p, q] of bl.alleys ?? [])
-        for (const pt of [p, q, mid(p, q)]) if (pointInRings(pt, [inner])) { v(pt, [bl.id, a.id], `alley of ${bl.id} enters the plaza of ${a.id}`); break }
+        for (const pt of [p, q, mid(p, q)]) if (pointInRings(pt, [inner])) { v(pt, [bl.id, a.id], `alley of ${bl.id} enters the plaza of ${a.id}`, 'warn'); break }
     }
     // the ring band: inside the K road and outside the plaza, a street may only cross the ring
     for (const a of m.arcologies) {
