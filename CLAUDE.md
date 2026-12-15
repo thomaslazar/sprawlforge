@@ -52,6 +52,8 @@ See `docs/specs/` for design docs.
   A failure prints its replay line: `npm run validate -- --seed N --size S
   --tags a,b` (or `--seeds 30` for a sweep). `?debug=1` marks violations in
   the app. There is no FULL tier and no `test:all`.
+- Tests get maps through `src/test/sector.mjs` `sector()` and its `REF`
+  maps, never `generateSector` (except determinism checks).
 - **Lot-stage bugs: replay the block.** `replay(params, ['B0202', ...])`
   (`src/test/sector.mjs`) re-runs only the lot stage for those blocks
   (~1 s) on cached stage inputs that survive edits under `src/gen/lots`.

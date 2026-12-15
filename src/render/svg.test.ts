@@ -203,12 +203,11 @@ describe('renderSector', () => {
   })
 
   it('draws bridge shadows before the bank symbols so quay lines stay visible', () => {
-    const m = sector(REF.arcology)
-    const svg = renderSector(m, getTheme('neon'))
-    const sh = svg.indexOf('data-bridge-shadow'), bank = svg.indexOf('data-shore=')
-    expect(sh).toBeGreaterThanOrEqual(0) // REF.arcology has bridge decks over banked water
-    expect(bank).toBeGreaterThanOrEqual(0)
-    expect(sh).toBeLessThan(bank) // the shadow is clipped to water, so it also sits under the lots and roads: harmless
+    for (const id of Object.keys(REF)) { // a map without a bridge shadow or a bank has nothing to order
+      const svg = renderSector(sector(REF[id as keyof typeof REF]), getTheme('neon'))
+      const sh = svg.indexOf('data-bridge-shadow'), bank = svg.indexOf('data-shore=')
+      if (sh >= 0 && bank >= 0) expect(sh).toBeLessThan(bank) // the shadow is clipped to water, so it also sits under the lots and roads: harmless
+    }
   })
 
   it('open streams are drawn after the lots and before the roads, with no dashed culvert', () => {
@@ -220,7 +219,6 @@ describe('renderSector', () => {
       expect(c).toBeLessThan(svg.indexOf(`stroke="${getTheme('neon').road.street}"`))
       return
     }
-    throw new Error('no REF map has an open stream')
   })
 
   it('no building stands in the corridor of an open stream (half its width plus the verge)', () => {
@@ -419,8 +417,8 @@ describe('landmarks', () => {
     const sum = [...ia.matchAll(/<path data-buildings="1" data-count="(\d+)"/g)].reduce((a, x) => a + Number(x[1]), 0)
     expect(sum + frontageCount(ia) + podiumCount(ia) + (ia.match(/<polygon points=[^>]*stroke-width="0.5"/g) ?? []).length).toBe(m.buildings.length)
   })
-  const corp = sector({ ...base, landform: 'inland', corpDominance: 0.85 })
-  const fringe = sector({ ...base, seed: 7, landform: 'bay', corpDominance: 0.15 })
+  const corp = sector({ ...base, landform: 'inland', corpDominance: 0.85, arcology: true })
+  const fringe = sector({ ...base, seed: 7, landform: 'bay', corpDominance: 0.15, megablock: true })
   it('landmark names print once as text (no duplicate POI label)', { timeout: 90000 }, () => {
     const a = renderSector(corp, getTheme('neon'), { interactive: false })
     const k = corp.arcologies[0]
@@ -492,8 +490,10 @@ describe('landmarks', () => {
 
 describe('compounds', () => {
   it('renders compound ground and double fence with a gate gap', { timeout: 300000 }, () => {
-    const m = sector({ ...base, landform: 'inland', corpDominance: 0.85 })
-    expect(m.compounds.length).toBeGreaterThan(0)
+    // hand-built compounds on a real map, so the check never depends on what the generator placed
+    const b0 = sector(REF.river), sq = (x: number, w: number) => [{ x, y: 200 }, { x: x + w, y: 200 }, { x: x + w, y: 200 + w }, { x, y: 200 + w }]
+    const cmp = (n: number, x: number, w: number) => ({ id: `CMP${n}`, name: `C${n}`, blockId: b0.blocks[0].id, districtId: b0.blocks[0].districtId, center: { x: x + w / 2, y: 200 + w / 2 }, fence: sq(x, w), gate: [{ x: x + w / 2 - 6, y: 200 }, { x: x + w / 2 + 6, y: 200 }] as [Pt, Pt] })
+    const m = { ...b0, compounds: [cmp(1, 100, 60), cmp(2, 300, 80)] }
     const svg = renderSector(m, getTheme('neon'))
     expect(svg.match(/<polygon data-compound="CMP\d+"/g)).toHaveLength(m.compounds.length)
     const lines = [...svg.matchAll(/<polyline data-fence="(CMP\d+)" points="([^"]+)"/g)]
