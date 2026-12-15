@@ -241,3 +241,14 @@ describe('shorePromenade', () => {
     for (const m of ['marsh', 'cliff'] as const) expect(shorePromenade(split(), sliced(m), 2000, []), m).toHaveLength(2)
   })
 })
+
+describe('joins beside the highway', () => {
+  const H = { id: 'H', class: 'highway', points: line(1000, 0, 1000, 2000), width: 32, name: null } as Road
+  it('a free end does not join a road at a point inside the highway strip', () => {
+    // B hugs the highway (x 1005, inside the 16 m half-width): A's end at x 900 would join it only inside the strip
+    const A = road('A', line(100, 500, 900, 500)), B = road('B', line(1005, 100, 1005, 1900))
+    const i = idx([A, B]); i.add(H.id, H.points, 'highway')
+    const r = joinFreeEnds([A, B], dry, 2000, i, [], MAJOR.separation)
+    expect(r.roads[0].points.at(-1)).toEqual({ x: 900, y: 500 })
+  })
+})

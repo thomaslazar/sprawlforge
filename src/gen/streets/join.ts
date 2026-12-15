@@ -110,6 +110,12 @@ export function crossingGuard(index: RoadIndex, from: Pt, target: Pt, ownId: str
 
 const END_TRY = 8
 
+/** a join lands beside the highway, never inside its strip: the connector would run along the carriageway (R10 reads that as a crossing that never reaches the far side) */
+export const inHighwayStrip = (index: RoadIndex, q: Pt) => !!index.nearestMatching(q, HIGHWAY_WIDTH / 2, (h) => h.cls === 'highway')
+
+/** highway carriageway width (m); lives here because highway.ts imports this file */
+export const HIGHWAY_WIDTH = 32
+
 /** T end on the highway: the kept road must be at least this long (m) */
 export const TEE_MIN_M = 300
 /** ... and the arterial crosses the highway at least this steeply */
@@ -156,6 +162,7 @@ export function joinFreeEnds(
         for (const c of cands.slice(0, END_TRY)) {
           // a road with both ends on one road is a hairpin
           if (index.nearestMatching(other, 6, (h) => h.id === c.id)) continue
+          if (inHighwayStrip(index, c.at)) continue
           const tangent = { x: trig.cos(c.ang), y: trig.sin(c.ang) }
           // some tangent of the connector is parallel to its chord: it turns at least heading → chord → arrival
           const cl = trig.hypot(c.at.x - end.x, c.at.y - end.y) || 1, chord = { x: (c.at.x - end.x) / cl, y: (c.at.y - end.y) / cl }
@@ -167,7 +174,7 @@ export function joinFreeEnds(
             || crosses(q)
           let curve = joinCurve(end, dir, c.at, tangent, reject)
           // crossing a third road: end on it instead (unless the other end already sits on it: a hairpin)
-          if (!curve && crosses.cut && !index.nearestMatching(other, 6, (h) => h.id === crosses.cut!.id)) curve = crosses.cut.pts
+          if (!curve && crosses.cut && !inHighwayStrip(index, crosses.cut.pts[crosses.cut.pts.length - 1]) && !index.nearestMatching(other, 6, (h) => h.id === crosses.cut!.id)) curve = crosses.cut.pts
           if (!curve) continue
           const pinned = (v: Pt, t: number, arc: Pt[]) => {
             let moved = false
