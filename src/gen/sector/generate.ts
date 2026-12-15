@@ -32,7 +32,6 @@ import { assignZones } from './zoning'
 import * as trig from '../math'
 
 /** how green the sector is, 0..1; Task 9 replaces this with the green tag */
-const GREENERY = 0.5
 
 /**
  * Districts whose blocks all drowned to waterline clipping have nothing to
@@ -557,7 +556,7 @@ export function lotStageInputs(params: SectorParams) {
   }))
   // one name per arterial/highway, shared by every piece markWetSpans split it into
   const roadNames = new Map<string, string>()
-  const treed = treeRoads(roads, districts, parks, GREENERY, mulberry32(hashSeed(params.seed, 'streettrees')), params.corpDominance)
+  const treed = treeRoads(roads, districts, parks, params.greenery ?? 0.5, mulberry32(hashSeed(params.seed, 'streettrees')), params.corpDominance)
   const namedRoads = roads.map((r0) => {
     const r = treed.has(r0.id) ? { ...r0, trees: true as const } : r0
     if (r.class === 'street' || r.class === 'ramp') return r

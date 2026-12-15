@@ -43,7 +43,7 @@ const ALL_TAGS = [
   'inland', 'coastal', 'bay', 'river', 'lakes', 'islands',
   'small', 'medium', 'large', 'sparse', 'dense', 'packed',
   'corp-run', 'balanced', 'fringe', 'quiet', 'normal', 'lively',
-  'planned', 'mixed', 'sprawl', 'piers', 'arcology', 'megablock', 'parkground',
+  'planned', 'mixed', 'sprawl', 'barren', 'leafy', 'piers', 'arcology', 'megablock', 'parkground',
 ]
 // generation now round-trips through a worker (async) — an action that
 // should regenerate the map needs to wait for the new svg, not assume it
@@ -235,6 +235,12 @@ if (!(await page.getByRole('button', { name: 'Sparse', pressed: false }).isVisib
 if (!page.url().includes('sparse')) fail('deselecting a chip changed the url before update')
 if ((await page.locator('.map-viewport').innerHTML()) !== svgAfterUpdate)
   fail('deselecting a chip regenerated the map before update')
+// the green group: one click on Leafy plus Update puts it in the url and regenerates
+const svgBeforeLeafy = await page.locator('.map-viewport').innerHTML()
+await page.getByRole('button', { name: 'Leafy' }).click()
+await page.getByRole('button', { name: 'Update' }).click()
+if (!page.url().includes('leafy')) fail('update did not apply staged leafy tag to url')
+await waitForSvgChange(svgBeforeLeafy).catch(() => fail('leafy update did not change map (timed out)'))
 // Reroll: new random seed AND every tag group freshly re-rolled from it
 // (materializeTags from an empty set — the same full surprise-me roll a
 // bare URL gets). Staged chips are NOT kept — the pressed set after Reroll

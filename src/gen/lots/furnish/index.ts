@@ -21,10 +21,10 @@ const ring = (r: Pt[]) => r.map((q) => [q.x, q.y] as [number, number])
  * Draws: the programme, the woods share, then the clusters; features and paths come from their own streams.
  * Order: ponds and structures first (woods keep 3 m off them, paths run to them), then woods, paths, spurs to what no path reaches, a fountain at a junction.
  */
-export function furnish(lot: Pt[], ctx: GreenContext, rng: Rng, o: { greenery: number; entrances?: Pt[]; /** entrances added to whatever the street side gives (a landmark's door side) */ extraEntrances?: Pt[]; /** the lot's block outline: where no entrances are given, the street side is where the lot meets it */ block?: Pt[]; holes?: Pt[][]; /** water and other ground the furniture keeps off */ avoid?: Geom[] }): Furniture[] & { programme?: Programme } {
+export function furnish(lot: Pt[], ctx: GreenContext, rng: Rng, o: { greenery: number; /** a curated corporate park: the formal garden only */ curated?: boolean; entrances?: Pt[]; /** entrances added to whatever the street side gives (a landmark's door side) */ extraEntrances?: Pt[]; /** the lot's block outline: where no entrances are given, the street side is where the lot meets it */ block?: Pt[]; holes?: Pt[][]; /** water and other ground the furniture keeps off */ avoid?: Geom[] }): Furniture[] & { programme?: Programme } {
   const area = Math.abs(ringArea(lot))
   const perim = lot.reduce((s, q, i) => s + Math.hypot(lot[(i + 1) % lot.length].x - q.x, lot[(i + 1) % lot.length].y - q.y), 0)
-  const prog = pickProgramme(ctx, rng, area), share = prog.woods[0] + rng.next() * (prog.woods[1] - prog.woods[0])
+  const prog = pickProgramme(ctx, rng, area, o.curated), share = prog.woods[0] + rng.next() * (prog.woods[1] - prog.woods[0])
   const done = (f: Furniture[]) => Object.assign(f, { programme: prog })
   // a speck gets nothing; shortcut: a sliver is one tree patch over the whole lot, no dots, enough until slivers need more
   if (area < MIN_AREA) return done([])

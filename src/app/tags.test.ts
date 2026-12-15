@@ -4,6 +4,14 @@ import { resolveTerrain } from '../gen/hydro/tags'
 import type { SectorParams } from '../gen/types'
 import { DEFAULT_PARAMS, TAG_GROUPS, materializeTags, normalizeTags, resolveTags } from './tags'
 
+describe('green tag', () => {
+  it('leafy and barren set greenery, none leaves it to the generator', () => {
+    expect(resolveTags(['leafy']).greenery).toBe(0.85)
+    expect(resolveTags(['barren']).greenery).toBe(0.15)
+    expect(resolveTags([]).greenery).toBeUndefined()
+  })
+})
+
 describe('resolveTags', () => {
   it('empty tags = defaults', () => {
     expect(resolveTags([])).toEqual(DEFAULT_PARAMS)

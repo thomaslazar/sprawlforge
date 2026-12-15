@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { intersection } from '../clip'
-import { distToPolyline, pointInRings, ringArea, type Pt } from '../geometry'
+import { distToPolyline, pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 import { mulberry32 } from '../rng'
 import { REF, sector } from '../../test/sector.mjs'
 import { inWater } from './bridges'
@@ -26,6 +26,27 @@ describe('parkRegions', () => {
   it('keeps clear of the highway', () => {
     const hw = { id: 'H1', class: 'highway', points: [{ x: 0, y: 1200 }, { x: 2400, y: 1200 }], width: 32, name: null } as never
     for (const r of parkRegions(params, terrain(), [district(sq(0, 0, 2400))], [], mulberry32(3), hw)) expect(r.ring.every((p) => Math.abs(p.y - 1200) > 20)).toBe(true)
+  })
+})
+
+describe('greenery and curated parks', () => {
+  const corp = (poly: Pt[]): District => ({ ...district(poly), zone: 'corp' })
+  const total = (p: SectorParams, ds: District[]) => [1, 2, 3, 4, 5, 6].reduce((s, seed) => s + parkRegions({ ...p, seed }, terrain(), ds, [], mulberry32(seed)).reduce((a, r) => a + area(r.ring), 0), 0)
+  it('a leafy sector has more park than a barren one', () => {
+    const ds = [district(sq(0, 0, 2400))]
+    expect(total({ ...params, greenery: 0.85 }, ds)).toBeGreaterThan(total({ ...params, greenery: 0.15 }, ds))
+  })
+  it('a corp-dominated sector gives each corporate district one or two curated parks and no others', () => {
+    const ds = [corp(sq(0, 0, 1000)), corp(sq(1200, 0, 1000))]
+    for (const seed of [1, 2, 3, 4]) {
+      const rs = parkRegions({ ...params, seed, corpDominance: 0.9 }, terrain(), ds, [], mulberry32(seed))
+      expect(rs.every((r) => r.curated)).toBe(true)
+      for (const d of ds) { const n = rs.filter((r) => pointInRings(ringCentroid(r.ring), [d.poly])).length; expect(n).toBeGreaterThanOrEqual(1); expect(n).toBeLessThanOrEqual(2) }
+    }
+  })
+  it('does not throw without a residential district', () => {
+    expect(() => parkRegions({ ...params, corpDominance: 0.9 }, terrain(), [corp(sq(0, 0, 1000))], [], mulberry32(1))).not.toThrow()
+    expect(() => parkRegions({ ...params, corpDominance: 0.9 }, terrain(), [], [], mulberry32(1))).not.toThrow()
   })
 })
 

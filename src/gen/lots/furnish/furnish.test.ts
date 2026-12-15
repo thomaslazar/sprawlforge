@@ -70,3 +70,9 @@ describe('furnish', () => {
     expect(hi).toBeGreaterThan(lo)
   })
 })
+
+describe('curated park', () => {
+  it('is furnished with the formal garden only', () => {
+    for (const s of [1, 2, 3, 4, 5]) expect(pickProgramme('park', mulberry32(s), 20000, true).id).toBe('formal-garden')
+  })
+})

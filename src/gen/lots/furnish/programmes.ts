@@ -61,7 +61,8 @@ export const PROGRAMMES: Record<GreenContext, Programme[]> = {
 }
 
 /** the programme a lot draws: uniform over those that fit its area (always at least one) */
-export function pickProgramme(ctx: GreenContext, rng: Rng, area: number): Programme {
+export function pickProgramme(ctx: GreenContext, rng: Rng, area: number, curated?: boolean): Programme {
+  if (curated) return PROGRAMMES.park.find((q) => q.id === 'formal-garden')!
   const fit = PROGRAMMES[ctx].filter((q) => q.minArea <= area)
   return rng.pick(fit.length ? fit : PROGRAMMES[ctx].filter((q) => q.minArea === 0))
 }

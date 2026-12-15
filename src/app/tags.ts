@@ -9,6 +9,7 @@ export const TAG_GROUPS = {
   power: ['corp-run', 'balanced', 'fringe'],
   activity: ['quiet', 'normal', 'lively'],
   streets: ['planned', 'mixed', 'sprawl'],
+  green: ['barren', 'leafy'],
 } as const
 
 
@@ -26,6 +27,7 @@ const TAG_EFFECTS: Record<string, Partial<SectorParams>> = {
   'corp-run': { corpDominance: 0.85 }, balanced: { corpDominance: 0.5 }, fringe: { corpDominance: 0.15 },
   quiet: { poiDensity: 0.25 }, normal: { poiDensity: 0.5 }, lively: { poiDensity: 0.7 },
   planned: { irregularity: 0.15 }, mixed: { irregularity: 0.5 }, sprawl: { irregularity: 0.85 },
+  barren: { greenery: 0.15 }, leafy: { greenery: 0.85 },
   river: { river: true }, lakes: { lakes: true }, islands: { islands: true }, piers: { piers: true },
   arcology: { arcology: true }, megablock: { megablock: true },
   parkground: { arcologyGround: 'park' },

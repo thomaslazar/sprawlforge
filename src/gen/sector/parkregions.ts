@@ -22,6 +22,8 @@ const ZONE_WEIGHT: Record<ZoneType, number> = { residential: 1, entertainment: 0
 /** a cut part under this (m2), or thinner than SLIVER_WIDTH_M, is no block of its own */
 const SLIVER_M2 = 400, SLIVER_WIDTH_M = 6
 const ARC_CHANCE = 0.4
+/** a corporate district's formal park (m2), and the corp share from which a sector has no other parks */
+const CURATED_M2: [number, number] = [5_000, 20_000], CURATED_FROM = 0.75
 /** shore strips: about this share of a river's or lake's eligible bank, in runs of RUN_M, each STRIP_HALF_M wide (6 m of it under the water keep-off, so 20-40 m of green) */
 const SHORE_SHARE = 0.3, RUN_M: [number, number] = [150, 400], STRIP_HALF_M: [number, number] = [26, 46]
 /** a bank of these kinds is built up or walked (quay, dock basin, promenade beach) or a drop (cliff): no strip there, nor within QUAY_KEEP_M of it */
@@ -62,6 +64,11 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
       const a = road.points[i], b = road.points[i + 1], l = trig.hypot(b.x - a.x, b.y - a.y), k = Math.max(1, Math.ceil(l / 15))
       for (let j = 0; j < k; j++) hw.push({ x: a.x + ((b.x - a.x) * j) / k, y: a.y + ((b.y - a.y) * j) / k, m })
     }
+  // greenery scales the number of parks (barren 0.15 x 0.4, default 0.5 x 1, leafy 0.85 x 1.6); the city park needs 0.5
+  const greenery = params.greenery ?? 0.5, mult = Math.max(0, 1 + (greenery - 0.5) * (1.2 / 0.7))
+  // a corp-dominated sector gives its corporate districts curated parks only
+  const dominated = params.corpDominance >= CURATED_FROM
+  const zoneWeight = (z: ZoneType) => (dominated && z === 'corp' ? 0 : ZONE_WEIGHT[z] ?? 0)
   const out: ParkRegion[] = [], taken: Array<{ box: ReturnType<typeof bboxOf>; geom: ReturnType<typeof inflate> }> = []
   let draws = 0
   const rank: Record<ParkRegion['size'], number> = { pocket: 0, neighbourhood: 1, city: 2 }
@@ -71,8 +78,8 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
     return hw.some((q) => q.x >= reach.x && q.x <= reach.x + reach.w && q.y >= reach.y && q.y <= reach.y + reach.h && (pointInRings(q, [ring]) || distToPolyline(q, closed) < q.m)) || avoid.some((p) => touches(box, bboxOf(p)) && intersection([r], [toRing(p)]).length > 0)
   }
 
-  const place = (d: District, size: ParkRegion['size']): boolean => {
-    const [lo, hi] = AREA_M2[size], db = bboxOf(d.poly)
+  const place = (d: District, size: ParkRegion['size'], curated?: true): boolean => {
+    const [lo, hi] = curated ? CURATED_M2 : AREA_M2[size], db = bboxOf(d.poly)
     for (let attempt = 0; attempt < 12; attempt++) {
       const c = { x: db.x + rng.next() * db.w, y: db.y + rng.next() * db.h }
       if (!pointInRings(c, [d.poly]) || c.x < OVERSCAN || c.y < OVERSCAN || c.x > sizeM - OVERSCAN || c.y > sizeM - OVERSCAN || inWater(terrain, c)) continue
@@ -86,7 +93,7 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
       if (a < 0.5 * lo || a > 1.6 * hi) continue
       if (crowded(r, ring, box)) continue
       if (taken.some((t) => touches(box, t.box) && intersection([r], t.geom).length)) continue
-      out.push({ id: `PK${out.length + 1}`, ring, size })
+      out.push({ id: `PK${out.length + 1}`, ring, size, ...(curated ? { curated } : {}) })
       taken.push({ box: { x: box.x - 10, y: box.y - 10, w: box.w + 20, h: box.h + 20 }, geom: inflate(r, 10) })
       return true
     }
@@ -110,7 +117,7 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
           let u = srng.next() * total, i = 0
           while (i < lines.length - 1 && u > lens[i]) u -= lens[i++]
           const len = Math.min(lens[i], RUN_M[0] + srng.next() * (RUN_M[1] - RUN_M[0])), a = srng.next() * (lens[i] - len)
-          return { i, a, b: a + len, w: ZONE_WEIGHT[zoneAt(pointAtT(lines[i], (a + len / 2) / lens[i]))?.zone ?? 'industrial'] ?? 0 }
+          return { i, a, b: a + len, w: zoneWeight(zoneAt(pointAtT(lines[i], (a + len / 2) / lens[i]))?.zone ?? 'industrial') }
         }).filter((c) => c.b - c.a >= 100 && c.w > 0 && inside(pointAtT(lines[c.i], (c.a + c.b) / 2 / lens[c.i])) && !used.some(([j, a, b]) => j === c.i && c.a < b && a < c.b)).sort((p, q) => q.w - p.w)
         const c = cands[0]
         if (!c) continue
@@ -137,15 +144,16 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
     }
   }
 
-  const weight = (d: District) => ZONE_WEIGHT[d.zone] ?? 0
   const ha = (d: District) => Math.abs(ringArea(d.poly)) / 10_000
+  const weight = (d: District) => zoneWeight(d.zone)
   const ranked = districts.filter((d) => weight(d) > 0).sort((p, q) => weight(q) * ha(q) - weight(p) * ha(p))
-  if (params.size >= 4 && rng.chance(ARC_CHANCE)) for (const d of ranked.slice(0, 4)) if (ha(d) >= 20 && place(d, 'city')) break
+  if (params.size >= 4 && greenery >= 0.5 && rng.chance(ARC_CHANCE)) for (const d of ranked.slice(0, 4)) if (ha(d) >= 20 && place(d, 'city')) break
   for (const d of districts) {
     const w = weight(d), a = ha(d)
+    if (dominated && d.zone === 'corp' && a >= 2) for (let i = rng.chance(0.5) ? 2 : 1; i > 0; i--) place(d, 'pocket', true)
     if (!w) continue
-    const nb = a >= 8 ? Math.min(3, Math.floor((a / 35) * w + rng.next())) : 0
-    const pk = a >= 3 ? Math.min(4, Math.floor((a / 14) * w + rng.next())) : 0
+    const nb = a >= 8 ? Math.min(Math.ceil(3 * mult), Math.floor((a / 35) * w * mult + rng.next())) : 0
+    const pk = a >= 3 ? Math.min(Math.ceil(4 * mult), Math.floor((a / 14) * w * mult + rng.next())) : 0
     for (let i = 0; i < nb; i++) place(d, 'neighbourhood')
     for (let i = 0; i < pk; i++) place(d, 'pocket')
   }

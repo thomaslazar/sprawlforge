@@ -683,7 +683,7 @@ export function fillLots(
     }
   }
   // every green lot is furnished once its ring is final
-  const greenery = params.greenery ?? 0.5, blockOf = new Map(blocks.map((b) => [b.id, b]))
+  const greenery = params.greenery ?? 0.5, curatedRings = parks.filter((p) => p.curated).map((p) => p.ring), blockOf = new Map(blocks.map((b) => [b.id, b]))
   // water is clipped to each block's box once (shore polygons have thousands of points; every lot of the block then clips the small pieces)
   const wb = terrain.water.map((w) => ({ w: w as Geom, box: boxOf(w[0].map(([x, y]) => ({ x, y }))) })), waterOf = new Map<string, { g: Geom; box: Box }[]>()
   const blockWater = (id: string) => {
@@ -695,7 +695,7 @@ export function fillLots(
     }
     return r
   }
-  for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') { const lb = boxOf(l.poly); l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, block: blockOf.get(l.blockId)?.footprint, extraEntrances: anchorOf.has(l.id) ? [anchorOf.get(l.id)!] : undefined, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) }) }
+  for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') { const lb = boxOf(l.poly); l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, curated: l.green === 'park' && curatedRings.length > 0 && curatedRings.some((r) => pointInRings(interiorCentroid(l.poly), [r])), block: blockOf.get(l.blockId)?.footprint, extraEntrances: anchorOf.has(l.id) ? [anchorOf.get(l.id)!] : undefined, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) }) }
 
   // a road crossing a park region gets a footbridge (arterial) or an underpass (highway deck), furniture of the lot at its first end
   const parkLots = lots.filter((l) => l.kind === 'green' && l.green === 'park' && l.furniture && l.role !== 'path' && l.role !== 'walkway')
