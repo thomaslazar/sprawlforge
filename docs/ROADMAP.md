@@ -27,8 +27,21 @@
    - boulevard may still meet the plaza when neither side is tangential
    - design/detail/access tests cover a handful of seeds
 2d. **Cyberpunk layer, part 2** — *done:* highway frontage strips and walled
-   corporate compounds (generator version 7). **Next: a perf round.**
+   corporate compounds (generator version 7).
    Later idea: markets and stalls under the highway deck.
+2e. **Parks and greenery** ✅ (generator version 28) — see the section below.
+2f. **River round (next)** — user report from random rolls on the deployed
+   build (2026-12-15), e.g. `?seed=718816863&pack=generic&theme=print&tags=coastal,large,packed,balanced,lively,mixed,river,lakes,islands,piers,arcology,megablock,parkground`:
+   a straight canal running north-south on the east side; the river looks
+   like a drawn snake; darker-blue watery outcroppings branch off the river;
+   the river shore is one smooth, non-rugged line; near Solder Flats the
+   water colouring starts as a blob in the middle of a lake inside the river.
+2g. **Desktop lag check** (after the river round) — user report
+   (2026-12-15): the deployed app is "very laggy" on a high-end desktop on
+   inland + large + packed maps, e.g. `?seed=463847683&pack=generic&theme=print&tags=inland,large,packed,fringe,quiet,planned,lakes`
+   (found by random rolls; not a standing performance target). Plan: measure
+   generation time, `detailCount` and pan smoothness on main vs the branch,
+   then the user decides.
 3. **Metroplex generator** — parent of sectors, proves linkage chain.
    Candidate metroplex-scale landform: **city on an island** — a whole
    metro occupying an island, distinct from the sector-scale `islands`
@@ -328,12 +341,25 @@ statement).
   label rework: a park is a POI type).
 - **Tags**: a `green` axis (barren / some / leafy) so the user can ask for it,
   the way density and corp dominance are asked for today.
-- **Every green gets furnished** (user, 2026-12-09): green showing on the
-  map should carry what a park has — trees, ponds, fountains, walkways —
-  not only park blocks. Seen bare: the wide green round an arcology, and
-  the open green between zeilen slabs. Rule of thumb: if it renders
-  green, it may hold trees, water features and paths (with the usual
-  variety, not one recipe per green).
+- **Done (parks round, generator version 28)**: one furnishing engine
+  (`src/gen/lots/furnish/`) fills every green lot (park, slab, arcology,
+  open ground, margin) with woods, lawns, paths, ponds, fountains,
+  pavilions, kiosks and playgrounds, 4-6 programmes per kind; organic park
+  regions are reserved before minor streets and span blocks; green strips
+  along rivers and lakes; footbridges where roads cross parks; street trees
+  by district; the `green` tag scales parks and trees and corporate
+  sectors get curated parks; allotments and overgrown derelict lots are new
+  kinds of green; under the phone budget greenery drops first, before lots
+  and buildings (two-tier `detailCount`). Spec:
+  `docs/specs/2026-12-15-parks-and-greenery-design.md`.
+- **Open look notes (for the user's review)**: derelict lots read like
+  wooded parks (the broken outline is barely visible); street-tree rows on
+  arterials are faint at overview zoom; pocket parks dominate in count;
+  city-park paths are sparse; some ~6 m pale strips remain between park
+  pieces (see the latent lot bugs below); on dense phone views greenery
+  drops first under the phone budget.
+- **Arcology plaza redo**: the grey plaza circle is boring (user,
+  2026-12-15).
 - **Latent lot bugs a re-roll exposed (parks task 7).** (1) A `plaza` lot with a
   `driveway` layout in a shophouse block overlapped four A15/A1 buildings by 14-129 m2
   (`buildings.test.ts` planned, "lots off buildings"); it went quiet when faces were no
@@ -454,6 +480,11 @@ are one round of their own, after the building pass:
   they don't block (docs/TESTING.md); fix these or move them to warn:
   - R01 street S390 runs through water without a bridge:
     `npm run validate -- --seed 868470484 --size 4 --tags medium,coastal,sparse,balanced,lively,mixed,lakes,islands,piers`
+  - R20 (parks sweep, 2026-12-15, 2 of 30 maps) furniture sticks out of its green lot:
+    lawn of LOT00092 at 1086,1309:
+    `npm run validate -- --seed 1319553738 --size 2 --tags small,bay,sparse,fringe,lively,mixed,leafy,piers,arcology`;
+    trees of LOT01461 at 2534,1872:
+    `npm run validate -- --seed 582922623 --size 4 --tags medium,coastal,dense,balanced,normal,mixed,barren,river,islands,piers,arcology,megablock,parkground`
   - R06 arterial A002-2 enters the plaza of ARC1:
     `npm run validate -- --seed 405110745 --size 2 --tags small,inland,sparse,corp-run,quiet,sprawl,river,arcology`
 - **validate warn rules (test rework, 2026-12-14).** `validate` ships these
