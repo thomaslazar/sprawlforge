@@ -479,6 +479,14 @@ are one round of their own, after the building pass:
     (S635, 165 deg out-and-back spur beside ramp R008). The hairpin vertex is
     a graph junction, which `dropOutAndBack` keeps in place on purpose
     (`streets/graph.ts`); fix by splitting the street at the junction.
+  - R06 "street ends at the highway" (2 of 30 maps, sweep 2026-12-15):
+    S118 ends 25 m from the highway and 6.9 m from arterial A004, just past
+    the rule's 6 m JOIN_M (`--seed 331841730 --size 2 --tags small,coastal,dense,corp-run,normal,mixed,arcology,parkground`:
+    a join tolerance as wide as the arterial's half width would clear it);
+    S576, a 30 m stub 12 m from the highway between two ramps, joins no
+    road (`--seed 1560433156 --size 4 --tags medium,coastal,sparse,balanced,quiet,sprawl,river,piers,arcology,megablock`).
+    Suspected: the street end pass does not know the highway strip or ramps;
+    not traced.
   - R18 "district with no streets": exempts street-poor land districts whose blocks are all unsplit faces (footprint <= 60 000 m2, the generator's first split gate).
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never

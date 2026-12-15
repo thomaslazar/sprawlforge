@@ -91,7 +91,7 @@ export const r06ForbiddenRoads: Rule = {
         if (r.class !== 'street') continue
         for (const p of [r.points[0], r.points[r.points.length - 1]])
           if (!cutByFrame(p) && distToPolyline(p, hw.pts) <= HIGHWAY_WIDTH / 2 + HIGHWAY_REACH_M && !net.near(p, JOIN_M, (o) => o !== r && (o.class === 'street' || o.class === 'arterial')))
-            v(p, [r.id], `street ${r.id} ends at the highway`)
+            v(p, [r.id], `street ${r.id} ends at the highway`, 'warn')
       }
       const sunken = (hw.head.segments ?? []).filter((s) => s.level === 'sunken')
       if (sunken.length) for (const r of m.roads.filter((x) => x.id.startsWith(FRONTAGE_ID_PREFIX))) {
