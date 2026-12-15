@@ -31,8 +31,6 @@ import { cutFacesByParks, carveParkBlocks, parkRegions, trimStreetsInParks } fro
 import { assignZones } from './zoning'
 import * as trig from '../math'
 
-/** how green the sector is, 0..1; Task 9 replaces this with the green tag */
-
 /**
  * Districts whose blocks all drowned to waterline clipping have nothing to
  * anchor a label to — drop them (ids simply gap; they're identifiers, not

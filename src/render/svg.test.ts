@@ -5,7 +5,7 @@ import type { Polygon } from '../gen/clip'
 import { GENERATOR_VERSION, type SectorModel, type SectorParams } from '../gen/types'
 import { insetOrLargest } from '../gen/streets/lots'
 import { designShape } from '../gen/landmarks/designs'
-import { breakOf, detailCount, DETAIL_BUDGET, DETAIL_MARK, renderSector, splitDetail } from './svg'
+import { breakOf, budgetVerdictChanged, detailCount, DETAIL_BUDGET, DETAIL_MARK, renderSector, splitDetail } from './svg'
 import { getTheme, themes } from './theme'
 import { hiveBuildingIds } from './landmarks'
 import { layoutBox } from '../gen/lots/parking'
@@ -714,6 +714,16 @@ describe('furniture', () => {
     expect(mid).toContain('data-buildings')
     expect(mid).not.toMatch(/data-(furniture|street-trees)=/)
     expect(r(core - 1)).not.toMatch(/data-(buildings|furniture|street-trees)=/)
+  })
+  it('budgetVerdictChanged sees a flip of the greenery tier alone', () => {
+    const m = mk(true)
+    m.roads = [{ id: 'S1', class: 'street' as const, points: [{ x: 100, y: 100 }, { x: 900, y: 100 }], width: 8, name: null, trees: true as const }]
+    const core = detailCount(m, whole, true), full = detailCount(m, whole)
+    expect(full).toBeGreaterThan(core)
+    const none = { x: 5e5, y: 5e5, w: 10, h: 10 }
+    expect(budgetVerdictChanged(m, whole, none, core)).toBe(true) // greenery tier flips (full > core), core fits both
+    expect(budgetVerdictChanged(m, whole, whole, core)).toBe(false)
+    expect(budgetVerdictChanged(m, whole, none, full)).toBe(false)
   })
   it('has furniture colours in every theme', () => {
     for (const t of Object.values(themes)) expect(Object.values(t.furniture).every(Boolean)).toBe(true)

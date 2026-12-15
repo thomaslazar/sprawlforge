@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SectorModel, SectorParams } from '../gen/types'
-import { detailCount, overBudget, renderSector } from '../render/svg'
+import { budgetVerdictChanged, detailCount, overBudget, renderSector } from '../render/svg'
 import { drawDetail } from '../render/canvas'
 import { getTheme } from '../render/theme'
 import type { GenRequest, GenResponse } from './genWorker'
@@ -148,7 +148,7 @@ export function App() {
   const onView = (v: { labelZoom: number; visible: Rect; window: Rect }) =>
     setLod((o) => {
       if (o.labelZoom !== v.labelZoom || !o.window || !rectContains(o.window, v.visible)) return { labelZoom: v.labelZoom, window: v.window }
-      if (model && overBudget(model, o.window, detailBudget) !== overBudget(model, v.window, detailBudget)) return { labelZoom: v.labelZoom, window: v.window }
+      if (model && budgetVerdictChanged(model, o.window, v.window, detailBudget)) return { labelZoom: v.labelZoom, window: v.window }
       return o
     })
   // memoized so the {...model} spread doesn't mint a new object every App

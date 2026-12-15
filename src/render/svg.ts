@@ -153,6 +153,11 @@ export function overBudget(model: SectorModel, win: { x: number; y: number; w: n
   return detailCount(model, win, !greenery) > budget
 }
 
+/** a kept render window must be replaced when either tier's verdict (core: lots/buildings, full: plus greenery) differs for the new one */
+export function budgetVerdictChanged(model: SectorModel, a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }, budget: number): boolean {
+  return overBudget(model, a, budget) !== overBudget(model, b, budget) || overBudget(model, a, budget, true) !== overBudget(model, b, budget, true)
+}
+
 /** interactive svg only: where the detail groups start; splitDetail cuts the svg here so a bitmap can sit between the halves */
 export const DETAIL_MARK = '<!--detail-->'
 
