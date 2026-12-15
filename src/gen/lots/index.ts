@@ -420,7 +420,7 @@ export function fillLots(
       // so the drives stay on the ground and that strip (the block rest keeps its fabric), the strip's open part a yard
       const gp = rest?.length ? groundPart(main0, front) : null, main = gp ?? main0
       if (gp) out.lots.push(...solids(difference([toRing(gp.poly)], [toRing(ccw(boxRing(ground)))])).filter((q) => Math.abs(ringArea(q)) >= MIN_LOT_AREA).map((poly): LotOut => ({ poly, kind: 'yard', buildings: [] })))
-      const parked = out.lots.filter((l) => l.parking), drop = dropoffLot(c, ground, block.footprint) // the clinic's drop-off loop: the estate drives keep off it, the other lots are carved round it
+      const parked = out.lots.filter((l) => l.parking), drop = dropoffLot(c, ground, block.footprint, sidesOf(main.poly, main.setbacks).filter((x) => x.setback >= 7)) // the clinic's drop-off loop: the estate drives keep off it, the other lots are carved round it
       const est = parked.length ? estateDrives(main.poly, sidesOf(main.poly, main.setbacks), parked, [...out.lots.flatMap((l) => l.buildings.map((b) => b.footprint)), ...(drop ? [drop.poly] : [])], stream('parking-v2', block), { footprint: block.footprint, keep: parked, strict: true }) : null // a landmark's R48 lots are part of its design: never dropped
       const drives = [...(est?.drives ?? []), ...(drop ? [drop] : [])].map((l) => [toRing(ccw(l.poly))] as Geom)
       // an entry at a ground corner may cross into the rest, and with no ground part (the strip has no street side) the drives run on the whole piece: the rest's fabric is laid round them

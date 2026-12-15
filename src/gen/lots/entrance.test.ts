@@ -243,6 +243,19 @@ describe('estate drives', () => {
     }
     expect(pruned).toBeGreaterThan(0)                                                         // the case occurs: the drawn entry was pruned
   })
+  it('a kept lot on a slanted street side is stubbed within 15 degrees of that street, not along its own frame', () => {
+    // the south side runs 25 degrees off the lot's frame: the nearest edge point is reached on a slant unless the leg is squared
+    const pc: Pt[] = [{ x: 0, y: 0 }, { x: 300, y: -140 }, { x: 300, y: 300 }, { x: 0, y: 300 }], sd = sidesOf(pc, pc.map(() => 7.5))
+    const fp: Pt[] = [{ x: -7.5, y: -7.5 }, { x: 310, y: -158 }, { x: 310, y: 310 }, { x: -7.5, y: 310 }]
+    const chords = sd.filter((x) => x.setback >= 7).map((x) => x.chord), reach = sd.filter((x) => x.setback >= 7).map((x) => x.pts)
+    let seen = 0
+    for (let seed = 1; seed <= 8; seed++) {
+      const l = parkLot({ origin: { x: 100, y: 10 }, angle: 0, w: 60, d: 27 }, 'back', 'front', 'none', [], mulberry32(seed))!
+      const e = estateDrives(pc, sd, [l], [], mulberry32(seed), { footprint: fp, keep: [l] })
+      for (const d of e.drives) { const path = d.parking!.layout.path!; seen++; expect(legAngle(path[0], path[1], chords, reach), `seed ${seed}`).toBeGreaterThanOrEqual(75 - 1e-6) }
+    }
+    expect(seen).toBeGreaterThan(0)
+  })
   it('a kept lot the network cannot reach gets a stub and stays', () => {
     const pc = rectPoly(0, 0, 300, 300), sd = sidesOf(pc, pc.map(() => 7.5)), fp = rectPoly(-7.5, -7.5, 315, 315)
     const walls = [rectPoly(0, 0, 117, 12), rectPoly(183, 0, 117, 12), rectPoly(0, 288, 300, 12), rectPoly(0, 14, 12, 272), rectPoly(288, 14, 12, 272)] // every street side walled but the lot's own gap

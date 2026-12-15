@@ -551,6 +551,20 @@ export function detourOvershoots(net: Array<{ poly: Pt[]; layout: ParkingLayout 
 }
 
 /**
+ * T34: the leg path[0]-path[1] meets its street within 15 degrees of the normal, measured as `legAngle` does: its mouth is where it first crosses a street side's edge
+ * line, and the best side within STREET_TOL of the mouth counts (none so near: the side nearest its first point)
+ */
+export function squareToStreet(path: Pt[], streets: Array<{ pts: Pt[]; chord: [Pt, Pt] }>): boolean {
+  if (!streets.length) return true
+  const a = path[0], b = path[1], u = unit(a, b)
+  const ts = streets.flatMap((st) => st.pts.slice(1).flatMap((q, i) => { const t = segHit(a, b, st.pts[i], q); return t === null ? [] : [t] }))
+  const m = ts.length ? along(a, u, Math.min(...ts) * dist(a, b)) : a
+  const near = streets.filter((st) => distToPolyline(m, st.pts) <= STREET_TOL)
+  const sides = near.length ? near : [streets.reduce((q, w) => (distToPolyline(a, w.pts) < distToPolyline(a, q.pts) ? w : q))]
+  return Math.max(...sides.map((st) => { const c = unit(st.chord[0], st.chord[1]); return Math.abs(u.x * c.y - u.y * c.x) })) >= COS15 - 1e-9
+}
+
+/**
  * R61.8: the drives of one block as one small road network. `piece` is the buildable piece, `footprint` (default `piece`) the block outline the entries reach and the drives are clipped to;
  * `seed` is a drive already on the ground (officepark): the first access, so only the further ones are drawn;
  * Every caller (zeilen, office parks, landmark sites, arcology grounds; ruling 2026-10-26) gets the R61.8 network as ruled 2026-10-23: one outline per touching network (`unionDrives`), no drive lot
@@ -730,6 +744,11 @@ export function estateDrives(piece: Pt[], sides: Side[], lots: LotOut[], buildin
     }
     const legs = (k: { path?: Pt[] }) => (k.path ? k.path.length - 1 : 1)
     cands.sort((x, y) => x.len - y.len)
+    // T34: a kept lot's own way out meets its street within 15 degrees of the normal, measured as `legAngle` does (the best side within STREET_TOL of the mouth); one bending only to the nearest edge point came out at 74.9
+    if (onlyKept && streets.length) {
+      const square = cands.filter((x) => squareToStreet(x.path ?? [x.S, x.at], streets))
+      if (square.length) cands.splice(0, cands.length, ...square)
+    }
     for (const k of [1, 2].flatMap((n) => cands.filter((x) => legs(x) === n).slice(0, TRIES))) { // R61.8 fewest bends: the straight stubs first (shortest first, up to 40), then the one-bend ones
       const path = k.path ?? [k.S, k.at], l = driveLot(path, footprint, true)
       const clear = (!o.strict || path.every((p) => inRoom(p, footprint))) && path.slice(1).every((q, n) => buildings.every((b) => b.every((v, j) => segDist(path[n], q, v, b[(j + 1) % b.length]) >= 2 - 0.05)))

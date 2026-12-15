@@ -3,7 +3,7 @@ import { insetByClipping } from '../streets/lots'
 import { ringArea, ringCentroid, pointInRings, type Pt } from '../geometry'
 import type { Rng } from '../rng'
 import type { LandmarkKind, LotKind } from '../types'
-import { driveLot, entranceEdge, rayHit } from './entrance'
+import { driveLot, entranceEdge, rayHit, squareToStreet } from './entrance'
 import { boxRing, subBox, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import type { BoxEdge } from './parking'
@@ -194,11 +194,13 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
   return { lots, details }
 }
 /** `c.dropoff` on the site as a driveway lot: both front ends run out to the block outline (`footprint`), entries at both; null when an end finds it more than 40 m off (P1 B1905: a 28 m band; S2268 B5907: the front faces no street) */
-export function dropoffLot(c: Contents, ground: FitBox, footprint: Pt[]): LotOut | null {
+export function dropoffLot(c: Contents, ground: FitBox, footprint: Pt[], streets: Array<{ pts: Pt[]; chord: [Pt, Pt] }> = []): LotOut | null {
   if (!c.dropoff) return null
   const at = (p: Pt) => subBox(ground, p.x, p.y, 0, 0).origin, o = at({ x: 0, y: 0 }), f = at({ x: 0, y: -1 }), u = { x: f.x - o.x, y: f.y - o.y }
   const path = c.dropoff.map(at), n = path.length - 1, a = rayHit(path[0], u, footprint), b = rayHit(path[n], u, footprint)
   if (!a || !b || trig.hypot(a.x - path[0].x, a.y - path[0].y) > 40 || trig.hypot(b.x - path[n].x, b.y - path[n].y) > 40) return null
+  // each front end meets its street within 15 degrees of the normal (T34); the front axis can lie 25 degrees off a bent street side: no loop then
+  if (!squareToStreet([a, path[1]], streets) || !squareToStreet([b, path[n - 1]], streets)) return null
   const d = driveLot([a, ...path.slice(1, n), b], footprint, 'both'), ps = simpleParts(ringCcw(d.poly)) // the lot pass keeps a drive ring only as it is simple (T11, as estateDrives' strict)
   return ps.length === 1 ? { ...d, poly: ps[0] } : null
 }

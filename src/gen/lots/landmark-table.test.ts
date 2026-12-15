@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
-import { pointInRings, ringArea } from '../geometry'
+import { pointInRings, ringArea, type Pt } from '../geometry'
 import { LANDMARK_KINDS, R40_KINDS, type LandmarkKind } from '../types'
 import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots, type Contents } from './landmark-table'
 import { insideOrOn, insideRing, pairOverlapMax, rectPoly, ringGap } from './fixtures'
@@ -57,6 +57,13 @@ describe('landmark table', () => {
     const island = out.lots.filter((l) => l.kind === 'green' && pointInRings({ x: 50, y: 15 }, [l.poly]))
     expect(island).toHaveLength(1); expect(Math.abs(ringArea(island[0].poly))).toBeGreaterThanOrEqual(250); expect(pairOverlapMax([d.poly, island[0].poly])).toBeLessThanOrEqual(0.5)
     expect(dropoffLot(c, g, rectPoly(-10, -60, 160, 190))).toBeNull() // the street 60 m off: no drop-off
+  })
+  it('the clinic drop-off keeps its legs within 15 degrees of the street normal, and is left out when the street side is slanted more', () => {
+    const c = CONTENTS.clinic!(140, 120, mulberry32(1)), g = { origin: { x: 0, y: 0 }, angle: 0, w: 140, d: 120 }, fp = rectPoly(-10, -12, 160, 140)
+    const side = (a: Pt, b: Pt) => ({ pts: [a, b], chord: [a, b] as [Pt, Pt] })
+    const flat = [side({ x: -10, y: -12 }, { x: 150, y: -12 })], slanted = [side({ x: -10, y: -12 }, { x: 150, y: -12 + 160 * Math.tan((20 * Math.PI) / 180) })]
+    expect(dropoffLot(c, g, fp, flat)).not.toBeNull()
+    expect(dropoffLot(c, g, fp, slanted)).toBeNull()
   })
   it('a landmark ground lot is one lot: no walkway, rows continuous, modules with no gap between them', () => { // visual wave B ruling (P1 B4801: the clinic read as six lots)
     const piece = rectPoly(-20, -20, 200, 180)
