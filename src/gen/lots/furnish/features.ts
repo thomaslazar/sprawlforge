@@ -9,7 +9,7 @@ import type { Programme } from './programmes'
 const POND_EDGE = 4, STRUCT_EDGE = 3
 /** structures and ponds keep this far from each other */
 const GAP = 3
-const TRIES = 40
+const TRIES = 40, CANDS = 5
 const ring = (r: Pt[]) => r.map((q) => [q.x, q.y] as [number, number])
 const span = (a: number, b: number, rng: Rng) => a + rng.next() * (b - a)
 
@@ -46,7 +46,10 @@ export function features(lot: Pt[], prog: Programme, rng: Rng, o: { off?: Geom[]
     if ((o.off ?? []).some((g) => intersection([ring(r)], g).length)) return false
     return !grown.some((g) => intersection([ring(r)], g).length)
   }
-  const add = (kind: FurnitureKind, r: Pt[]) => { items.push({ kind, ring: r }); grown.push(inflate(ring(r), GAP)) }
+  const add = (kind: FurnitureKind, r: Pt[]) => { items.push({ kind, ring: r }); centres.push(interiorCentroid(r)); grown.push(inflate(ring(r), GAP)) }
+  // of up to CANDS fitting footprints the one farthest from what is placed, so gathering spots spread over a big lot (the first one when nothing is placed)
+  const centres: Pt[] = []
+  const farthest = (cs: Pt[][]): Pt[] => cs.reduce((b, r) => { const c = interiorCentroid(r), d = Math.min(...centres.map((q) => Math.hypot(q.x - c.x, q.y - c.y))); return d > b.d ? { d, r } : b }, { d: -1, r: cs[0] }).r
   const pick = (): Pt => ({ x: x0 + rng.next() * w, y: y0 + rng.next() * h })
 
   // a big lot holds several: a pond per 25,000 m2, a pavilion or kiosk per 10,000 (at most 6), a playground per 20,000
@@ -56,10 +59,12 @@ export function features(lot: Pt[], prog: Programme, rng: Rng, o: { off?: Geom[]
       const len0 = Math.min(0.5 * Math.sqrt(area), 70) * span(0.8, 1, rng), lobes = drawLobes(rng)
       pond: for (const s of [1, 0.8, 0.65, 0.5]) {
         if (len0 * s < 10) break
-        for (let i = 0; i < 10; i++) {
+        const found: Pt[][] = []
+        for (let i = 0; i < 10 && found.length < (centres.length ? CANDS : 1); i++) {
           const r = lobedPond(pick(), len0 * s, ang + (rng.next() - 0.5) * 0.6, lobes)
-          if (r && fits(r, POND_EDGE)) { add('pond', r); break pond }
+          if (r && fits(r, POND_EDGE)) found.push(r)
         }
+        if (found.length) { add('pond', farthest(found)); break pond }
       }
     }
   }
@@ -69,10 +74,9 @@ export function features(lot: Pt[], prog: Programme, rng: Rng, o: { off?: Geom[]
     for (let n = kind === 'playground' ? count(20000, 2) : kind === 'shed' ? 1 : count(10000, 6); n > 0; n--) {
       // never a square: the long side is at least 1.35 x the minimum, the short at most 0.85 x the long
       const a = span(kind === 'playground' ? sz[0] : sz[0] * 1.35, sz[1], rng), b = kind === 'playground' ? span(sz[0], sz[1], rng) : Math.max(sz[0], a * span(0.55, 0.85, rng))
-      for (let i = 0; i < TRIES; i++) {
-        const r = rect(pick(), a, b, ang)
-        if (fits(r, STRUCT_EDGE)) { add(kind, r); break }
-      }
+      const found: Pt[][] = []
+      for (let i = 0; i < TRIES && found.length < (centres.length ? CANDS : 1); i++) { const r = rect(pick(), a, b, ang); if (fits(r, STRUCT_EDGE)) found.push(r) }
+      if (found.length) add(kind, farthest(found))
     }
   }
   return items
@@ -117,7 +121,7 @@ const basin = (c: Pt, r: number): Pt[] => Array.from({ length: 8 }, (_, j) => ({
 
 /**
  * One fountain where paths meet (an end on another path, or two paths crossing), clear of ponds and structures; null when no junction has room.
- * Draws: the radius, then the start of the junction scan.
+ * Of the junctions with room the one farthest from every pond and structure wins. Draws: the radius.
  */
 export function fountainAt(lot: Pt[], items: Furniture[], rng: Rng): Furniture | null {
   const ps = pathsOf(items), at: Pt[] = [], closed = [...lot, lot[0]]
@@ -128,11 +132,15 @@ export function fountainAt(lot: Pt[], items: Furniture[], rng: Rng): Furniture |
       for (let a = 0; a + 1 < p.ring.length; a++) for (let b = 0; b + 1 < q.ring.length; b++) { const t = segHit(p.ring[a], p.ring[a + 1], q.ring[b], q.ring[b + 1]); if (t !== null) at.push({ x: p.ring[a].x + (p.ring[a + 1].x - p.ring[a].x) * t, y: p.ring[a].y + (p.ring[a + 1].y - p.ring[a].y) * t }) }
     })
   })
-  const r = span(2.5, 3.5, rng), s0 = at.length ? Math.floor(rng.next() * at.length) : 0
+  const r = span(2.5, 3.5, rng)
+  const spots = items.filter((f) => f.kind !== 'lawn' && f.kind !== 'trees' && !f.open).map((f) => interiorCentroid(f.ring))
   const hard = items.filter((f) => f.kind !== 'lawn' && !f.open).map((f) => inflate(ring(f.ring), 1.5)) // woods too: the basin is cleared of trees
-  for (let i = 0; i < at.length; i++) {
-    const c = at[(s0 + i) % at.length], b = basin(c, r)
-    if (b.every((p) => pointInRings(p, [lot]) && distToPolyline(p, closed) >= STRUCT_EDGE) && !hard.some((g) => intersection([ring(b)], g).length)) return { kind: 'fountain', ring: b }
+  let best: { d: number; b: Pt[] } | null = null
+  for (const c of at) {
+    const b = basin(c, r)
+    if (!b.every((p) => pointInRings(p, [lot]) && distToPolyline(p, closed) >= STRUCT_EDGE) || hard.some((g) => intersection([ring(b)], g).length)) continue
+    const d = Math.min(Infinity, ...spots.map((q) => Math.hypot(q.x - c.x, q.y - c.y))) // the junction farthest from the other spots
+    if (!best || d > best.d) best = { d, b }
   }
-  return null
+  return best ? { kind: 'fountain', ring: best.b } : null
 }

@@ -1,7 +1,7 @@
 import { difference, intersection, union, type Geom, type MultiPolygon } from '../clip'
 import { boxOf, convexApart, pointInRings, ringArea, ringCentroid, simplifyPolyline, type Pt } from '../geometry'
 import type { Rng } from '../rng'
-import type { BlockStyle, LotKind, StripProgramme } from '../types'
+import type { BlockStyle, GreenContext, LotKind, StripProgramme } from '../types'
 import { layStripProgramme } from './strip-programmes'
 import { compositeChance, makeComposite } from './composites'
 import { accepted, boxRing, fitBox, holds, subBox, widthOk, type FitBox } from './fitbox'
@@ -39,7 +39,7 @@ import * as trig from '../math'
 
 /** `entrance`: the footprint edge (i -> i + 1) the building is entered and parked from (R61) */
 export type Bld = { shape: string; footprint: Pt[]; details: Pt[][]; entrance?: number; canopy?: true }
-export interface LotOut { poly: Pt[]; kind: LotKind; role?: 'path' | 'walkway' | 'margin' | 'open'; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
+export interface LotOut { poly: Pt[]; kind: LotKind; /** a green lot's context where the fabric does not say it: a landmark whose design makes its open ground a park (the clinic park) */ green?: GreenContext; /** a park's extra path entrance (the clinic door side) */ anchor?: Pt; role?: 'path' | 'walkway' | 'margin' | 'open'; buildings: Bld[]; vacant?: true; parking?: { layout: ParkingLayout; serves: Bld[] }; interior?: true; chord?: [Pt, Pt]; apron?: Pt[] }
 export interface BlockCtx { zone: SheetZone; density: DensityClass; rng: { lots: Rng; shapes: Rng; composites: Rng; fabric?: Rng; /** the strip programme's own draws (mixed, drive-in; absent: lots) */ programme?: Rng }; park?: ParkPlan; /** the strip block's programme (absent = row, today's code path) */ programme?: StripProgramme; /** the strip's front chord (set by programmes that need it) */ front?: [Pt, Pt]; /** the block outline R61 drives are clipped to (default: the piece) */ footprint?: Pt[] }
 
 const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)

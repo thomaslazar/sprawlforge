@@ -80,9 +80,10 @@ export function woodsAndLawn(geom: Geom, lotRing: Pt[], area: number, share: num
     woods.push({ ring: cl, c, r }); covered += Math.abs(ringArea(cl)); return true
   }
   // a big lot (an arcology ground) holds more clusters: one per 2,500 m2, 16 to 60
-  const cap = Math.min(60, Math.max(16, Math.round(area / 2500)))
-  for (let i = 0; i < 4 * cap && covered < target && woods.length < cap; i++) {
-    const c = { x: bb.x + rng.next() * bb.w, y: bb.y + rng.next() * bb.h }, r = Math.min(maxR, 8 + rng.next() * 14)
+  // and bigger ones: radii grow with the lot's side past 120 m, so the share is reached however big the lot
+  const cap = Math.min(80, Math.max(16, Math.round(area / 2500))), grow = Math.max(1, Math.sqrt(area) / 120)
+  for (let i = 0; i < 8 * cap && covered < target && woods.length < cap; i++) {
+    const c = { x: bb.x + rng.next() * bb.w, y: bb.y + rng.next() * bb.h }, r = Math.min(maxR, (8 + rng.next() * 14) * grow)
     if (!pointInRings(c, [lot]) || woods.some((w) => Math.hypot(w.c.x - c.x, w.c.y - c.y) < 0.9 * (w.r + r))) continue
     tryCluster(c, r)
   }

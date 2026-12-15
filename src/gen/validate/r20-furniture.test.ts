@@ -22,6 +22,11 @@ describe('R20 furniture', () => {
     expect(r20(lotWith({ kind: 'trees', ring: sq(110, 110, 50) }, wet))).toHaveLength(1)
     expect(r20(lotWith({ kind: 'pond', ring: sq(110, 110, 50) }, wet))).toEqual([])
   })
+  it('flags a thin channel crossing a piece with no corner or water vertex inside the other', () => {
+    const channel = withWater(emptyModel(500), [{ x: 125, y: 90 }, { x: 131, y: 90 }, { x: 131, y: 180 }, { x: 125, y: 180 }])
+    expect(r20(lotWith({ kind: 'trees', ring: sq(110, 110, 50) }, channel))).toHaveLength(1)
+    expect(r20(lotWith({ kind: 'trees', ring: sq(140, 110, 40) }, channel))).toEqual([])
+  })
   it('lets trees stand on an island in the water', () => {
     const wet = withWater(emptyModel(500), sq(100, 100, 100))
     wet.terrain.water[0].push(sq(120, 120, 30).map((p) => [p.x, p.y] as [number, number]))

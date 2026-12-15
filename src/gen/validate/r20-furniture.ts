@@ -1,4 +1,4 @@
-import { bboxOf, pointInRings, ringArea, ringNearPolyline, ringsContainsFn, type Pt, type Rect } from '../geometry'
+import { bboxOf, pointInRings, ringArea, ringNearPolyline, ringsContainsFn, segmentsIntersect, type Pt, type Rect } from '../geometry'
 import { overlapArea } from './poly'
 import type { FurnitureKind } from '../types'
 import type { Rule, Violation } from './types'
@@ -21,12 +21,35 @@ export const r20Furniture: Rule = {
   check(m, ctx) {
     const out: Violation[] = []
     if (!m.lots.some((l) => l.furniture?.length)) return out
-    // the exact area clip against a shore polygon of thousands of points is slow, so it runs only where a corner or edge midpoint of the piece is in the water, or water lies inside the piece
-    const inside = new Map<number, (p: Pt) => boolean>()
+    // the exact area clip against a shore polygon of thousands of points is slow, so it runs only where piece and water can share area:
+    // a vertex of either inside the other, or an edge pair crossing. Edges are bucketed in a coarse grid so a piece reads only the shore near it.
+    const CELL = 64
+    const edgesOf = new Map<number, { f: (p: Pt) => boolean; cells: Map<string, number[]>; segs: Pt[][] }>()
+    const waterIdx = (i: number) => {
+      let e = edgesOf.get(i)
+      if (!e) {
+        const segs: Pt[][] = [], cells = new Map<string, number[]>()
+        for (const rg of m.terrain.water[i]) for (let k = 0; k < rg.length; k++) {
+          const a = { x: rg[k][0], y: rg[k][1] }, b = { x: rg[(k + 1) % rg.length][0], y: rg[(k + 1) % rg.length][1] }, id = segs.push([a, b]) - 1
+          for (let cx = Math.floor(Math.min(a.x, b.x) / CELL); cx <= Math.floor(Math.max(a.x, b.x) / CELL); cx++) for (let cy = Math.floor(Math.min(a.y, b.y) / CELL); cy <= Math.floor(Math.max(a.y, b.y) / CELL); cy++) { const key = `${cx},${cy}`, l = cells.get(key); if (l) l.push(id); else cells.set(key, [id]) }
+        }
+        e = { f: ringsContainsFn(m.terrain.water[i]), cells, segs }; edgesOf.set(i, e)
+      }
+      return e
+    }
     const touchesWater = (i: number, r: Pt[]): boolean => {
-      let f = inside.get(i)
-      if (!f) { f = ringsContainsFn(m.terrain.water[i]); inside.set(i, f) }
-      return r.some((p, k) => f!(p) || f!({ x: (p.x + r[(k + 1) % r.length].x) / 2, y: (p.y + r[(k + 1) % r.length].y) / 2 })) || pointInRings({ x: m.terrain.water[i][0][0][0], y: m.terrain.water[i][0][0][1] }, [r])
+      const e = waterIdx(i), b = bboxOf(r)
+      if (r.some((p) => e.f(p))) return true
+      const seen = new Set<number>()
+      for (let cx = Math.floor(b.x / CELL); cx <= Math.floor((b.x + b.w) / CELL); cx++) for (let cy = Math.floor(b.y / CELL); cy <= Math.floor((b.y + b.h) / CELL); cy++) for (const id of e.cells.get(`${cx},${cy}`) ?? []) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        const [p, q] = e.segs[id]
+        if (Math.max(p.x, q.x) < b.x || Math.min(p.x, q.x) > b.x + b.w || Math.max(p.y, q.y) < b.y || Math.min(p.y, q.y) > b.y + b.h) continue
+        if (pointInRings(p, [r])) return true
+        for (let k = 0; k < r.length; k++) if (segmentsIntersect(p, q, r[k], r[(k + 1) % r.length])) return true
+      }
+      return false
     }
     const v = (at: Pt, id: string, msg: string): Violation => ({ rule: 'R20', severity: 'error', at, ids: [id], msg })
     m.terrain.water.forEach((poly, i) => ctx.grid.add(`water:${i}`, bboxOf(poly[0].map(([x, y]) => ({ x, y })))))

@@ -90,4 +90,21 @@ describe('features', () => {
     const kinds = new Set(seeds(40).flatMap((s) => (['park', 'slab', 'arcology'] as const).flatMap((c) => furnish(sq(0, 0, 120), c, mulberry32(s), { ...o, entrances: [sq(0, 0, 120)[0]] }).map((x) => x.kind))))
     for (const k of ['pond', 'pavilion', 'kiosk', 'playground', 'fountain']) expect(kinds.has(k as never), k).toBe(true)
   })
+  it('woods cover at least the programme minimum share, from 1,000 to 150,000 m2', () => {
+    for (const ctx of ['arcology', 'park', 'slab'] as const) for (const A of [1000, 4000, 16000, 60000, 150000]) for (const s of seeds(4)) {
+      const lot = sq(0, 0, Math.sqrt(A)), f = furnish(lot, ctx, mulberry32(s), { ...o, entrances: [lot[0], lot[2]] })
+      const share = f.filter((x) => x.kind === 'trees').reduce((t, x) => t + Math.abs(ringArea(x.ring)), 0) / A
+      expect(share, `${ctx} ${A} ${f.programme!.id}`).toBeGreaterThanOrEqual(f.programme!.woods[0] * 0.9)
+    }
+  })
+  it('a big arcology ground holds several gathering spots, not one', () => {
+    let spread = 0
+    for (const s of seeds(12)) {
+      const lot = sq(0, 0, 380), f = furnish(lot, 'arcology', mulberry32(s), { ...o, entrances: [lot[0], lot[2]] })
+      const spots = f.filter((x) => ['kiosk', 'pavilion', 'pond', 'fountain'].includes(x.kind))
+      expect(spots.length).toBeGreaterThanOrEqual(2)
+      spread += spots.some((a) => spots.some((b) => Math.hypot(a.ring[0].x - b.ring[0].x, a.ring[0].y - b.ring[0].y) > 100)) ? 1 : 0
+    }
+    expect(spread).toBeGreaterThan(0)
+  })
 })

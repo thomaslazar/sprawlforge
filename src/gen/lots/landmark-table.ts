@@ -172,12 +172,12 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
   }
   // R58: every park area is one green lot (the pieces of the area inside the ground, minus what stands there); the furnishing engine fills it
   for (const gr of c.greens ?? []) {
-    for (const g of both(ringCcw(world(gr)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken]))) { taken.push(g); subLots.push({ poly: g, kind: 'green', buildings: [] }) }
+    for (const g of both(ringCcw(world(gr)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken]))) { taken.push(g); subLots.push({ poly: g, kind: 'green', green: 'park', buildings: [] }) }
   }
   if (c.park) { // the whole block is one park: the main piece less the compound (out to the front edge); the largest part is the park, the rest of the block plain green
     const [x0, , x1, y1] = c.park.compound, L = 20000
     const parts = cut(ringCcw(pieces[0]), [world(rect(x0, -L, x1, y1))]).sort((p, q) => area(q) - area(p))
-    if (parts[0]) { taken.push(parts[0]); subLots.push({ poly: parts[0], kind: 'green', buildings: [] }) }
+    if (parts[0]) { taken.push(parts[0]); subLots.push({ poly: parts[0], kind: 'green', green: 'park', anchor: at(c.park.anchor), buildings: [] }) }
     for (const g of [...parts.slice(1), ...pieces.slice(1), ...cut(ringCcw(pieces[0]), [G, ...parts])]) subLots.push({ poly: g, kind: 'green', buildings: [] })
   }
   // a remainder that touches itself (a zero-width pinch where a sub-lot meets the ground's edge) is opened by a 5 cm inset and grown back: emit would drop the ring with its buildings

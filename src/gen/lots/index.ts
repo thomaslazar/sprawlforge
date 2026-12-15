@@ -127,6 +127,7 @@ export function fillLots(
   const megablockCores = new Map<string, Pt[]>()
   const compounds: Compound[] = []
   const arcologyDetails = new Map<string, Pt[][]>()
+  const anchorOf = new Map<string, Pt>()
   let rejected = 0
 
   /** numbers the lots, gates their buildings and appends everything */
@@ -214,7 +215,8 @@ export function fillLots(
       const mine = lotsOf.get(block.id); if (mine) mine.push(lot); else lotsOf.set(block.id, [lot])
       if (l.apron) lot.apron = l.apron
       if (l.role) lot.role = l.role
-      if (kind === 'green') lot.green = l.role === 'margin' ? 'margin' : l.role === 'open' ? 'open' : GREEN_OF[fabric] ?? 'edge'
+      if (kind === 'green') lot.green = l.green ?? (l.role === 'margin' ? 'margin' : l.role === 'open' ? 'open' : GREEN_OF[fabric] ?? 'edge')
+      if (l.anchor) anchorOf.set(lotId, l.anchor)
       if (l.parking) parked.push([lot, l])
     }
     // P4: the served buildings are numbered now (a gate-dropped one is simply missing)
@@ -624,7 +626,7 @@ export function fillLots(
     }
     return r
   }
-  for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') { const lb = boxOf(l.poly); l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, block: blockOf.get(l.blockId)?.footprint, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) }) }
+  for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') { const lb = boxOf(l.poly); l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, block: blockOf.get(l.blockId)?.footprint, extraEntrances: anchorOf.has(l.id) ? [anchorOf.get(l.id)!] : undefined, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) }) }
 
   return { buildings, lots, blocks: outBlocks, megablockCores, compounds, landmarks: landmarksOut.sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), arcologyDetails, rejected }
 }

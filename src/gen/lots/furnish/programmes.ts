@@ -37,7 +37,7 @@ export const PROGRAMMES: Record<GreenContext, Programme[]> = {
   arcology: [
     p('lunch-park', [0.1, 0.2], 800, ['net'], true, ['kiosk', 'pavilion', 'fountain'], 0),
     p('water-garden', [0.1, 0.2], 0, ['loop', 'water'], true, ['fountain', 'kiosk'], 1500),
-    p('grove-walk', [0.4, 0.55], 0, ['curves'], false, [], 0),
+    p('grove-walk', [0.4, 0.55], 0, ['curves'], false, ['kiosk', 'pavilion'], 0),
     p('pavilion-lawn', [0.05, 0.1], 1200, ['loop', 'net'], false, ['pavilion', 'kiosk', 'fountain'], 1000),
   ],
   open: [
