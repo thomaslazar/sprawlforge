@@ -141,7 +141,10 @@ export function fillLots(
       return intersection([toRing(ccw(l.poly))], [toRing(ccw(block.footprint))]).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => cutLot(l, poly))
     })
     // a lake or pond inside the face is no hole in the footprint: each lot is cut back to the dry part (a lot swallowing the water whole is dropped, its ring has no hole to carry)
-    const fb = boxOf(block.footprint), wet = terrain.water.filter((w) => boxesMeet(boxOf(w[0].map(([x, y]) => ({ x, y }))), fb)).map((w) => w as Geom)
+    // only the part of the water inside the footprint can cut a lot (the sea lies outside it by construction: one clip per block, not one per lot against the whole sea)
+    const fb = boxOf(block.footprint), fpGeom = [toRing(ccw(block.footprint))] as Geom
+    const wet = terrain.water.filter((w) => boxesMeet(boxOf(w[0].map(([x, y]) => ({ x, y }))), fb))
+      .flatMap((w) => intersection(fpGeom, w as Geom)).filter((pg) => Math.abs(ringArea(fromRing(pg[0]))) >= 0.01)
     if (wet.length) out = out.flatMap((l): LotOut[] => {
       if (!boxesMeet(boxOf(l.poly), fb) || !intersection([toRing(ccw(l.poly))], ...wet).length) return [l]
       return difference([toRing(ccw(l.poly))], ...wet).filter((pg) => pg.length === 1).flatMap((pg) => simpleParts(ccw(fromRing(pg[0])))).filter((poly) => Math.abs(ringArea(poly)) >= MIN_LOT_AREA).map((poly) => cutLot(l, poly))
