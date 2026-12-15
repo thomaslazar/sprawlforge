@@ -510,6 +510,11 @@ are one round of their own, after the building pass:
     that runs along a river beside the highway is bridged in one span.
     Suspected: `markWetSpans` joins wet spans of a road that follows the
     river; not traced.
+  - R01 "road ends inside the shore symbol" (1 of 30 maps): replay
+    `--seed 843098448 --size 2 --tags small,coastal,sparse,fringe,lively,mixed,arcology,parkground`.
+    Arterial A008-1 ends 2 m from a beach with no road within 2 m: `clearShore`
+    left the end uncut. Same family as the earlier non-idempotence fix
+    (`shoreclear.ts` `clearShore` loop); not traced.
   - R18 "district with no streets": exempts street-poor land districts whose blocks are all unsplit faces (footprint <= 60 000 m2, the generator's first split gate).
   - R10 "deck end with no landing road within JOIN_M" (2 of 20 hits): a deck
     with no landing road, the gap to the neighbouring arterial end never

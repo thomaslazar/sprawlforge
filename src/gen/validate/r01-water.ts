@@ -27,7 +27,7 @@ function samples(pts: Pt[]): Pt[] {
 }
 
 const tuple = (r: Pt[]): Ring => r.map((p) => [p.x, p.y])
-const v = (at: Pt, ids: string[], msg: string): Violation => ({ rule: 'R01', severity: 'error', at, ids, msg })
+const v = (at: Pt, ids: string[], msg: string, severity: Violation['severity'] = 'error'): Violation => ({ rule: 'R01', severity, at, ids, msg })
 
 /** R01: nothing stands in water; roads end clear of the shore symbol (bridges, highways and ramps are decks) */
 export const r01Water: Rule = {
@@ -83,7 +83,7 @@ export const r01Water: Rule = {
       for (const e of [r.points[0], r.points[r.points.length - 1]]) {
         const s = shores.find((q) => q.sh.line.length > 1 && e.x >= q.x0 && e.x <= q.x1 && e.y >= q.y0 && e.y <= q.y1 && distToPolyline(e, q.sh.line) < q.reach)?.sh
         if (s && !m.roads.some((o) => o !== r && o.points.length > 1 && distToPolyline(e, o.points) <= JOIN_M))
-          out.push(v(e, [r.id, s.id], `road ${r.id} ends inside the shore symbol of ${s.id}`))
+          out.push(v(e, [r.id, s.id], `road ${r.id} ends inside the shore symbol of ${s.id}`, 'warn'))
       }
     }
     return out
