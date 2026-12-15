@@ -7,7 +7,7 @@ import { hashSeed } from '../rng'
 import { densityClass } from '../lots/fabrics'
 import { parkCount, slotsFor, supermarketCount } from '../lots/landmark-sites'
 import { GARAGE_GAP } from '../lots/parking'
-import { accessPaths, connectedOrStub, detourFaults, distToRing, extensionFaults, insideOrOn, insideRing, legAngle, pairOverlapMax, ringGap, type NetLot } from '../lots/fixtures'
+import { accessPaths, connectedOrStub, detourFaults, distToRing, extensionFaults, insideRing, legAngle, pairOverlapMax, ringGap, type NetLot } from '../lots/fixtures'
 import { axisOf, drivePoly, edgeContact, entranceFacades } from '../lots/entrance'
 import { SETBACK, sidesOf, simplifyR1, buildable, edgeSetbacks, pieceSetbacks, roadClearance, type SetbackCtx } from '../lots/setback'
 
@@ -61,18 +61,13 @@ const simplified = (fp: Pt[]): Pt[] => {
 }
 const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 
-/** R47 / R58: a park ground's contents: tree rings (no pavilion), a path lot, and paths touching every non-margin green of 400 m2 or more; returns the number of such greens (0 when the ground fell back to round) */
+/** R47 / R58: a park ground's greens of 400 m2 or more are furnished (a lawn at least); returns the number of such greens that are not the setback margin (0 when the ground fell back to round) */
 function checkParkGround(m: SectorModel, a: SectorModel['arcologies'][number]): number {
-  expect(a.details?.length ?? 0, a.id).toBeGreaterThan(0)
-  expect(a.details!.some((d) => d.length !== 6 && Math.abs(ringArea(d)) > 1 && Math.abs(ringArea(d)) <= 60), `${a.id} has a pavilion`).toBe(false) // trees are hexagons; a pitch (programmes round) adds its outline and halfway line
   const bl = m.blocks.find((b) => b.style === 'arcology' && b.flags.arcology === a.id)
   if (!bl) return 0
-  const ls = m.lots.filter((l) => l.blockId === bl.id), big = ls.filter((l) => l.kind === 'green' && Math.abs(ringArea(l.poly)) >= 400)
-  if (big.length) expect(ls.some((l) => l.role === 'path'), a.id).toBe(true)
-  // every green of 400 m2 or more that is not the setback margin (role 'margin', no contents) is touched by a path
-  const content = big.filter((g) => g.role !== 'margin')
-  for (const g of content) expect(ls.some((l) => l.role === 'path' && l.poly.some((q) => g.poly.some((r) => Math.hypot(q.x - r.x, q.y - r.y) < 0.1) || insideOrOn(q, g.poly, 0.05))), `${a.id} green ${g.id} has no path`).toBe(true)
-  return content.length
+  const big = m.lots.filter((l) => l.blockId === bl.id && l.kind === 'green' && Math.abs(ringArea(l.poly)) >= 400)
+  for (const g of big) expect(g.furniture?.some((f) => f.kind === 'lawn'), `${a.id} green ${g.id} is not furnished`).toBe(true)
+  return big.filter((g) => g.role !== 'margin').length
 }
 
 const roadIndex = (m: SectorModel) => {
@@ -348,10 +343,8 @@ describe('buildings phase A', () => {
           const ls = m.lots.filter((l) => l.blockId === p.blockId), total = ls.filter((l) => l.kind !== 'pool').reduce((t, l) => t + area(l.poly), 0)
           expect(m.buildings.filter((b) => b.blockId === p.blockId)).toEqual([]); expect(m.blocks.find((b) => b.id === p.blockId)!.style).toBe('park')
           expect(ls.filter((l) => l.kind === 'green').reduce((t, l) => t + area(l.poly), 0) / total).toBeGreaterThanOrEqual(0.6)
-          expect(ls.some((l) => l.kind === 'plaza'), `${p.id} has no path`).toBe(true)
-          expect(p.details.length, `${p.id} has no trees`).toBeGreaterThan(0)
-          for (const pond of ls.filter((l) => l.kind === 'pool')) { expect(ls.some((g) => g.kind === 'green' && insideRing(pond.poly, g.poly, 0.05))).toBe(true); for (const x of ls.filter((l) => l.kind === 'plaza')) for (const q of pond.poly) expect(distToRing(q, x.poly)).toBeGreaterThanOrEqual(3 - 0.05) }
-          for (const d of p.details) for (const q of d) expect(insideOrOn(q, p.ground, 0.05)).toBe(true)
+          expect(ls.every((l) => l.kind === 'green'), `${p.id} holds only green lots`).toBe(true)
+          for (const g of ls.filter((l) => area(l.poly) >= 400)) expect(g.furniture?.some((f) => f.kind === 'lawn'), `${p.id} lot ${g.id} is not furnished`).toBe(true)
         }
         for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) expect(dist(bc(ps[i]), bc(ps[j]))).toBeGreaterThanOrEqual(300)
         // R57 per district: every park in an eligible zone; at most min(3, parkCount) with the real sparse majority. (A lower bound, a park wherever one is possible, needs the eligible blocks: the pin covers it.)
@@ -444,7 +437,7 @@ describe('buildings phase A', () => {
           expect(b.flags.arcology ?? b.flags.megablock ?? b.flags.compound).toBeUndefined(); expect(['strip', 'garage']).not.toContain(b.style)
         }
       })
-      it('C4 park grounds carry paths and trees on their greens', () => { for (const a of m.arcologies.filter((x) => x.ground === 'park')) checkParkGround(m, a) })
+      it('C4 park grounds furnish their greens', () => { for (const a of m.arcologies.filter((x) => x.ground === 'park')) checkParkGround(m, a) })
     })
   })
 })

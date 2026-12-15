@@ -33,7 +33,7 @@ describe('furnish', () => {
     const hole = sq(30, 30, 40), outer = sq(0, 0, 100)
     const L: Pt[] = [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 30 }, { x: 30, y: 30 }, { x: 30, y: 80 }, { x: 0, y: 80 }]
     for (const s of seeds(10)) {
-      for (const x of furnish(outer, 'slab', mulberry32(s), { ...o, holes: [hole] }).filter((q) => q.kind !== 'lawn')) expect(overlapArea(x.ring, hole)).toBeLessThanOrEqual(1)
+      for (const x of furnish(outer, 'slab', mulberry32(s), { ...o, holes: [hole] }).filter((q) => q.kind !== 'lawn' && !q.open)) expect(overlapArea(x.ring, hole)).toBeLessThanOrEqual(1)
       for (const x of furnish(L, 'open', mulberry32(s), o)) expect(Math.abs(ringArea(x.ring)) - overlapArea(x.ring, L)).toBeLessThanOrEqual(1)
     }
   })

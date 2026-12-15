@@ -15,7 +15,6 @@ import { ccwEntrance, estateDrives } from './entrance'
 import { compoundLots, megablockLots, outset } from './landmarks'
 import { pickClinic, pickLandmarks, pickParks, pickSupermarkets, type LocalOpts } from './landmark-sites'
 import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots } from './landmark-table'
-import { parkContents } from './parks'
 import { furnish } from './furnish'
 import { buildLot, fillerOf, garageFits, layoutPiece, officeParkOk, solids, type BlockCtx, type Bld, type LotOut } from './layout'
 import { demandOf, farFromGarages, landValue, planFor, poolGarages, strategyFor, type ParkForm, type PoolBlock } from './parking'
@@ -40,8 +39,6 @@ const ccw = (r: Pt[]) => (ringArea(r) < 0 ? [...r].reverse() : r)
 const dist = (a: Pt, b: Pt) => trig.hypot(b.x - a.x, b.y - a.y)
 const WHOLE = new Set<BlockStyle>(Object.keys(MIN_FIT) as BlockStyle[])
 const MIN_LOT_AREA = 0.5
-/** a C4 green smaller than this stays plain green (paths over a sliver would pave it) */
-const PARK_MIN = 400
 const boxesMeet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 
 /** R22: the face minus the plazas that touch or cross its boundary (a plaza wholly inside stays a hole of the piece, see `holesIn`); outer rings only */
@@ -329,14 +326,9 @@ export function fillLots(
       if (ps.length) {
         const cr = stream('landmark-contents', block)
         const res = parkGroundLots(pArc, block.footprint, ps.map((p) => p.poly), nearestRoadPt(pArc.center, roads, 600), mulberry32(hashSeed(params.seed, 'arcology-annex', pArc.id)), cr, (fp) => !inWater(terrain, ringCentroid(fp)) && accepted(ccw(fp)))
-        // R47 / R58: each green (a sliver stays plain green) gets paths, pond and trees, no pavilion; the trees go to `arcologyDetails`
-        const greens = new Set(res.green), out = res.lots.filter((l) => !greens.has(l.poly)), trees: Pt[][] = []
-        for (const g of res.green) {
-          if (Math.abs(ringArea(g)) < PARK_MIN) { out.push({ poly: g, kind: 'green', buildings: [] }); continue }
-          const pc = parkContents(g, cr, { pavilion: false })
-          out.push(...pc.lots); trees.push(...pc.details)
-        }
-        arcologyDetails.set(pArc.id, trees)
+        // R47 / R58: the greens are plain green lots; the furnishing engine fills them (a sliver stays near-bare there)
+        const greens = new Set(res.green), out = res.lots.filter((l) => !greens.has(l.poly))
+        for (const g of res.green) out.push({ poly: g, kind: 'green', buildings: [] })
         groundLots = [...out, ...groundRest(block.footprint, out.map((l) => l.poly)).map((l) => ({ ...l, kind: 'green' as const, role: 'margin' as const }))]
       }
       finish.push(() => {
@@ -390,10 +382,10 @@ export function fillLots(
 
     const site = siteOf.get(block.id)
     if (site?.kind === 'park') {
-      // R57 / R58: the whole block is the park: the largest piece with its contents, every other piece green
-      const [big, ...others] = site.pieces, cr = stream('landmark-contents', block), park = parkContents(big, cr, { pavilion: true })
-      const lotsOut: LotOut[] = [...park.lots, ...others.map((poly): LotOut => ({ poly, kind: 'green', buildings: [] }))]
-      landmarksOut.push({ id: site.id, kind: 'park', name: '', blockId: block.id, districtId: district.id, center: interiorCentroid(big), angle: site.ground.angle, ground: ccw(big), details: park.details })
+      // R57 / R58: the whole block is the park: one green lot per piece, furnished at the end
+      const [big, ...others] = site.pieces
+      const lotsOut: LotOut[] = [big, ...others].map((poly): LotOut => ({ poly, kind: 'green', buildings: [] }))
+      landmarksOut.push({ id: site.id, kind: 'park', name: '', blockId: block.id, districtId: district.id, center: interiorCentroid(big), angle: site.ground.angle, ground: ccw(big), details: [] })
       finish.push(() => {
         emit(block, district, 'park', ctx, lotsOut)
         outBlocks.push({ ...block, style: 'park', alleys: [], landValue: lv })
@@ -619,9 +611,20 @@ export function fillLots(
   }
   const garages = poolGarages(pool.filter((b) => !garageDistricts.has(b.districtId) && !(b.at && Math.min(b.at.x, b.at.y, sizeM - b.at.x, sizeM - b.at.y) < pad)), garageAt) // a district with a garage fabric block pools none
   for (const f of finish) f()
-  // every green lot is furnished once its ring is final; park and arcology greens keep their old contents until the engine replaces them (Task 5)
+  // every green lot is furnished once its ring is final
   const greenery = params.greenery ?? 0.5, blockOf = new Map(blocks.map((b) => [b.id, b]))
-  for (const l of lots) if (l.kind === 'green' && l.green && l.green !== 'park' && l.green !== 'arcology' && l.role !== 'path' && l.role !== 'walkway') l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, block: blockOf.get(l.blockId)?.footprint, avoid: terrain.water.filter((w) => boxesMeet(boxOf(w[0].map(([x, y]) => ({ x, y }))), boxOf(l.poly))) as Geom[] })
+  // water is clipped to each block's box once (shore polygons have thousands of points; every lot of the block then clips the small pieces)
+  const wb = terrain.water.map((w) => ({ w: w as Geom, box: boxOf(w[0].map(([x, y]) => ({ x, y }))) })), waterOf = new Map<string, { g: Geom; box: Box }[]>()
+  const blockWater = (id: string) => {
+    let r = waterOf.get(id)
+    if (!r) {
+      const b = boxOf(blockOf.get(id)!.footprint), g = { x0: b.x0 - 12, y0: b.y0 - 12, x1: b.x1 + 12, y1: b.y1 + 12 }
+      r = wb.filter((q) => boxesMeet(q.box, g)).flatMap((q) => intersection(q.w, [[[g.x0, g.y0], [g.x1, g.y0], [g.x1, g.y1], [g.x0, g.y1]]])).map((pg) => ({ g: pg as Geom, box: boxOf(pg[0].map(([x, y]) => ({ x, y }))) }))
+      waterOf.set(id, r)
+    }
+    return r
+  }
+  for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') { const lb = boxOf(l.poly); l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, block: blockOf.get(l.blockId)?.footprint, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) }) }
 
   return { buildings, lots, blocks: outBlocks, megablockCores, compounds, landmarks: landmarksOut.sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), arcologyDetails, rejected }
 }

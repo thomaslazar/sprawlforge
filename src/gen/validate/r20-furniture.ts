@@ -1,4 +1,4 @@
-import { bboxOf, ringArea, ringNearPolyline, type Pt, type Rect } from '../geometry'
+import { bboxOf, pointInRings, ringArea, ringNearPolyline, ringsContainsFn, type Pt, type Rect } from '../geometry'
 import { overlapArea } from './poly'
 import type { FurnitureKind } from '../types'
 import type { Rule, Violation } from './types'
@@ -21,6 +21,13 @@ export const r20Furniture: Rule = {
   check(m, ctx) {
     const out: Violation[] = []
     if (!m.lots.some((l) => l.furniture?.length)) return out
+    // the exact area clip against a shore polygon of thousands of points is slow, so it runs only where a corner or edge midpoint of the piece is in the water, or water lies inside the piece
+    const inside = new Map<number, (p: Pt) => boolean>()
+    const touchesWater = (i: number, r: Pt[]): boolean => {
+      let f = inside.get(i)
+      if (!f) { f = ringsContainsFn(m.terrain.water[i]); inside.set(i, f) }
+      return r.some((p, k) => f!(p) || f!({ x: (p.x + r[(k + 1) % r.length].x) / 2, y: (p.y + r[(k + 1) % r.length].y) / 2 })) || pointInRings({ x: m.terrain.water[i][0][0][0], y: m.terrain.water[i][0][0][1] }, [r])
+    }
     const v = (at: Pt, id: string, msg: string): Violation => ({ rule: 'R20', severity: 'error', at, ids: [id], msg })
     m.terrain.water.forEach((poly, i) => ctx.grid.add(`water:${i}`, bboxOf(poly[0].map(([x, y]) => ({ x, y })))))
     m.roads.forEach((r, i) => { if (r.points.length > 1) ctx.grid.add(`froad:${i}`, grow(bboxOf(r.points), r.width / 2)) })
@@ -28,7 +35,7 @@ export const r20Furniture: Rule = {
       const box = bboxOf(f.ring), near = ctx.grid.query(box)
       if (!f.open && Math.abs(ringArea(f.ring)) - overlapArea(f.ring, l.poly) > SLACK_M2) out.push(v(f.ring[0], l.id, `${f.kind} of lot ${l.id} sticks out of the lot`))
       if (!f.open && !WET_OK.includes(f.kind))
-        for (const id of near) if (id.startsWith('water:') && wetArea(f.ring, m.terrain.water[+id.slice(6)]) > SLACK_M2) { out.push(v(f.ring[0], l.id, `${f.kind} of lot ${l.id} lies on water`)); break }
+        for (const id of near) if (id.startsWith('water:') && touchesWater(+id.slice(6), f.ring) && wetArea(f.ring, m.terrain.water[+id.slice(6)]) > SLACK_M2) { out.push(v(f.ring[0], l.id, `${f.kind} of lot ${l.id} lies on water`)); break }
       if (STRUCTURES.includes(f.kind))
         for (const id of near) if (id.startsWith('froad:')) {
           const r = m.roads[+id.slice(6)]

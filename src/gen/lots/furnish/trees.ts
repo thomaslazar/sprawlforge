@@ -48,6 +48,11 @@ function dotsIn(r: Pt[], rng: Rng): Pt[] {
 
 /** `shape` cut to the lot, at most MAX_PTS points: dropping a vertex can leave the lot, so the cut is redone after each decimation */
 export function fitTo(geom: Geom, shape: Pt[], minArea: number): Pt[] | null {
+  // fast path (most blobs): no holes, the shape inside the lot with no lot corner poking into it, so the clip would return it whole
+  if (geom.length === 1 && shape.length <= MAX_PTS && Math.abs(ringArea(shape)) > minArea) {
+    const outer = pts(geom[0] as [number, number][])
+    if (shape.every((q) => pointInRings(q, [outer])) && !outer.some((q) => pointInRings(q, [shape]))) return shape
+  }
   let cl = biggest(intersection(geom, [ring(shape)]), minArea)
   for (let i = 0; cl && cl.length > MAX_PTS && i < 4; i++) cl = biggest(intersection(geom, [ring(decimate(cl, MAX_PTS))]), minArea)
   return cl && cl.length <= MAX_PTS ? cl : null
@@ -74,7 +79,9 @@ export function woodsAndLawn(geom: Geom, lotRing: Pt[], area: number, share: num
     if (!cl) return false
     woods.push({ ring: cl, c, r }); covered += Math.abs(ringArea(cl)); return true
   }
-  for (let i = 0; i < 60 && covered < target && woods.length < 16; i++) {
+  // a big lot (an arcology ground) holds more clusters: one per 2,500 m2, 16 to 60
+  const cap = Math.min(60, Math.max(16, Math.round(area / 2500)))
+  for (let i = 0; i < 4 * cap && covered < target && woods.length < cap; i++) {
     const c = { x: bb.x + rng.next() * bb.w, y: bb.y + rng.next() * bb.h }, r = Math.min(maxR, 8 + rng.next() * 14)
     if (!pointInRings(c, [lot]) || woods.some((w) => Math.hypot(w.c.x - c.x, w.c.y - c.y) < 0.9 * (w.r + r))) continue
     tryCluster(c, r)

@@ -7,7 +7,6 @@ import { driveLot, entranceEdge, rayHit } from './entrance'
 import { boxRing, subBox, type FitBox } from './fitbox'
 import { parkLot, solids, type Bld, type LotOut } from './layout'
 import type { BoxEdge } from './parking'
-import { parkContents } from './parks'
 import { isSimple, simpleParts } from './strips'
 import { closeShortEdges, fitShape, placeBoxes } from './shapes'
 import * as trig from '../math'
@@ -137,7 +136,7 @@ export const CONTENTS: Partial<Record<LandmarkKind, (gw: number, gd: number, rng
   }),
 }
 
-const MIN_AREA = 0.5, SLIVER = 400
+const MIN_AREA = 0.5
 const ring = (p: Pt[]) => p.map((q) => [q.x, q.y] as [number, number])
 const area = (p: Pt[]) => Math.abs(ringArea(p))
 /** `poly` less `away`, as simple rings (a hole is bridged) */
@@ -171,23 +170,14 @@ export function landmarkLots(id: string, c: Contents, ground: FitBox, pieces: Pt
     if (s.kind === c.filler) continue
     for (const part of both(ringCcw(world(s.poly)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken]))) { taken.push(part); subLots.push({ poly: part, kind: s.kind, buildings: [] }) }
   }
-  // R58: every park area with its paths, pond, pavilion and trees (the pieces of the area inside the ground, minus what stands there)
+  // R58: every park area is one green lot (the pieces of the area inside the ground, minus what stands there); the furnishing engine fills it
   for (const gr of c.greens ?? []) {
-    // a split area: its largest piece is the park (one pavilion), a piece under 400 m2 stays plain green
-    const parts = both(ringCcw(world(gr)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken])).sort((p, q) => area(q) - area(p))
-    parts.forEach((g, k) => {
-      if (area(g) < SLIVER) { taken.push(g); subLots.push({ poly: g, kind: 'green', buildings: [] }); return }
-      const park = parkContents(g, rng, { pavilion: k === 0 })
-      details.push(...park.details)
-      for (const l of park.lots) { if (l.kind !== 'pool') taken.push(l.poly); subLots.push(l) }
-    })
+    for (const g of both(ringCcw(world(gr)), G).flatMap((p) => cut(p, [...blds.map((b) => b.footprint), ...taken]))) { taken.push(g); subLots.push({ poly: g, kind: 'green', buildings: [] }) }
   }
-  if (c.park) { // the whole block is one park: the main piece less the compound (out to the front edge); the largest part gets the paths from the anchor, the rest of the block is plain green
+  if (c.park) { // the whole block is one park: the main piece less the compound (out to the front edge); the largest part is the park, the rest of the block plain green
     const [x0, , x1, y1] = c.park.compound, L = 20000
     const parts = cut(ringCcw(pieces[0]), [world(rect(x0, -L, x1, y1))]).sort((p, q) => area(q) - area(p))
-    const park = parkContents(parts[0], rng, { pavilion: true, anchors: [at(c.park.anchor)] })
-    details.push(...park.details)
-    for (const l of park.lots) { if (l.kind !== 'pool') taken.push(l.poly); subLots.push(l) }
+    if (parts[0]) { taken.push(parts[0]); subLots.push({ poly: parts[0], kind: 'green', buildings: [] }) }
     for (const g of [...parts.slice(1), ...pieces.slice(1), ...cut(ringCcw(pieces[0]), [G, ...parts])]) subLots.push({ poly: g, kind: 'green', buildings: [] })
   }
   // a remainder that touches itself (a zero-width pinch where a sub-lot meets the ground's edge) is opened by a 5 cm inset and grown back: emit would drop the ring with its buildings
