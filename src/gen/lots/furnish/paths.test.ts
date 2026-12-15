@@ -12,6 +12,18 @@ const onlyPaths = (f: Furniture[]) => f.filter((x) => x.kind === 'path')
 const ends = (f: Furniture[]) => onlyPaths(f).flatMap((x) => [x.ring[0], x.ring[x.ring.length - 1]])
 
 describe('paths', () => {
+  it('no entrance carries more than 2 path ends, and no point more than 3, on any lot shape or style mix', () => {
+    const L: Pt[] = [{ x: 0, y: 0 }, { x: 160, y: 0 }, { x: 160, y: 60 }, { x: 70, y: 60 }, { x: 70, y: 140 }, { x: 0, y: 140 }]
+    const clustered: Pt[] = [{ x: 198, y: 2 }, { x: 190, y: 0 }, { x: 200, y: 12 }, { x: 150, y: 0 }, { x: 200, y: 60 }]
+    for (const [shape, es] of [[lot, ents], [lot, clustered], [L, [{ x: 0, y: 50 }, { x: 160, y: 30 }, { x: 30, y: 140 }, { x: 110, y: 60 }]], [sq(0, 0, 40, 120), [{ x: 0, y: 30 }, { x: 40, y: 90 }]]] as [Pt[], Pt[]][])
+      for (const s of seeds) {
+        const e = ends(paths(shape, ['net', 'curves', 'avenue'], [], es, mulberry32(s)))
+        for (const p of e) {
+          const n = e.filter((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1).length
+          expect(n).toBeLessThanOrEqual(es.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1.5) ? 2 : 3)
+        }
+      }
+  })
   it('every path lies inside the lot and ends on its boundary', () => {
     for (const s of seeds) for (const st of [['net'], ['curves'], ['avenue']] as const) {
       for (const f of onlyPaths(paths(lot, [...st], [], ents, mulberry32(s)))) {
@@ -35,7 +47,8 @@ describe('paths', () => {
       const ps = onlyPaths(paths(lot, ['net'], [], ents, mulberry32(s))), e = ends(ps)
       const deg = e.map((p) => e.filter((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1).length)
       expect(Math.max(...deg)).toBeGreaterThanOrEqual(3)
-      expect(Math.max(...deg)).toBeLessThanOrEqual(ps.length / 2)
+      expect(Math.max(...deg)).toBeLessThanOrEqual(Math.ceil(ps.length / 2))
+      expect(Math.max(...deg)).toBeLessThanOrEqual(3)
     }
   })
   it('a loop is a closed ring inside the boundary', () => {
@@ -76,6 +89,7 @@ describe('paths', () => {
       expect(e.length).toBeGreaterThanOrEqual(2)
       expect(e.length).toBeLessThanOrEqual(4)
       for (const p of e) expect(distToPolyline(p, [...block, block[0]])).toBeLessThan(1)
+      for (const p of streetEntrances(edge, block, mulberry32(s))) expect(p.x === 0 || p.x === 100 || (p.y === 0 && p.x > 0 && p.x < 100) || p.x === 0).toBe(true)
       expect(streetEntrances(inner, block, mulberry32(s))).toHaveLength(2)
     }
   })
