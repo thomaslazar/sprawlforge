@@ -531,6 +531,8 @@ are one round of their own, after the building pass:
     on highway-strip (13 of 27) and beach setback (9 of 27) block sides, which
     the lot stage counts as street sides (`layout.ts:404,858,1007`); 5 more
     untraced.
+  - Unreplayable R18 error (sweep during the test rework): seed 435231721, size 2,
+    tags not recorded; default tags give no hit. Rerun random sweeps to catch it again.
   - Warn by design: R02 block part, R11, R12, R14 empty big blocks, R15.
 
 - **Compound draw lost to highway** — highway-hugging largest corp block can waste a compound draw (falls back to normal lots); fix sketch: try up to 3 candidates per draw in a `fillLots` pre-pass without consuming rng.
