@@ -48,6 +48,12 @@ export function allotments(piece: Pt[], rng: Rng): Furniture[] {
   return out
 }
 
+/** the plots of a piece, or `fallback()` (open green) when none fits: an allotment lot is never left blank */
+export function allotmentsOr(piece: Pt[], rng: Rng, fallback: () => Furniture[]): Furniture[] {
+  const plots = allotments(piece, rng)
+  return plots.length ? plots : fallback()
+}
+
 /** broken fence-and-wall fragments just inside a derelict lot's ring (ccw): path items 0.5 m wide */
 export function derelictFragments(piece: Pt[], rng: Rng): Furniture[] {
   if (Math.abs(ringArea(piece)) < 200) return []

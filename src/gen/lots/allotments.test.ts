@@ -2,12 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../rng'
 import { ringArea, pointInRings, type Pt } from '../geometry'
 import { overlapArea } from '../validate/poly'
-import { allotments, derelictFragments, greenStyleFor } from './allotments'
+import { allotments, allotmentsOr, derelictFragments, greenStyleFor } from './allotments'
 import type { ZoneType } from '../types'
 
 const sq = (x: number, y: number, w: number, h: number): Pt[] => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }]
 const zero = { next: () => 0, int: (a: number) => a, pick: <T,>(a: readonly T[]) => a[0], weighted: <T,>(a: ReadonlyArray<readonly [T, number]>) => a[0][0], chance: () => true }
 const ZONES: ZoneType[] = ['corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks']
+
+describe('allotmentsOr', () => {
+  it('falls back to the open-green furniture when no plot fits, keeps the plots when one does', () => {
+    const fb = [{ kind: 'lawn' as const, ring: sq(0, 0, 5, 5) }]
+    expect(allotmentsOr(sq(0, 0, 10, 10), mulberry32(1), () => fb)).toBe(fb)
+    expect(allotmentsOr(sq(0, 0, 120, 80), mulberry32(1), () => fb).some((x) => x.kind === 'plot')).toBe(true)
+  })
+})
 
 describe('allotments', () => {
   it('plots are 200-400 m2, sheds lie inside their plot, plots do not overlap', () => {
