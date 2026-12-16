@@ -29,7 +29,7 @@
 2d. **Cyberpunk layer, part 2** — *done:* highway frontage strips and walled
    corporate compounds (generator version 7).
    Later idea: markets and stalls under the highway deck.
-2e. **Parks and greenery** ✅ (generator version 28) — see the section below.
+2e. **Parks and greenery** ✅ (generator version 29) — see the section below.
 2f. **River round (next)** — user report from random rolls on the deployed
    build (2026-12-15), e.g. `?seed=718816863&pack=generic&theme=print&tags=coastal,large,packed,balanced,lively,mixed,river,lakes,islands,piers,arcology,megablock,parkground`:
    a straight canal running north-south on the east side; the river looks
@@ -341,7 +341,7 @@ statement).
   label rework: a park is a POI type).
 - **Tags**: a `green` axis (barren / some / leafy) so the user can ask for it,
   the way density and corp dominance are asked for today.
-- **Done (parks round, generator version 28)**: one furnishing engine
+- **Done (parks round, generator version 29)**: one furnishing engine
   (`src/gen/lots/furnish/`) fills every green lot (park, slab, arcology,
   open ground, margin) with woods, lawns, paths, ponds, fountains,
   pavilions, kiosks and playgrounds, 4-6 programmes per kind; organic park
@@ -358,6 +358,27 @@ statement).
   city-park paths are sparse; some ~6 m pale strips remain between park
   pieces (see the latent lot bugs below); on dense phone views greenery
   drops first under the phone budget.
+- **Parks round open items.**
+  - Generation time on river+lakes maps: +23.6 % vs main against a +15 %
+    budget (seed 42, 4 km, task 11 measurement); remaining cost spread over
+    furnish (~1.9 s), openGround (~0.9 s), parkRegions (~0.6 s), blockWater
+    (~0.4 s); output-identical candidates: lazy per-body water inflate in
+    parkRegions, per-tile blockWater clip cache (~0.5-1 s); beyond that
+    needs look changes. Status: awaiting the user's decision.
+  - Underpass under the highway is unreachable: parks keep 44 m off the
+    highway, so "the highway may cross a big park" (spec goal) is not
+    delivered; the underpass branch in `furnish/crossings.ts` is dead.
+  - `carveParkBlocks` keeps only the largest piece silently: likely source
+    of the remaining pale strips between park pieces.
+  - Allotments: plots and sheds don't avoid water (rare; blocks are land
+    faces).
+  - Corporate districts under 2 ha get no curated park.
+  - Desktop overview on river+lakes 4 km is over the 40,000 desktop budget
+    at full view: trees, lawns and street trees drop at overview and appear
+    on zoom (expected with the two-tier budget).
+  - The 3 m setback along a region edge for remainder blocks (latent bug 3)
+    was not restored: the R20 false positive it was blamed on is fixed, but
+    the setback code was not re-enabled or re-checked in this wave.
 - **Arcology plaza redo**: the grey plaza circle is boring (user,
   2026-12-15).
 - **Latent lot bugs a re-roll exposed (parks task 7).** (1) A `plaza` lot with a
@@ -480,11 +501,6 @@ are one round of their own, after the building pass:
   they don't block (docs/TESTING.md); fix these or move them to warn:
   - R01 street S390 runs through water without a bridge:
     `npm run validate -- --seed 868470484 --size 4 --tags medium,coastal,sparse,balanced,lively,mixed,lakes,islands,piers`
-  - R20 (parks sweep, 2026-12-15, 2 of 30 maps) furniture sticks out of its green lot:
-    lawn of LOT00092 at 1086,1309:
-    `npm run validate -- --seed 1319553738 --size 2 --tags small,bay,sparse,fringe,lively,mixed,leafy,piers,arcology`;
-    trees of LOT01461 at 2534,1872:
-    `npm run validate -- --seed 582922623 --size 4 --tags medium,coastal,dense,balanced,normal,mixed,barren,river,islands,piers,arcology,megablock,parkground`
   - R06 arterial A002-2 enters the plaza of ARC1:
     `npm run validate -- --seed 405110745 --size 2 --tags small,inland,sparse,corp-run,quiet,sprawl,river,arcology`
 - **validate warn rules (test rework, 2026-12-14).** `validate` ships these

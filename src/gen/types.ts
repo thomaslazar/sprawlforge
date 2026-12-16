@@ -1,7 +1,7 @@
 import type { Pt, Rect } from './geometry'
 import type { ShoreType, WaterBody } from './hydro/types'
 
-export const GENERATOR_VERSION = 28
+export const GENERATOR_VERSION = 29
 
 export const ZONE_TYPES = [
   'corp', 'residential', 'slum', 'industrial', 'entertainment', 'docks',
