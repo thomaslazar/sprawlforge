@@ -1,5 +1,5 @@
 import { intersection } from '../clip'
-import { pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
+import { interiorCentroid, pointInRings, ringArea, ringCentroid, type Pt } from '../geometry'
 
 const tuple = (r: Pt[]): [number, number][] => r.map((p) => [p.x, p.y])
 
@@ -7,7 +7,7 @@ const side = (a: Pt, b: Pt, c: Pt) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y
 
 /** false when two rings surely share no area; true when they might (a vertex or centroid of one inside the other, or two edges crossing properly) */
 export function mayOverlap(a: Pt[], b: Pt[]): boolean {
-  const inside = (r: Pt[], o: Pt[]) => r.some((p) => pointInRings(p, [o])) || pointInRings(ringCentroid(r), [o])
+  const inside = (r: Pt[], o: Pt[]) => r.some((p) => pointInRings(p, [o])) || pointInRings(ringCentroid(r), [o]) || pointInRings(interiorCentroid(r), [o])
   if (inside(a, b) || inside(b, a)) return true
   return a.some((p, i) => { const q = a[(i + 1) % a.length]; return b.some((r, j) => { const s = b[(j + 1) % b.length]; return side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0 }) })
 }
