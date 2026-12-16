@@ -8,10 +8,16 @@ const dist = (id: string, zone: ZoneType, x: number): District => ({ id, zone, p
 const road = (id: string, cls: Road['class'], x: number, y = 500): Road => ({ id, class: cls, points: [{ x: x + 100, y }, { x: x + 400, y }], width: 10, name: null })
 // residential at x 0, industrial at x 1000, corp at x 2000
 const ds = [dist('D1', 'residential', 0), dist('D2', 'industrial', 1000), dist('D3', 'corp', 2000)]
-const many = (cls: Road['class'], x: number) => Array.from({ length: 40 }, (_, i) => road(`${cls}${x}-${i}`, cls, x, 20 + i * 20))
+const many = (cls: Road['class'], x: number) => Array.from({ length: 40 }, (_, i) => road(`${cls}${x}_${i}`, cls, x, 20 + i * 20))
 const run = (rs: Road[], g: number, parks: ParkRegion[] = [], corp = 0) => treeRoads(rs, ds, parks, g, mulberry32(1), corp)
 
 describe('treeRoads', () => {
+  it('rolls once for the pieces a wet span splits a road into', () => {
+    const rs = Array.from({ length: 40 }, (_, i) => [road(`A${i}-0`, 'arterial', 0, 20 + i * 20), road(`A${i}-1`, 'arterial', 0, 20 + i * 20)]).flat()
+    const got = run(rs, 0.5)
+    expect(got.size).toBeGreaterThan(0)
+    for (let i = 0; i < 40; i++) expect(got.has(`A${i}-0`)).toBe(got.has(`A${i}-1`))
+  })
   it('never chooses industrial roads, even at full greenery', () => {
     expect(run([...many('arterial', 1000), ...many('street', 1000)], 1).size).toBe(0)
   })
