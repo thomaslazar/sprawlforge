@@ -388,8 +388,10 @@ statement).
   beside a park region (a `rows` block, under about 10 m across) still holds no lot: a
   pale strip a few metres wide between two park pieces. Wider ground is green since
   `openGround` (`src/gen/lots/openground.ts`); furnish gives a sliver (under 4 m) trees only.
-  (3) The 3 m setback along a region edge for remainder blocks was dropped: it exposed
-  a lawn that sticks out of an `edge` green lot (R20, REF.inland).
+  (3) The 3 m setback along a region edge for remainder blocks was dropped: it seemed to
+  expose a lawn sticking out of an `edge` green lot (R20, REF.inland). That R20 hit was most
+  likely the `mayOverlap` false positive fixed in v29 (a ring equal to its concave lot read
+  as no overlap); re-enable the setback and re-check the REF maps.
 
 ## Transit round (user, 2026-10-15) — next pass after the building pass
 
