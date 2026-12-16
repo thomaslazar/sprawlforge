@@ -16,7 +16,7 @@ import { compoundLots, megablockLots, outset } from './landmarks'
 import { pickClinic, pickLandmarks, pickSupermarkets, type LocalOpts } from './landmark-sites'
 import { CONTENTS, LANDMARK_DEFS, dropoffLot, landmarkLots } from './landmark-table'
 import { DERELICT, furnish } from './furnish'
-import { allotments, derelictFragments, greenStyleFor } from './allotments'
+import { allotmentsOr, derelictFragments, greenStyleFor } from './allotments'
 import { crossings } from './furnish/crossings'
 import { openGround } from './openground'
 import type { ParkRegion } from '../types'
@@ -419,7 +419,7 @@ export function fillLots(
     if (!site && !excluded(block)) {
       const c = ringCentroid(block.footprint), edge = Math.min(c.x - pad, c.y - pad, sizeM - pad - c.x, sizeM - pad - c.y) < 150
       const style = greenStyleFor(district.zone, edge || parkRings.some((q) => boxesMeet(q.box, boxOf(block.footprint)) && block.footprint.some((v) => distToPolyline(v, q.ring) <= 40)), params.greenery ?? 0.5, mulberry32(hashSeed(params.seed, 'green-style', block.id)))
-      const ps = style ? piecesOf(block).filter((q) => !q.holes.length).map((q) => q.poly) : []
+      const all = style ? piecesOf(block) : [], ps = all.some((q) => q.holes.length) ? [] : all.map((q) => q.poly) // a holed piece would be dropped and leave unlotted ground
       if (style && ps.reduce((t, q) => t + Math.abs(ringArea(q)), 0) >= 800) {
         greenBlocks.set(block.id, style)
         finish.push(() => {
@@ -712,7 +712,16 @@ export function fillLots(
     }
     return r
   }
-  for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') { const lb = boxOf(l.poly), gb = greenBlocks.get(l.blockId); if (gb === 'allotment') { l.furniture = allotments(l.poly, mulberry32(hashSeed(params.seed, 'allotments', l.id))); continue } l.furniture = furnish(l.poly, l.green, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, ...(gb === 'derelict' ? { programme: DERELICT } : {}), curated: l.green === 'park' && curatedRings.length > 0 && curatedRings.some((r) => pointInRings(interiorCentroid(l.poly), [r])), block: blockOf.get(l.blockId)?.footprint, extraEntrances: anchorOf.has(l.id) ? [anchorOf.get(l.id)!] : undefined, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) }); if (gb === 'derelict') l.furniture.push(...derelictFragments(l.poly, mulberry32(hashSeed(params.seed, 'derelict', l.id)))) }
+  // below 0.5 greenery a share of the open, remainder and plain edge ground stays bare yard, not green (its own stream per lot)
+  const yardShare = greenery < 0.5 ? 0.6 * (1 - greenery / 0.5) : 0
+  for (const l of lots) if (l.kind === 'green' && l.green && l.role !== 'path' && l.role !== 'walkway') {
+    const lb = boxOf(l.poly), gb = greenBlocks.get(l.blockId)
+    if (yardShare && (l.green === 'open' ? l.role === 'open' || l.role === 'remainder' : l.green === 'edge' && !l.role) && !gb && mulberry32(hashSeed(params.seed, 'yard', l.id)).next() < yardShare) { l.kind = 'yard'; delete l.green; continue }
+    const fur = (derelict: boolean) => furnish(l.poly, l.green!, mulberry32(hashSeed(params.seed, 'furnish', l.id)), { greenery, ...(derelict ? { programme: DERELICT } : {}), curated: l.green === 'park' && curatedRings.length > 0 && curatedRings.some((r) => pointInRings(interiorCentroid(l.poly), [r])), block: blockOf.get(l.blockId)?.footprint, extraEntrances: anchorOf.has(l.id) ? [anchorOf.get(l.id)!] : undefined, avoid: blockWater(l.blockId).filter((q) => boxesMeet(q.box, lb)).map((q) => q.g) })
+    if (gb === 'allotment') { l.furniture = allotmentsOr(l.poly, mulberry32(hashSeed(params.seed, 'allotments', l.id)), () => fur(false)); continue }
+    l.furniture = fur(gb === 'derelict')
+    if (gb === 'derelict') l.furniture.push(...derelictFragments(l.poly, mulberry32(hashSeed(params.seed, 'derelict', l.id))))
+  }
 
   // a road crossing a park region gets a footbridge (arterial) or an underpass (highway deck), furniture of the lot at its first end
   const parkLots = lots.filter((l) => l.kind === 'green' && l.green === 'park' && l.furniture && l.role !== 'path' && l.role !== 'walkway')

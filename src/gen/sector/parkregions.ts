@@ -83,7 +83,7 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
     for (let attempt = 0; attempt < 12; attempt++) {
       const c = { x: db.x + rng.next() * db.w, y: db.y + rng.next() * db.h }
       if (!pointInRings(c, [d.poly]) || c.x < OVERSCAN || c.y < OVERSCAN || c.x > sizeM - OVERSCAN || c.y > sizeM - OVERSCAN || inWater(terrain, c)) continue
-      const raw = blob(c, lo + (hi - lo) * rng.next(), hashSeed(params.seed, 'park-blob', draws++), rng)
+      const raw = blob(c, (lo + (hi - lo) * rng.next()) * Math.min(1, 0.8 + 0.4 * greenery), hashSeed(params.seed, 'park-blob', draws++), rng)
       let r = largest(intersection([toRing(raw)], [frame]))
       if (!r) continue
       const box0 = bboxOf(fromRing(r))
@@ -111,7 +111,7 @@ export function parkRegions(params: SectorParams, terrain: Terrain, districts: D
     for (const [id, lines] of bodies) {
       const lens = lines.map(polylineLength), total = lens.reduce((a, b) => a + b, 0), canal = kind.get(id) === 'canal', used: Array<[number, number, number]> = []
       let covered = 0
-      for (let attempt = 0; attempt < 24 && covered < SHORE_SHARE * total; attempt++) {
+      for (let attempt = 0; attempt < 24 && covered < SHORE_SHARE * (0.6 + 0.8 * greenery) * total; attempt++) {
         // three candidate runs, the one in the most park-friendly district wins
         const cands = Array.from({ length: 3 }, () => {
           let u = srng.next() * total, i = 0

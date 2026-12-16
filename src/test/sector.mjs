@@ -109,6 +109,7 @@ const cached = (dir, key, make) => {
  * against them at once. Site picks (landmarks, clinic, supermarkets, parks) still see every block;
  * pass neighbouring blocks too when a bug spans them (V5 garage pooling). Lot and building ids are
  * numbered within the replay, so compare by block, not by id; confirm a fix once on the full map.
+ * Remainder lots (the ground a park cut leaves) depend on neighbour blocks: pass the neighbours too.
  */
 export function replay(params, blockIds) {
   const key = keyOf(params)

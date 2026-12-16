@@ -44,7 +44,7 @@ export function furnish(lot: Pt[], ctx: GreenContext, rng: Rng, o: { greenery: n
     geom = dry as Geom
   }
   if (sliver) { const patch = fitTo(geom, lot, MIN_AREA / 10); return done(patch ? [{ kind: 'trees', ring: patch }] : []) }
-  const items = woodsAndLawn(geom, lot, area, share * (0.5 + o.greenery), prog.scatter, rng)
+  const items = woodsAndLawn(geom, lot, area, share * (ctx === 'park' ? 0.5 + o.greenery : (0.5 + o.greenery) ** 2), prog.scatter, rng, (o.greenery / 0.5) ** 1.5) // leftover ground reacts harder than parks: barren x0.4, leafy x1.8 woods; copses x0.16 / x2.2
   items.push(...feat)
   // paths: rare on a margin or an edge; entrances default to the street side
   // a park lot on a bank gets a path along the water whatever its programme

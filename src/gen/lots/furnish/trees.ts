@@ -71,7 +71,7 @@ export function fitTo(geom: Geom, shape: Pt[], minArea: number): Pt[] | null {
 /** the biggest hole-free piece of a clip result */
 function biggest(g: [number, number][][][], minArea: number): Pt[] | null {
   let best: Pt[] | null = null, ba = minArea
-  for (const pg of g) if (pg.length === 1) { const r = pts(pg[0]), a = Math.abs(ringArea(r)); if (a > ba) { ba = a; best = r } }
+  for (const pg of g) if (pg.length === 1) { const r = pts(pg[0].slice(0, -1)), a = Math.abs(ringArea(r)); if (a > ba) { ba = a; best = r } }
   return best
 }
 
@@ -79,7 +79,7 @@ function biggest(g: [number, number][][][], minArea: number): Pt[] | null {
  * woods (lobed tree clusters over `share` of the ground) and one lawn over the rest.
  * `geom` is the lot less any holes; every item lies inside it. `scatter` m2 per loose copse on the lawn.
  */
-export function woodsAndLawn(geom: Geom, lotRing: Pt[], area: number, share: number, scatter: number, rng: Rng): Furniture[] {
+export function woodsAndLawn(geom: Geom, lotRing: Pt[], area: number, share: number, scatter: number, rng: Rng, copses = 1): Furniture[] {
   const lot = pts((geom as [number, number][][])[0] ?? [])
   const bb = bboxOf(lot), target = area * Math.min(0.9, share), maxR = Math.max(3, 0.45 * Math.sqrt(area))
   const woods: { ring: Pt[]; c: Pt; r: number }[] = []
@@ -104,8 +104,8 @@ export function woodsAndLawn(geom: Geom, lotRing: Pt[], area: number, share: num
   const lawn = lotRing
   {
     items.unshift({ kind: 'lawn', ring: lawn })
-    // loose copses of one to three trees on the lawn, one per `scatter` m2, at most 30
-    const n = scatter ? Math.min(30, Math.floor(Math.abs(ringArea(lawn)) / scatter)) : 0, lb = bboxOf(lawn)
+    // loose copses of one to three trees on the lawn, one per `scatter` m2 (times `copses`), at most 30 (times `copses`)
+    const n = scatter ? Math.min(Math.ceil(30 * copses), Math.floor((copses * Math.abs(ringArea(lawn))) / scatter)) : 0, lb = bboxOf(lawn)
     for (let i = 0, tries = 0; i < n && tries < 4 * n; tries++) {
       const c = { x: lb.x + rng.next() * lb.w, y: lb.y + rng.next() * lb.h }, r = 2.5 + rng.next() * 2.5
       if (!pointInRings(c, [lawn]) || woods.some((w) => Math.hypot(w.c.x - c.x, w.c.y - c.y) < w.r + r)) continue

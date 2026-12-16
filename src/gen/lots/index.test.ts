@@ -212,7 +212,7 @@ describe('cutGround (R55 amended: the F24 ground leaves the block pieces)', () =
     for (const p of r) expect(overlap(p)).toBeLessThanOrEqual(0.5)
     expect(r.reduce((t, p) => t + area(p.poly) - p.holes.reduce((u, h) => u + area(h), 0), 0)).toBeCloseTo(200 * 200 - 900 - 4900, 0)
     expect(r.some((p) => p.holes.length > 0)).toBe(true)
-  }, 180_000)
+  })
 })
 
 describe('F24 block rest (R55 amended): the ground drive and the fabric', () => {
@@ -282,7 +282,7 @@ describe('sparse guard perimeter step (gap-fix class 6, review I3)', () => {
     const lot = [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 10, y: 5 }, { x: 12, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }]
     expect(holdsFootprint(lot, rectPoly(5, 0, 10, 10))).toBe(false)
     expect(holdsFootprint(lot, rectPoly(5, 8, 10, 10))).toBe(true)
-  }, 180_000)
+  })
 })
 
 

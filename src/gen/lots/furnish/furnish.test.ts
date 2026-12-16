@@ -12,6 +12,13 @@ const o = { greenery: 0.5 }
 const seeds = (n: number) => Array.from({ length: n }, (_, i) => i + 1)
 const treeArea = (f: ReturnType<typeof furnish>) => f.filter((x) => x.kind === 'trees').reduce((s, x) => s + Math.abs(ringArea(x.ring)), 0)
 
+describe('furnish and greenery', () => {
+  const trees = (g: number, ctx: GreenContext) => seeds(12).reduce((t, s) => { const f = furnish(sq(0, 0, 120), ctx, mulberry32(s), { greenery: g }); return t + f.filter((x) => x.kind === 'trees').length + treeArea(f) / 1e4 }, 0)
+  it('leftover ground (open, edge) holds more trees the greener the tag, in loose copses and woods', () => {
+    for (const ctx of ['open', 'edge'] as GreenContext[]) { const a = trees(0.15, ctx), b = trees(0.5, ctx), c = trees(0.85, ctx); expect(a).toBeLessThan(b); expect(b).toBeLessThan(c) }
+  })
+})
+
 describe('furnish', () => {
   it('a square park always holds trees, all inside the lot (R20)', () => {
     for (const s of seeds(20)) {
